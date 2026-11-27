@@ -161,6 +161,13 @@ Keep it that way. (Environment-provided keys — `ANTHROPIC_API_KEY` etc. — ar
 still honoured by the SDK, so keep provider keys out of the app's environment
 too.)
 
+Pi labels its own requests: an OpenRouter app title and referer, an NVIDIA
+billing origin, an OpenCode client. `createRequestHeadersExtension()`
+(`src/lib/pi/request-headers-extension.ts`, added in `baseExtensionFactories()`)
+drops those headers, so every request a Saale session makes goes out
+unattributed. It has to stay in the loader of every session, one-shot jobs
+included.
+
 ### Providers, credentials and models are Pi's
 
 **Never add a provider, a model or an auth field to Saale.** Pi's runtime already
