@@ -106,6 +106,7 @@ vi.mock("@/lib/pi/image-model", () => ({
     generate: false,
     edit: false,
     sizes: ["1024x1024"],
+    aspectRatios: [],
   })),
 }));
 vi.mock("@/lib/pi/tools/image-tools", () => ({
@@ -191,6 +192,7 @@ describe("resolveTools", () => {
       generate: true,
       edit: false,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
 
     const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, image: true }, options);
@@ -205,6 +207,7 @@ describe("resolveTools", () => {
       generate: true,
       edit: true,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
 
     const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, image: true }, options);
@@ -217,6 +220,7 @@ describe("resolveTools", () => {
       generate: true,
       edit: true,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
     vi.mocked(loadUserFeatures).mockResolvedValueOnce({ ...ALL_FEATURES_ON, image: false });
 

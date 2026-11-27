@@ -4,7 +4,7 @@ import { resolveImageCapabilities } from "@/lib/pi/image-model";
 import { appendRenderNote } from "@/lib/pi/render-notes";
 import { publishSessionEvent } from "@/lib/pi/session-events";
 import { saveAssistantMessage } from "@/lib/pi/stream-helpers";
-import { imageSizeShape, normalizeImageSizes, pickImageSize } from "@/lib/providers/images/sizes";
+import { defaultImageSize, imageSizeShape, pickImageSize } from "@/lib/providers/images/sizes";
 import type { CommandOption } from "../types";
 
 /**
@@ -30,16 +30,15 @@ export async function imageModelFor(
       message: "This image model only renders. Pick one that takes a picture to edit.",
     };
   }
-  return { ok: true, sizes: normalizeImageSizes(capabilities.sizes) };
+  return { ok: true, sizes: capabilities.sizes };
 }
 
 /**
  * The resolutions the account's image model renders at, as choices.
  *
  * The list belongs to the model, so only the server has it: the composer asks
- * for it while a size is being picked. The first entry is the model's default,
- * and each one is named by its shape, so a row reads "portrait" next to the
- * size rather than repeating the numbers.
+ * for it while a size is being picked. Each one is named by its shape, so a row
+ * reads "portrait" next to the size rather than repeating the numbers.
  */
 export async function sizeOptions(
   userId: string,
@@ -48,10 +47,11 @@ export async function sizeOptions(
   const model = await imageModelFor(userId, mode);
   if (!model.ok) return [];
 
-  return model.sizes.map((size, index) => ({
+  const fallback = defaultImageSize(model.sizes);
+  return model.sizes.map((size) => ({
     value: size,
     label: imageSizeShape(size),
-    ...(index === 0 ? { description: "The model's default" } : {}),
+    ...(size === fallback ? { description: "The model's default" } : {}),
   }));
 }
 
@@ -59,11 +59,10 @@ export async function sizeOptions(
 export function renderSize(
   sizes: readonly string[],
   requested: string | undefined,
-): { size: string } | { error: string } {
-  const wanted = requested ? pickImageSize(sizes, requested) : sizes[0]!;
-  if (requested && wanted !== requested) {
-    return { error: `This model renders at ${sizes.join(", ")}.` };
-  }
+): { size: string | undefined } | { error: string } {
+  if (!requested) return { size: defaultImageSize(sizes) };
+  const wanted = pickImageSize(sizes, requested);
+  if (!wanted) return { error: `This model renders at ${sizes.join(", ")}.` };
   return { size: wanted };
 }
 
@@ -80,7 +79,7 @@ export async function renderWithCard(input: {
   sessionId: string;
   prompt: string;
   references?: readonly string[] | undefined;
-  size: string;
+  size: string | undefined;
   verb: "Rendered" | "Edited";
   toolName: "generate_image" | "edit_image";
   args: Record<string, unknown>;

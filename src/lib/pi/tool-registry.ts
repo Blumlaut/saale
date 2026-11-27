@@ -38,6 +38,8 @@ interface ToolBuildContext {
   editImages: boolean;
   /** The sizes the account renders at, the first one being the default. */
   imageSizes: string[];
+  /** The frames a hosted image model draws in; empty for a diffusion server. */
+  imageAspectRatios: string[];
 }
 
 /**
@@ -54,7 +56,11 @@ type ToolFactory = (
 ) => ToolDefinition[] | ToolDefinition;
 
 /** Every tool available, for the catalog and the tools that only need names. */
-const EVERYTHING: ToolBuildContext = { editImages: true, imageSizes: [...DEFAULT_IMAGE_SIZES] };
+const EVERYTHING: ToolBuildContext = {
+  editImages: true,
+  imageSizes: [...DEFAULT_IMAGE_SIZES],
+  imageAspectRatios: [],
+};
 
 /**
  * Registry mapping tool category keys to their factory functions.
@@ -77,6 +83,7 @@ const TOOL_FACTORIES: Record<ToolCategoryKey, ToolFactory> = {
     createImageTools(userId, sessionId, {
       edit: context.editImages,
       sizes: context.imageSizes,
+      aspectRatios: context.imageAspectRatios,
     }),
   memory: (userId) => createMemoryTools(userId),
   tasks: (userId) => createTaskTools(userId),
@@ -198,6 +205,7 @@ export async function resolveTools(
   const buildContext: ToolBuildContext = {
     editImages: imageCapabilities.edit,
     imageSizes: imageCapabilities.sizes,
+    imageAspectRatios: imageCapabilities.aspectRatios,
   };
 
   // Backward compat: map legacy keys to terminal

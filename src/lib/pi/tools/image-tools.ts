@@ -10,7 +10,12 @@
 
 import { Type } from "typebox";
 import { MAX_REFERENCES, renderImage } from "@/lib/image-render";
-import { normalizeImageSizes, pickImageSize } from "@/lib/providers/images/sizes";
+import {
+  defaultImageSize,
+  pickAspectRatio,
+  pickImageSize,
+  usesPixelSizes,
+} from "@/lib/providers/images/sizes";
 import { defineStructuredTool, type ToolOutcome } from "./tool-result";
 
 export const GENERATE_IMAGE_TOOL_NAME = "generate_image";
@@ -41,17 +46,33 @@ type GeneratedImage = {
 /**
  * The `size` argument, offering the sizes the model was given.
  *
- * The endpoint renders whatever it is asked for, so the agent gets the model's
+ * An endpoint renders whatever it is asked for, so the agent gets the model's
  * own list rather than a free string the server would reject or silently round.
  */
 function sizeParameter(sizes: readonly string[]) {
-  const list = normalizeImageSizes(sizes);
+  const choices = sizes.join(", ");
+  const fallback = defaultImageSize(sizes);
   return Type.Optional(
     Type.String({
-      enum: list,
-      description:
-        `Resolution as "WxH". Omit it for ${list[0]}, the model's default. ` +
-        `Anything more square, tall or wide has to be one of: ${list.join(", ")}.`,
+      enum: [...sizes],
+      description: usesPixelSizes(sizes)
+        ? `Resolution as "WxH", one of ${choices}. Omit it for ${fallback}, the model's default.`
+        : `Resolution tier, one of ${choices}. Omit it and the model renders at its own size.`,
+    }),
+  );
+}
+
+/**
+ * The `aspectRatio` argument, for a model that draws in a chosen frame.
+ *
+ * A diffusion server behind the OpenAI images API has no such field, so the
+ * models that do not take one do not get the argument.
+ */
+function aspectRatioParameter(aspectRatios: readonly string[]) {
+  return Type.Optional(
+    Type.String({
+      enum: [...aspectRatios],
+      description: `Frame the picture as ${aspectRatios.join(", ")}. Omit it to let the model pick.`,
     }),
   );
 }
@@ -63,6 +84,7 @@ async function renderToOutcome(options: {
   prompt: string;
   references?: readonly string[] | undefined;
   size?: string | undefined;
+  aspectRatio?: string | undefined;
   signal?: AbortSignal | undefined;
   verb: "Rendered" | "Edited";
 }): Promise<ToolOutcome<GeneratedImage, undefined>> {
@@ -77,7 +99,8 @@ async function renderToOutcome(options: {
 }
 
 /** Render a new picture from a prompt. */
-function createGenerateImageTool(userId: string, sessionId: string, sizes: readonly string[]) {
+function createGenerateImageTool(userId: string, sessionId: string, options: ImageToolOptions) {
+  const { sizes, aspectRatios } = options;
   return defineStructuredTool({
     name: GENERATE_IMAGE_TOOL_NAME,
     label: "Generate Image",
@@ -90,6 +113,7 @@ function createGenerateImageTool(userId: string, sessionId: string, sizes: reado
       prompt: Type.String({
         description: "What to render. Describe the subject, style and framing you want.",
       }),
+      ...(aspectRatios.length > 0 ? { aspectRatio: aspectRatioParameter(aspectRatios) } : {}),
       size: sizeParameter(sizes),
     }),
     outputSchema: GENERATED_IMAGE_SCHEMA,
@@ -99,7 +123,8 @@ function createGenerateImageTool(userId: string, sessionId: string, sizes: reado
         sessionId,
         prompt: params.prompt,
         // A size outside the list is not the endpoint's to guess at.
-        size: pickImageSize(sizes, params.size),
+        size: pickImageSize(sizes, params.size) ?? defaultImageSize(sizes),
+        aspectRatio: pickAspectRatio(aspectRatios, params.aspectRatio),
         signal,
         verb: "Rendered",
       }),
@@ -110,7 +135,8 @@ function createGenerateImageTool(userId: string, sessionId: string, sizes: reado
  * Edit a picture already in the workspace, which is the same endpoint's
  * `/v1/images/edits` call.
  */
-function createEditImageTool(userId: string, sessionId: string, sizes: readonly string[]) {
+function createEditImageTool(userId: string, sessionId: string, options: ImageToolOptions) {
+  const { sizes, aspectRatios } = options;
   return defineStructuredTool({
     name: EDIT_IMAGE_TOOL_NAME,
     label: "Edit Image",
@@ -134,6 +160,7 @@ function createEditImageTool(userId: string, sessionId: string, sizes: readonly 
           "What to change and what the result should look like. The endpoint keeps the parts " +
           "you do not name.",
       }),
+      ...(aspectRatios.length > 0 ? { aspectRatio: aspectRatioParameter(aspectRatios) } : {}),
       size: sizeParameter(sizes),
     }),
     outputSchema: GENERATED_IMAGE_SCHEMA,
@@ -143,11 +170,19 @@ function createEditImageTool(userId: string, sessionId: string, sizes: readonly 
         sessionId,
         prompt: params.prompt,
         references: params.images,
-        size: pickImageSize(sizes, params.size),
+        size: pickImageSize(sizes, params.size) ?? defaultImageSize(sizes),
+        aspectRatio: pickAspectRatio(aspectRatios, params.aspectRatio),
         signal,
         verb: "Edited",
       }),
   });
+}
+
+/** What the model renders at, and whether it draws in a chosen frame. */
+interface ImageToolOptions {
+  edit: boolean;
+  sizes: readonly string[];
+  aspectRatios: readonly string[];
 }
 
 /**
@@ -156,12 +191,7 @@ function createEditImageTool(userId: string, sessionId: string, sizes: readonly 
  * `edit` needs a model that takes a picture, so a diffusion server told it only
  * answers prompts gets the one tool it can serve.
  */
-export function createImageTools(
-  userId: string,
-  sessionId: string,
-  options: { edit: boolean; sizes: readonly string[] },
-) {
-  const sizes = normalizeImageSizes(options.sizes);
-  const generate = createGenerateImageTool(userId, sessionId, sizes);
-  return options.edit ? [generate, createEditImageTool(userId, sessionId, sizes)] : [generate];
+export function createImageTools(userId: string, sessionId: string, options: ImageToolOptions) {
+  const generate = createGenerateImageTool(userId, sessionId, options);
+  return options.edit ? [generate, createEditImageTool(userId, sessionId, options)] : [generate];
 }

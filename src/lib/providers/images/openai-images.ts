@@ -126,14 +126,13 @@ function readUsage(raw: unknown, model: ImageModel<ImageApi>): Usage | undefined
 }
 
 /**
- * The size the caller asked for, out of `options.metadata`.
+ * The size the caller asked for, out of `options.size`.
  *
- * Pi's options carry provider-neutral metadata precisely for this: the account
- * picks the resolution, the endpoint gets it as `size`, and a server that does
- * not support it ignores the field.
+ * The account picks the resolution, the endpoint gets it as `size`, and a
+ * server that does not support it ignores the field.
  */
 function requestedSize(options: ImagesOptions | undefined): string | undefined {
-  const size = options?.metadata?.size;
+  const size = options?.size;
   return isImageSize(size) ? size : undefined;
 }
 

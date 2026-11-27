@@ -38,6 +38,21 @@ export const IMAGE_SIZE_PRESETS: readonly ImageSizePreset[] = [
 /** What a render uses when a model has no list of its own. */
 export const DEFAULT_IMAGE_SIZES: readonly string[] = ["1024x1024"];
 
+/**
+ * The resolutions a hosted image model renders at: a tier, not a pixel count.
+ *
+ * OpenRouter and Radius take `image_size` as `1K`, `2K` or `4K` and refuse
+ * pixel dimensions, so a model served by either owns this list instead of a
+ * pixel list.
+ */
+export const IMAGE_SIZE_TIERS: readonly string[] = ["1K", "2K", "4K"];
+
+/**
+ * The frames a hosted image model draws in. Both hosted APIs take the ratio
+ * beside the size, and a diffusion server has no such field.
+ */
+export const IMAGE_ASPECT_RATIOS: readonly string[] = ["1:1", "4:3", "3:4", "16:9", "9:16"];
+
 /** Sizes one model may offer: enough for the shapes, short enough to choose from. */
 export const MAX_IMAGE_SIZES = 6;
 
@@ -66,6 +81,35 @@ export function isImageSize(value: unknown): value is string {
   );
 }
 
+/** Whether a string is one of the tiers a hosted image model renders at. */
+export function isImageSizeTier(value: unknown): value is string {
+  return typeof value === "string" && IMAGE_SIZE_TIERS.includes(value.trim().toUpperCase());
+}
+
+/**
+ * Whether a list holds pixel sizes rather than tiers.
+ *
+ * A list that names no tier is a pixel list: that is what every endpoint took
+ * before hosted models had a vocabulary of their own.
+ */
+export function usesPixelSizes(sizes: readonly string[]): boolean {
+  return !sizes.some((size) => isImageSizeTier(size));
+}
+
+/**
+ * The size a render uses when the caller names none.
+ *
+ * A local diffusion server answers a request with no `size` at 512×512, so a
+ * pixel list's first entry is sent by default. A hosted model renders at its
+ * own resolution, and naming a tier it does not take fails the request, so it
+ * decides.
+ */
+export function defaultImageSize(sizes: readonly string[]): string | undefined {
+  return usesPixelSizes(sizes)
+    ? (normalizeImageSizes(sizes)[0] ?? DEFAULT_IMAGE_SIZES[0])
+    : undefined;
+}
+
 /**
  * A list of sizes, cleaned up: valid entries only, in the caller's order,
  * without repeats, capped. An empty result means "no choice", which is the
@@ -85,11 +129,19 @@ export function normalizeImageSizes(value: unknown): string[] {
   return sizes.length > 0 ? sizes : [...DEFAULT_IMAGE_SIZES];
 }
 
+/** The frame a render uses, out of the model's list, when the agent names one. */
+export function pickAspectRatio(
+  aspectRatios: readonly string[],
+  requested: unknown,
+): string | undefined {
+  return typeof requested === "string" && aspectRatios.includes(requested) ? requested : undefined;
+}
+
 /** The size a render uses, out of the model's list, when the agent names one. */
-export function pickImageSize(sizes: readonly string[], requested?: unknown): string {
-  const list = normalizeImageSizes(sizes);
+export function pickImageSize(sizes: readonly string[], requested?: unknown): string | undefined {
   const wanted = typeof requested === "string" ? requested.trim().toLowerCase() : "";
-  return list.find((size) => size === wanted) ?? list[0]!;
+  if (!wanted) return undefined;
+  return sizes.find((size) => size.toLowerCase() === wanted);
 }
 
 /**

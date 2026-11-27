@@ -120,7 +120,7 @@ describe("generateImages (openai-images)", () => {
     await generateImages(
       MODEL,
       { input: [{ type: "text", text: "a fox" }] },
-      { apiKey: "secret", metadata: { size: "2048x2048" } },
+      { apiKey: "secret", size: "2048x2048" },
     );
 
     const request = fetchMock.mock.calls[0]![1] as { body: string };
@@ -143,7 +143,7 @@ describe("generateImages (openai-images)", () => {
           { type: "image", data: "cmVm", mimeType: "image/png" },
         ],
       },
-      { apiKey: "secret", metadata: { size: "1536x1024" } },
+      { apiKey: "secret", size: "1536x1024" },
     );
 
     const [, init] = fetchMock.mock.calls[0]! as [string, { body: FormData }];

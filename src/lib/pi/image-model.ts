@@ -12,9 +12,14 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { configuredImageSizes, parseModelCapabilityMap } from "@/lib/providers/capabilities";
 import { readEndpointRows } from "@/lib/providers/endpoint";
-import { DEFAULT_IMAGE_SIZES } from "@/lib/providers/images/sizes";
+import {
+  DEFAULT_IMAGE_SIZES,
+  IMAGE_ASPECT_RATIOS,
+  IMAGE_SIZE_TIERS,
+} from "@/lib/providers/images/sizes";
 import { MODEL_SLOTS, parseSlotModelPick, slotModel, type SlotModelPick } from "./model-slots";
 import { buildModelRuntime } from "./models";
+import { OPENAI_IMAGES_API } from "@/lib/providers/images/openai-images";
 
 /** The instance default, for an account that has not picked one. */
 export async function readInstanceImageModel(): Promise<SlotModelPick | null> {
@@ -75,6 +80,13 @@ export interface ImageCapabilities {
   edit: boolean;
   /** The resolutions the model renders at, the first one being the default. */
   sizes: string[];
+  /** The frames a hosted model draws in; empty for a diffusion server. */
+  aspectRatios: string[];
+}
+
+/** Nobody picked an image model: nothing to render at, nothing to edit with. */
+function noImageModel(): ImageCapabilities {
+  return { generate: false, edit: false, sizes: [...DEFAULT_IMAGE_SIZES], aspectRatios: [] };
 }
 
 /**
@@ -88,13 +100,23 @@ export async function resolveImageCapabilities(
   runtime?: ModelRuntime,
 ): Promise<ImageCapabilities> {
   const pick = await resolveImageModel(userId);
-  if (!pick) return { generate: false, edit: false, sizes: [...DEFAULT_IMAGE_SIZES] };
+  if (!pick) return noImageModel();
 
   const modelRuntime = runtime ?? (await buildModelRuntime(userId)).modelRuntime;
   const model = slotModel(modelRuntime, MODEL_SLOTS.image, pick);
   if (!model || model.type !== "image") {
     console.error(`The configured image model is not in the catalog: ${pick.provider}/${pick.id}`);
-    return { generate: false, edit: false, sizes: [...DEFAULT_IMAGE_SIZES] };
+    return noImageModel();
+  }
+
+  // A hosted model takes a tier and a frame; the OpenAI images API takes pixels.
+  if (model.api !== OPENAI_IMAGES_API) {
+    return {
+      generate: true,
+      edit: model.input.includes("image"),
+      sizes: [...IMAGE_SIZE_TIERS],
+      aspectRatios: [...IMAGE_ASPECT_RATIOS],
+    };
   }
 
   return {
@@ -105,6 +127,7 @@ export async function resolveImageCapabilities(
       provider: pick.provider,
       modelId: pick.id,
     }),
+    aspectRatios: [],
   };
 }
 

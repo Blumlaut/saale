@@ -58,7 +58,7 @@ async function implementedTools(): Promise<ToolDefinition[]> {
     createJobTools(userId),
     createCalendarTools(userId),
     createWebTools(),
-    createImageTools(userId, sessionId, { edit: true, sizes: ["1024x1024"] }),
+    createImageTools(userId, sessionId, { edit: true, sizes: ["1024x1024"], aspectRatios: [] }),
     createMemoryTools(userId),
     createTaskTools(userId),
     createAutomationTools(userId, sessionId),

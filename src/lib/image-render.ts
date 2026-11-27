@@ -44,6 +44,8 @@ export interface RenderImageOptions {
   references?: readonly string[] | undefined;
   /** The resolution to render at, already resolved against the model's list. */
   size?: string | undefined;
+  /** The frame to draw in, for the models that take one. */
+  aspectRatio?: string | undefined;
   signal?: AbortSignal | undefined;
   /** What the model did, for the sentence the model reads. */
   verb: "Rendered" | "Edited";
@@ -84,7 +86,7 @@ async function readReferenceImage(
 export async function renderImage(
   options: RenderImageOptions,
 ): Promise<{ image: RenderedImage; sentence: string }> {
-  const { userId, sessionId, prompt, references = [], size, signal, verb } = options;
+  const { userId, sessionId, prompt, references = [], size, aspectRatio, signal, verb } = options;
 
   const resolved = await loadImageModel(userId);
   if (!resolved) {
@@ -113,8 +115,8 @@ export async function renderImage(
     { input },
     {
       ...(signal ? { signal } : {}),
-      // `metadata` is Pi's channel for provider-neutral request fields.
-      ...(size ? { metadata: { size } } : {}),
+      ...(size ? { size } : {}),
+      ...(aspectRatio ? { aspectRatio } : {}),
     },
   );
 

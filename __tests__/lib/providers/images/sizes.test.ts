@@ -1,11 +1,15 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_IMAGE_SIZES,
+  defaultImageSize,
   imageSizeParts,
   imageSizeShape,
+  IMAGE_SIZE_TIERS,
   isImageSize,
   normalizeImageSizes,
+  pickAspectRatio,
   pickImageSize,
+  usesPixelSizes,
 } from "@/lib/providers/images/sizes";
 
 describe("image sizes", () => {
@@ -46,12 +50,29 @@ describe("image sizes", () => {
     expect(normalizeImageSizes(many)).toHaveLength(6);
   });
 
-  it("uses the account's first size unless the requested one is on the list", () => {
+  it("takes a size only when the model's list has it", () => {
     const sizes = ["2048x2048", "1024x1024"];
     expect(pickImageSize(sizes, "1024x1024")).toBe("1024x1024");
-    expect(pickImageSize(sizes, undefined)).toBe("2048x2048");
-    expect(pickImageSize(sizes, "512x512")).toBe("2048x2048");
-    expect(pickImageSize([], "1024x1024")).toBe(DEFAULT_IMAGE_SIZES[0]);
+    expect(pickImageSize(sizes, undefined)).toBeUndefined();
+    expect(pickImageSize(sizes, "512x512")).toBeUndefined();
+    expect(pickImageSize([], "1024x1024")).toBeUndefined();
+  });
+
+  it("defaults to the first pixel size, and leaves a hosted model to itself", () => {
+    expect(defaultImageSize(["2048x2048", "1024x1024"])).toBe("2048x2048");
+    expect(defaultImageSize([])).toBe(DEFAULT_IMAGE_SIZES[0]);
+    expect(defaultImageSize(IMAGE_SIZE_TIERS)).toBeUndefined();
+  });
+
+  it("tells a pixel list from a tier list", () => {
+    expect(usesPixelSizes(["1024x1024"])).toBe(true);
+    expect(usesPixelSizes(IMAGE_SIZE_TIERS)).toBe(false);
+  });
+
+  it("takes a frame only when the model's list has it", () => {
+    expect(pickAspectRatio(["1:1", "16:9"], "16:9")).toBe("16:9");
+    expect(pickAspectRatio(["1:1"], "16:9")).toBeUndefined();
+    expect(pickAspectRatio(["1:1"], undefined)).toBeUndefined();
   });
 
   it("reads the two numbers a card needs to hold the shape", () => {

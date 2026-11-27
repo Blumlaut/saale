@@ -17,6 +17,8 @@ import { resolveImageCapabilities, resolveImageModel } from "@/lib/pi/image-mode
 /** One image model, as Pi's image list hands it back. */
 function imageModel(overrides: Record<string, unknown> = {}) {
   return {
+    // The custom endpoint speaks the OpenAI images API, so it renders at pixels.
+    api: "openai-images",
     type: "image",
     provider: "custom",
     id: "qwen-image-2.1-turbo",
@@ -105,6 +107,7 @@ describe("resolveImageCapabilities", () => {
       generate: true,
       edit: true,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
   });
 
@@ -115,6 +118,7 @@ describe("resolveImageCapabilities", () => {
       generate: true,
       edit: false,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
   });
 
@@ -146,6 +150,23 @@ describe("resolveImageCapabilities", () => {
     expect((await resolveImageCapabilities("user-1")).sizes).toEqual(["512x512"]);
   });
 
+  // A hosted model takes a tier and a frame; pixel dimensions it refuses.
+  it("offers a hosted model its tiers and frames", async () => {
+    stubRuntime([
+      imageModel({ api: "openrouter-images", provider: "openrouter", id: "flux-3-image" }),
+    ]);
+    vi.mocked(prisma.appSettings.findUnique).mockResolvedValue({
+      imageModel: "openrouter:flux-3-image",
+    } as never);
+
+    expect(await resolveImageCapabilities("user-1")).toEqual({
+      generate: true,
+      edit: true,
+      sizes: ["1K", "2K", "4K"],
+      aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16"],
+    });
+  });
+
   // A pick whose model the account's providers no longer serve (a deleted
   // endpoint, a renamed model) leaves the tool out rather than failing the build.
   it("reports nothing for a pick Pi has no such model for", async () => {
@@ -156,6 +177,7 @@ describe("resolveImageCapabilities", () => {
       generate: false,
       edit: false,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
   });
 
@@ -167,6 +189,7 @@ describe("resolveImageCapabilities", () => {
       generate: false,
       edit: false,
       sizes: ["1024x1024"],
+      aspectRatios: [],
     });
   });
 });

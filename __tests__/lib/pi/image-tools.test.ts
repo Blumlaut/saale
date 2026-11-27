@@ -37,7 +37,11 @@ function stubImageModel(
 
 /** The tools an account with a model that edits gets. */
 function tools() {
-  return createImageTools("user-1", "session-1", { edit: true, sizes: ["1024x1024"] });
+  return createImageTools("user-1", "session-1", {
+    edit: true,
+    sizes: ["1024x1024"],
+    aspectRatios: [],
+  });
 }
 
 /** Run one named tool the way Pi does, and read the result it produces. */
@@ -77,9 +81,11 @@ describe("image tools", () => {
   it("offers the edit tool only to a model that takes a picture", () => {
     expect(tools().map((tool) => tool.name)).toEqual(["generate_image", "edit_image"]);
     expect(
-      createImageTools("user-1", "session-1", { edit: false, sizes: ["1024x1024"] }).map(
-        (tool) => tool.name,
-      ),
+      createImageTools("user-1", "session-1", {
+        edit: false,
+        sizes: ["1024x1024"],
+        aspectRatios: [],
+      }).map((tool) => tool.name),
     ).toEqual(["generate_image"]);
   });
 
@@ -107,6 +113,7 @@ describe("image tools", () => {
     const sized = createImageTools("user-1", "session-1", {
       edit: true,
       sizes: ["2048x2048", "1024x1024"],
+      aspectRatios: [],
     });
     const execute = sized.find((tool) => tool.name === "generate_image")!.execute as unknown as (
       id: string,
@@ -117,11 +124,44 @@ describe("image tools", () => {
     await execute("call-2", { prompt: "a fox", size: "1024x1024" });
     await execute("call-3", { prompt: "a fox", size: "512x512" });
 
-    const sizes = generateImages.mock.calls.map(
-      (call) => (call[2] as { metadata?: { size?: string } }).metadata?.size,
-    );
+    const sizes = generateImages.mock.calls.map((call) => (call[2] as { size?: string }).size);
     // The first size is the default, and a size outside the list is not sent.
     expect(sizes).toEqual(["2048x2048", "1024x1024", "2048x2048"]);
+  });
+
+  it("lets a hosted model pick its own size until the agent names a tier", async () => {
+    const generateImages = stubImageModel(RENDERED);
+    const hosted = createImageTools("user-1", "session-1", {
+      edit: true,
+      sizes: ["1K", "2K", "4K"],
+      aspectRatios: ["1:1", "16:9"],
+    });
+    const tool = hosted.find((candidate) => candidate.name === "generate_image")!;
+    const execute = tool.execute as unknown as (id: string, params: unknown) => Promise<unknown>;
+
+    await execute("call-1", { prompt: "a fox" });
+    await execute("call-2", { prompt: "a fox", size: "2K", aspectRatio: "16:9" });
+
+    const options = generateImages.mock.calls.map((call) => call[2] as Record<string, unknown>);
+    // Named a tier it does not take fails at the endpoint, so silence is the default.
+    expect(options[0]).not.toHaveProperty("size");
+    expect(options[0]).not.toHaveProperty("aspectRatio");
+    expect(options[1]).toMatchObject({ size: "2K", aspectRatio: "16:9" });
+  });
+
+  it("offers an aspect ratio only to a model that draws in one", () => {
+    const hosted = createImageTools("user-1", "session-1", {
+      edit: false,
+      sizes: ["1K"],
+      aspectRatios: ["1:1", "16:9"],
+    });
+    const pixel = tools();
+
+    const parametersOf = (list: typeof hosted) =>
+      list[0]!.parameters as unknown as { properties: Record<string, unknown> };
+
+    expect(Object.keys(parametersOf(hosted).properties)).toContain("aspectRatio");
+    expect(Object.keys(parametersOf(pixel).properties)).not.toContain("aspectRatio");
   });
 
   it("edits a workspace picture and keeps the original", async () => {
