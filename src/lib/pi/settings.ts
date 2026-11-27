@@ -19,11 +19,6 @@ import { SettingsManager } from "@earendil-works/pi-coding-agent";
  */
 export function createSessionSettings(): SettingsManager {
   return SettingsManager.inMemory({
-    // Attribution headers Pi adds to OpenRouter/NVIDIA/Cloudflare requests when
-    // install telemetry is enabled (its default). Saale is not the Pi CLI, so
-    // its traffic should not be attributed to pi. and nothing in this app
-    // needs the headers.
-    enableInstallTelemetry: false,
     // Pi keeps a provider's prompt cache warm: between runs by default ("idle"),
     // and during a run under "streaming". That is a CLI optimization for an
     // interactive session: in a hosted chat it spends extra provider requests

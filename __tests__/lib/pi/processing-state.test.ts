@@ -236,11 +236,12 @@ describe("createSystemPromptLoader", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saale-loader-"));
     const loader = await createSystemPromptLoader("test prompt", dir);
 
-    // Exactly one extension  Saale's inline codemode. Discovery of the host's
-    // Pi directory is off, so nothing from the machine can be loaded.
+    // Saale's own two  codemode, and the hook that keeps its provider traffic
+    // out of pi's attribution. Discovery of the host's Pi directory is off, so
+    // nothing from the machine can be loaded.
     const extensions = loader.getExtensions().extensions;
-    expect(extensions).toHaveLength(1);
-    expect(extensions[0]?.path).toContain("inline");
+    expect(extensions).toHaveLength(2);
+    expect(extensions.every((extension) => extension.path.includes("inline"))).toBe(true);
   });
 });
 

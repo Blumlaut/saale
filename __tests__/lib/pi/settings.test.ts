@@ -70,14 +70,6 @@ describe("session settings", () => {
     expect(settings.getSessionDir()).toBeUndefined();
   });
 
-  it("does not attribute Saale's provider traffic to pi", () => {
-    // With telemetry on (Pi's default) provider requests carry Pi's
-    // attribution headers  HTTP-Referer/X-OpenRouter-Title to OpenRouter, a
-    // billing origin to NVIDIA, a User-Agent to Cloudflare.
-    const settings = createSessionSettings();
-    expect(settings.getEnableInstallTelemetry()).toBe(false);
-  });
-
   it("does not warm provider prompt caches", () => {
     // Pi's default is "streaming": it sends extra requests to warm the cache
     // while a run is in flight and records `cache_warm` usage turns in the

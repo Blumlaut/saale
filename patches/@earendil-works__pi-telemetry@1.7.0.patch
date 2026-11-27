@@ -1,4 +1,5 @@
 diff --git a/package.json b/package.json
+index ce83c699f896e0b0fe4f9854e9a3bde2cd3707d1..8cfc499bcec00958ec0ed0541731cd8f52957fd3 100644
 --- a/package.json
 +++ b/package.json
 @@ -9,17 +9,20 @@
@@ -9,12 +10,12 @@ diff --git a/package.json b/package.json
 +			"import": "./dist/index.js",
 +			"default": "./dist/index.js"
  		},
- 		"./oauth": {
- 			"source": "./src/oauth/index.ts",
- 			"types": "./dist/oauth/index.d.ts",
--			"import": "./dist/oauth/index.js"
-+			"import": "./dist/oauth/index.js",
-+			"default": "./dist/oauth/index.js"
+ 		"./render": {
+ 			"source": "./src/render.ts",
+ 			"types": "./dist/render.d.ts",
+-			"import": "./dist/render.js"
++			"import": "./dist/render.js",
++			"default": "./dist/render.js"
  		},
  		"./testing": {
  			"source": "./src/testing/index.ts",
@@ -24,4 +25,4 @@ diff --git a/package.json b/package.json
 +			"default": "./dist/testing/index.js"
  		}
  	},
- 	"sideEffects": false,
+ 	"files": [

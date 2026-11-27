@@ -1,7 +1,8 @@
 diff --git a/package.json b/package.json
+index 81ce591eb711956d98bc57556d08c2b97bbb02b8..e0a32ea6912e37e5e6a8d868e537466029a17e57 100644
 --- a/package.json
 +++ b/package.json
-@@ -14,10 +14,12 @@
+@@ -8,9 +8,13 @@
  	"exports": {
  		".": {
  			"types": "./dist/index.d.ts",
@@ -9,10 +10,11 @@ diff --git a/package.json b/package.json
 +			"import": "./dist/index.js",
 +			"default": "./dist/index.js"
  		},
- 		"./rpc-entry": {
--			"import": "./dist/bundle/rpc-entry.js"
-+			"import": "./dist/bundle/rpc-entry.js",
-+			"default": "./dist/bundle/rpc-entry.js"
- 		}
+-		"./package.json": "./package.json"
++		"./package.json": {
++			"import": "./package.json",
++			"default": "./package.json"
++		}
  	},
  	"files": [
+ 		"dist",

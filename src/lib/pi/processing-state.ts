@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createUserMcpExtension } from "@/lib/mcp/servers";
 import type { DecisionModelRef } from "./decision-model";
+import { createRequestHeadersExtension } from "./request-headers-extension";
 import { createToolApprovalExtension } from "./tool-approval-extension";
 import {
   globalPluginPaths,
@@ -252,7 +253,10 @@ function baseExtensionFactories(): ExtensionFactory[] {
   // calls several tools in parallel and reduces the results, which keeps both
   // the prompt and the transcript smaller than issuing every call itself. It is
   // also how MCP tools are reached (`codemode` is their default exposure).
-  return [createCodemodeExtension({ inlineBudget: CODEMODE_INLINE_BUDGET })];
+  return [
+    createCodemodeExtension({ inlineBudget: CODEMODE_INLINE_BUDGET }),
+    createRequestHeadersExtension(),
+  ];
 }
 
 export interface AgentResourceOptions {
