@@ -15,6 +15,16 @@ vi.mock("next/navigation", () => ({
   usePathname: () => pathnameRef.current,
 }));
 
+// The bar opens the command palette; the box itself is not what this covers.
+vi.mock("@/components/providers/command-palette-provider", () => ({
+  useCommandPalette: () => ({
+    open: false,
+    setOpen: vi.fn(),
+    show: vi.fn(),
+    toggle: vi.fn(),
+  }),
+}));
+
 /** Answer the layout GET and the permissions check depending on the URL. */
 function mockSession(role: string | null) {
   const fixtures = mockPermissions();
