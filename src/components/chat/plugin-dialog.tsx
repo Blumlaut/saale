@@ -118,6 +118,7 @@ export function PluginDialog({
                   variant="secondary"
                   className="h-auto min-h-9 justify-start gap-2.5 px-3 py-2 text-left"
                   disabled={busy}
+                  {...(select.kind ? { "aria-pressed": choice.selected } : {})}
                   onClick={() => void answer({ value: choice.value })}
                 >
                   {select.kind && (
