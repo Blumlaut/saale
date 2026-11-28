@@ -11,7 +11,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, Puzzle } from "lucide-react";
+import { AlertTriangle, Check, Puzzle } from "lucide-react";
+import { parseSelectChoices, type SelectChoices } from "@/lib/plugin-ui/select-choices";
+import { cn } from "@/lib/utils";
 import type { PluginDialogData } from "./types";
 
 /**
@@ -72,6 +74,10 @@ export function PluginDialog({
 
   const cancel = () => void answer({ cancelled: true });
 
+  const select: SelectChoices | null =
+    dialog.kind === "select" ? parseSelectChoices(dialog.options ?? []) : null;
+  const submit = select?.submit ?? null;
+
   return (
     // Controlled open: Escape and the backdrop leave the dialog alone. The
     // run is blocked either way, so hiding it is a button, not an accident.
@@ -103,22 +109,43 @@ export function PluginDialog({
           </p>
         )}
 
-        {dialog.kind === "select" && (
-          <div className="flex flex-col gap-1.5">
-            {(dialog.options ?? []).map((option) => (
-              <Button
-                key={option}
-                variant="secondary"
-                className="h-auto min-h-9 justify-start px-3 py-2 text-left"
-                disabled={busy}
-                onClick={() => void answer({ value: option })}
-              >
-                <span className="break-words">{option}</span>
+        {select && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              {select.choices.map((choice) => (
+                <Button
+                  key={choice.value}
+                  variant="secondary"
+                  className="h-auto min-h-9 justify-start gap-2.5 px-3 py-2 text-left"
+                  disabled={busy}
+                  onClick={() => void answer({ value: choice.value })}
+                >
+                  {select.kind && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "border-border flex h-4 w-4 shrink-0 items-center justify-center border",
+                        select.kind === "multiple" ? "rounded-sm" : "rounded-full",
+                        choice.selected && "border-primary text-primary",
+                      )}
+                    >
+                      {choice.selected && <Check className="h-3 w-3" />}
+                    </span>
+                  )}
+                  <span className="min-w-0 break-words">{choice.label}</span>
+                </Button>
+              ))}
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="ghost" size="sm" disabled={busy} onClick={onHide}>
+                Not now
               </Button>
-            ))}
-            <Button variant="ghost" size="sm" className="justify-start" onClick={onHide}>
-              Not now
-            </Button>
+              {submit && (
+                <Button disabled={busy} onClick={() => void answer({ value: submit.value })}>
+                  {submit.label}
+                </Button>
+              )}
+            </div>
           </div>
         )}
 
