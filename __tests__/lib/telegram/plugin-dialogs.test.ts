@@ -8,6 +8,7 @@ const TELEGRAM_CHAT_ID = BigInt(9001);
 
 const sendMessage = vi.fn(async () => ({ message_id: 11 }));
 const editMessageText = vi.fn(async () => ({}));
+const deleteMessage = vi.fn(async () => true);
 vi.mock("@/lib/telegram/bot", () => ({
   getEnabledTelegramBot: vi.fn(async () => ({
     encryptedToken: "enc-token",
@@ -17,7 +18,7 @@ vi.mock("@/lib/telegram/bot", () => ({
   })),
 }));
 vi.mock("@/lib/telegram/client", () => ({
-  createBot: () => ({ api: { sendMessage, editMessageText } }),
+  createBot: () => ({ api: { sendMessage, editMessageText, deleteMessage } }),
   sendTelegramMessage: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/telegram/links", () => ({
@@ -111,6 +112,8 @@ beforeEach(() => {
   resetMockRedis();
   sendMessage.mockClear();
   editMessageText.mockClear();
+  deleteMessage.mockClear();
+  deleteMessage.mockResolvedValue(true);
 });
 
 describe("plugin dialogs on Telegram", () => {
@@ -284,11 +287,27 @@ describe("plugin dialogs on Telegram", () => {
     expect(call[3].reply_markup.inline_keyboard).toEqual([]);
   });
 
-  it("clears the keyboard when the chat answers the dialog", async () => {
+  it("removes the message when the chat answers the dialog", async () => {
     const input = base();
     const { answer } = await open(input);
 
     // The chat's answer route settles the request, then clears the other surface.
+    const [pending] = await getPendingPluginUiRequests(input.sessionId);
+    await resolvePluginUiRequest(input.sessionId, pending!.id, { value: "Deploy now" });
+    await clearTelegramPluginDialog(input.sessionId, pending!.id);
+    await answer;
+
+    expect(deleteMessage).toHaveBeenCalledWith(TELEGRAM_CHAT_ID.toString(), 11);
+    expect(editMessageText).not.toHaveBeenCalled();
+  });
+
+  it("strips the keyboard when the message cannot be deleted", async () => {
+    deleteMessage.mockRejectedValueOnce(
+      new Error("Bad Request: message can't be deleted for everyone"),
+    );
+    const input = base();
+    const { answer } = await open(input);
+
     const [pending] = await getPendingPluginUiRequests(input.sessionId);
     await resolvePluginUiRequest(input.sessionId, pending!.id, { value: "Deploy now" });
     await clearTelegramPluginDialog(input.sessionId, pending!.id);

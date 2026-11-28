@@ -161,7 +161,10 @@ export async function notifyTelegramPluginUi(request: PluginUiRequest): Promise<
  * Drop a dialog's keyboard when another surface answered it.
  *
  * The chat and Telegram both carry the same dialog, and whichever is answered
- * first leaves the other one looking open until it is cleared here.
+ * first leaves the other one looking open until it is cleared here. The message
+ * goes rather than turning into a note: an extension that asks a question in
+ * several rounds opens the next one immediately, and a note about the previous
+ * answer sitting directly above it reads as if it answered the new question.
  */
 export async function clearTelegramPluginDialog(
   sessionId: string,
@@ -179,12 +182,16 @@ export async function clearTelegramPluginDialog(
     const botConfig = await getEnabledTelegramBot();
     if (!botConfig) return;
 
-    await createBot(botConfig.encryptedToken).api.editMessageText(
-      ref.telegramChatId,
-      ref.messageId,
-      "✅ Answered in the chat.",
-      { reply_markup: { inline_keyboard: [] } as never },
-    );
+    const bot = createBot(botConfig.encryptedToken);
+    try {
+      await bot.api.deleteMessage(ref.telegramChatId, ref.messageId);
+    } catch (err) {
+      // Deleting is the tidy outcome; a keyboard that outlives its dialog is not.
+      console.error("Failed to delete an answered plugin dialog on Telegram:", err);
+      await bot.api.editMessageText(ref.telegramChatId, ref.messageId, "Answered in the chat.", {
+        reply_markup: { inline_keyboard: [] } as never,
+      });
+    }
   } catch (err) {
     console.error("Failed to clear a plugin dialog on Telegram:", err);
   }
