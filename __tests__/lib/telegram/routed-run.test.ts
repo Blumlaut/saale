@@ -19,7 +19,7 @@ const {
   mockIsLatestMessage,
   mockAttachTelegramSession,
   mockUnregisterTelegramSession,
-  mockCreateApprovalChannel,
+  mockCreateRunChannel,
 } = vi.hoisted(() => {
   const renderer = { onEvent: vi.fn(), finish: vi.fn() };
   return {
@@ -39,7 +39,7 @@ const {
     mockIsLatestMessage: vi.fn(),
     mockAttachTelegramSession: vi.fn(),
     mockUnregisterTelegramSession: vi.fn(),
-    mockCreateApprovalChannel: vi.fn(),
+    mockCreateRunChannel: vi.fn(),
   };
 });
 
@@ -83,8 +83,8 @@ vi.mock("@/lib/telegram/files", () => ({
   recordTelegramDocumentAttachment: vi.fn(),
 }));
 
-vi.mock("@/lib/telegram/approval", () => ({
-  createTelegramApprovalChannel: (...args: unknown[]) => mockCreateApprovalChannel(...args),
+vi.mock("@/lib/telegram/run-channel", () => ({
+  createTelegramRunChannel: (...args: unknown[]) => mockCreateRunChannel(...args),
 }));
 
 vi.mock("@/lib/telegram/session-registry", () => ({
@@ -144,7 +144,7 @@ beforeEach(() => {
   mockIsLatestMessage.mockReturnValue(true);
   mockSendTelegramMessage.mockResolvedValue([7]);
   mockRenderer.finish.mockResolvedValue(undefined);
-  mockCreateApprovalChannel.mockResolvedValue({ stop: vi.fn() });
+  mockCreateRunChannel.mockResolvedValue({ stop: vi.fn() });
   entry.promptInFlight = false;
   entry.lastPromptedMessageId = null;
 });
@@ -318,13 +318,13 @@ describe("runRoutedTelegramMessage", () => {
     expect(mockRenderer.finish).not.toHaveBeenCalled();
   });
 
-  it("sends the run's tool approvals to the phone", async () => {
+  it("sends the run's approvals and dialogs to the phone", async () => {
     const stop = vi.fn();
-    mockCreateApprovalChannel.mockResolvedValue({ stop });
+    mockCreateRunChannel.mockResolvedValue({ stop });
 
     await runRoutedTelegramMessage(params);
 
-    expect(mockCreateApprovalChannel).toHaveBeenCalledWith({
+    expect(mockCreateRunChannel).toHaveBeenCalledWith({
       userId,
       encryptedToken: "enc",
       sessionId,

@@ -41,12 +41,8 @@ import {
   resolvePluginUiRequest,
   type PluginUiRequestInput,
 } from "@/lib/plugin-ui/requests";
-import {
-  clearTelegramPluginDialog,
-  handlePluginDialogCallback,
-  notifyTelegramPluginUi,
-  takePluginDialogReply,
-} from "@/lib/telegram/plugin-dialogs";
+import { handlePluginDialogCallback, takePluginDialogReply } from "@/lib/telegram/plugin-dialogs";
+import { createTelegramRunChannel } from "@/lib/telegram/run-channel";
 
 /**
  * A dialog sent to Telegram and answered there settles the same Redis request
@@ -77,11 +73,14 @@ function inputDialog(): PluginUiRequestInput {
   return { ...rest, kind: "input", title: "Branch name?" };
 }
 
-/** Open a dialog, delivering it to Telegram the way the chat does. */
+/** Open a dialog in a Telegram run, delivering it the way the channel does. */
 async function open(input: PluginUiRequestInput) {
-  const answer = requestPluginUi(input, {
-    onOpen: (request) => void notifyTelegramPluginUi(request),
+  await createTelegramRunChannel({
+    userId: input.userId,
+    encryptedToken: "enc-token",
+    sessionId: input.sessionId,
   });
+  const answer = requestPluginUi(input);
   await vi.waitFor(async () => {
     expect(await getPendingPluginUiRequests(input.sessionId)).toHaveLength(1);
   });
@@ -287,17 +286,30 @@ describe("plugin dialogs on Telegram", () => {
     expect(call[3].reply_markup.inline_keyboard).toEqual([]);
   });
 
+  it("removes a typed prompt when the chat answers it", async () => {
+    const input = inputDialog();
+    const { answer } = await open(input);
+
+    const [pending] = await getPendingPluginUiRequests(input.sessionId);
+    await resolvePluginUiRequest(input.sessionId, pending!.id, { value: "release/2026.10.26" });
+    await answer;
+
+    await vi.waitFor(() => {
+      expect(deleteMessage).toHaveBeenCalledWith(TELEGRAM_CHAT_ID.toString(), 11);
+    });
+  });
+
   it("removes the message when the chat answers the dialog", async () => {
     const input = base();
     const { answer } = await open(input);
 
-    // The chat's answer route settles the request, then clears the other surface.
     const [pending] = await getPendingPluginUiRequests(input.sessionId);
     await resolvePluginUiRequest(input.sessionId, pending!.id, { value: "Deploy now" });
-    await clearTelegramPluginDialog(input.sessionId, pending!.id);
     await answer;
 
-    expect(deleteMessage).toHaveBeenCalledWith(TELEGRAM_CHAT_ID.toString(), 11);
+    await vi.waitFor(() => {
+      expect(deleteMessage).toHaveBeenCalledWith(TELEGRAM_CHAT_ID.toString(), 11);
+    });
     expect(editMessageText).not.toHaveBeenCalled();
   });
 
@@ -310,15 +322,16 @@ describe("plugin dialogs on Telegram", () => {
 
     const [pending] = await getPendingPluginUiRequests(input.sessionId);
     await resolvePluginUiRequest(input.sessionId, pending!.id, { value: "Deploy now" });
-    await clearTelegramPluginDialog(input.sessionId, pending!.id);
     await answer;
 
-    const call = editMessageText.mock.calls.at(-1) as unknown as [
-      number,
-      number,
-      string,
-      { reply_markup: { inline_keyboard: unknown[] } },
-    ];
-    expect(call[3].reply_markup.inline_keyboard).toEqual([]);
+    await vi.waitFor(() => {
+      const call = editMessageText.mock.calls.at(-1) as unknown as [
+        number,
+        number,
+        string,
+        { reply_markup: { inline_keyboard: unknown[] } },
+      ];
+      expect(call?.[3].reply_markup.inline_keyboard).toEqual([]);
+    });
   });
 });

@@ -1,11 +1,12 @@
 /**
  * Plugin dialogs on Telegram.
  *
- * A plugin's `ctx.ui` dialog blocks its run, and the user may not be looking at
- * the browser. The dialog goes to their linked Telegram chat instead: an inline
- * keyboard for `select`/`confirm`, a prompt for a reply for `input`/`editor`.
- * Either way the answer lands on the same Redis request the web chat polls, so
- * whichever surface answers first wins and the other one clears.
+ * A plugin's `ctx.ui` dialog blocks its run, and a chat driven from Telegram has
+ * nobody looking at the browser. The dialog goes to the user's Telegram chat as
+ * well: an inline keyboard for `select`/`confirm`, a prompt for a reply for
+ * `input`/`editor`. Either way the answer lands on the same Redis request the
+ * web chat polls, so whichever surface answers first wins and the other one
+ * clears.
  *
  * Only the user the dialog was opened for can answer it: one bot serves every
  * account, so a token forwarded from another chat must not decide anything.
@@ -17,7 +18,7 @@ import {
   getPendingPluginUiRequests,
   resolvePluginUiRequest,
   type PluginUiKind,
-  type PluginUiRequest,
+  type PluginUiPayload,
   type PluginUiResponse,
 } from "@/lib/plugin-ui/requests";
 import { createBot } from "./client";
@@ -76,7 +77,7 @@ const replyKey = (telegramUserId: string) => `${REPLY_KEY_PREFIX}${telegramUserI
 const messageKey = (sessionId: string, requestId: string) =>
   `${MESSAGE_KEY_PREFIX}${sessionId}:${requestId}`;
 
-/** Chat and message of a dialog, so a keyboard can be cleared from elsewhere. */
+/** Chat and message of a dialog, so it can be cleared from another surface. */
 interface MessageRef {
   telegramChatId: string;
   messageId: number;
@@ -94,48 +95,60 @@ function escapeHtml(text: string): string {
 /**
  * Send a plugin's dialog to the user's Telegram chat.
  *
- * Fire-and-forget from the request: a user without a bot or a link is answered
- * in the browser only, and a Telegram failure must not fail the plugin's run.
+ * Fire-and-forget from the run channel: a user without a bot or a link gets the
+ * dialog in the browser only, and a Telegram failure must not fail the plugin's
+ * run.
  */
-export async function notifyTelegramPluginUi(request: PluginUiRequest): Promise<void> {
+export async function notifyTelegramPluginUi(
+  dialog: PluginUiPayload,
+  target: { userId: string; sessionId: string },
+): Promise<void> {
   const [botConfig, link] = await Promise.all([
     getEnabledTelegramBot(),
-    getLinkByUserId(request.userId),
+    getLinkByUserId(target.userId),
   ]);
   if (!botConfig || !link) return;
 
-  if (request.kind === "select" && (request.options?.length ?? 0) === 0) return;
+  const options = dialog.options ?? [];
+  if (dialog.kind === "select" && options.length === 0) return;
 
   const bot = createBot(botConfig.encryptedToken);
   const chatId = Number(link.telegramChatId);
 
-  if (request.kind === "input" || request.kind === "editor") {
-    const sent = await bot.api.sendMessage(chatId, promptText(request), { parse_mode: "HTML" });
+  if (dialog.kind === "input" || dialog.kind === "editor") {
+    const sent = await bot.api.sendMessage(chatId, promptText(dialog), { parse_mode: "HTML" });
     const session: ReplySession = {
-      requestId: request.id,
-      sessionId: request.sessionId,
-      userId: request.userId,
+      requestId: dialog.id,
+      sessionId: target.sessionId,
+      userId: target.userId,
       telegramChatId: link.telegramChatId.toString(),
       messageId: sent.message_id,
     };
-    await getRedis().setex(
-      replyKey(link.telegramUserId.toString()),
-      DIALOG_TTL_S,
-      JSON.stringify(session),
-    );
+    const ref: MessageRef = {
+      telegramChatId: session.telegramChatId,
+      messageId: sent.message_id,
+    };
+    await Promise.all([
+      getRedis().setex(
+        replyKey(link.telegramUserId.toString()),
+        DIALOG_TTL_S,
+        JSON.stringify(session),
+      ),
+      getRedis().setex(messageKey(target.sessionId, dialog.id), DIALOG_TTL_S, JSON.stringify(ref)),
+    ]);
     return;
   }
 
   const token = randomBytes(8).toString("hex");
   const session: DialogSession = {
     token,
-    requestId: request.id,
-    sessionId: request.sessionId,
-    userId: request.userId,
-    kind: request.kind,
-    title: request.title,
-    message: request.message ?? null,
-    options: request.options ?? [],
+    requestId: dialog.id,
+    sessionId: target.sessionId,
+    userId: target.userId,
+    kind: dialog.kind,
+    title: dialog.title,
+    message: dialog.message ?? null,
+    options,
     page: 0,
     telegramChatId: link.telegramChatId.toString(),
     messageId: 0,
@@ -153,7 +166,7 @@ export async function notifyTelegramPluginUi(request: PluginUiRequest): Promise<
   };
   await Promise.all([
     getRedis().setex(dialogKey(token), DIALOG_TTL_S, JSON.stringify(session)),
-    getRedis().setex(messageKey(request.sessionId, request.id), DIALOG_TTL_S, JSON.stringify(ref)),
+    getRedis().setex(messageKey(target.sessionId, dialog.id), DIALOG_TTL_S, JSON.stringify(ref)),
   ]);
 }
 
@@ -211,10 +224,10 @@ function dialogText(session: DialogSession): string {
 }
 
 /** Title + body of a dialog answered by typing. */
-function promptText(request: PluginUiRequest): string {
-  const lines = [`${PLUGIN_ICON} <b>${escapeHtml(request.title)}</b>`];
-  if (request.message) lines.push("", escapeHtml(request.message));
-  if (request.prefill) lines.push("", `<pre>${escapeHtml(request.prefill)}</pre>`);
+function promptText(dialog: PluginUiPayload): string {
+  const lines = [`${PLUGIN_ICON} <b>${escapeHtml(dialog.title)}</b>`];
+  if (dialog.message) lines.push("", escapeHtml(dialog.message));
+  if (dialog.prefill) lines.push("", `<pre>${escapeHtml(dialog.prefill)}</pre>`);
   lines.push("", "<i>A plugin is waiting on this answer. Reply to this message with it.</i>");
   return lines.join("\n");
 }

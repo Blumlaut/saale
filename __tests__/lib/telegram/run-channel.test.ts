@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * A chat run started from Telegram sends its approval requests to the phone.
+ * A chat run started from Telegram sends its approvals and plugin dialogs to
+ * the phone.
  *
  * The chat's pooled agent publishes them on the session bus for the browser.
  * this covers the bridge that turns the same events into Telegram cards and
@@ -45,7 +46,7 @@ vi.mock("@/lib/telegram/client", () => ({
   createBot: (...args: unknown[]) => h.createBot(...args),
 }));
 
-import { createTelegramApprovalChannel } from "@/lib/telegram/approval";
+import { createTelegramRunChannel } from "@/lib/telegram/run-channel";
 
 const USER = "user-1";
 const SESSION = "sess-1";
@@ -64,6 +65,8 @@ beforeEach(() => {
   h.getEnabledTelegramBot.mockResolvedValue({ encryptedToken: TOKEN });
   h.getLinkByUserId.mockResolvedValue({ telegramChatId: BigInt(777) });
   h.redis.setex.mockResolvedValue("OK");
+  h.redis.get.mockResolvedValue(null);
+  h.redis.del.mockResolvedValue(1);
   h.subscribeSessionEvents.mockImplementation(
     async (_sessionId: string, cb: (evt: { event: string; data: unknown }) => void) => {
       listener = cb;
@@ -73,7 +76,7 @@ beforeEach(() => {
 });
 
 async function openChannel() {
-  return createTelegramApprovalChannel({
+  return createTelegramRunChannel({
     userId: USER,
     encryptedToken: TOKEN,
     sessionId: SESSION,
@@ -93,7 +96,23 @@ function approvalRequest(toolCallId = "tool-1") {
   };
 }
 
-describe("createTelegramApprovalChannel", () => {
+function questionnaireRequest() {
+  return {
+    event: "plugin_ui_request",
+    data: {
+      id: "ui-1",
+      kind: "select",
+      title: "Which packages should change?",
+      message: null,
+      options: ["Core", "CLI"],
+      placeholder: null,
+      prefill: null,
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+    },
+  };
+}
+
+describe("createTelegramRunChannel", () => {
   it("sends a card with buttons when the run asks for approval", async () => {
     await openChannel();
 
@@ -160,7 +179,7 @@ describe("createTelegramApprovalChannel", () => {
     await vi.waitFor(() => expect(h.deleteMessage).toHaveBeenCalledWith(777, 555));
   });
 
-  it("ignores events that are not about approvals", async () => {
+  it("ignores events that are about neither", async () => {
     await openChannel();
 
     listener!({ event: "message_update", data: { content: "thinking" } });
@@ -206,6 +225,43 @@ describe("createTelegramApprovalChannel", () => {
     );
 
     errorSpy.mockRestore();
+  });
+
+  it("sends a plugin's dialog to the phone", async () => {
+    await openChannel();
+
+    listener!(questionnaireRequest());
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+
+    const [, text, options] = sendMessage.mock.calls[0]!;
+    expect(String(text)).toContain("Which packages should change?");
+    expect(
+      options.reply_markup.inline_keyboard.flat().map((b: { text: string }) => b.text),
+    ).toEqual(expect.arrayContaining(["Core", "CLI"]));
+  });
+
+  it("removes the dialog when the chat answers it", async () => {
+    h.redis.get.mockResolvedValue(JSON.stringify({ telegramChatId: "777", messageId: 556 }));
+    await openChannel();
+
+    listener!(questionnaireRequest());
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+
+    listener!({ event: "plugin_ui_resolved", data: { sessionId: SESSION, id: "ui-1" } });
+
+    await vi.waitFor(() => expect(h.deleteMessage).toHaveBeenCalledWith("777", 556));
+  });
+
+  it("removes a dialog the run ends with still on screen", async () => {
+    h.redis.get.mockResolvedValue(JSON.stringify({ telegramChatId: "777", messageId: 556 }));
+    const channel = await openChannel();
+
+    listener!(questionnaireRequest());
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalled());
+
+    channel.stop();
+
+    await vi.waitFor(() => expect(h.deleteMessage).toHaveBeenCalledWith("777", 556));
   });
 
   it("sends nothing when the user has no linked chat", async () => {
