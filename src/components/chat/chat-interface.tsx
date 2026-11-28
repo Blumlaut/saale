@@ -80,6 +80,14 @@ const FILES_PANEL = {
   handle: "left",
 } as const;
 
+/**
+ * How long a card stays up once its dialog is answered.
+ *
+ * A plugin can ask its next question a moment after the last answer, and a card
+ * that closes and reopens that fast reads as a flicker.
+ */
+const PLUGIN_DIALOG_CLOSE_DELAY_MS = 700;
+
 export function ChatInterface({
   sessionId,
   temporaryMode = false,
@@ -183,6 +191,8 @@ export function ChatInterface({
   // Dialogs a plugin opened (`ctx.ui`). The run waits, so one is always shown
   // until it is answered or dismissed.
   const [pluginDialogs, setPluginDialogs] = useState<PluginDialogData[]>([]);
+  // The card on screen, which outlives its dialog by a moment (see below).
+  const [pluginDialogShown, setPluginDialogShown] = useState<PluginDialogData | null>(null);
   const [pluginDialogHidden, setPluginDialogHidden] = useState(false);
   const [pluginStatuses, setPluginStatuses] = useState<PluginStatusData[]>([]);
   const [pluginWidgets, setPluginWidgets] = useState<PluginWidgetData[]>([]);
@@ -424,6 +434,18 @@ export function ChatInterface({
       clearInterval(timer);
     };
   }, [sessionId]);
+
+  // The card keeps its place while the next dialog is on its way, so a plugin
+  // asking one question after another does not close and reopen it.
+  useEffect(() => {
+    const next = pluginDialogs[0];
+    if (next) {
+      setPluginDialogShown(next);
+      return;
+    }
+    const timer = setTimeout(() => setPluginDialogShown(null), PLUGIN_DIALOG_CLOSE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [pluginDialogs]);
 
   const handlePluginDialogSettled = useCallback((id: string) => {
     setPluginDialogs((prev) => prev.filter((dialog) => dialog.id !== id));
@@ -1200,11 +1222,10 @@ export function ChatInterface({
 
           <PluginWidgetPanel widgets={pluginWidgets} placement="belowEditor" />
 
-          {pluginDialogs.length > 0 && !pluginDialogHidden && sessionId && (
+          {pluginDialogShown && !pluginDialogHidden && sessionId && (
             <PluginDialog
-              key={pluginDialogs[0]!.id}
               sessionId={sessionId}
-              dialog={pluginDialogs[0]!}
+              dialog={pluginDialogShown}
               onSettled={handlePluginDialogSettled}
               onHide={() => setPluginDialogHidden(true)}
             />
