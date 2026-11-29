@@ -85,7 +85,8 @@ export async function deliverSubagentReport(options: {
 
   console.warn(
     `Gave up delivering the report of "${options.title}" to chat ${options.parentSessionId}: ` +
-      "the chat stayed busy for ten minutes. The child chat holds the result.",
+      `the chat stayed busy for ${Math.round(DELIVERY_MAX_WAIT_MS / 60_000)} minutes. ` +
+      "The child chat holds the result.",
   );
 }
 
