@@ -42,6 +42,11 @@ const MAIL_TSVECTOR = Prisma.sql`(
 export interface MailFilters {
   accountId?: string | undefined;
   folder?: string | undefined;
+  /**
+   * Folder references resolved per account, for a caller that searched more
+   * than one mailbox and resolved the same name on each.
+   */
+  folderPaths?: Array<{ accountId: string; folder: string }> | undefined;
   /** Folders to leave out, compared case-insensitively (the trash of each account). */
   excludeFolders?: string[] | undefined;
   unread?: boolean | undefined;
@@ -60,7 +65,14 @@ function mailWhere(accountIds: string[], filters: MailFilters): Prisma.Sql {
     clauses.push(Prisma.sql`m."accountId" = ANY(${accountIds})`);
   }
 
-  if (filters.folder) clauses.push(Prisma.sql`m.folder = ${filters.folder}`);
+  if (filters.folderPaths && filters.folderPaths.length > 0) {
+    const pairs = filters.folderPaths.map(
+      (target) => Prisma.sql`(m."accountId" = ${target.accountId} AND m.folder = ${target.folder})`,
+    );
+    clauses.push(Prisma.sql`(${Prisma.join(pairs, " OR ")})`);
+  } else if (filters.folder) {
+    clauses.push(Prisma.sql`m.folder = ${filters.folder}`);
+  }
   if (filters.excludeFolders && filters.excludeFolders.length > 0) {
     const lowered = filters.excludeFolders.map((folder) => folder.toLowerCase());
     clauses.push(Prisma.sql`lower(m.folder) <> ALL(${lowered}::text[])`);

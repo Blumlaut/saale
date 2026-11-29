@@ -34,6 +34,47 @@ export function formatFrom(fromName: string | null, fromEmail: string): string {
 }
 
 /**
+ * Resolve a folder reference to a path on each of a user's accounts.
+ *
+ * Each server names its folders its own way, so the reference is resolved per
+ * account rather than matched literally. A reference no account knows is an
+ * error the caller reports with the folders that are actually there.
+ */
+async function resolveFolderSelection(params: {
+  userId: string;
+  accountIds: string[];
+  accountId?: string | undefined;
+  folderRef: string;
+}): Promise<Array<{ accountId: string; folder: string }>> {
+  const accounts = await prisma.emailAccount.findMany({
+    where: {
+      userId: params.userId,
+      id: { in: params.accountId ? [params.accountId] : params.accountIds },
+    },
+    select: { id: true, specialFolders: true, cachedFolders: true },
+  });
+  const folders = accounts.flatMap((account) => {
+    const resolved = resolveFolderRef(folderTargetFrom(account), params.folderRef);
+    return resolved ? [{ accountId: account.id, folder: resolved }] : [];
+  });
+
+  if (folders.length === 0) {
+    const known = [...new Set(accounts.flatMap((a) => folderTargetFrom(a).folders))];
+    throw new Error(
+      `No folder "${params.folderRef}" on this account. Folders: INBOX${known.length > 0 ? `, ${known.join(", ")}` : " (none synced yet)"}`,
+    );
+  }
+  return folders;
+}
+
+/** A query-string date the search tools accept, or undefined when it does not parse. */
+function searchDate(value: string | undefined): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+/**
  * A mail message as the mail tools report it. mail_list, mail_read and
  * mail_search all emit this shape, but each selects a different subset of
  * fields, so a field a given tool does not fetch is simply absent.
@@ -113,6 +154,7 @@ const MAIL_READ_SCHEMA = Type.Object({
 const MAIL_SEARCH_SCHEMA = Type.Object({
   query: Type.String(),
   count: Type.Integer(),
+  hasMore: Type.Boolean(),
   emails: Type.Array(MAIL_MESSAGE_SCHEMA),
 });
 
@@ -370,24 +412,12 @@ export function createMailTools(userId: string): ToolDefinition[] {
         }
         const folderRef = params.folder;
         if (folderRef) {
-          // Each server names its folders its own way, so the reference is
-          // resolved per account rather than matched literally.
-          const accounts = await prisma.emailAccount.findMany({
-            where: { id: { in: params.accountId ? [params.accountId] : accountIds } },
-            select: { id: true, specialFolders: true, cachedFolders: true },
+          where.OR = await resolveFolderSelection({
+            userId,
+            accountIds,
+            accountId: params.accountId,
+            folderRef,
           });
-          const folders = accounts.flatMap((account) => {
-            const resolved = resolveFolderRef(folderTargetFrom(account), folderRef);
-            return resolved ? [{ accountId: account.id, folder: resolved }] : [];
-          });
-
-          if (folders.length === 0) {
-            const known = [...new Set(accounts.flatMap((a) => folderTargetFrom(a).folders))];
-            throw new Error(
-              `No folder "${folderRef}" on this account. Folders: INBOX${known.length > 0 ? `, ${known.join(", ")}` : " (none synced yet)"}`,
-            );
-          }
-          where.OR = folders;
         }
         if (params.unread !== undefined) {
           where.isRead = !params.unread;
@@ -641,10 +671,47 @@ export function createMailTools(userId: string): ToolDefinition[] {
             description: "Filter by email account ID.",
           }),
         ),
+        folder: Type.Optional(
+          Type.String({
+            description:
+              'Only search one folder, e.g. "INBOX", "Archive" or a folder path from mail_folders.',
+          }),
+        ),
+        unread: Type.Optional(
+          Type.Boolean({
+            description: "If true, only search unread emails. If false, only read ones.",
+          }),
+        ),
+        starred: Type.Optional(
+          Type.Boolean({
+            description: "If true, only search starred emails.",
+          }),
+        ),
+        tag: Type.Optional(
+          Type.String({
+            description: "Only search emails carrying this tag.",
+          }),
+        ),
+        since: Type.Optional(
+          Type.String({
+            description: "ISO date string. Only search emails on or after this date.",
+          }),
+        ),
+        until: Type.Optional(
+          Type.String({
+            description: "ISO date string. Only search emails before this date.",
+          }),
+        ),
         limit: Type.Optional(
           Type.Integer({
             description: "Maximum results. Default: 20.",
             default: 20,
+          }),
+        ),
+        offset: Type.Optional(
+          Type.Integer({
+            description: "Number of results to skip for pagination. Default: 0.",
+            default: 0,
           }),
         ),
       }),
@@ -656,17 +723,45 @@ export function createMailTools(userId: string): ToolDefinition[] {
           throw new Error(`Email account ${params.accountId} not found`);
         }
 
+        const limit = params.limit ?? 20;
+        const offset = params.offset ?? 0;
+
         if (!params.query.trim()) {
-          return { value: { query: params.query, count: 0, emails: [] }, details: { count: 0 } };
+          return {
+            value: { query: params.query, count: 0, hasMore: false, emails: [] },
+            details: { count: 0 },
+          };
         }
 
+        const folderPaths = params.folder
+          ? await resolveFolderSelection({
+              userId,
+              accountIds,
+              accountId: params.accountId,
+              folderRef: params.folder,
+            })
+          : undefined;
+
+        // One past the page tells the caller another one follows.
         const emails = await searchMail(params.query, {
           accountIds,
-          filters: { accountId: params.accountId },
-          limit: params.limit ?? 20,
+          filters: {
+            accountId: params.accountId,
+            folderPaths,
+            unread: params.unread,
+            starred: params.starred,
+            tag: params.tag,
+            since: searchDate(params.since),
+            until: searchDate(params.until),
+          },
+          limit: limit + 1,
+          offset,
         });
 
-        const emailData = emails.map((e) => ({
+        const hasMore = emails.length > limit;
+        const page = hasMore ? emails.slice(0, limit) : emails;
+
+        const emailData = page.map((e) => ({
           id: e.id,
           from: formatFrom(e.fromName, e.fromEmail),
           subject: e.subject,
@@ -681,7 +776,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
           _saaleMailMeta: {
             type: "mail_search" as const,
             query: params.query,
-            count: emails.length,
+            count: emailData.length,
             emails: emailData,
           },
         };
@@ -689,11 +784,12 @@ export function createMailTools(userId: string): ToolDefinition[] {
         return {
           value: {
             query: params.query,
-            count: emails.length,
+            count: emailData.length,
+            hasMore,
             emails: emailData,
           },
           meta: mailMeta,
-          details: { count: emails.length },
+          details: { count: emailData.length },
         };
       },
     }),

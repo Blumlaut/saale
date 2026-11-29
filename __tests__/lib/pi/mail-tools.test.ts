@@ -538,10 +538,89 @@ describe("createMailTools", () => {
       });
       expect(mockSearchMail).toHaveBeenCalledWith("invoice", {
         accountIds: ["acc-1"],
-        filters: { accountId: undefined },
-        limit: 20,
+        filters: {
+          accountId: undefined,
+          folderPaths: undefined,
+          unread: undefined,
+          starred: undefined,
+          tag: undefined,
+          since: undefined,
+          until: undefined,
+        },
+        limit: 21,
+        offset: 0,
       });
       expect(mockEmailMessage.findMany).not.toHaveBeenCalled();
+    });
+
+    it("resolves a folder reference on each account before searching", async () => {
+      mockEmailAccount.findMany
+        .mockResolvedValueOnce([{ id: "acc-1" }, { id: "acc-2" }])
+        .mockResolvedValueOnce([
+          {
+            id: "acc-1",
+            specialFolders: { "\\Archive": "Archiv" },
+            cachedFolders: ["Archiv"],
+          },
+          {
+            id: "acc-2",
+            specialFolders: { "\\Archive": "Archive" },
+            cachedFolders: ["Archive"],
+          },
+        ]);
+      mockSearchMail.mockResolvedValue([]);
+
+      const tools = createMailTools(userId);
+      const mailSearch = tools.find((t) => t.name === "mail_search")!;
+
+      await callExecute(mailSearch.execute, {
+        query: "invoice",
+        folder: "Archive",
+        unread: true,
+        offset: 20,
+      });
+
+      expect(mockSearchMail).toHaveBeenCalledWith(
+        "invoice",
+        expect.objectContaining({
+          filters: expect.objectContaining({
+            folderPaths: [
+              { accountId: "acc-1", folder: "Archiv" },
+              { accountId: "acc-2", folder: "Archive" },
+            ],
+            unread: true,
+          }),
+          limit: 21,
+          offset: 20,
+        }),
+      );
+    });
+
+    it("reports another page when the search returns more than asked", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockSearchMail.mockResolvedValue(
+        Array.from({ length: 3 }, (_, i) => ({
+          id: `msg-${i}`,
+          fromName: null,
+          fromEmail: "a@b.c",
+          subject: `Subject ${i}`,
+          date: new Date("2025-01-01"),
+          bodyPreview: "invoice",
+          isRead: true,
+          folder: "INBOX",
+          accountId: "acc-1",
+          score: 1,
+        })),
+      );
+
+      const tools = createMailTools(userId);
+      const mailSearch = tools.find((t) => t.name === "mail_search")!;
+
+      const result = await callExecute(mailSearch.execute, { query: "invoice", limit: 2 });
+      const value = result.structuredContent as { count: number; hasMore: boolean };
+
+      expect(value.count).toBe(2);
+      expect(value.hasMore).toBe(true);
     });
 
     it("formats from field correctly", async () => {
