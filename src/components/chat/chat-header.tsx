@@ -132,11 +132,12 @@ export function ChatHeader({
         // the title, not in a menu.
         <Link
           href={subagentOf.href}
-          className="text-muted-foreground hover:bg-accent/60 hover:text-foreground hidden min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs transition-colors @[30rem]:flex"
+          aria-label={`Started by ${subagentOf.title}`}
           title={`Started by ${subagentOf.title}`}
+          className="text-muted-foreground hover:bg-accent/60 hover:text-foreground flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs transition-colors"
         >
-          <Bot className="h-3 w-3 shrink-0" />
-          <span className="max-w-[160px] truncate">{subagentOf.title}</span>
+          <Bot className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden max-w-[160px] truncate @[34rem]:inline">{subagentOf.title}</span>
         </Link>
       )}
       {isLoading && <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />}
