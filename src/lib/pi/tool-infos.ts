@@ -831,6 +831,7 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     // A launch is one child run with its own tools and its own budget, so the
     // user decides once whether this chat may spend it.
     defaultPolicy: "ask",
+    summaryTemplate: "{role} subagent: {task}",
   },
 
   // ── Settings ──────────────────────────────────────────────────────
@@ -949,6 +950,7 @@ export function formatToolSummary(toolName: string, args: Record<string, unknown
  * Args not listed here fall back to a humanized key ("dtStart" → "Dt start").
  */
 export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
+  subagent: { role: "Role", task: "Task", background: "In the background" },
   read: { path: "File" },
   write: { path: "File", content: "Content" },
   edit: { path: "File", edits: "Edits" },

@@ -14,7 +14,7 @@
 import { Type } from "typebox";
 import { prisma } from "@/lib/db";
 import { subagentChatHref } from "@/lib/chat/subagent-meta";
-import { defineStructuredTool } from "./tool-result";
+import { defineStructuredTool, toToolResult } from "./tool-result";
 import {
   MAX_SUBAGENT_DEPTH,
   SUBAGENT_ROLE_IDS,
@@ -46,23 +46,19 @@ function titleForTask(task: string, fallback: string): string {
 
 /** The child's run, with the timeout that stops it going on forever. */
 async function runChild(options: {
-  respondInChat: (input: {
-    userId: string;
-    sessionId: string;
-    callerSessionId: string;
-    message: string;
-    signal: AbortSignal;
-  }) => Promise<{ reply: string; error: string | null }>;
   userId: string;
   parent: { id: string };
   child: { id: string };
   role: { label: string };
   task: string;
 }): Promise<string> {
+  // Dynamic for the same reason as the launch's imports: the run builder reaches
+  // back through `tool-registry`, which built this tool.
+  const { respondInChat } = await import("@/lib/chat/respond-in-chat");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SUBAGENT_TIMEOUT_MS);
   try {
-    const result = await options.respondInChat({
+    const result = await respondInChat({
       userId: options.userId,
       sessionId: options.child.id,
       callerSessionId: options.parent.id,
@@ -75,7 +71,9 @@ async function runChild(options: {
     return result.reply;
   } catch (err) {
     if (controller.signal.aborted) {
-      throw new Error(`${options.role.label} ran past 30 minutes and was stopped.`);
+      throw new Error(
+        `${options.role.label} ran past ${Math.round(SUBAGENT_TIMEOUT_MS / 60_000)} minutes and was stopped.`,
+      );
     }
     throw err;
   } finally {
@@ -92,11 +90,12 @@ export function createSubagentTools(userId: string, sessionId: string) {
     name: "subagent",
     label: "Subagent",
     description:
-      "Hand a task to a child agent that works in this chat's checkout on its own, " +
-      "and wait for its report. The child is a chat of its own, with its own model " +
-      "run and its own transcript. Roles: scout reads code without changing it, " +
-      "worker does the task and edits files. Use it for a second opinion, a focused " +
-      "search, or a piece of work you do not want in this conversation.",
+      "Hand a task to a child agent that works in this chat's checkout on its own. " +
+      "The child is a chat of its own, with its own model run and its own transcript. " +
+      "Roles: scout reads code without changing it, worker does the task and edits " +
+      "files. Use it for a second opinion, a focused search, or a piece of work you " +
+      "do not want in this conversation. The call waits for the child's report, or " +
+      "returns at once with `background`.",
     parameters: Type.Object({
       role: Type.Union(
         SUBAGENT_ROLE_IDS.map((id) => Type.Literal(id)),
@@ -121,6 +120,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
       _toolCallId: string,
       params: { role: SubagentRoleId; task: string; background?: boolean },
       _signal: AbortSignal | undefined,
+      onUpdate: ((result: ReturnType<typeof toToolResult>) => void) | undefined,
     ) => {
       const role = resolveSubagentRole(params.role);
       if (!role) throw new Error(`Unknown subagent role "${params.role}"`);
@@ -155,10 +155,9 @@ export function createSubagentTools(userId: string, sessionId: string) {
       const task = params.task.trim();
       if (!task) throw new Error("The task is empty");
 
-      // Both are dynamic on purpose: the run builder reaches back through
-      // `tool-registry`, which built this tool.
+      // Dynamic for the same reason as the launch's imports: the run builder
+      // reaches back through `tool-registry`, which built this tool.
       const { createChatSessionRow } = await import("@/lib/chat/create-session");
-      const { respondInChat } = await import("@/lib/chat/respond-in-chat");
 
       const child = await createChatSessionRow(userId, {
         title: titleForTask(task, role.label),
@@ -173,12 +172,43 @@ export function createSubagentTools(userId: string, sessionId: string) {
       });
 
       const href = subagentChatHref(parent.projectId, child.id);
+      // Every answer of this call carries the same block, so the card reads the
+      // same whether it is the progress note, the launch or the report.
+      const answer = (input: { reply: string; text: string; background?: boolean }) => ({
+        value: { sessionId: child.id, role: role.id, title: child.title, reply: input.reply },
+        text: input.text,
+        meta: {
+          _saaleSubagentMeta: {
+            type: "subagent" as const,
+            role: role.id,
+            roleLabel: role.label,
+            sessionId: child.id,
+            title: child.title,
+            href,
+            reply: input.reply.slice(0, MAX_META_REPLY),
+            ...(input.background ? { background: true } : {}),
+          },
+        },
+        details: { sessionId: child.id, role: role.id, title: child.title, href },
+      });
+
+      // The child exists, so the card can link to it and say what it is doing
+      // while the call is still waiting.
+      onUpdate?.(
+        toToolResult(
+          answer({
+            reply: "",
+            text: `${role.label} "${child.title}" is working.`,
+            ...(params.background ? { background: true } : {}),
+          }),
+        ),
+      );
 
       if (params.background) {
         const { deliverSubagentReport, trackDetachedSubagent } =
           await import("@/lib/chat/subagent-report");
         trackDetachedSubagent(
-          runChild({ respondInChat, userId, parent, child, role, task })
+          runChild({ userId, parent, child, role, task })
             .then((reply) =>
               deliverSubagentReport({
                 userId,
@@ -202,47 +232,23 @@ export function createSubagentTools(userId: string, sessionId: string) {
             }),
         );
 
-        return {
-          value: { sessionId: child.id, role: role.id, title: child.title, reply: "" },
+        return answer({
+          reply: "",
           text:
             `${role.label} "${child.title}" is working in the background. ` +
             "Its report will arrive in this chat when it is done.",
-          meta: {
-            _saaleSubagentMeta: {
-              type: "subagent",
-              role: role.id,
-              roleLabel: role.label,
-              sessionId: child.id,
-              title: child.title,
-              href,
-              reply: "",
-              background: true,
-            },
-          },
-          details: { sessionId: child.id, role: role.id, title: child.title, href },
-        };
+          background: true,
+        });
       }
 
-      const reply = await runChild({ respondInChat, userId, parent, child, role, task });
+      const reply = await runChild({ userId, parent, child, role, task });
 
-      return {
-        value: { sessionId: child.id, role: role.id, title: child.title, reply },
+      return answer({
+        reply,
         text:
           `${role.label} "${child.title}" replied:\n\n${reply || "(no reply)"}\n\n` +
           "Its transcript is in that chat if you need more.",
-        meta: {
-          _saaleSubagentMeta: {
-            type: "subagent",
-            role: role.id,
-            roleLabel: role.label,
-            sessionId: child.id,
-            title: child.title,
-            href,
-            reply: reply.slice(0, MAX_META_REPLY),
-          },
-        },
-        details: { sessionId: child.id, role: role.id, title: child.title, href },
-      };
+      });
     },
   });
 }
