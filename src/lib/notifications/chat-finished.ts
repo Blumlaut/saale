@@ -66,6 +66,7 @@ export async function notifyChatFinished(params: {
         title: true,
         temporary: true,
         projectId: true,
+        parentSessionId: true,
         project: { select: { name: true } },
         messages: {
           where: { role: "assistant" },
@@ -75,7 +76,9 @@ export async function notifyChatFinished(params: {
         },
       },
     });
-    if (!chat || chat.temporary) return;
+    // A subagent answers its parent, not the user: the parent's own finish is
+    // the one worth a phone buzzing.
+    if (!chat || chat.temporary || chat.parentSessionId) return;
 
     const body = excerpt(chat.messages[0]?.content ?? "") ?? chat.title;
 

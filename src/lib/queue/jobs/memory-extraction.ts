@@ -68,6 +68,8 @@ export async function handler(params: {
       FROM "ChatSession"
       WHERE "userId" = ${userId}
         AND "messageCount" > 0
+        -- a subagent's work is the parent chat's business, not a fact about the user
+        AND "parentSessionId" IS NULL
         AND ("lastSummarizedAt" IS NULL OR "lastSummarizedAt" < "lastActivityAt")
       ORDER BY "lastActivityAt" DESC
       LIMIT ${maxSessions}
