@@ -66,6 +66,25 @@ describe("the subagent card", () => {
     expect(model?.status.tone).toBe("running");
   });
 
+  it("links to a child that is still working", () => {
+    const model = subagentDescriptor.describe({
+      ...finishedCall(meta({ reply: "" })),
+      status: "running",
+    });
+
+    expect(model?.status.tone).toBe("running");
+    expect(model?.action).toEqual({
+      href: "/dashboard/coder/project-1/child-1",
+      label: "Open chat",
+    });
+    expect(model?.blocks?.[0]).toEqual({
+      kind: "text",
+      text: "Working. Open the child chat to watch it, or answer an approval it asks for.",
+      tone: "muted",
+      clamp: true,
+    });
+  });
+
   it("leaves an unreadable call to the generic card", () => {
     expect(
       subagentDescriptor.describe({
