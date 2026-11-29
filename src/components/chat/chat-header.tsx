@@ -8,9 +8,16 @@ import { MobileSessionSheet } from "./mobile-session-sheet";
 import { TemporaryToggle } from "./temporary-toggle";
 import Link from "next/link";
 import { Bot, Loader2, Ghost, Pencil, MessageSquarePlus, Radar, FolderTree } from "lucide-react";
+import { resolveSubagentRole } from "@/lib/pi/subagent-roles";
 import type { SubagentParent } from "./use-chat-session-state";
 import { ShareButton } from "./share-button";
 import { cn } from "@/lib/utils";
+
+/** What a child chat is, in the few words its way back to the parent has. */
+function subagentLabel(parent: SubagentParent): string {
+  const role = resolveSubagentRole(parent.role);
+  return role ? `${role.label} subagent` : "Subagent";
+}
 
 interface ChatHeaderProps {
   sessionTitle: string;
@@ -132,8 +139,8 @@ export function ChatHeader({
         // the title, not in a menu.
         <Link
           href={subagentOf.href}
-          aria-label={`Started by ${subagentOf.title}`}
-          title={`Started by ${subagentOf.title}`}
+          aria-label={`${subagentLabel(subagentOf)}. Started by ${subagentOf.title}`}
+          title={`${subagentLabel(subagentOf)}. Started by ${subagentOf.title}`}
           className="text-muted-foreground hover:bg-accent/60 hover:text-foreground flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs transition-colors"
         >
           <Bot className="h-3.5 w-3.5 shrink-0" />
