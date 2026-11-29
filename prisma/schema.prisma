@@ -450,6 +450,11 @@ model EmailMessage {
   fromName        String?
   fromEmail       String
   to              String       @db.Text // JSON array
+  cc              String?      @db.Text // comma-separated addresses, as the server sent them
+  /// RFC 5322 Message-ID, read when the body is fetched.
+  messageId       String?      @db.Text
+  /// The thread's Message-IDs, space-separated, as the message header carried them.
+  references      String?      @db.Text
   subject         String
   date            DateTime
   bodyPreview     String?      @db.Text

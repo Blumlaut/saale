@@ -60,6 +60,11 @@ export function EmailDetailPanel({
                 <div className="text-muted-foreground mt-0.5 flex items-center gap-2 text-xs">
                   <span>To: {parseAddresses(message.to).join(", ")}</span>
                 </div>
+                {message.cc && (
+                  <div className="text-muted-foreground mt-0.5 flex items-center gap-2 text-xs">
+                    <span>Cc: {parseAddresses(message.cc).join(", ")}</span>
+                  </div>
+                )}
                 <p className="text-muted-foreground mt-0.5 text-xs">
                   {formatMessageDate(message.date)}
                 </p>

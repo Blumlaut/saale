@@ -1,7 +1,8 @@
-import { appendSentCopy } from "@/lib/email/imap";
+import { appendToFolder } from "@/lib/email/imap";
 import { sendEmail } from "@/lib/email/smtp";
+import type { ComposeParams } from "@/lib/email/compose";
 
-export interface SendMailParams {
+export type SendMailParams = {
   account: {
     id: string;
     email: string;
@@ -10,18 +11,7 @@ export interface SendMailParams {
     smtpSecure: boolean;
   };
   password: string;
-  to: string[];
-  subject: string;
-  body: string;
-  bodyHtml?: string;
-  replyTo?: string;
-  cc?: string[];
-  bcc?: string[];
-  /** File paths relative to a base directory (e.g. user workspace). */
-  attachmentPaths?: string[];
-  /** Base directory to resolve attachment paths against. */
-  attachmentBaseDir?: string;
-}
+} & ComposeParams;
 
 export interface SendMailResult {
   messageId: string;
@@ -41,10 +31,12 @@ export async function sendMailForAccount(params: SendMailParams): Promise<SendMa
   const { messageId, raw, date } = await sendEmail(params);
 
   try {
-    const { folder } = await appendSentCopy({
+    const { folder } = await appendToFolder({
       accountId: params.account.id,
       raw,
       date,
+      specialUse: "\\Sent",
+      flags: ["\\Seen"],
     });
     return { messageId, sentFolder: folder };
   } catch (err) {

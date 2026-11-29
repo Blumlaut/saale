@@ -197,19 +197,20 @@ export function trashFolderNames(
 }
 
 /**
- * Resolve the mailbox a copy of a sent message belongs in.
+ * Resolve the mailbox an appended message belongs in, by special-use attribute.
  *
- * Prefers the `\Sent` mapping cached by the last sync. a send must not pay for
- * a LIST when the answer is already on the account row. and falls back to a
- * live LIST for accounts that have never synced.
+ * Prefers the mapping cached by the last sync. an append must not pay for a
+ * LIST when the answer is already on the account row. and falls back to a live
+ * LIST for accounts that have never synced.
  */
-export async function resolveSentFolder(
+export async function resolveSpecialFolder(
   mailbox: ImapFlow,
   cachedSpecial: unknown,
+  attr: "\\Sent" | "\\Drafts",
 ): Promise<string | null> {
-  const cached = (cachedSpecial as SpecialFolders | null)?.["\\Sent"];
+  const cached = (cachedSpecial as SpecialFolders | null)?.[attr];
   if (cached) return cached;
 
   const { special } = await discoverFolders(mailbox);
-  return special["\\Sent"] ?? null;
+  return special[attr] ?? null;
 }

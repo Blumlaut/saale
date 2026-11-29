@@ -37,6 +37,7 @@ export async function GET(
       fromName: message.fromName,
       fromEmail: message.fromEmail,
       to: message.to,
+      cc: message.cc,
       subject: message.subject,
       date: message.date.toISOString(),
       bodyPreview: message.bodyPreview,

@@ -2,8 +2,8 @@ import { ImapFlow } from "imapflow";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
-import { simpleParser } from "mailparser";
-import { discoverFolders, resolveSentFolder } from "@/lib/email/folders";
+import { simpleParser, type AddressObject } from "mailparser";
+import { discoverFolders, resolveSpecialFolder } from "@/lib/email/folders";
 import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
 import { sanitizePostgresString } from "@/lib/email/utils";
 import { emailBodyText } from "@/lib/email/body-text";
@@ -118,52 +118,64 @@ export async function syncMessageFlags(
 }
 
 /**
- * File a copy of a sent message in the account's Sent folder.
+ * The special-use folders a message can be appended to.
  *
- * Submitting over SMTP only delivers the message: unlike Gmail and Outlook,
- * an ordinary Dovecot/Postfix account keeps no copy of it, so the client has to
- * append one. The copy is marked \Seen and carries the Message-ID of the
- * delivered message, so a server that does save its own copy (or a mail client
- * that later syncs) recognises the two as the same mail.
+ * A sent copy goes to \\Sent, a draft the user has not sent yet to \\Drafts.
+ */
+export type AppendTarget = "\\Sent" | "\\Drafts";
+
+/**
+ * Append a message to one of the account's special-use folders.
  *
- * Throws when no Sent folder can be resolved or the server refuses the append
+ * Submitting over SMTP only delivers a message: unlike Gmail and Outlook, an
+ * ordinary Dovecot/Postfix account keeps no copy of it, so the client has to
+ * append one. The copy carries the Message-ID of the message it was rendered
+ * from, so a server that does save its own copy (or a mail client that later
+ * syncs) recognises the two as the same mail.
+ *
+ * Throws when the folder cannot be resolved or the server refuses the append:
  * the caller decides whether that should reach the user.
  */
-export async function appendSentCopy(params: {
+export async function appendToFolder(params: {
   accountId: string;
   raw: Buffer;
   date: Date;
-}): Promise<{ folder: string }> {
+  specialUse: AppendTarget;
+  /** IMAP flags the appended copy lands with. */
+  flags: string[];
+}): Promise<{ folder: string; uid: string | null }> {
   const { mailbox, specialFolders } = await connectImap(params.accountId);
 
   const appendTo = async (folder: string) => {
-    const result = await mailbox.append(folder, params.raw, [FLAG_SEEN], params.date);
+    const result = await mailbox.append(folder, params.raw, params.flags, params.date);
     // A falsy result means imapflow skipped the command; reporting that as
     // filed would be the silent loss this copy exists to prevent.
     if (!result) {
       throw new Error(`Server did not store the copy in ${folder}`);
     }
-    return result.destination;
+    return { folder: result.destination ?? folder, uid: result.uid ? String(result.uid) : null };
   };
 
   try {
-    const folder = await resolveSentFolder(mailbox, specialFolders);
+    const folder = await resolveSpecialFolder(mailbox, specialFolders, params.specialUse);
     if (!folder) {
-      throw new Error("No Sent folder found on the mail server");
+      throw new Error(`No ${params.specialUse.replace("\\", "")} folder found on the mail server`);
     }
 
     try {
-      return { folder: await appendTo(folder) };
+      return await appendTo(folder);
     } catch (err) {
       // A cached mapping goes stale when the folder is renamed server-side;
       // re-listing is cheap next to losing the copy.
-      const relisted = await discoverFolders(mailbox).then(({ special }) => special["\\Sent"]);
+      const relisted = await discoverFolders(mailbox).then(
+        ({ special }) => special[params.specialUse],
+      );
       if (!relisted || relisted === folder) throw err;
 
       console.warn(
-        `[imap] Retrying sent copy for account ${params.accountId} in renamed folder ${relisted}`,
+        `[imap] Retrying copy for account ${params.accountId} in renamed folder ${relisted}`,
       );
-      return { folder: await appendTo(relisted) };
+      return await appendTo(relisted);
     }
   } finally {
     try {
@@ -323,14 +335,29 @@ export async function syncMessagesBatch(
   }
 }
 
+/** A parsed recipient list as the one comma-separated string a row holds. */
+function parsedAddresses(field: AddressObject | AddressObject[] | undefined): string {
+  const objects = Array.isArray(field) ? field : field ? [field] : [];
+  return objects
+    .flatMap((object) => object.value.map((address) => address.address ?? ""))
+    .filter(Boolean)
+    .join(", ");
+}
+
 /**
  * Fetch the full message body from IMAP, parse it, and store it in the DB.
+ *
+ * The headers come along: the thread ids and the Cc list only exist in the
+ * source, and answering a message without them starts a new thread.
  * Returns the updated message with body fields populated, or null on failure.
  */
 export async function fetchMessageBody(messageId: string): Promise<{
   bodyPreview: string | null;
   bodyHtml: string | null;
   bodyText: string | null;
+  cc: string | null;
+  messageId: string | null;
+  references: string | null;
 } | null> {
   const message = await prisma.emailMessage.findUnique({
     where: { id: messageId },
@@ -351,6 +378,18 @@ export async function fetchMessageBody(messageId: string): Promise<{
     const parsed = await simpleParser(fetched.source);
     const bodyHtml = sanitizeEmailHtml(sanitizePostgresString(parsed.html));
     const bodyText = emailBodyText({ text: parsed.text, html: parsed.html });
+    const cc = parsedAddresses(parsed.cc);
+    const rfcMessageId = parsed.messageId ? sanitizePostgresString(parsed.messageId) : null;
+    const references = Array.isArray(parsed.references)
+      ? parsed.references.join(" ")
+      : (parsed.references ?? null);
+
+    // A message without these headers keeps what the sync already read.
+    const threadData = {
+      ...(cc ? { cc } : {}),
+      ...(rfcMessageId ? { messageId: rfcMessageId } : {}),
+      ...(references ? { references: sanitizePostgresString(references) } : {}),
+    };
 
     const updated = await prisma.emailMessage.update({
       where: { id: messageId },
@@ -358,6 +397,7 @@ export async function fetchMessageBody(messageId: string): Promise<{
         bodyPreview: sanitizePostgresString(bodyText?.slice(0, 500)) ?? null,
         bodyHtml,
         bodyText: sanitizePostgresString(bodyText),
+        ...threadData,
       },
     });
 
@@ -365,6 +405,9 @@ export async function fetchMessageBody(messageId: string): Promise<{
       bodyPreview: updated.bodyPreview,
       bodyHtml: updated.bodyHtml,
       bodyText: updated.bodyText,
+      cc: updated.cc,
+      messageId: updated.messageId,
+      references: updated.references,
     };
   } catch (err) {
     console.error(`[imap] Failed to fetch body for message ${messageId}:`, err);

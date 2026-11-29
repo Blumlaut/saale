@@ -6,6 +6,7 @@ export interface EmailMessage {
   fromName: string | null;
   fromEmail: string;
   to: unknown;
+  cc?: string | null;
   subject: string;
   date: string;
   bodyPreview: string | null;

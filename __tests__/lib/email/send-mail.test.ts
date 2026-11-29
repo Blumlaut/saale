@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/lib/email/smtp", () => ({ sendEmail: vi.fn() }));
-vi.mock("@/lib/email/imap", () => ({ appendSentCopy: vi.fn() }));
+vi.mock("@/lib/email/imap", () => ({ appendToFolder: vi.fn() }));
 
 import { sendEmail } from "@/lib/email/smtp";
-import { appendSentCopy } from "@/lib/email/imap";
+import { appendToFolder } from "@/lib/email/imap";
 import { sendMailForAccount, type SendMailParams } from "@/lib/email/send-mail";
 
 const DATE = new Date("2026-10-08T12:00:00.000Z");
@@ -27,7 +27,7 @@ const params: SendMailParams = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(sendEmail).mockResolvedValue({ messageId: "<m-1@example.com>", raw: RAW, date: DATE });
-  vi.mocked(appendSentCopy).mockResolvedValue({ folder: "Sent" });
+  vi.mocked(appendToFolder).mockResolvedValue({ folder: "Sent", uid: "77" });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -39,12 +39,18 @@ describe("sendMailForAccount", () => {
   it("files the delivered message in Sent using the account id", async () => {
     const result = await sendMailForAccount(params);
 
-    expect(appendSentCopy).toHaveBeenCalledWith({ accountId: "acc-1", raw: RAW, date: DATE });
+    expect(appendToFolder).toHaveBeenCalledWith({
+      accountId: "acc-1",
+      raw: RAW,
+      date: DATE,
+      specialUse: "\\Sent",
+      flags: ["\\Seen"],
+    });
     expect(result).toEqual({ messageId: "<m-1@example.com>", sentFolder: "Sent" });
   });
 
   it("reports the send as it happened when the copy cannot be filed", async () => {
-    vi.mocked(appendSentCopy).mockRejectedValue(new Error("No Sent folder found"));
+    vi.mocked(appendToFolder).mockRejectedValue(new Error("No Sent folder found"));
 
     const result = await sendMailForAccount(params);
 
@@ -59,7 +65,7 @@ describe("sendMailForAccount", () => {
     vi.mocked(sendEmail).mockRejectedValue(new Error("550 relay denied"));
 
     await expect(sendMailForAccount(params)).rejects.toThrow("550 relay denied");
-    expect(appendSentCopy).not.toHaveBeenCalled();
+    expect(appendToFolder).not.toHaveBeenCalled();
   });
 
   it("passes the caller's message through to SMTP unchanged", async () => {

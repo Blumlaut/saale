@@ -5,7 +5,7 @@ import {
   discoverFolders,
   folderTargetFrom,
   resolveFolderRef,
-  resolveSentFolder,
+  resolveSpecialFolder,
   specialFolder,
   trashFolderNames,
 } from "@/lib/email/folders";
@@ -152,11 +152,11 @@ describe("discoverFolders", () => {
   });
 });
 
-describe("resolveSentFolder", () => {
+describe("resolveSpecialFolder", () => {
   it("uses the mapping cached by the last sync without listing folders", async () => {
     const { mailbox: imap, list } = fakeMailbox([]);
 
-    const folder = await resolveSentFolder(imap, { "\\Sent": "Sent Items" });
+    const folder = await resolveSpecialFolder(imap, { "\\Sent": "Sent Items" }, "\\Sent");
 
     expect(folder).toBe("Sent Items");
     expect(list).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe("resolveSentFolder", () => {
   it("lists folders for an account that has never synced", async () => {
     const { mailbox: imap, list } = fakeMailbox([mailbox("Sent", ["\\Sent"], "\\Sent")]);
 
-    const folder = await resolveSentFolder(imap, null);
+    const folder = await resolveSpecialFolder(imap, null, "\\Sent");
 
     expect(folder).toBe("Sent");
     expect(list).toHaveBeenCalledTimes(1);
@@ -174,7 +174,7 @@ describe("resolveSentFolder", () => {
   it("returns null when the server has no Sent folder to file into", async () => {
     const { mailbox: imap } = fakeMailbox([mailbox("INBOX", []), mailbox("Drafts", [])]);
 
-    const folder = await resolveSentFolder(imap, { "\\Sent": null });
+    const folder = await resolveSpecialFolder(imap, { "\\Sent": null }, "\\Sent");
 
     expect(folder).toBeNull();
   });

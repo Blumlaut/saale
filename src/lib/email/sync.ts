@@ -32,6 +32,7 @@ interface ParsedEmailRow {
     fromName: string | null;
     fromEmail: string;
     to: string;
+    cc: string | null;
     subject: string;
     /** imapflow hands this over as `Date | string`; Postgres accepts both. */
     date: Date | string;
@@ -59,6 +60,7 @@ function parseEmailRow(msg: FetchMessageObject, folder: string): ParsedEmailRow 
   const fromName = fromAddr?.name || null;
   const fromEmail = fromAddr?.address || "";
   const toList = addressesToString(envelope?.to);
+  const ccList = addressesToString(envelope?.cc);
   const subject = envelope?.subject || "(no subject)";
   const date = envelope?.date || new Date();
 
@@ -69,6 +71,7 @@ function parseEmailRow(msg: FetchMessageObject, folder: string): ParsedEmailRow 
       fromName: sanitizePostgresString(fromName),
       fromEmail: sanitizePostgresString(fromEmail) ?? "",
       to: sanitizePostgresString(toList) ?? "",
+      cc: sanitizePostgresString(ccList),
       subject: sanitizePostgresString(subject) ?? "(no subject)",
       date,
       folder,

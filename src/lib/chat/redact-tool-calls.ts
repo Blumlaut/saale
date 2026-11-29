@@ -99,6 +99,7 @@ const SUMMARY_RULES: Record<string, SummaryRule> = {
   },
   mail_read: { text: "Read mail", count: { field: "count", one: "email", many: "emails" } },
   mail_send: { text: "Sent mail" },
+  mail_draft: { text: "Wrote a draft" },
   mail_accounts: { text: "Listed mail accounts" },
   mail_folders: { text: "Listed mail folders" },
   mail_move: { text: "Moved mail" },

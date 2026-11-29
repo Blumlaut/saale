@@ -10,7 +10,14 @@ import { searchMail } from "@/lib/search/sources";
 import { snippetAround } from "@/lib/search/snippet";
 import { syncEmailAccount, refreshEmailAccount } from "@/lib/email/sync";
 import { setEmailAccountEnabled } from "@/lib/email/auto-sync";
-import { fetchMessageBody, deleteMessage, syncMessageFlags } from "@/lib/email/imap";
+import {
+  fetchMessageBody,
+  deleteMessage,
+  syncMessageFlags,
+  appendToFolder,
+} from "@/lib/email/imap";
+import { composeMessage, type ComposeParams } from "@/lib/email/compose";
+import { replyHeadersFor } from "@/lib/email/threading";
 import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
 import { fileMessage } from "@/lib/email/file-message";
@@ -68,6 +75,108 @@ async function resolveFolderSelection(params: {
   return folders;
 }
 
+/** The arguments a message is composed from. mail_send and mail_draft share them. */
+const MAIL_COMPOSE_PROPERTIES = {
+  to: Type.Array(
+    Type.String({
+      description: "Recipient email address(es), optionally `Name <email>`.",
+    }),
+    { minItems: 1 },
+  ),
+  cc: Type.Optional(
+    Type.Array(
+      Type.String({
+        description: "Cc address(es).",
+      }),
+    ),
+  ),
+  bcc: Type.Optional(
+    Type.Array(
+      Type.String({
+        description: "Bcc address(es). They are dropped from the delivered message.",
+      }),
+    ),
+  ),
+  subject: Type.String({
+    description: "Email subject line.",
+  }),
+  body: Type.String({
+    description: "Email body (plain text).",
+  }),
+  bodyHtml: Type.Optional(
+    Type.String({
+      description: "Optional HTML body. Falls back to plain text body if not provided.",
+    }),
+  ),
+  replyTo: Type.Optional(
+    Type.String({
+      description: "Optional reply-to email address.",
+    }),
+  ),
+  replyToMessageId: Type.Optional(
+    Type.String({
+      description:
+        "ID of the email being answered, from mail_list or mail_read. The reply carries that message's thread ids, so both ends file it in the same conversation.",
+    }),
+  ),
+  attachments: Type.Optional(
+    Type.Array(
+      Type.String({
+        description: "File path(s) relative to the workspace root.",
+      }),
+      {
+        description: "Optional list of file paths to attach.",
+        minItems: 1,
+        maxItems: 10,
+      },
+    ),
+  ),
+};
+
+/** What a tool call composes, before an account or a password is involved. */
+type MailComposition = {
+  to: string[];
+  cc?: string[] | undefined;
+  bcc?: string[] | undefined;
+  subject: string;
+  body: string;
+  bodyHtml?: string | undefined;
+  replyTo?: string | undefined;
+  replyToMessageId?: string | undefined;
+  attachments?: string[] | undefined;
+};
+
+/**
+ * Turn a tool call's fields into the compose params both a send and a draft need.
+ *
+ * A reply's thread ids are read off the message being answered, so a message
+ * the user has never opened is fetched rather than answered out of its thread.
+ */
+async function compositionFor(userId: string, params: MailComposition): Promise<ComposeParams> {
+  const thread = params.replyToMessageId
+    ? await replyHeadersFor({ userId, messageId: params.replyToMessageId })
+    : null;
+  if (params.replyToMessageId && !thread) {
+    throw new Error(
+      `Cannot answer message ${params.replyToMessageId} in its thread: it is not the user's, or it carries no Message-ID`,
+    );
+  }
+
+  return {
+    to: params.to,
+    ...(params.cc?.length ? { cc: params.cc } : {}),
+    ...(params.bcc?.length ? { bcc: params.bcc } : {}),
+    subject: params.subject,
+    body: params.body,
+    ...(params.bodyHtml ? { bodyHtml: params.bodyHtml } : {}),
+    ...(params.replyTo ? { replyTo: params.replyTo } : {}),
+    ...(thread ? { inReplyTo: thread.inReplyTo, references: thread.references } : {}),
+    ...(params.attachments
+      ? { attachmentPaths: params.attachments, attachmentBaseDir: getUserDir(userId) }
+      : {}),
+  };
+}
+
 /** A query-string date the search tools accept, or undefined when it does not parse. */
 function searchDate(value: string | undefined): Date | undefined {
   if (!value) return undefined;
@@ -90,6 +199,7 @@ const MAIL_MESSAGE_SCHEMA = Type.Object({
   // mail_list and mail_read
   uid: Type.Optional(Type.String()),
   to: Type.Optional(Type.String()),
+  cc: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   starred: Type.Optional(Type.Boolean()),
   tags: Type.Optional(Type.Array(Type.String())),
   // mail_list and mail_search
@@ -185,6 +295,16 @@ const MAIL_MOVE_SCHEMA = Type.Object({
 
 const MAIL_DELETE_SCHEMA = Type.Object({
   deleted: Type.Integer(),
+});
+
+const MAIL_DRAFT_SCHEMA = Type.Object({
+  saved: Type.Boolean(),
+  /** The stored row, or null when the server reported no UID for it. */
+  id: Type.Union([Type.String(), Type.Null()]),
+  folder: Type.String(),
+  messageId: Type.String(),
+  to: Type.Array(Type.String()),
+  subject: Type.String(),
 });
 
 const MAIL_ACCOUNT_UPDATE_SCHEMA = Type.Object({
@@ -503,6 +623,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             fromName: true,
             fromEmail: true,
             to: true,
+            cc: true,
             subject: true,
             date: true,
             bodyPreview: true,
@@ -523,6 +644,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             fromName: string | null;
             fromEmail: string;
             to: string;
+            cc: string | null;
             subject: string;
             date: Date;
             bodyPreview: string | null;
@@ -535,6 +657,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             uid: e.uid,
             from: formatFrom(e.fromName, e.fromEmail),
             to: e.to,
+            cc: e.cc,
             subject: e.subject,
             date: e.date.toISOString(),
             preview: (e.bodyPreview ?? "").slice(0, 200),
@@ -601,6 +724,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             fromName: true,
             fromEmail: true,
             to: true,
+            cc: true,
             subject: true,
             date: true,
             bodyHtml: true,
@@ -662,6 +786,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             fromName: string | null;
             fromEmail: string;
             to: string;
+            cc: string | null;
             subject: string;
             date: Date;
             bodyText: string | null;
@@ -678,6 +803,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             uid: e.uid,
             from: formatFrom(e.fromName, e.fromEmail),
             to: e.to,
+            cc: e.cc,
             subject: e.subject,
             date: e.date.toISOString(),
             bodyText: emailBodyText({ text: e.bodyText, html: e.bodyHtml }) ?? e.bodyPreview,
@@ -861,47 +987,15 @@ export function createMailTools(userId: string): ToolDefinition[] {
         "Send an email via SMTP using the user's configured email account. " +
         "The sent message is filed in the account's Sent folder. " +
         "Supports file attachments from the workspace using relative file paths. " +
+        "Pass `replyToMessageId` to answer an email in its own thread. " +
         "If the user refers to a recipient by name, resolve the address with " +
-        "contacts_search before sending.",
+        "contacts_search before sending. Use mail_draft when the user wants to " +
+        "read the message before it goes out.",
       parameters: Type.Object({
         accountId: Type.String({
           description: "The email account ID to send from.",
         }),
-        to: Type.Array(
-          Type.String({
-            description: "Recipient email address(es), optionally `Name <email>`.",
-          }),
-          { minItems: 1 },
-        ),
-        subject: Type.String({
-          description: "Email subject line.",
-        }),
-        body: Type.String({
-          description: "Email body (plain text).",
-        }),
-        bodyHtml: Type.Optional(
-          Type.String({
-            description: "Optional HTML body. Falls back to plain text body if not provided.",
-          }),
-        ),
-        replyTo: Type.Optional(
-          Type.String({
-            description: "Optional reply-to email address.",
-          }),
-        ),
-        attachments: Type.Optional(
-          Type.Array(
-            Type.String({
-              description:
-                "File path(s) relative to the workspace root. Files are read from the user's isolated workspace directory.",
-            }),
-            {
-              description: "Optional list of file paths to attach.",
-              minItems: 1,
-              maxItems: 10,
-            },
-          ),
-        ),
+        ...MAIL_COMPOSE_PROPERTIES,
       }),
       outputSchema: MAIL_SEND_SCHEMA,
       execute: async (_toolCallId, params) => {
@@ -914,18 +1008,12 @@ export function createMailTools(userId: string): ToolDefinition[] {
         }
 
         const password = decrypt(account.encryptedPassword);
+        const composition = await compositionFor(userId, params);
 
         const result = await sendMailForAccount({
           account,
           password,
-          to: params.to,
-          subject: params.subject,
-          body: params.body,
-          ...(params.bodyHtml ? { bodyHtml: params.bodyHtml } : {}),
-          ...(params.replyTo ? { replyTo: params.replyTo } : {}),
-          ...(params.attachments
-            ? { attachmentPaths: params.attachments, attachmentBaseDir: getUserDir(userId) }
-            : {}),
+          ...composition,
         });
 
         // The learner never throws. the book must not fail the send.
@@ -943,6 +1031,84 @@ export function createMailTools(userId: string): ToolDefinition[] {
               : {}),
           },
           details: { messageId: result.messageId, sentFolder: result.sentFolder },
+        };
+      },
+    }),
+
+    // ─── mail_draft ─────────────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_draft",
+      label: "Save Draft",
+      description:
+        "Write a message into the account's Drafts folder so the user can read it before it goes out. " +
+        "Nothing is delivered: the user sends it from their mail app or asks for mail_send. " +
+        "Takes the same fields as mail_send.",
+      parameters: Type.Object({
+        accountId: Type.String({
+          description: "The email account ID to draft from.",
+        }),
+        ...MAIL_COMPOSE_PROPERTIES,
+      }),
+      outputSchema: MAIL_DRAFT_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const account = await prisma.emailAccount.findFirst({
+          where: { id: params.accountId, userId },
+          select: { id: true, email: true },
+        });
+
+        if (!account) {
+          throw new Error(`Email account ${params.accountId} not found`);
+        }
+
+        const composition = await compositionFor(userId, params);
+        const { messageId, raw, date } = await composeMessage(
+          { from: account.email, ...composition },
+          { keepBcc: true },
+        );
+        const { folder, uid } = await appendToFolder({
+          accountId: account.id,
+          raw,
+          date,
+          specialUse: "\\Drafts",
+          flags: ["\\Draft"],
+        });
+
+        // Without a UID from the server there is no row to point at, and the
+        // next sync adds the draft where it now sits.
+        const saved = uid
+          ? await prisma.emailMessage.create({
+              data: {
+                accountId: account.id,
+                uid,
+                fromName: null,
+                fromEmail: account.email,
+                to: composition.to.join(", "),
+                cc: composition.cc?.join(", ") ?? null,
+                subject: composition.subject,
+                date,
+                bodyText: composition.body,
+                bodyPreview: composition.body.slice(0, 500),
+                bodyHtml: composition.bodyHtml ?? null,
+                folder,
+                isRead: true,
+                messageId,
+                references: composition.references ?? null,
+              },
+              select: { id: true },
+            })
+          : null;
+
+        return {
+          value: {
+            saved: true,
+            id: saved?.id ?? null,
+            folder,
+            messageId,
+            to: composition.to,
+            subject: composition.subject,
+          },
+          details: { folder },
         };
       },
     }),

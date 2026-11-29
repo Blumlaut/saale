@@ -19,6 +19,7 @@ vi.mock("@/lib/db", () => ({
       deleteMany: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+      create: vi.fn(),
     },
   },
 }));
@@ -55,14 +56,28 @@ vi.mock("@/lib/email/imap", () => ({
   moveMessage: vi.fn().mockResolvedValue({ moved: true, uid: "77" }),
   deleteMessage: vi.fn().mockResolvedValue(undefined),
   syncMessageFlags: vi.fn().mockResolvedValue(undefined),
+  appendToFolder: vi.fn(),
 }));
+
+vi.mock("@/lib/email/compose", () => ({
+  composeMessage: vi.fn().mockResolvedValue({
+    messageId: "<draft-1@example.com>",
+    raw: Buffer.from("From: me@example.com\r\nSubject: hi\r\n\r\nbody"),
+    date: new Date("2026-10-08T12:00:00.000Z"),
+    mailOptions: {},
+  }),
+}));
+
+vi.mock("@/lib/email/threading", () => ({ replyHeadersFor: vi.fn() }));
 
 vi.mock("@/lib/search/sources", () => ({ searchMail: vi.fn() }));
 
 // Import mocks for assertions
 import * as db from "@/lib/db";
 import { searchMail } from "@/lib/search/sources";
-import { fetchMessageBody, moveMessage, deleteMessage } from "@/lib/email/imap";
+import { fetchMessageBody, moveMessage, deleteMessage, appendToFolder } from "@/lib/email/imap";
+import { composeMessage } from "@/lib/email/compose";
+import { replyHeadersFor } from "@/lib/email/threading";
 import { sendMailForAccount } from "@/lib/email/send-mail";
 import { syncEmailAccount, refreshEmailAccount } from "@/lib/email/sync";
 import { setEmailAccountEnabled } from "@/lib/email/auto-sync";
@@ -78,6 +93,9 @@ const mockDeleteMessage = deleteMessage as unknown as ReturnType<typeof vi.fn>;
 const mockSyncEmailAccount = syncEmailAccount as unknown as ReturnType<typeof vi.fn>;
 const mockRefreshEmailAccount = refreshEmailAccount as unknown as ReturnType<typeof vi.fn>;
 const mockSetEmailAccountEnabled = setEmailAccountEnabled as unknown as ReturnType<typeof vi.fn>;
+const mockAppendToFolder = appendToFolder as unknown as ReturnType<typeof vi.fn>;
+const mockComposeMessage = composeMessage as unknown as ReturnType<typeof vi.fn>;
+const mockReplyHeadersFor = replyHeadersFor as unknown as ReturnType<typeof vi.fn>;
 
 // Import after mocks
 import { getUserAccountIds, formatFrom, createMailTools } from "@/lib/pi/tools/mail-tools";
@@ -976,6 +994,128 @@ describe("createMailTools", () => {
         "Email account acc-1 not found",
       );
       expect(sendMailForAccount).not.toHaveBeenCalled();
+    });
+
+    it("passes Cc, Bcc and the thread ids of the answered message through", async () => {
+      mockReplyHeadersFor.mockResolvedValue({
+        inReplyTo: "<orig@example.com>",
+        references: "<root@example.com> <orig@example.com>",
+      });
+
+      const tools = createMailTools(userId);
+      const mailSend = tools.find((t) => t.name === "mail_send")!;
+
+      await callExecute(mailSend.execute, {
+        ...sendParams,
+        cc: ["cc@example.com"],
+        bcc: ["bcc@example.com"],
+        replyToMessageId: "msg-1",
+      });
+
+      expect(mockReplyHeadersFor).toHaveBeenCalledWith({ userId, messageId: "msg-1" });
+      expect(sendMailForAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cc: ["cc@example.com"],
+          bcc: ["bcc@example.com"],
+          inReplyTo: "<orig@example.com>",
+          references: "<root@example.com> <orig@example.com>",
+        }),
+      );
+    });
+
+    it("refuses to answer a message it cannot read the thread ids of", async () => {
+      mockReplyHeadersFor.mockResolvedValue(null);
+
+      const tools = createMailTools(userId);
+      const mailSend = tools.find((t) => t.name === "mail_send")!;
+
+      await expect(
+        callExecute(mailSend.execute, { ...sendParams, replyToMessageId: "msg-9" }),
+      ).rejects.toThrow(/no Message-ID/);
+      expect(sendMailForAccount).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("mail_draft", () => {
+    beforeEach(() => {
+      mockEmailAccount.findFirst.mockResolvedValue({
+        id: "acc-1",
+        userId,
+        email: "me@example.com",
+      });
+      mockAppendToFolder.mockResolvedValue({ folder: "Drafts", uid: "31" });
+      mockEmailMessage.create.mockResolvedValue({ id: "draft-row-1" });
+    });
+
+    it("leaves the message in Drafts and keeps Bcc for the sender to see", async () => {
+      const tools = createMailTools(userId);
+      const mailDraft = tools.find((t) => t.name === "mail_draft")!;
+
+      const result = await callExecute(mailDraft.execute, {
+        accountId: "acc-1",
+        to: ["you@example.com"],
+        bcc: ["audit@example.com"],
+        subject: "hi",
+        body: "body",
+      });
+      const value = result.structuredContent as { saved: boolean; id: string; folder: string };
+
+      expect(mockComposeMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          from: "me@example.com",
+          bcc: ["audit@example.com"],
+          to: ["you@example.com"],
+        }),
+        { keepBcc: true },
+      );
+      expect(mockAppendToFolder).toHaveBeenCalledWith(
+        expect.objectContaining({ accountId: "acc-1", specialUse: "\\Drafts", flags: ["\\Draft"] }),
+      );
+      expect(value).toMatchObject({ saved: true, id: "draft-row-1", folder: "Drafts" });
+    });
+
+    it("writes the draft into the mailbox list so it can be found again", async () => {
+      const tools = createMailTools(userId);
+      const mailDraft = tools.find((t) => t.name === "mail_draft")!;
+
+      await callExecute(mailDraft.execute, {
+        accountId: "acc-1",
+        to: ["you@example.com"],
+        subject: "hi",
+        body: "body",
+      });
+
+      expect(mockEmailMessage.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            accountId: "acc-1",
+            uid: "31",
+            folder: "Drafts",
+            subject: "hi",
+            to: "you@example.com",
+            isRead: true,
+          }),
+        }),
+      );
+    });
+
+    it("reports the draft without a row when the server sends no UID back", async () => {
+      mockAppendToFolder.mockResolvedValue({ folder: "Drafts", uid: null });
+
+      const tools = createMailTools(userId);
+      const mailDraft = tools.find((t) => t.name === "mail_draft")!;
+
+      const result = await callExecute(mailDraft.execute, {
+        accountId: "acc-1",
+        to: ["you@example.com"],
+        subject: "hi",
+        body: "body",
+      });
+      const value = result.structuredContent as { saved: boolean; id: string | null };
+
+      expect(value.saved).toBe(true);
+      expect(value.id).toBeNull();
+      expect(mockEmailMessage.create).not.toHaveBeenCalled();
     });
   });
 });

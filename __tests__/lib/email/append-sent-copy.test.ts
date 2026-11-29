@@ -28,7 +28,7 @@ vi.mock("@/lib/crypto", () => ({
 
 import type { ListResponse } from "imapflow";
 import { prisma } from "@/lib/db";
-import { appendSentCopy } from "@/lib/email/imap";
+import { appendToFolder } from "@/lib/email/imap";
 
 function mailbox(path: string, flags: string[] = [], specialUse?: string): ListResponse {
   return {
@@ -47,6 +47,15 @@ function mailbox(path: string, flags: string[] = [], specialUse?: string): ListR
 
 const RAW = Buffer.from("From: me@example.com\r\nSubject: hi\r\n\r\nbody");
 const SENT_AT = new Date("2026-10-08T12:00:00.000Z");
+
+/** A sent copy, the case every account files after a send. */
+const sentCopy = {
+  accountId: "acc-1",
+  raw: RAW,
+  date: SENT_AT,
+  specialUse: "\\Sent" as const,
+  flags: ["\\Seen"],
+};
 
 function accountWith(specialFolders: unknown) {
   return {
@@ -76,28 +85,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("appendSentCopy", () => {
+describe("appendToFolder", () => {
   it("files the raw message \\Seen in the cached Sent folder", async () => {
-    const result = await appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT });
+    const result = await appendToFolder(sentCopy);
 
     expect(append).toHaveBeenCalledWith("Sent", RAW, ["\\Seen"], SENT_AT);
-    expect(result).toEqual({ folder: "Sent" });
+    expect(result).toEqual({ folder: "Sent", uid: null });
   });
 
   it("reports the folder the server actually stored the copy in", async () => {
     append.mockResolvedValue({ destination: "INBOX/Sent", uid: 42 });
 
-    const result = await appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT });
+    const result = await appendToFolder(sentCopy);
 
-    expect(result).toEqual({ folder: "INBOX/Sent" });
+    expect(result).toEqual({ folder: "INBOX/Sent", uid: "42" });
   });
 
   it("treats an append the server skipped as a failure, not as filed mail", async () => {
     append.mockResolvedValue(undefined);
 
-    await expect(appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT })).rejects.toThrow(
-      "Server did not store the copy in Sent",
-    );
+    await expect(appendToFolder(sentCopy)).rejects.toThrow("Server did not store the copy in Sent");
   });
 
   it("discovers the Sent folder for an account that has never synced", async () => {
@@ -105,10 +112,10 @@ describe("appendSentCopy", () => {
     list.mockResolvedValue([mailbox("INBOX"), mailbox("Sent Items", ["\\Sent"], "\\Sent")]);
     append.mockResolvedValue({ destination: "Sent Items" });
 
-    const result = await appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT });
+    const result = await appendToFolder(sentCopy);
 
     expect(append).toHaveBeenCalledWith("Sent Items", RAW, ["\\Seen"], SENT_AT);
-    expect(result).toEqual({ folder: "Sent Items" });
+    expect(result).toEqual({ folder: "Sent Items", uid: null });
   });
 
   it("re-lists and retries when the cached Sent folder was renamed", async () => {
@@ -116,20 +123,18 @@ describe("appendSentCopy", () => {
     append.mockResolvedValueOnce({ destination: "Gesendet" });
     list.mockResolvedValue([mailbox("Gesendet", ["\\Sent"], "\\Sent")]);
 
-    const result = await appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT });
+    const result = await appendToFolder(sentCopy);
 
     expect(append).toHaveBeenNthCalledWith(1, "Sent", RAW, ["\\Seen"], SENT_AT);
     expect(append).toHaveBeenNthCalledWith(2, "Gesendet", RAW, ["\\Seen"], SENT_AT);
-    expect(result).toEqual({ folder: "Gesendet" });
+    expect(result).toEqual({ folder: "Gesendet", uid: null });
   });
 
   it("does not retry forever when the re-listed folder is the one that failed", async () => {
     append.mockRejectedValue(new Error("Permission denied"));
     list.mockResolvedValue([mailbox("Sent", ["\\Sent"], "\\Sent")]);
 
-    await expect(appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT })).rejects.toThrow(
-      "Permission denied",
-    );
+    await expect(appendToFolder(sentCopy)).rejects.toThrow("Permission denied");
     expect(append).toHaveBeenCalledTimes(1);
   });
 
@@ -137,7 +142,7 @@ describe("appendSentCopy", () => {
     vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(accountWith(null) as never);
     list.mockResolvedValue([mailbox("INBOX"), mailbox("Drafts", ["\\Drafts"], "\\Drafts")]);
 
-    await expect(appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT })).rejects.toThrow(
+    await expect(appendToFolder(sentCopy)).rejects.toThrow(
       "No Sent folder found on the mail server",
     );
     expect(append).not.toHaveBeenCalled();
@@ -147,9 +152,7 @@ describe("appendSentCopy", () => {
     append.mockRejectedValue(new Error("Permission denied"));
     list.mockRejectedValue(new Error("LIST refused"));
 
-    await expect(appendSentCopy({ accountId: "acc-1", raw: RAW, date: SENT_AT })).rejects.toThrow(
-      "Permission denied",
-    );
+    await expect(appendToFolder(sentCopy)).rejects.toThrow("Permission denied");
 
     expect(logout).toHaveBeenCalled();
   });
