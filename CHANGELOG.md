@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.11.24 - 2026-11-29
+
+- stop a replayed dialog from asking again (a18529ee)
+
 ## 2026.11.23 - 2026-11-29
 
 - push the release tag with main in one go (285657c8)
