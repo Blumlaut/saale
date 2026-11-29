@@ -39,7 +39,7 @@ function finishedModel(toolCall: ToolCallData, meta: SubagentCardMeta): ToolCard
             kind: "text",
             text: meta.background
               ? "Working in the background. Its report arrives in this chat, so open the child to follow it now."
-              : "Running.",
+              : "Working. Open the child chat to watch it, or answer an approval it asks for.",
             tone: "muted",
             clamp: true,
           },
