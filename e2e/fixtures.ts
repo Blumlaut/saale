@@ -68,6 +68,18 @@ export async function seedAttachmentMessage(sessionId: string, names: string[]):
   );
 }
 
+/** The body of the newest seeded message. */
+export const SEEDED_BODY = "Your invoice is attached.";
+
+/** The file that message carries. The bytes stay on the (unreachable) server. */
+export const SEEDED_ATTACHMENTS = [
+  {
+    filename: "seeded-invoice.pdf",
+    contentType: "application/pdf",
+    size: 2048,
+  },
+];
+
 /**
  * A mailbox the inbox can list without an IMAP server.
  *
@@ -111,6 +123,15 @@ export async function seedMailbox(count: number): Promise<string> {
         // Older rows read, so the unread count in the composer is predictable.
         isRead: index !== count - 1,
         tags: [],
+        // The newest row is the one a spec opens: a body keeps the detail
+        // route off IMAP, and the rest is what the reader sees.
+        ...(index === count - 1
+          ? {
+              bodyText: SEEDED_BODY,
+              cc: "watching@example.com",
+              attachments: SEEDED_ATTACHMENTS,
+            }
+          : {}),
       })),
     });
 

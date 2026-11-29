@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
-import { clearMailbox, seedMailbox } from "./fixtures";
+import { clearMailbox, SEEDED_BODY, SEEDED_ATTACHMENTS, seedMailbox } from "./fixtures";
 import { gotoAndSettle } from "./utils";
 
 /**
@@ -62,6 +62,55 @@ test.describe("mail inbox", () => {
     await expect(row(page, "seeded mail 7")).toBeVisible();
     await expect(row(page, `seeded mail ${SEEDED}`)).toHaveCount(0);
     await expect(page.getByText("No emails match your search")).toHaveCount(0);
+  });
+
+  test("shows who a message was copied to", async ({ page }) => {
+    await gotoAndSettle(page, inbox);
+    await row(page, `seeded mail ${SEEDED}`).click();
+
+    await expect(page.getByText(SEEDED_BODY)).toBeVisible();
+    await expect(page.getByText("Cc: watching@example.com")).toBeVisible();
+  });
+
+  test("saves an attachment's bytes when it is opened, then hands them over", async ({ page }) => {
+    const messagePath = /\/api\/email\/messages\/[^/]+\/attachments$/;
+    let saved: { filenames?: string[] } | null = null;
+    await page.route(messagePath, (route) => {
+      saved = route.request().postDataJSON() as { filenames?: string[] };
+      return route.fulfill({
+        json: {
+          attachments: [
+            {
+              ...SEEDED_ATTACHMENTS[0],
+              path: "mail-attachments/msg-1/seeded-invoice.pdf",
+            },
+          ],
+        },
+      });
+    });
+    // The click ends in a download, which the browser would otherwise carry
+    // out of the test.
+    let handedOver = false;
+    await page.route(/\/api\/files\/raw\?/, (route) => {
+      handedOver = true;
+      return route.fulfill({
+        status: 200,
+        headers: { "Content-Disposition": 'attachment; filename="seeded-invoice.pdf"' },
+        body: "%PDF-1.4",
+      });
+    });
+
+    await gotoAndSettle(page, inbox);
+    await row(page, `seeded mail ${SEEDED}`).click();
+
+    const file = page.getByRole("button", { name: /seeded-invoice\.pdf/ });
+    await expect(file).toBeVisible();
+    await expect(file).toContainText("2 KB");
+
+    await file.click();
+
+    await expect.poll(() => saved).toEqual({ filenames: ["seeded-invoice.pdf"] });
+    await expect.poll(() => handedOver).toBe(true);
   });
 
   test("keeps the account's folders above the list", async ({ page }) => {
