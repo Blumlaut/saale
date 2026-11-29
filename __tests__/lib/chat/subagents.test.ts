@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The subagent list is what the sidebar, the panel and the API read, so its
+ * status has to come from the same two places the rest of the app uses: Redis
+ * for a live generation, and the approval gate's own store for a card nobody
+ * answered.
+ */
+
+const mockFindFirst = vi.fn();
+const mockFindMany = vi.fn();
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    chatSession: {
+      findFirst: (...args: unknown[]) => mockFindFirst(...args),
+      findMany: (...args: unknown[]) => mockFindMany(...args),
+    },
+  },
+}));
+
+const mockGetActiveSessions = vi.fn();
+vi.mock("@/lib/redis", () => ({
+  getActiveSessions: (...args: unknown[]) => mockGetActiveSessions(...args),
+}));
+
+const mockGetPendingApprovals = vi.fn();
+vi.mock("@/lib/pi/tool-approval-gate", () => ({
+  getPendingApprovals: (...args: unknown[]) => mockGetPendingApprovals(...args),
+}));
+
+import { listSubagents, subagentStatus } from "@/lib/chat/subagents";
+
+const USER_ID = "user-1";
+const PARENT_ID = "chat-parent";
+
+function child(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "child-1",
+    title: "Check the lock order",
+    agentRole: "scout",
+    messageCount: 4,
+    lastActivityAt: new Date("2026-11-29T10:00:00.000Z"),
+    activeToolName: null,
+    ...overrides,
+  };
+}
+
+describe("subagentStatus", () => {
+  it("puts a card in front of a live run", () => {
+    expect(subagentStatus({ running: true, waiting: false })).toBe("running");
+    expect(subagentStatus({ running: true, waiting: true })).toBe("waiting");
+    expect(subagentStatus({ running: false, waiting: false })).toBe("idle");
+  });
+});
+
+describe("listSubagents", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindFirst.mockResolvedValue({ projectId: "project-1" });
+    mockFindMany.mockResolvedValue([]);
+    mockGetActiveSessions.mockResolvedValue(new Set<string>());
+    mockGetPendingApprovals.mockResolvedValue([]);
+  });
+
+  it("reports what each child is doing, and where its chat is", async () => {
+    mockFindMany.mockResolvedValue([
+      child({ id: "child-a", activeToolName: "bash" }),
+      child({ id: "child-b", title: "Run the tests", agentRole: "worker" }),
+    ]);
+    mockGetActiveSessions.mockResolvedValue(new Set(["child-a"]));
+    mockGetPendingApprovals.mockResolvedValue([{ toolCallId: "call-1" }]);
+
+    const subagents = await listSubagents(USER_ID, PARENT_ID);
+
+    expect(subagents).toEqual([
+      {
+        id: "child-a",
+        title: "Check the lock order",
+        role: "scout",
+        roleLabel: "Scout",
+        status: "waiting",
+        activeToolName: "bash",
+        messageCount: 4,
+        lastActivityAt: "2026-11-29T10:00:00.000Z",
+        href: "/dashboard/coder/project-1/child-a",
+      },
+      {
+        id: "child-b",
+        title: "Run the tests",
+        role: "worker",
+        roleLabel: "Worker",
+        status: "idle",
+        // An idle child is not running anything, whatever the row last recorded.
+        activeToolName: null,
+        messageCount: 4,
+        lastActivityAt: "2026-11-29T10:00:00.000Z",
+        href: "/dashboard/coder/project-1/child-b",
+      },
+    ]);
+    // Only the live child can be holding a card open.
+    expect(mockGetPendingApprovals).toHaveBeenCalledTimes(1);
+    expect(mockGetPendingApprovals).toHaveBeenCalledWith("child-a");
+  });
+
+  it("lists a normal chat's children under the chat page", async () => {
+    mockFindFirst.mockResolvedValue({ projectId: null });
+    mockFindMany.mockResolvedValue([child({ id: "child-c" })]);
+
+    const [subagent] = await listSubagents(USER_ID, PARENT_ID);
+
+    expect(subagent?.href).toBe("/dashboard/chat/child-c");
+  });
+
+  it("asks nothing more when the chat has no children", async () => {
+    const subagents = await listSubagents(USER_ID, PARENT_ID);
+
+    expect(subagents).toEqual([]);
+    expect(mockGetActiveSessions).not.toHaveBeenCalled();
+    expect(mockGetPendingApprovals).not.toHaveBeenCalled();
+  });
+
+  it("never lists another user's children", async () => {
+    mockFindFirst.mockResolvedValue(null);
+
+    expect(await listSubagents(USER_ID, PARENT_ID)).toEqual([]);
+    expect(mockFindMany).not.toHaveBeenCalled();
+  });
+});

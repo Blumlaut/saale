@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
+  Bot,
   FolderTree,
   GitBranch,
   Globe,
@@ -15,6 +16,7 @@ import { GlassPanel } from "@/components/ui/glass-panel";
 import { FileBrowser } from "@/components/files/file-browser";
 import { CloseTab, useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
+import { SubagentRows } from "@/components/chat/subagent-rows";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
 import { ChangesView } from "./changes-view";
 import { CommitDiffView } from "./commit-diff-view";
@@ -130,7 +132,7 @@ export function WorktreePanel({
 }) {
   // Diff and File hold a target, so only a plain tab is remembered here.
   const [tab, setTab] = usePersistedState<string>("coder:panelTab", "changes", {
-    validate: oneOf("changes", "files", "terminal", "ports"),
+    validate: oneOf("changes", "files", "terminal", "ports", "agents"),
   });
   // The commit the Diff tab shows, or null for no tab at all.
   const [diffTarget, setDiffTarget] = useState<{ commit: CoderCommit; path: string } | null>(null);
@@ -275,6 +277,12 @@ export function WorktreePanel({
           }}
         />
       ),
+    },
+    {
+      id: "agents",
+      label: "Agents",
+      icon: <Bot className="h-3.5 w-3.5" />,
+      content: <SubagentRows sessionId={sessionId} variant="panel" enabled={tab === "agents"} />,
     },
     {
       id: "ports",
