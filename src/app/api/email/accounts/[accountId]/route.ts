@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireAccountOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { deleteMailboxRefreshJob, setMailboxRefreshJobEnabled } from "@/lib/email/auto-sync";
+import { deleteMailboxRefreshJob, setEmailAccountEnabled } from "@/lib/email/auto-sync";
 import { encrypt } from "@/lib/crypto";
 
 const portSchema = z.number().int().min(1).max(65535);
@@ -49,6 +49,8 @@ export async function PATCH(
     delete updateData.password;
     updateData.encryptedPassword = encrypt(body.password);
   }
+  // Enabled is written on its own so the refresh job follows it.
+  delete updateData.enabled;
 
   let updated;
   try {
@@ -68,9 +70,13 @@ export async function PATCH(
     throw err;
   }
 
-  // Keep the mailbox refresh job in step with the account's enabled state
-  if (body.enabled !== undefined) {
-    await setMailboxRefreshJobEnabled(authResult.account.userId, accountId, updated.enabled);
+  const enabled = body.enabled;
+  if (enabled !== undefined) {
+    await setEmailAccountEnabled({
+      userId: authResult.account.userId,
+      accountId,
+      enabled,
+    });
   }
 
   return NextResponse.json({

@@ -8,7 +8,8 @@ import { sendMailForAccount } from "@/lib/email/send-mail";
 import { learnContactsFromSend } from "@/lib/contacts/contacts";
 import { searchMail } from "@/lib/search/sources";
 import { snippetAround } from "@/lib/search/snippet";
-import { syncEmailAccount } from "@/lib/email/sync";
+import { syncEmailAccount, refreshEmailAccount } from "@/lib/email/sync";
+import { setEmailAccountEnabled } from "@/lib/email/auto-sync";
 import { fetchMessageBody, deleteMessage, syncMessageFlags } from "@/lib/email/imap";
 import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
@@ -105,6 +106,9 @@ const MAIL_ACCOUNT_SCHEMA = Type.Object({
   email: Type.String(),
   enabled: Type.Boolean(),
   lastSyncedAt: Type.Union([Type.String(), Type.Null()]),
+  /** Why the last sync failed, as the server reported it. */
+  lastSyncError: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  lastSyncErrorAt: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   folders: Type.Array(Type.String()),
   messageCounts: Type.Record(Type.String(), Type.Integer()),
   totalMessages: Type.Integer(),
@@ -183,6 +187,12 @@ const MAIL_DELETE_SCHEMA = Type.Object({
   deleted: Type.Integer(),
 });
 
+const MAIL_ACCOUNT_UPDATE_SCHEMA = Type.Object({
+  id: Type.String(),
+  email: Type.String(),
+  enabled: Type.Boolean(),
+});
+
 /**
  * Create mail tools with userId injection for user isolation.
  * All queries are scoped to the authenticated user's email accounts.
@@ -206,6 +216,8 @@ export function createMailTools(userId: string): ToolDefinition[] {
             email: true,
             enabled: true,
             lastSyncedAt: true,
+            lastSyncError: true,
+            lastSyncErrorAt: true,
             cachedFolders: true,
           },
         });
@@ -229,6 +241,8 @@ export function createMailTools(userId: string): ToolDefinition[] {
               email: acc.email,
               enabled: acc.enabled,
               lastSyncedAt: acc.lastSyncedAt?.toISOString() ?? null,
+              lastSyncError: acc.lastSyncError,
+              lastSyncErrorAt: acc.lastSyncErrorAt?.toISOString() ?? null,
               folders: (acc.cachedFolders as string[] | null) ?? [],
               messageCounts: Object.fromEntries(
                 folderCounts.map((f) => [f.folder, f._count.folder]),
@@ -242,6 +256,40 @@ export function createMailTools(userId: string): ToolDefinition[] {
         return {
           value: { accounts: results },
           details: { count: results.length },
+        };
+      },
+    }),
+
+    // ─── mail_account_update ────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_account_update",
+      label: "Update Email Account",
+      description:
+        "Switch an email account on or off. A disabled account stops syncing and leaves the rest of its mail where it is. Credentials and server settings stay untouched.",
+      parameters: Type.Object({
+        accountId: Type.String({
+          description: "The email account ID.",
+        }),
+        enabled: Type.Boolean({
+          description: "True to keep the mailbox syncing, false to stop it.",
+        }),
+      }),
+      outputSchema: MAIL_ACCOUNT_UPDATE_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const account = await setEmailAccountEnabled({
+          userId,
+          accountId: params.accountId,
+          enabled: params.enabled,
+        });
+
+        if (!account) {
+          throw new Error(`Email account ${params.accountId} not found`);
+        }
+
+        return {
+          value: account,
+          details: { enabled: account.enabled },
         };
       },
     }),
@@ -313,11 +361,19 @@ export function createMailTools(userId: string): ToolDefinition[] {
       name: "mail_sync",
       label: "Sync Email Account",
       description:
-        "Trigger an IMAP sync for a specific email account to fetch new messages. Returns sync results.",
+        "Trigger an IMAP sync for a specific email account to fetch new messages. Returns sync results. " +
+        "Pass `full` to throw the local copies away and read the whole mailbox again: that repairs rows that lost track of the server, and it drops their tags and summaries.",
       parameters: Type.Object({
         accountId: Type.String({
           description: "The email account ID to sync.",
         }),
+        full: Type.Optional(
+          Type.Boolean({
+            description:
+              "Delete every synced message of this account and sync it from scratch. Default: false.",
+            default: false,
+          }),
+        ),
       }),
       outputSchema: MAIL_SYNC_SCHEMA,
       execute: async (_toolCallId, params) => {
@@ -330,7 +386,9 @@ export function createMailTools(userId: string): ToolDefinition[] {
           throw new Error(`Email account ${params.accountId} not found`);
         }
 
-        const result = await syncEmailAccount(params.accountId);
+        const result = params.full
+          ? await refreshEmailAccount(params.accountId)
+          : await syncEmailAccount(params.accountId);
 
         return {
           value: {

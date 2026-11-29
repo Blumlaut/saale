@@ -399,9 +399,29 @@ export async function syncEmailAccount(accountId: string): Promise<{
   return { newMessages, updatedMessages, errors };
 }
 
+/**
+ * Throw the account's local copy away and sync it again from scratch.
+ *
+ * A row's identity is the UID it holds, so a mailbox whose UIDs changed (moved
+ * between servers, renumbered) is cheaper to re-read than to repair. Bodies,
+ * tags and summaries go with the rows: a body is fetched again the next time
+ * the message is opened, and the jobs that classify mail run over it anew.
+ */
+export async function refreshEmailAccount(accountId: string): Promise<{
+  newMessages: number;
+  updatedMessages: number;
+  errors: string[];
+}> {
+  await prisma.emailMessage.deleteMany({ where: { accountId } });
+  await prisma.emailAccount.update({
+    where: { id: accountId },
+    data: { lastSyncedAt: null },
+  });
+  return syncEmailAccount(accountId);
+}
+
 /** Longest error string kept on the account row. enough to identify the cause. */
 const MAX_SYNC_ERROR_LENGTH = 500;
-
 /**
  * Persist the result of a sync attempt on the account.
  *

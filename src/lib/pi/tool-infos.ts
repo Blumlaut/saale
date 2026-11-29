@@ -203,6 +203,14 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultExposure: "deferred",
   },
   {
+    name: "mail_account_update",
+    label: "Update Email Account",
+    description: "Switch an email account on or off",
+    category: "email",
+    defaultPolicy: "ask",
+    defaultExposure: "deferred",
+  },
+  {
     name: "mail_sync",
     label: "Sync Email Account",
     description: "Sync an email account to fetch new messages",
@@ -904,6 +912,8 @@ export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
     accountId: "Account",
   },
   mail_read: { ids: "Emails" },
+  mail_sync: { accountId: "Account", full: "Full refresh" },
+  mail_account_update: { accountId: "Account", enabled: "Enabled" },
   mail_list: {
     accountId: "Account",
     folder: "Folder",

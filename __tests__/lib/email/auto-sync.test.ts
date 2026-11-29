@@ -8,6 +8,10 @@ vi.mock("@/lib/db", () => ({
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
     },
+    emailAccount: {
+      updateMany: vi.fn(),
+      findFirst: vi.fn(),
+    },
   },
 }));
 
@@ -23,6 +27,7 @@ import {
   createMailboxRefreshJob,
   setMailboxRefreshJobEnabled,
   deleteMailboxRefreshJob,
+  setEmailAccountEnabled,
 } from "@/lib/email/auto-sync";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -33,6 +38,10 @@ const mockQueueTaskFindMany = vi.mocked(prisma.queueTask.findMany as any);
 const mockQueueTaskUpdateMany = vi.mocked(prisma.queueTask.updateMany as any);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockQueueTaskDeleteMany = vi.mocked(prisma.queueTask.deleteMany as any);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mockEmailAccountUpdateMany = vi.mocked(prisma.emailAccount.updateMany as any);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mockEmailAccountFindFirst = vi.mocked(prisma.emailAccount.findFirst as any);
 
 const createdJob = {
   id: "job-1",
@@ -133,5 +142,51 @@ describe("Mailbox refresh auto-sync job", () => {
 
     expect(unscheduleQueueTask).not.toHaveBeenCalled();
     expect(mockQueueTaskDeleteMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("setEmailAccountEnabled", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("writes the flag scoped to the owner and takes the refresh job along", async () => {
+    mockEmailAccountUpdateMany.mockResolvedValue({ count: 1 });
+    mockEmailAccountFindFirst.mockResolvedValue({
+      id: "acc-1",
+      email: "me@gmx.de",
+      enabled: false,
+    });
+    mockQueueTaskUpdateMany.mockResolvedValue({ count: 1 });
+    mockQueueTaskFindMany.mockResolvedValue([createdJob]);
+
+    const account = await setEmailAccountEnabled({
+      userId: "user-1",
+      accountId: "acc-1",
+      enabled: false,
+    });
+
+    expect(mockEmailAccountUpdateMany).toHaveBeenCalledWith({
+      where: { id: "acc-1", userId: "user-1" },
+      data: { enabled: false },
+    });
+    expect(mockQueueTaskUpdateMany).toHaveBeenCalledWith({
+      where: { userId: "user-1", name: "mailbox-refresh:acc-1" },
+      data: { enabled: false },
+    });
+    expect(account).toEqual({ id: "acc-1", email: "me@gmx.de", enabled: false });
+  });
+
+  it("leaves the refresh job alone for an account the user does not own", async () => {
+    mockEmailAccountUpdateMany.mockResolvedValue({ count: 0 });
+
+    const account = await setEmailAccountEnabled({
+      userId: "user-1",
+      accountId: "acc-9",
+      enabled: true,
+    });
+
+    expect(account).toBeNull();
+    expect(mockQueueTaskUpdateMany).not.toHaveBeenCalled();
   });
 });

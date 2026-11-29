@@ -39,6 +39,15 @@ vi.mock("@/lib/email/sync", () => ({
     updatedMessages: 0,
     errors: [],
   }),
+  refreshEmailAccount: vi.fn().mockResolvedValue({
+    newMessages: 0,
+    updatedMessages: 0,
+    errors: [],
+  }),
+}));
+
+vi.mock("@/lib/email/auto-sync", () => ({
+  setEmailAccountEnabled: vi.fn(),
 }));
 
 vi.mock("@/lib/email/imap", () => ({
@@ -55,6 +64,8 @@ import * as db from "@/lib/db";
 import { searchMail } from "@/lib/search/sources";
 import { fetchMessageBody, moveMessage, deleteMessage } from "@/lib/email/imap";
 import { sendMailForAccount } from "@/lib/email/send-mail";
+import { syncEmailAccount, refreshEmailAccount } from "@/lib/email/sync";
+import { setEmailAccountEnabled } from "@/lib/email/auto-sync";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockEmailAccount = db.prisma.emailAccount as any;
@@ -64,6 +75,9 @@ const mockSearchMail = searchMail as unknown as ReturnType<typeof vi.fn>;
 const mockFetchMessageBody = fetchMessageBody as unknown as ReturnType<typeof vi.fn>;
 const mockMoveMessage = moveMessage as unknown as ReturnType<typeof vi.fn>;
 const mockDeleteMessage = deleteMessage as unknown as ReturnType<typeof vi.fn>;
+const mockSyncEmailAccount = syncEmailAccount as unknown as ReturnType<typeof vi.fn>;
+const mockRefreshEmailAccount = refreshEmailAccount as unknown as ReturnType<typeof vi.fn>;
+const mockSetEmailAccountEnabled = setEmailAccountEnabled as unknown as ReturnType<typeof vi.fn>;
 
 // Import after mocks
 import { getUserAccountIds, formatFrom, createMailTools } from "@/lib/pi/tools/mail-tools";
@@ -158,6 +172,107 @@ describe("createMailTools", () => {
     expect(names).toContain("mail_tag");
     expect(names).toContain("mail_move");
     expect(names).toContain("mail_delete");
+  });
+
+  describe("mail_accounts", () => {
+    it("reports why an account's last sync failed", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([
+        {
+          id: "acc-1",
+          email: "me@gmx.de",
+          enabled: true,
+          lastSyncedAt: null,
+          lastSyncError: "Authentication failed",
+          lastSyncErrorAt: new Date("2025-02-01T10:00:00Z"),
+          cachedFolders: null,
+        },
+      ]);
+      mockEmailMessage.groupBy.mockResolvedValue([]);
+      mockEmailMessage.count.mockResolvedValue(0);
+
+      const tools = createMailTools(userId);
+      const mailAccounts = tools.find((t) => t.name === "mail_accounts")!;
+
+      const result = await callExecute(mailAccounts.execute, {});
+      const value = result.structuredContent as {
+        accounts: Array<{ lastSyncError: string | null; lastSyncErrorAt: string | null }>;
+      };
+
+      expect(value.accounts[0]?.lastSyncError).toBe("Authentication failed");
+      expect(value.accounts[0]?.lastSyncErrorAt).toBe("2025-02-01T10:00:00.000Z");
+    });
+  });
+
+  describe("mail_sync", () => {
+    it("syncs incrementally by default", async () => {
+      mockEmailAccount.findFirst.mockResolvedValue({ id: "acc-1" });
+
+      const tools = createMailTools(userId);
+      const mailSync = tools.find((t) => t.name === "mail_sync")!;
+
+      await callExecute(mailSync.execute, { accountId: "acc-1" });
+
+      expect(mockSyncEmailAccount).toHaveBeenCalledWith("acc-1");
+      expect(mockRefreshEmailAccount).not.toHaveBeenCalled();
+    });
+
+    it("reads the whole mailbox again when asked for a full refresh", async () => {
+      mockEmailAccount.findFirst.mockResolvedValue({ id: "acc-1" });
+
+      const tools = createMailTools(userId);
+      const mailSync = tools.find((t) => t.name === "mail_sync")!;
+
+      await callExecute(mailSync.execute, { accountId: "acc-1", full: true });
+
+      expect(mockRefreshEmailAccount).toHaveBeenCalledWith("acc-1");
+      expect(mockSyncEmailAccount).not.toHaveBeenCalled();
+    });
+
+    it("refuses an account that belongs to someone else", async () => {
+      mockEmailAccount.findFirst.mockResolvedValue(null);
+
+      const tools = createMailTools(userId);
+      const mailSync = tools.find((t) => t.name === "mail_sync")!;
+
+      await expect(callExecute(mailSync.execute, { accountId: "acc-1" })).rejects.toThrow(
+        "not found",
+      );
+      expect(mockSyncEmailAccount).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("mail_account_update", () => {
+    it("scopes the write to the owner and reports the new state", async () => {
+      mockSetEmailAccountEnabled.mockResolvedValue({
+        id: "acc-1",
+        email: "me@gmx.de",
+        enabled: false,
+      });
+
+      const tools = createMailTools(userId);
+      const update = tools.find((t) => t.name === "mail_account_update")!;
+
+      const result = await callExecute(update.execute, { accountId: "acc-1", enabled: false });
+      const value = result.structuredContent as { enabled: boolean };
+
+      expect(mockSetEmailAccountEnabled).toHaveBeenCalledWith({
+        userId,
+        accountId: "acc-1",
+        enabled: false,
+      });
+      expect(value.enabled).toBe(false);
+    });
+
+    it("fails for an account the user does not own", async () => {
+      mockSetEmailAccountEnabled.mockResolvedValue(null);
+
+      const tools = createMailTools(userId);
+      const update = tools.find((t) => t.name === "mail_account_update")!;
+
+      await expect(
+        callExecute(update.execute, { accountId: "acc-9", enabled: true }),
+      ).rejects.toThrow("not found");
+    });
   });
 
   describe("mail_folders", () => {

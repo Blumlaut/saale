@@ -60,6 +60,30 @@ export async function setMailboxRefreshJobEnabled(
 }
 
 /**
+ * Turn an account's mail flow on or off.
+ *
+ * Its refresh job has to follow, or a disabled account keeps syncing while the
+ * app treats it as off. Returns null when the account is not the user's.
+ */
+export async function setEmailAccountEnabled(params: {
+  userId: string;
+  accountId: string;
+  enabled: boolean;
+}): Promise<{ id: string; email: string; enabled: boolean } | null> {
+  const { count } = await prisma.emailAccount.updateMany({
+    where: { id: params.accountId, userId: params.userId },
+    data: { enabled: params.enabled },
+  });
+  if (count === 0) return null;
+
+  await setMailboxRefreshJobEnabled(params.userId, params.accountId, params.enabled);
+  return prisma.emailAccount.findFirst({
+    where: { id: params.accountId, userId: params.userId },
+    select: { id: true, email: true, enabled: true },
+  });
+}
+
+/**
  * Resync BullMQ schedules for an account's auto-sync jobs.
  */
 async function syncAccountRefreshSchedules(userId: string, accountId: string): Promise<void> {
