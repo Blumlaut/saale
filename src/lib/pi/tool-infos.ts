@@ -211,6 +211,38 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultExposure: "deferred",
   },
   {
+    name: "mail_folder_create",
+    label: "Create Folder",
+    description: "Create a folder on the mail server",
+    category: "email",
+    defaultPolicy: "allow",
+    defaultExposure: "deferred",
+  },
+  {
+    name: "mail_folder_rename",
+    label: "Rename Folder",
+    description: "Rename a mail folder",
+    category: "email",
+    defaultPolicy: "allow",
+    defaultExposure: "deferred",
+  },
+  {
+    name: "mail_folder_delete",
+    label: "Delete Folder",
+    description: "Delete a mail folder and its messages",
+    category: "email",
+    defaultPolicy: "ask",
+    defaultExposure: "deferred",
+  },
+  {
+    name: "mail_empty_trash",
+    label: "Empty Trash",
+    description: "Delete every message in the trash folder",
+    category: "email",
+    defaultPolicy: "ask",
+    defaultExposure: "deferred",
+  },
+  {
     name: "mail_sync",
     label: "Sync Email Account",
     description: "Sync an email account to fetch new messages",
@@ -961,6 +993,10 @@ export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
   },
   mail_tag: { ids: "Emails", addTags: "Add tags", removeTags: "Remove tags" },
   mail_move: { ids: "Emails", folder: "To folder" },
+  mail_folder_create: { accountId: "Account", path: "Folder" },
+  mail_folder_rename: { accountId: "Account", from: "Folder", to: "New path" },
+  mail_folder_delete: { accountId: "Account", path: "Folder" },
+  mail_empty_trash: { accountId: "Account" },
   mail_delete: { ids: "Emails" },
   contacts_list: { limit: "Limit" },
   contacts_search: { query: "Query", limit: "Limit" },
@@ -1141,6 +1177,11 @@ const SUMMARY_BUILDERS: Record<string, SummaryBuilder> = {
     const count = Array.isArray(a.ids) ? a.ids.length : 0;
     return count ? `Tag ${count} email${count === 1 ? "" : "s"}` : null;
   },
+  mail_folder_delete: (a) => {
+    const path = typeof a.path === "string" ? a.path : null;
+    return path ? `Delete folder "${path}" and its mail` : null;
+  },
+  mail_empty_trash: () => "Empty the trash folder",
   mail_move: (a) => {
     const count = Array.isArray(a.ids) ? a.ids.length : 0;
     if (!count) return null;

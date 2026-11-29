@@ -57,6 +57,10 @@ vi.mock("@/lib/email/imap", () => ({
   deleteMessage: vi.fn().mockResolvedValue(undefined),
   syncMessageFlags: vi.fn().mockResolvedValue(undefined),
   appendToFolder: vi.fn(),
+  createMailFolder: vi.fn(),
+  renameMailFolder: vi.fn(),
+  deleteMailFolder: vi.fn(),
+  emptyMailFolder: vi.fn(),
 }));
 
 vi.mock("@/lib/email/compose", () => ({
@@ -75,7 +79,16 @@ vi.mock("@/lib/search/sources", () => ({ searchMail: vi.fn() }));
 // Import mocks for assertions
 import * as db from "@/lib/db";
 import { searchMail } from "@/lib/search/sources";
-import { fetchMessageBody, moveMessage, deleteMessage, appendToFolder } from "@/lib/email/imap";
+import {
+  fetchMessageBody,
+  moveMessage,
+  deleteMessage,
+  appendToFolder,
+  createMailFolder,
+  renameMailFolder,
+  deleteMailFolder,
+  emptyMailFolder,
+} from "@/lib/email/imap";
 import { composeMessage } from "@/lib/email/compose";
 import { replyHeadersFor } from "@/lib/email/threading";
 import { sendMailForAccount } from "@/lib/email/send-mail";
@@ -96,6 +109,10 @@ const mockSetEmailAccountEnabled = setEmailAccountEnabled as unknown as ReturnTy
 const mockAppendToFolder = appendToFolder as unknown as ReturnType<typeof vi.fn>;
 const mockComposeMessage = composeMessage as unknown as ReturnType<typeof vi.fn>;
 const mockReplyHeadersFor = replyHeadersFor as unknown as ReturnType<typeof vi.fn>;
+const mockCreateMailFolder = createMailFolder as unknown as ReturnType<typeof vi.fn>;
+const mockRenameMailFolder = renameMailFolder as unknown as ReturnType<typeof vi.fn>;
+const mockDeleteMailFolder = deleteMailFolder as unknown as ReturnType<typeof vi.fn>;
+const mockEmptyMailFolder = emptyMailFolder as unknown as ReturnType<typeof vi.fn>;
 
 // Import after mocks
 import { getUserAccountIds, formatFrom, createMailTools } from "@/lib/pi/tools/mail-tools";
@@ -805,6 +822,109 @@ describe("createMailTools", () => {
 
       expect(text.count).toBe(0);
       expect(mockSearchMail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("mail_folder tools", () => {
+    beforeEach(() => {
+      mockEmailAccount.findFirst.mockResolvedValue({
+        id: "acc-1",
+        email: "me@example.com",
+        cachedFolders: ["Receipts", "Trash", "Sent"],
+        specialFolders: { "\\Trash": "Trash", "\\Sent": "Sent" },
+      });
+    });
+
+    it("creates a folder on the account the user owns", async () => {
+      mockCreateMailFolder.mockResolvedValue({ path: "Archive/2026", created: true });
+
+      const tools = createMailTools(userId);
+      const create = tools.find((t) => t.name === "mail_folder_create")!;
+
+      await callExecute(create.execute, { accountId: "acc-1", path: "Archive/2026" });
+
+      expect(mockEmailAccount.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "acc-1", userId } }),
+      );
+      expect(mockCreateMailFolder).toHaveBeenCalledWith({
+        accountId: "acc-1",
+        path: "Archive/2026",
+      });
+    });
+
+    it("refuses to rename INBOX", async () => {
+      const tools = createMailTools(userId);
+      const rename = tools.find((t) => t.name === "mail_folder_rename")!;
+
+      await expect(
+        callExecute(rename.execute, { accountId: "acc-1", from: "INBOX", to: "Post" }),
+      ).rejects.toThrow("INBOX cannot be renamed");
+      expect(mockRenameMailFolder).not.toHaveBeenCalled();
+    });
+
+    it("refuses to delete a special folder", async () => {
+      const tools = createMailTools(userId);
+      const remove = tools.find((t) => t.name === "mail_folder_delete")!;
+
+      await expect(
+        callExecute(remove.execute, { accountId: "acc-1", path: "Sent" }),
+      ).rejects.toThrow("special folders");
+      expect(mockDeleteMailFolder).not.toHaveBeenCalled();
+    });
+
+    it("deletes a folder the account holds as ordinary mail", async () => {
+      mockDeleteMailFolder.mockResolvedValue({ path: "Receipts", messages: 3 });
+
+      const tools = createMailTools(userId);
+      const remove = tools.find((t) => t.name === "mail_folder_delete")!;
+
+      const result = await callExecute(remove.execute, { accountId: "acc-1", path: "Receipts" });
+      const value = result.structuredContent as { path: string; messages: number };
+
+      expect(mockDeleteMailFolder).toHaveBeenCalledWith({ accountId: "acc-1", path: "Receipts" });
+      expect(value).toEqual({ path: "Receipts", messages: 3 });
+    });
+
+    it("empties the trash folder the account resolved", async () => {
+      mockEmptyMailFolder.mockResolvedValue({ folder: "Trash", messages: 8 });
+
+      const tools = createMailTools(userId);
+      const empty = tools.find((t) => t.name === "mail_empty_trash")!;
+
+      const result = await callExecute(empty.execute, { accountId: "acc-1" });
+      const value = result.structuredContent as { folder: string; messages: number };
+
+      expect(mockEmptyMailFolder).toHaveBeenCalledWith({ accountId: "acc-1", folder: "Trash" });
+      expect(value.messages).toBe(8);
+    });
+
+    it("reports an account without a trash folder instead of emptying something else", async () => {
+      mockEmailAccount.findFirst.mockResolvedValue({
+        id: "acc-1",
+        email: "me@example.com",
+        cachedFolders: [],
+        specialFolders: {},
+      });
+
+      const tools = createMailTools(userId);
+      const empty = tools.find((t) => t.name === "mail_empty_trash")!;
+
+      await expect(callExecute(empty.execute, { accountId: "acc-1" })).rejects.toThrow(
+        "no trash folder",
+      );
+      expect(mockEmptyMailFolder).not.toHaveBeenCalled();
+    });
+
+    it("refuses a folder operation on an account the user does not own", async () => {
+      mockEmailAccount.findFirst.mockResolvedValue(null);
+
+      const tools = createMailTools(userId);
+      const create = tools.find((t) => t.name === "mail_folder_create")!;
+
+      await expect(
+        callExecute(create.execute, { accountId: "acc-9", path: "Archive" }),
+      ).rejects.toThrow("Email account acc-9 not found");
+      expect(mockCreateMailFolder).not.toHaveBeenCalled();
     });
   });
 

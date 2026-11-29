@@ -186,6 +186,158 @@ export async function appendToFolder(params: {
   }
 }
 
+/**
+ * Run one operation on an account's IMAP session, then drop the connection.
+ *
+ * Every operation opens a session, runs a command or two, and has to close it
+ * whether or not it worked: one place instead of one copy per verb.
+ */
+async function withMailbox<T>(
+  accountId: string,
+  run: (session: { mailbox: ImapFlow; specialFolders: Prisma.JsonValue | null }) => Promise<T>,
+): Promise<T> {
+  const session = await connectImap(accountId);
+  try {
+    return await run(session);
+  } finally {
+    try {
+      await session.mailbox.logout();
+    } catch (err) {
+      console.error(`[imap] Failed to close connection for account ${accountId}:`, err);
+    }
+  }
+}
+
+/** What an account row says about its mailboxes, while a folder change edits it. */
+interface FolderFacts {
+  folders: string[];
+  special: Record<string, string | null>;
+}
+
+async function readFolderFacts(accountId: string): Promise<FolderFacts> {
+  const account = await prisma.emailAccount.findUnique({
+    where: { id: accountId },
+    select: { cachedFolders: true, specialFolders: true },
+  });
+  return {
+    folders: Array.isArray(account?.cachedFolders) ? (account.cachedFolders as string[]) : [],
+    special: (account?.specialFolders as Record<string, string | null> | null) ?? {},
+  };
+}
+
+async function writeFolderFacts(accountId: string, facts: FolderFacts): Promise<void> {
+  await prisma.emailAccount.update({
+    where: { id: accountId },
+    data: {
+      cachedFolders: facts.folders as Prisma.InputJsonValue,
+      specialFolders: facts.special as Prisma.InputJsonValue,
+    },
+  });
+}
+
+/**
+ * Create a folder on the server and list it on the account row.
+ *
+ * The cached list is what mail_folders and a folder reference resolve against,
+ * so a folder the agent just made is usable without waiting for a sync.
+ */
+export async function createMailFolder(params: {
+  accountId: string;
+  path: string;
+}): Promise<{ path: string; created: boolean }> {
+  return withMailbox(params.accountId, async ({ mailbox }) => {
+    const result = await mailbox.mailboxCreate(params.path);
+    const facts = await readFolderFacts(params.accountId);
+    if (!facts.folders.includes(result.path)) {
+      await writeFolderFacts(params.accountId, {
+        ...facts,
+        folders: [...facts.folders, result.path],
+      });
+    }
+    return { path: result.path, created: result.created };
+  });
+}
+
+/** Rename a folder, and move the synced rows and the mappings with it. */
+export async function renameMailFolder(params: {
+  accountId: string;
+  from: string;
+  to: string;
+}): Promise<{ from: string; to: string; messages: number }> {
+  return withMailbox(params.accountId, async ({ mailbox }) => {
+    const result = await mailbox.mailboxRename(params.from, params.to);
+
+    const facts = await readFolderFacts(params.accountId);
+    await writeFolderFacts(params.accountId, {
+      folders: facts.folders.map((folder) => (folder === result.path ? result.newPath : folder)),
+      special: Object.fromEntries(
+        Object.entries(facts.special).map(([attr, path]) => [
+          attr,
+          path === result.path ? result.newPath : path,
+        ]),
+      ),
+    });
+
+    const { count } = await prisma.emailMessage.updateMany({
+      where: { accountId: params.accountId, folder: result.path },
+      data: { folder: result.newPath },
+    });
+
+    return { from: result.path, to: result.newPath, messages: count };
+  });
+}
+
+/** Delete a folder on the server along with every message it holds. */
+export async function deleteMailFolder(params: {
+  accountId: string;
+  path: string;
+}): Promise<{ path: string; messages: number }> {
+  return withMailbox(params.accountId, async ({ mailbox }) => {
+    await mailbox.mailboxDelete(params.path);
+
+    const facts = await readFolderFacts(params.accountId);
+    await writeFolderFacts(params.accountId, {
+      folders: facts.folders.filter((folder) => folder !== params.path),
+      // A special-use mapping that pointed here has nowhere to point now.
+      special: Object.fromEntries(
+        Object.entries(facts.special).map(([attr, path]) => [
+          attr,
+          path === params.path ? null : path,
+        ]),
+      ),
+    });
+
+    const { count } = await prisma.emailMessage.deleteMany({
+      where: { accountId: params.accountId, folder: params.path },
+    });
+
+    return { path: params.path, messages: count };
+  });
+}
+
+/**
+ * Delete every message in a folder for good.
+ *
+ * CLOSE expunges what the delete flagged, so the folder is empty when the
+ * session ends instead of holding messages marked for deletion.
+ */
+export async function emptyMailFolder(params: {
+  accountId: string;
+  folder: string;
+}): Promise<{ folder: string; messages: number }> {
+  return withMailbox(params.accountId, async ({ mailbox }) => {
+    await mailbox.mailboxOpen(params.folder);
+    await mailbox.messageDelete("1:*");
+    await mailbox.mailboxClose();
+
+    const { count } = await prisma.emailMessage.deleteMany({
+      where: { accountId: params.accountId, folder: params.folder },
+    });
+
+    return { folder: params.folder, messages: count };
+  });
+}
+
 /** What the server did with a move. */
 export type MoveOutcome = { moved: true; uid: string | null } | { moved: false };
 

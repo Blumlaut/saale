@@ -15,6 +15,10 @@ import {
   deleteMessage,
   syncMessageFlags,
   appendToFolder,
+  createMailFolder,
+  renameMailFolder,
+  deleteMailFolder,
+  emptyMailFolder,
 } from "@/lib/email/imap";
 import { composeMessage, type ComposeParams } from "@/lib/email/compose";
 import { replyHeadersFor } from "@/lib/email/threading";
@@ -177,6 +181,19 @@ async function compositionFor(userId: string, params: MailComposition): Promise<
   };
 }
 
+/** The account row's folder facts, or an error when it is not the user's. */
+async function requireOwnedAccount(
+  userId: string,
+  accountId: string,
+): Promise<{ id: string; email: string; specialFolders: unknown; cachedFolders: unknown }> {
+  const account = await prisma.emailAccount.findFirst({
+    where: { id: accountId, userId },
+    select: { id: true, email: true, specialFolders: true, cachedFolders: true },
+  });
+  if (!account) throw new Error(`Email account ${accountId} not found`);
+  return account;
+}
+
 /** A query-string date the search tools accept, or undefined when it does not parse. */
 function searchDate(value: string | undefined): Date | undefined {
   if (!value) return undefined;
@@ -295,6 +312,27 @@ const MAIL_MOVE_SCHEMA = Type.Object({
 
 const MAIL_DELETE_SCHEMA = Type.Object({
   deleted: Type.Integer(),
+});
+
+const MAIL_FOLDER_CREATE_SCHEMA = Type.Object({
+  path: Type.String(),
+  created: Type.Boolean(),
+});
+
+const MAIL_FOLDER_RENAME_SCHEMA = Type.Object({
+  from: Type.String(),
+  to: Type.String(),
+  messages: Type.Integer(),
+});
+
+const MAIL_FOLDER_DELETE_SCHEMA = Type.Object({
+  path: Type.String(),
+  messages: Type.Integer(),
+});
+
+const MAIL_EMPTY_TRASH_SCHEMA = Type.Object({
+  folder: Type.String(),
+  messages: Type.Integer(),
 });
 
 const MAIL_DRAFT_SCHEMA = Type.Object({
@@ -471,6 +509,149 @@ export function createMailTools(userId: string): ToolDefinition[] {
             folders: folderDetails,
           },
           details: { count: folderDetails.length },
+        };
+      },
+    }),
+
+    // ─── mail_folder_create ─────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_folder_create",
+      label: "Create Folder",
+      description:
+        "Create a folder on the account's mail server. The agent can then move mail into it with mail_move.",
+      parameters: Type.Object({
+        accountId: Type.String({
+          description: "The email account ID.",
+        }),
+        path: Type.String({
+          description: 'Folder to create, e.g. "Receipts" or "Archive/Receipts".',
+        }),
+      }),
+      outputSchema: MAIL_FOLDER_CREATE_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        await requireOwnedAccount(userId, params.accountId);
+
+        const result = await createMailFolder({
+          accountId: params.accountId,
+          path: params.path.trim(),
+        });
+
+        return {
+          value: result,
+          details: { path: result.path, created: result.created },
+        };
+      },
+    }),
+
+    // ─── mail_folder_rename ─────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_folder_rename",
+      label: "Rename Folder",
+      description:
+        "Rename a folder on the mail server. The messages Saale has synced from it follow the rename.",
+      parameters: Type.Object({
+        accountId: Type.String({
+          description: "The email account ID.",
+        }),
+        from: Type.String({
+          description: "Current folder path, as mail_folders reports it.",
+        }),
+        to: Type.String({
+          description: "New folder path.",
+        }),
+      }),
+      outputSchema: MAIL_FOLDER_RENAME_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const account = await requireOwnedAccount(userId, params.accountId);
+
+        if (params.from.trim().toUpperCase() === "INBOX") {
+          throw new Error("INBOX cannot be renamed");
+        }
+
+        const result = await renameMailFolder({
+          accountId: account.id,
+          from: params.from.trim(),
+          to: params.to.trim(),
+        });
+
+        return {
+          value: result,
+          details: { from: result.from, to: result.to, messages: result.messages },
+        };
+      },
+    }),
+
+    // ─── mail_folder_delete ─────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_folder_delete",
+      label: "Delete Folder",
+      description:
+        "Delete a folder and everything in it, on the server and in Saale. A special folder " +
+        "(Sent, Drafts, Trash, Junk, Archive) cannot be deleted; use mail_empty_trash to clear the trash.",
+      parameters: Type.Object({
+        accountId: Type.String({
+          description: "The email account ID.",
+        }),
+        path: Type.String({
+          description: "Folder path to delete, as mail_folders reports it.",
+        }),
+      }),
+      outputSchema: MAIL_FOLDER_DELETE_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const account = await requireOwnedAccount(userId, params.accountId);
+        const path = params.path.trim();
+
+        if (path.toUpperCase() === "INBOX") {
+          throw new Error("INBOX cannot be deleted");
+        }
+
+        const specialPaths = Object.values(folderTargetFrom(account).special).filter(
+          (value): value is string => typeof value === "string",
+        );
+        if (specialPaths.some((candidate) => candidate.toLowerCase() === path.toLowerCase())) {
+          throw new Error(
+            `${path} is one of this account's special folders, so it cannot be deleted. Special folders: ${specialPaths.join(", ")}`,
+          );
+        }
+
+        const result = await deleteMailFolder({ accountId: account.id, path });
+
+        return {
+          value: result,
+          details: { path: result.path, messages: result.messages },
+        };
+      },
+    }),
+
+    // ─── mail_empty_trash ───────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_empty_trash",
+      label: "Empty Trash",
+      description:
+        "Delete every message in the account's trash folder for good. Counts the messages Saale had synced; the server empties the rest.",
+      parameters: Type.Object({
+        accountId: Type.String({
+          description: "The email account ID.",
+        }),
+      }),
+      outputSchema: MAIL_EMPTY_TRASH_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const account = await requireOwnedAccount(userId, params.accountId);
+
+        const trash = specialFolder(folderTargetFrom(account), "\\Trash");
+        if (!trash) {
+          throw new Error(`Account ${account.email} has no trash folder on its mail server`);
+        }
+
+        const result = await emptyMailFolder({ accountId: account.id, folder: trash });
+
+        return {
+          value: result,
+          details: { folder: result.folder, messages: result.messages },
         };
       },
     }),

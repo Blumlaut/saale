@@ -106,6 +106,13 @@ const SUMMARY_RULES: Record<string, SummaryRule> = {
   mail_tag: { text: "Tagged mail" },
   mail_delete: { text: "Deleted mail" },
   mail_sync: { text: "Synced mail" },
+  mail_folder_create: { text: "Created a mail folder" },
+  mail_folder_rename: { text: "Renamed a mail folder" },
+  mail_folder_delete: { text: "Deleted a mail folder" },
+  mail_empty_trash: {
+    text: "Emptied the trash",
+    count: { field: "messages", one: "email", many: "emails" },
+  },
   mail_account_update: { text: "Updated a mail account" },
   contacts_list: { text: "Listed contacts" },
   contacts_search: { text: "Searched contacts" },
