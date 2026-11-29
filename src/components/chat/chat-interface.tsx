@@ -238,6 +238,7 @@ export function ChatInterface({
     thinkingLevel,
     setThinkingLevel,
     toolConfig,
+    subagentOf,
     applySession,
     saveTitle,
     toggleTool,
@@ -1108,6 +1109,7 @@ export function ChatInterface({
           <GlassPanel className="flex flex-1 flex-col overflow-hidden rounded-none border-0 md:rounded-2xl">
             <ChatHeader
               sessionTitle={sessionTitle}
+              {...(subagentOf ? { subagentOf } : {})}
               editingTitle={editingTitle}
               titleDraft={titleDraft}
               temporaryMode={temporaryMode}

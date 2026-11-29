@@ -6,7 +6,9 @@ import { ChatSettingsSheet, type ChatSettings } from "./chat-settings-sheet";
 import { Button } from "@/components/ui/button";
 import { MobileSessionSheet } from "./mobile-session-sheet";
 import { TemporaryToggle } from "./temporary-toggle";
-import { Loader2, Ghost, Pencil, MessageSquarePlus, Radar, FolderTree } from "lucide-react";
+import Link from "next/link";
+import { Bot, Loader2, Ghost, Pencil, MessageSquarePlus, Radar, FolderTree } from "lucide-react";
+import type { SubagentParent } from "./use-chat-session-state";
 import { ShareButton } from "./share-button";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +47,8 @@ interface ChatHeaderProps {
   sessionPanelOpen?: boolean;
   /** Hide the temporary-mode toggle. a coder chat is bound to its worktree. */
   hideTemporaryToggle?: boolean;
+  /** The chat that started this one, when this chat is a subagent. */
+  subagentOf?: SubagentParent;
 }
 
 /**
@@ -77,6 +81,7 @@ export function ChatHeader({
   onToggleSessionPanel,
   sessionPanelOpen = false,
   hideTemporaryToggle,
+  subagentOf,
 }: ChatHeaderProps) {
   return (
     <div className="border-border/30 @container flex items-center gap-1.5 border-b px-3 py-2 md:gap-2 md:px-4 md:py-2.5">
@@ -121,6 +126,18 @@ export function ChatHeader({
           <Ghost className="h-3 w-3" />
           temporary
         </span>
+      )}
+      {subagentOf && (
+        // A child works for another chat, and the way back to it belongs beside
+        // the title, not in a menu.
+        <Link
+          href={subagentOf.href}
+          className="text-muted-foreground hover:bg-accent/60 hover:text-foreground hidden min-w-0 items-center gap-1 rounded px-1 py-0.5 text-xs transition-colors @[30rem]:flex"
+          title={`Started by ${subagentOf.title}`}
+        >
+          <Bot className="h-3 w-3 shrink-0" />
+          <span className="max-w-[160px] truncate">{subagentOf.title}</span>
+        </Link>
       )}
       {isLoading && <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />}
 
