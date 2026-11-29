@@ -9,6 +9,7 @@ import { fileToolDescriptor } from "./tool-descriptors/file";
 import { imageToolDescriptor } from "./tool-descriptors/image";
 import { describeGenericToolCall } from "./tool-descriptors/generic";
 import { infraToolDescriptor } from "./tool-descriptors/infra";
+import { subagentDescriptor } from "./tool-descriptors/subagent";
 import { mailToolDescriptor } from "./tool-descriptors/mail";
 import { webToolDescriptor } from "./tool-descriptors/web";
 import type { ToolCardModel, ToolDescriptor } from "./tool-card-model";
@@ -86,6 +87,7 @@ const ROUTES: readonly ToolCardRoute[] = [
   route(mailToolDescriptor),
   route(calendarToolDescriptor),
   route(infraToolDescriptor),
+  route(subagentDescriptor),
   route(codemodeDescriptor),
 ];
 

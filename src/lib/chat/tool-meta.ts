@@ -15,6 +15,7 @@ const TOOL_META_KEYS = [
   "_saaleCalMeta",
   "_saaleInfraMeta",
   "_saaleImageMeta",
+  "_saaleSubagentMeta",
 ] as const;
 
 export type ToolMetaKey = (typeof TOOL_META_KEYS)[number];
