@@ -26,7 +26,11 @@ export async function GET(
   if (!message.bodyHtml && !message.bodyText) {
     const body = await fetchMessageBody(messageId);
     if (body) {
-      message = { ...message, ...body };
+      message = {
+        ...message,
+        ...body,
+        attachments: body.attachments as unknown as typeof message.attachments,
+      };
     }
   }
 
@@ -47,6 +51,7 @@ export async function GET(
       isStarred: message.isStarred,
       folder: message.folder,
       tags: message.tags,
+      attachments: message.attachments,
       accountId: message.accountId,
     },
   });

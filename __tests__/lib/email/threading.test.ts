@@ -44,6 +44,7 @@ describe("replyHeadersFor", () => {
       id: "msg-1",
       messageId: "<orig@example.com>",
       references: null,
+      attachments: [],
     });
 
     const headers = await replyHeadersFor({ userId: "user-1", messageId: "msg-1" });
@@ -60,6 +61,7 @@ describe("replyHeadersFor", () => {
       cc: null,
       messageId: "<orig@example.com>",
       references: null,
+      attachments: [],
     });
 
     const headers = await replyHeadersFor({ userId: "user-1", messageId: "msg-1" });

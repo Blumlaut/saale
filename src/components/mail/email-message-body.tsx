@@ -1,16 +1,21 @@
 "use client";
 
 import type { EmailMessageDetail } from "./types";
+import { MailAttachments } from "./mail-attachments";
 
 /**
- * A message's content, as sent when it has HTML and as plain text otherwise.
+ * A message's content, as sent when it has HTML and as plain text otherwise,
+ * followed by the files it carries.
  */
 export function EmailMessageBody({ message }: { message: EmailMessageDetail }) {
-  if (message.bodyHtml) {
-    return <div className="max-w-none" dangerouslySetInnerHTML={{ __html: message.bodyHtml }} />;
-  }
-
   return (
-    <pre className="text-sm whitespace-pre-wrap">{message.bodyText || message.bodyPreview}</pre>
+    <>
+      {message.bodyHtml ? (
+        <div className="max-w-none" dangerouslySetInnerHTML={{ __html: message.bodyHtml }} />
+      ) : (
+        <pre className="text-sm whitespace-pre-wrap">{message.bodyText || message.bodyPreview}</pre>
+      )}
+      <MailAttachments attachments={message.attachments ?? []} />
+    </>
   );
 }

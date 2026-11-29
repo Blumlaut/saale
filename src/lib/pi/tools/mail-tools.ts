@@ -21,15 +21,12 @@ import {
   emptyMailFolder,
 } from "@/lib/email/imap";
 import { composeMessage, type ComposeParams } from "@/lib/email/compose";
+import type { MailAttachmentMeta } from "@/lib/email/attachments";
 import { replyHeadersFor } from "@/lib/email/threading";
 import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
 import { fileMessage } from "@/lib/email/file-message";
-import { getUploadsDir } from "@/lib/uploads";
-
-function getUserDir(userId: string): string {
-  return path.join(getUploadsDir(), userId);
-}
+import { userWorkspacePath } from "@/lib/sandbox/workspace";
 
 /** Fetch all account IDs belonging to a user. Used for user-isolated queries. */
 export async function getUserAccountIds(userId: string): Promise<string[]> {
@@ -77,6 +74,23 @@ async function resolveFolderSelection(params: {
     );
   }
   return folders;
+}
+
+/**
+ * The attachments stored on a row, as the tool reports them.
+ *
+ * The column is JSON written by the body fetch, so a row that was never opened,
+ * or one written by an older version, answers with an empty list.
+ */
+function mailAttachments(stored: unknown): MailAttachmentMeta[] {
+  if (!Array.isArray(stored)) return [];
+  return stored.filter(
+    (entry): entry is MailAttachmentMeta =>
+      typeof entry === "object" &&
+      entry !== null &&
+      typeof (entry as MailAttachmentMeta).filename === "string" &&
+      typeof (entry as MailAttachmentMeta).path === "string",
+  );
 }
 
 /** The arguments a message is composed from. mail_send and mail_draft share them. */
@@ -176,7 +190,7 @@ async function compositionFor(userId: string, params: MailComposition): Promise<
     ...(params.replyTo ? { replyTo: params.replyTo } : {}),
     ...(thread ? { inReplyTo: thread.inReplyTo, references: thread.references } : {}),
     ...(params.attachments
-      ? { attachmentPaths: params.attachments, attachmentBaseDir: getUserDir(userId) }
+      ? { attachmentPaths: params.attachments, attachmentBaseDir: userWorkspacePath(userId) }
       : {}),
   };
 }
@@ -225,6 +239,17 @@ const MAIL_MESSAGE_SCHEMA = Type.Object({
   bodyText: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   aiSummary: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   spamScore: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+  /** Files the message carries, with the workspace path of each. */
+  attachments: Type.Optional(
+    Type.Array(
+      Type.Object({
+        filename: Type.String(),
+        contentType: Type.String(),
+        size: Type.Integer(),
+        path: Type.String(),
+      }),
+    ),
+  ),
 });
 
 /** A connected account with its folder list and per-folder message counts. */
@@ -917,6 +942,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             tags: true,
             aiSummary: true,
             spamScore: true,
+            attachments: true,
             accountId: true,
           },
         });
@@ -956,6 +982,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
               email.bodyHtml = body.bodyHtml;
               email.bodyText = body.bodyText;
               email.bodyPreview = body.bodyPreview;
+              email.attachments = body.attachments as unknown as typeof email.attachments;
             }
           }
         }
@@ -979,6 +1006,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             tags: string[];
             aiSummary: string | null;
             spamScore: number | null;
+            attachments: unknown;
           }) => ({
             id: e.id,
             uid: e.uid,
@@ -994,6 +1022,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             tags: e.tags,
             aiSummary: e.aiSummary,
             spamScore: e.spamScore,
+            attachments: mailAttachments(e.attachments),
           }),
         );
 

@@ -1,5 +1,5 @@
 import { ImapFlow } from "imapflow";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { simpleParser, type AddressObject } from "mailparser";
@@ -7,6 +7,11 @@ import { discoverFolders, resolveSpecialFolder } from "@/lib/email/folders";
 import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
 import { sanitizePostgresString } from "@/lib/email/utils";
 import { emailBodyText } from "@/lib/email/body-text";
+import {
+  saveMailAttachments,
+  attachmentsJson,
+  type MailAttachmentMeta,
+} from "@/lib/email/attachments";
 
 /**
  * IMAP flag constants mapped to our local fields.
@@ -500,7 +505,8 @@ function parsedAddresses(field: AddressObject | AddressObject[] | undefined): st
  * Fetch the full message body from IMAP, parse it, and store it in the DB.
  *
  * The headers come along: the thread ids and the Cc list only exist in the
- * source, and answering a message without them starts a new thread.
+ * source, and answering a message without them starts a new thread. So do the
+ * attachments, whose bytes are written into the user's workspace.
  * Returns the updated message with body fields populated, or null on failure.
  */
 export async function fetchMessageBody(messageId: string): Promise<{
@@ -510,9 +516,11 @@ export async function fetchMessageBody(messageId: string): Promise<{
   cc: string | null;
   messageId: string | null;
   references: string | null;
+  attachments: MailAttachmentMeta[];
 } | null> {
   const message = await prisma.emailMessage.findUnique({
     where: { id: messageId },
+    include: { account: { select: { userId: true } } },
   });
   if (!message) return null;
 
@@ -543,12 +551,23 @@ export async function fetchMessageBody(messageId: string): Promise<{
       ...(references ? { references: sanitizePostgresString(references) } : {}),
     };
 
+    const attachments = await saveMailAttachments({
+      userId: message.account.userId,
+      messageId,
+      attachments: parsed.attachments,
+    }).catch((err: unknown) => {
+      // A body the user can read beats a write that failed on the way.
+      console.error(`[imap] Failed to store attachments of message ${messageId}:`, err);
+      return [] as MailAttachmentMeta[];
+    });
+
     const updated = await prisma.emailMessage.update({
       where: { id: messageId },
       data: {
         bodyPreview: sanitizePostgresString(bodyText?.slice(0, 500)) ?? null,
         bodyHtml,
         bodyText: sanitizePostgresString(bodyText),
+        attachments: attachments.length > 0 ? attachmentsJson(attachments) : Prisma.DbNull,
         ...threadData,
       },
     });
@@ -560,6 +579,7 @@ export async function fetchMessageBody(messageId: string): Promise<{
       cc: updated.cc,
       messageId: updated.messageId,
       references: updated.references,
+      attachments,
     };
   } catch (err) {
     console.error(`[imap] Failed to fetch body for message ${messageId}:`, err);

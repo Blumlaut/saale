@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { processAndStoreImage } from "@/lib/image-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
 import { openUserFileTarget } from "@/lib/files/targets";
+import { sanitizeFileName } from "@/lib/files/safe-name";
 import { stagedUploadPath } from "@/lib/files/upload";
 import { formatFileSize } from "@/lib/utils";
 import {
@@ -19,18 +20,7 @@ export const CHAT_UPLOADS_DIR = "uploads";
 
 export { MAX_CHAT_FILE_BYTES, MAX_CHAT_IMAGE_BYTES, isImageMime };
 
-/**
- * Sanitize a user-supplied file name so it cannot escape the destination
- * directory. Falls back to "file" for names that sanitize to empty
- * (e.g. "....").
- */
-export function sanitizeFileName(name: string): string {
-  const base = path
-    .basename(name)
-    .replace(/[^a-zA-Z0-9._-]/g, "_")
-    .replace(/^\.+/, "");
-  return base || "file";
-}
+export { sanitizeFileName } from "@/lib/files/safe-name";
 
 /**
  * The name an upload keeps in `uploads/`.

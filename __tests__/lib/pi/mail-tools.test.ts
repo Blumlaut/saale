@@ -928,6 +928,94 @@ describe("createMailTools", () => {
     });
   });
 
+  describe("mail_read attachments", () => {
+    it("reports the files a message carries with the path their bytes sit at", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockEmailMessage.findMany.mockResolvedValue([
+        {
+          id: "msg-1",
+          uid: "42",
+          fromName: null,
+          fromEmail: "billing@example.com",
+          to: "me@example.com",
+          cc: null,
+          subject: "Invoice",
+          date: new Date("2026-01-02T10:00:00Z"),
+          bodyHtml: null,
+          bodyText: "Your invoice is attached",
+          bodyPreview: "Your invoice is attached",
+          isRead: true,
+          isStarred: false,
+          folder: "INBOX",
+          tags: [],
+          aiSummary: null,
+          spamScore: null,
+          attachments: [
+            {
+              filename: "invoice.pdf",
+              contentType: "application/pdf",
+              size: 2048,
+              path: "mail-attachments/msg-1/invoice.pdf",
+            },
+          ],
+          accountId: "acc-1",
+        },
+      ]);
+
+      const tools = createMailTools(userId);
+      const mailRead = tools.find((t) => t.name === "mail_read")!;
+
+      const result = await callExecute(mailRead.execute, { ids: ["msg-1"] });
+      const value = result.structuredContent as {
+        emails: Array<{ attachments?: Array<{ filename: string; path: string }> }>;
+      };
+
+      expect(value.emails[0]?.attachments).toEqual([
+        {
+          filename: "invoice.pdf",
+          contentType: "application/pdf",
+          size: 2048,
+          path: "mail-attachments/msg-1/invoice.pdf",
+        },
+      ]);
+    });
+
+    it("answers with an empty list for a message that was never opened", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockEmailMessage.findMany.mockResolvedValue([
+        {
+          id: "msg-1",
+          uid: "42",
+          fromName: null,
+          fromEmail: "billing@example.com",
+          to: "me@example.com",
+          cc: null,
+          subject: "Invoice",
+          date: new Date("2026-01-02T10:00:00Z"),
+          bodyHtml: null,
+          bodyText: "hi",
+          bodyPreview: "hi",
+          isRead: true,
+          isStarred: false,
+          folder: "INBOX",
+          tags: [],
+          aiSummary: null,
+          spamScore: null,
+          attachments: null,
+          accountId: "acc-1",
+        },
+      ]);
+
+      const tools = createMailTools(userId);
+      const mailRead = tools.find((t) => t.name === "mail_read")!;
+
+      const result = await callExecute(mailRead.execute, { ids: ["msg-1"] });
+      const value = result.structuredContent as { emails: Array<{ attachments?: unknown[] }> };
+
+      expect(value.emails[0]?.attachments).toEqual([]);
+    });
+  });
+
   describe("mail_tag", () => {
     it("uses getUserAccountIds for user isolation", async () => {
       mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
