@@ -44,8 +44,8 @@ export type AutoDeleteResult = { deleted: true } | { deleted: false; kept: AutoD
  * Remove one chat's rows, files and process state: its attachments, the
  * pictures it rendered, its messages, its watcher ticks and its transcript.
  *
- * The checkout is not part of this. a chat deleted through `deleteChatSession`
- * has had its worktree handled already, and a subagent never had one.
+ * The checkout belongs to the caller: `deleteChatSession` has removed the
+ * worktree by then, and a subagent works in its parent's.
  */
 async function deleteChatRecords(userId: string, sessionId: string): Promise<void> {
   const messages = await prisma.chatMessage.findMany({
