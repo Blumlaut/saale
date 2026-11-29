@@ -181,18 +181,25 @@ jobs:
           set -euo pipefail
           node scripts/changelog.mjs --version "$VERSION" --write
           node scripts/changelog.mjs --version "$VERSION" --notes "$RUNNER_TEMP/notes.md"
-          # The changelog write leaves the tree dirty, which pnpm version refuses
-          # unless the git checks are off.
-          pnpm version "$VERSION" --no-git-tag-version --no-git-checks > /dev/null
+          # A run that died before its tag can leave the bump on main, so the
+          # version may already be set and `pnpm version` would refuse it.
+          if [ "$(node -p "require('./package.json').version")" != "$VERSION" ]; then
+            # The changelog write leaves the tree dirty, which pnpm version refuses
+            # unless the git checks are off.
+            pnpm version "$VERSION" --no-git-tag-version --no-git-checks > /dev/null
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "release $VERSION"
-          git tag "$VERSION"
+          # The tree stays clean when a failed run already wrote this entry.
+          git diff --quiet || git commit -am "release $VERSION"
           # The images are already built; a push that landed meanwhile is worth
           # one rebase, and a version clash is worth failing over.
           git pull --rebase origin main
-          git push origin HEAD:main
-          git push origin "$VERSION"
+          # Tagged after the rebase, so the tag follows the commit main takes.
+          git tag "$VERSION"
+          # One push for both refs: a main that lands without its tag wedges every
+          # run after it.
+          git push --atomic origin HEAD:main "$VERSION"
 
       - name: Publish
         env:
