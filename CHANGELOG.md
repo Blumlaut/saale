@@ -1,5 +1,43 @@
 # Changelog
 
+## 2026.11.23 - 2026-11-29
+
+- push the release tag with main in one go (285657c8)
+- mock the command palette in the nav bar test (58d81cbc)
+- announce the chosen option to assistive tech (0d689db5)
+- send run approvals and dialogs through one channel (586dd192)
+- hold the question card open between rounds (f6529969)
+- note the request headers extension in the skill (11d961d1)
+- render images with pi's size and aspect ratio options (bfd610be)
+- upgrade pi to 1.7.0 (32b4985f)
+- delete the telegram dialog the chat answered (fc355967)
+- show a questionnaire's markers as choice state (bdb007f9)
+- rework the palette and sweep deleted chats' processes (6130997f)
+- open the memories list on the search a link brought (3ea6a030)
+- read the automation link once, in the render (d6b42624)
+- leave next-env.d.ts as the repo tracks it (a26c50b8)
+- validate what a read request and a notice link carry (f54c3164)
+- fix marking notifications read (5c82ad62)
+- keep an app notice out of a chat's turn state (0cde5e8a)
+- keep the stored failure when a tick only waits (7ed8eebf)
+- write an app message into a chat through one helper (4e660c93)
+- make a palette row reach the row it names (e4cb7807)
+- keep app notices out of titles and memories (40cbd7ae)
+- open the automation a notice points at (b861dad4)
+- report an automation that never delivered (7b849815)
+- keep notifications working without push keys (74006ebc)
+- search the whole workspace from the palette (3acfebc1)
+- move the toolchain to pnpm 12.23 and node 26.13.1 (8a4c017a)
+- bump the pi packages to 1.6.1 (83459c53)
+- bump dependencies (c4a38151)
+- name the run recovery in the supervisor's comment (99466230)
+- document restart recovery in the pi skill (b1d39bd6)
+- resume interrupted runs by their record (24e2638e)
+- continue an interrupted turn where it stopped (ec1e7303)
+- add a heartbeat to the chat run record (8b4ce5b1)
+- file mail in the folders each server names (39a28e65)
+- Bump the production-dependencies group with 8 updates (098f34eb)
+
 ## 2026.11.22 - 2026-11-24
 
 - cover the mcp tools step in the modal guard (93fa0e1c)
