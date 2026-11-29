@@ -28,6 +28,7 @@ import {
   FolderGit2,
   Plug,
   Image,
+  Bot,
 } from "lucide-react";
 
 export interface ToolCategory {
@@ -167,6 +168,18 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
     icon: FolderGit2,
     defaultEnabled: true,
     defaultExposure: "codemode",
+  },
+  {
+    key: "subagent",
+    label: "Subagents",
+    description: "Hand a task to a child chat that works on its own and reports back",
+    icon: Bot,
+    // Off in a conversation: spending a second model on every "why" is not what
+    // a chat is for. A coder chat starts with it on (see `coder-tools.ts`).
+    defaultEnabled: false,
+    // Delegating is deliberate, so the model has to know the tool exists without
+    // a discovery step it would never think to take.
+    defaultExposure: "direct",
   },
   {
     key: "mcp",

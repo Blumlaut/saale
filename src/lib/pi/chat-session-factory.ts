@@ -9,6 +9,11 @@ import { buildCoderSystemPrompt } from "./coder-prompt";
 import { sessionEnvValues } from "./session-env";
 import { commitAttributionLine, resolveAttributionLine } from "./commit-attribution";
 import { resolveCoderToolConfig, resolveCoderToolPolicies } from "./coder-tools";
+import {
+  resolveSubagentRole,
+  resolveSubagentToolConfig,
+  resolveSubagentToolPolicies,
+} from "./subagent-roles";
 import { listSandboxEnvNames } from "@/lib/sandbox/env";
 import { previewConfig } from "@/lib/preview/config";
 import type { ApprovalRequest } from "./tool-approval-gate";
@@ -70,6 +75,10 @@ export interface ChatSessionModelConfig {
   toolConfig: unknown;
   /** Set on a coder chat, which runs in its project's worktree. */
   projectId: string | null;
+  /** Set on a subagent, which works in its parent's checkout. */
+  parentSessionId?: string | null | undefined;
+  /** The role a subagent was started as; null for a chat the user started. */
+  agentRole?: string | null | undefined;
 }
 
 /** The chat's model, falling back to the user's default chat model. */
@@ -144,6 +153,8 @@ async function readCommitAttributionLine(
 async function buildSessionPrompt(options: {
   userId: string;
   projectId: string | null;
+  /** The role a subagent runs as. Its line follows the coder prompt. */
+  agentRole?: string | null | undefined;
   customInstructions: string | null;
   coderCustomInstructions: string | null | undefined;
   toolConfig: ToolConfig;
@@ -184,13 +195,18 @@ async function buildSessionPrompt(options: {
       hasCodemodeCategory(options.toolConfig, options.toolExposure),
     ...(searchSources ? { searchSources } : {}),
   };
+  const role = resolveSubagentRole(options.agentRole);
+  const rolePrompt = (prompt: string): string => (role ? `${prompt}\n\n${role.identity}` : prompt);
+
   return options.projectId
-    ? buildCoderSystemPrompt({
-        ...shared,
-        checkout: options.checkoutMode,
-        attribution: await readCommitAttributionLine(options.sessionEnv),
-        githubApp: githubSource === "app",
-      })
+    ? rolePrompt(
+        buildCoderSystemPrompt({
+          ...shared,
+          checkout: options.checkoutMode,
+          attribution: await readCommitAttributionLine(options.sessionEnv),
+          githubApp: githubSource === "app",
+        }),
+      )
     : buildAgentSystemPrompt(shared);
 }
 
@@ -211,16 +227,22 @@ export async function createChatAgentSession(
   // A coder chat follows the coder defaults for a category its stored config
   // does not name. A chat keeps the registry defaults it always had.
   const stored = chatSession.toolConfig as ToolConfig | null;
-  const toolConfig: ToolConfig = chatSession.projectId
-    ? (resolveCoderToolConfig(stored as Record<string, unknown> | null) as ToolConfig)
-    : stored
-      ? { ...stored }
-      : {};
+  // A subagent's role decides its tool set. The parent's config never reaches
+  // it: a child that could write files is a decision its role has to make.
+  const role = resolveSubagentRole(chatSession.agentRole);
+  const toolConfig: ToolConfig = role
+    ? (resolveSubagentToolConfig(role, stored as Record<string, unknown> | null) as ToolConfig)
+    : chatSession.projectId
+      ? (resolveCoderToolConfig(stored as Record<string, unknown> | null) as ToolConfig)
+      : stored
+        ? { ...stored }
+        : {};
   // A coder chat asks about less: its own policies stand open on the file tools,
   // and the gate judges its shell commands by the workspace.
-  const toolPolicies = chatSession.projectId
+  const basePolicies = chatSession.projectId
     ? resolveCoderToolPolicies(options.toolPolicies)
     : options.toolPolicies;
+  const toolPolicies = role ? resolveSubagentToolPolicies(role, basePolicies) : basePolicies;
 
   const result = await createPersistentSession({
     userId,
@@ -238,9 +260,11 @@ export async function createChatAgentSession(
     mcp: true,
     mcpScope: chatSession.projectId ? "coder" : "chat",
     ...(chatSession.projectId ? { commandScope: "workspace" as const } : {}),
+    ...(role?.readOnlyShell ? { readOnlyShell: true } : {}),
     systemPrompt: await buildSessionPrompt({
       userId,
       projectId: chatSession.projectId,
+      agentRole: chatSession.agentRole,
       customInstructions: options.customInstructions,
       coderCustomInstructions: options.coderCustomInstructions,
       toolConfig,

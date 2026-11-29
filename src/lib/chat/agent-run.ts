@@ -90,9 +90,10 @@ export async function ensureChatAgent(options: {
       // A coder chat runs in its worktree and nowhere else. Building it here is
       // what keeps every entry point (browser, telegram, respond-in-chat) off the
       // repo checkout, and a failure rejects the pool creation instead of
-      // falling back to the workspace.
+      // falling back to the workspace. A subagent works in the checkout its
+      // parent already has, so it never provisions one of its own.
       const worktree = options.chatSession.projectId
-        ? await ensureWorktree(userId, sessionId)
+        ? await ensureWorktree(userId, options.chatSession.parentSessionId ?? sessionId)
         : null;
 
       return createChatAgentSession({

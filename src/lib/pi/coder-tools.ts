@@ -25,6 +25,7 @@ const CODER_CATEGORIES_ON: readonly ToolCategoryKey[] = [
   "memory",
   "settings",
   "mcp",
+  "subagent",
 ];
 
 /** Default on/off per category for a new coder chat. */

@@ -73,6 +73,12 @@ export interface ToolApprovalOptions {
    * whether it stays inside it instead of by the safety classifier.
    */
   commandScope?: WorkspaceScope | undefined;
+  /**
+   * The session may only read with its shell. Given, a command runs when
+   * `classifyCommand` reads it as a read, and anything else is put to the user
+   * whatever the chat's own policy for the tool says.
+   */
+  readOnlyShell?: boolean | undefined;
   /** Where an approval request goes: the web session bus, a Telegram card, … */
   emitApprovalRequest: (request: ApprovalRequest) => void;
   /**
@@ -179,15 +185,33 @@ async function decideCall(
     return undefined;
   }
 
+  // A read-only child's shell runs what the classifier reads as a read, and puts
+  // anything else to a person. The role outranks the chat's own policy for the
+  // tool, so an "allow" cannot hand a scout a writer.
+  if (options.readOnlyShell && WORKSPACE_COMMAND_TOOLS.has(toolName)) {
+    const command = typeof input.command === "string" ? input.command : "";
+    if (!command || classifyCommand(command).safety === "risky") {
+      return ask({
+        toolCallId: event.toolCallId,
+        toolName,
+        input,
+        gate: options,
+        signal: ctx.signal,
+      });
+    }
+  }
+
   if (policy === "auto") {
     // "auto" on a tool whose decision is not made from its arguments is
     // just "allow".
     if (!COMMAND_AWARE_TOOLS.has(toolName)) return undefined;
     const command = typeof input.command === "string" ? input.command : "";
 
-    // A coder chat's boundary is the workspace, so work inside it runs and
-    // a command that leaves it follows the user's own policy for the tool.
+    // From here a read-only child only ever has a read to judge.
+    if (options.readOnlyShell && WORKSPACE_COMMAND_TOOLS.has(toolName)) return undefined;
     if (options.commandScope && WORKSPACE_COMMAND_TOOLS.has(toolName)) {
+      // A coder chat's boundary is the workspace, so work inside it runs and
+      // a command that leaves it follows the user's own policy for the tool.
       if (command && !escapesWorkspace(command, options.commandScope)) return undefined;
       if (policies.toolPolicies?.[toolName] === "allow") return undefined;
     } else {

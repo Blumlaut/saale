@@ -119,6 +119,8 @@ async function resumeRun(run: InflightChatRun): Promise<ResumeOutcome> {
       id: true,
       origin: true,
       projectId: true,
+      parentSessionId: true,
+      agentRole: true,
       modelProvider: true,
       modelName: true,
       thinkingLevel: true,
