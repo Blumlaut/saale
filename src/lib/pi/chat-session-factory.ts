@@ -198,16 +198,16 @@ async function buildSessionPrompt(options: {
   const role = resolveSubagentRole(options.agentRole);
   const rolePrompt = (prompt: string): string => (role ? `${prompt}\n\n${role.identity}` : prompt);
 
-  return options.projectId
-    ? rolePrompt(
-        buildCoderSystemPrompt({
+  return rolePrompt(
+    options.projectId
+      ? buildCoderSystemPrompt({
           ...shared,
           checkout: options.checkoutMode,
           attribution: await readCommitAttributionLine(options.sessionEnv),
           githubApp: githubSource === "app",
-        }),
-      )
-    : buildAgentSystemPrompt(shared);
+        })
+      : buildAgentSystemPrompt(shared),
+  );
 }
 
 /**
@@ -227,8 +227,8 @@ export async function createChatAgentSession(
   // A coder chat follows the coder defaults for a category its stored config
   // does not name. A chat keeps the registry defaults it always had.
   const stored = chatSession.toolConfig as ToolConfig | null;
-  // A subagent's role decides its tool set. The parent's config never reaches
-  // it: a child that could write files is a decision its role has to make.
+  // A subagent's role decides its tool set. The parent's config stays with the
+  // parent, so a child only ever has what its role allows.
   const role = resolveSubagentRole(chatSession.agentRole);
   const toolConfig: ToolConfig = role
     ? (resolveSubagentToolConfig(role, stored as Record<string, unknown> | null) as ToolConfig)
@@ -242,7 +242,11 @@ export async function createChatAgentSession(
   const basePolicies = chatSession.projectId
     ? resolveCoderToolPolicies(options.toolPolicies)
     : options.toolPolicies;
-  const toolPolicies = role ? resolveSubagentToolPolicies(role, basePolicies) : basePolicies;
+  // A subagent's role states its own policies. The coder defaults belong to the
+  // parent chat.
+  const toolPolicies = role
+    ? resolveSubagentToolPolicies(role, options.toolPolicies)
+    : basePolicies;
 
   const result = await createPersistentSession({
     userId,

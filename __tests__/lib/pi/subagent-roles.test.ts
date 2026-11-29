@@ -29,13 +29,19 @@ describe("subagent roles", () => {
     expect(resolveSubagentToolPolicies(scout, null)).toEqual({ write: "off", edit: "off" });
   });
 
-  it("starts a worker on the coder tool set", () => {
+  it("starts a worker on the coder tool set, with the file tools open", () => {
     const worker = resolveSubagentRole("worker")!;
     const config = resolveSubagentToolConfig(worker, null);
 
     expect(config.terminal).toBe(true);
     expect(config.memory).toBe(true);
     expect(worker.readOnlyShell).toBe(false);
+    // A child gets its role's policies, never its parent's coder defaults, so
+    // the worker names its own.
+    expect(resolveSubagentToolPolicies(worker, null)).toEqual({
+      write: "allow",
+      edit: "allow",
+    });
   });
 
   it("never opens a chain, whatever the chat's own config says", () => {
@@ -45,16 +51,32 @@ describe("subagent roles", () => {
     }
   });
 
+  it("keeps a scout's file tools shut, whatever the chat asks for", () => {
+    const scout = resolveSubagentRole("scout")!;
+
+    // A stored "allow" cannot hand a reader the file writers: that is the
+    // promise the role makes, and a chat launched as a worker is the way to
+    // get one.
+    expect(resolveSubagentToolPolicies(scout, { write: "allow", edit: "allow" })).toEqual({
+      write: "off",
+      edit: "off",
+    });
+  });
+
   it("lets a chat's own switches widen what a scout may do", () => {
     const scout = resolveSubagentRole("scout")!;
 
     const config = resolveSubagentToolConfig(scout, { tasks: true });
     expect(config.tasks).toBe(true);
+    expect(resolveSubagentToolConfig(scout, { web: false }).web).toBe(false);
+  });
 
-    // The role's restriction is a default, and the user's own choice wins.
-    expect(resolveSubagentToolPolicies(scout, { write: "allow" })).toEqual({
-      write: "allow",
-      edit: "off",
+  it("narrows a worker without reopening it", () => {
+    const worker = resolveSubagentRole("worker")!;
+
+    expect(resolveSubagentToolPolicies(worker, { write: "ask" })).toEqual({
+      write: "ask",
+      edit: "allow",
     });
   });
 });

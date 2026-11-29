@@ -262,6 +262,76 @@ describe("chat session factory", () => {
       expect(options.toolPolicies).toEqual({ write: "off", edit: "allow" });
     });
 
+    it("gives a subagent its role's policies, never its parent chat's", async () => {
+      const create = (agentRole: string, toolPolicies: Record<string, string>) =>
+        createChatAgentSession({
+          userId: "user-1",
+          sessionId: `chat-${agentRole}`,
+          // A coder chat, because that is where its writer defaults would leak.
+          chatSession: { ...CHAT, projectId: "project-1", agentRole, toolConfig: null },
+          customInstructions: null,
+          toolPolicies,
+          toolExposure: null,
+          emitApprovalRequest: vi.fn(),
+        });
+
+      await create("scout", { bash: "ask" });
+      const scout = mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>;
+      // The coder chat's `write: allow` must not reach a child: a scout that
+      // inherited it could edit the checkout.
+      expect(scout.toolPolicies).toEqual({ bash: "ask", write: "off", edit: "off" });
+      expect(scout.readOnlyShell).toBe(true);
+      // It still works in the parent's checkout.
+      expect(scout.commandScope).toBe("workspace");
+
+      await create("worker", { bash: "ask" });
+      const worker = mockCreatePersistentSession.mock.calls[1]![0] as Record<string, unknown>;
+      expect(worker.toolPolicies).toEqual({ bash: "ask", write: "allow", edit: "allow" });
+      expect(worker.readOnlyShell).toBeUndefined();
+    });
+
+    it("keeps a scout unable to write when the settings allow writes", async () => {
+      await createChatAgentSession({
+        userId: "user-1",
+        sessionId: "chat-scout-wide",
+        chatSession: { ...CHAT, projectId: "project-1", agentRole: "scout", toolConfig: null },
+        customInstructions: null,
+        toolPolicies: { write: "allow" },
+        toolExposure: null,
+        emitApprovalRequest: vi.fn(),
+      });
+
+      // A user-wide "always allow writes" must not turn a reader into a writer.
+      const options = mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>;
+      expect(options.toolPolicies).toEqual({ write: "off", edit: "off" });
+    });
+
+    it("tells a subagent what it is, in a checkout or in a plain chat", async () => {
+      const create = (projectId: string | null) =>
+        createChatAgentSession({
+          userId: "user-1",
+          sessionId: "chat-scout-prompt",
+          chatSession: { ...CHAT, projectId, agentRole: "scout" },
+          customInstructions: null,
+          toolPolicies: null,
+          toolExposure: null,
+          emitApprovalRequest: vi.fn(),
+        });
+
+      await create("project-1");
+      const coder = String(
+        (mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>).systemPrompt,
+      );
+      expect(coder).toContain("Saale's coding agent");
+      expect(coder).toContain("You are a scout.");
+
+      await create(null);
+      const chat = String(
+        (mockCreatePersistentSession.mock.calls[1]![0] as Record<string, unknown>).systemPrompt,
+      );
+      expect(chat).toContain("You are a scout.");
+    });
+
     it("uses the resolved fallback model when the chat has none", async () => {
       await createChatAgentSession({
         userId: "user-1",

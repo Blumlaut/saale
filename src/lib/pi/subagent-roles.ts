@@ -27,7 +27,11 @@ export interface SubagentRole {
   identity: string;
   /** Tool categories the child runs with. */
   toolConfig: Record<ToolCategoryKey, boolean>;
-  /** Policies on top of the coder defaults. `off` leaves a tool out of the set. */
+  /**
+   * The role's own policies, and the whole of them. What a coder chat gives its
+   * agent stays with the parent, so a scout is never handed the file writers.
+   * `off` leaves a tool out of the set, and nothing reopens one.
+   */
   toolPolicies: Record<string, ToolPolicy>;
   /** Judge shell commands by what they do, so a child that may not write only reads. */
   readOnlyShell: boolean;
@@ -63,7 +67,8 @@ const ROLES: Record<SubagentRoleId, SubagentRole> = {
       "You are a worker. Do the task in the checkout and report what you changed. " +
       "Ask before anything the task does not cover.",
     toolConfig: { ...CODER_TOOL_DEFAULTS, subagent: false },
-    toolPolicies: {},
+    // A child is handed its role's policies, so the writer states its own.
+    toolPolicies: { write: "allow", edit: "allow" },
     readOnlyShell: false,
   },
 };
@@ -95,10 +100,16 @@ export function resolveSubagentToolConfig(
   return config;
 }
 
-/** A child's policies: the role's defaults, with the user's own choices on top. */
+/** A child's policies: the role's own, with the user's choices in the child chat on top. */
 export function resolveSubagentToolPolicies(
   role: SubagentRole,
   stored: Record<string, string> | null | undefined,
 ): Record<string, string> {
-  return { ...role.toolPolicies, ...stored };
+  const policies = { ...role.toolPolicies, ...stored };
+  // What a role switches off is what it promised the user, so a stored "allow"
+  // never brings it back. Anything else the chat asks for still wins.
+  for (const [tool, policy] of Object.entries(role.toolPolicies)) {
+    if (policy === "off") policies[tool] = "off";
+  }
+  return policies;
 }
