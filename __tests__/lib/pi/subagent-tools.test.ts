@@ -64,7 +64,6 @@ const callExecute = (
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ) => (tool().execute as any)("call-1", params, undefined, onUpdate, {} as never);
 
-
 /** The metadata block the tool appends to its result text. */
 function metaOf(result: { content: Array<{ type: string; text?: string }> }) {
   const text = result.content.map((block) => block.text ?? "").join("\n");
