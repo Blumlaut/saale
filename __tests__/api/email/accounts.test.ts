@@ -28,6 +28,7 @@ vi.mock("@/lib/email/sync", () => ({
 vi.mock("@/lib/email/auto-sync", () => ({
   createMailboxRefreshJob: vi.fn().mockResolvedValue(undefined),
   setMailboxRefreshJobEnabled: vi.fn().mockResolvedValue(undefined),
+  setEmailAccountEnabled: vi.fn().mockResolvedValue(undefined),
   deleteMailboxRefreshJob: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -300,7 +301,16 @@ describe("PATCH /api/email/accounts/:accountId", () => {
       params: Promise.resolve({ accountId: "acc-1" }),
     });
 
-    expect(autoSync.setMailboxRefreshJobEnabled).toHaveBeenCalledWith("user-1", "acc-1", false);
+    expect(autoSync.setEmailAccountEnabled).toHaveBeenCalledWith({
+      userId: "user-1",
+      accountId: "acc-1",
+      enabled: false,
+    });
+    // The flag is written by the helper, so the plain update never sees it.
+    expect(prisma.emailAccount.update).toHaveBeenCalledWith({
+      where: { id: "acc-1" },
+      data: {},
+    });
   });
 
   it("rejects invalid input with 400 and does not touch the database", async () => {
