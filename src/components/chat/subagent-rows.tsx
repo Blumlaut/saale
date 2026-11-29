@@ -93,6 +93,8 @@ export function SubagentRows({
   }, [visible, reload]);
 
   const running = (subagents ?? []).some((subagent) => subagent.status === "running");
+  // What the list actually holds once it has been read, the server's count before.
+  const total = subagents?.length ?? count ?? 0;
 
   if (variant === "panel") {
     return <SubagentPanelList subagents={subagents} loading={loading} />;
@@ -103,7 +105,7 @@ export function SubagentRows({
       <button
         type="button"
         aria-expanded={open}
-        aria-label={open ? `Hide ${count} subagents` : `Show ${count} subagents`}
+        aria-label={open ? `Hide ${total} subagents` : `Show ${total} subagents`}
         onClick={() => setOpen((value) => !value)}
         className="group text-muted-foreground hover:bg-accent/60 hover:text-foreground flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 pl-7 text-left text-xs transition-colors duration-150"
       >
@@ -112,7 +114,7 @@ export function SubagentRows({
         />
         <Bot className="h-3 w-3 shrink-0" />
         <span className="min-w-0 flex-1 truncate">
-          {count} {count === 1 ? "subagent" : "subagents"}
+          {total} {total === 1 ? "subagent" : "subagents"}
         </span>
         {running && !open && (
           <Spinner
