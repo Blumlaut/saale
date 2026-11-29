@@ -11,8 +11,17 @@ import { DEFAULT_TOOL_CONFIG, type ToolConfig } from "@/lib/pi/tool-config";
  * orchestrates messages/streaming while this hook owns the session settings.
  */
 
+/** The chat that started this one, when this chat is a subagent. */
+export interface SubagentParent {
+  id: string;
+  title: string;
+  href: string;
+  role: string | null;
+}
+
 interface SessionData {
   title?: string;
+  subagentOf?: SubagentParent | null;
   modelProvider?: string;
   modelName?: string;
   defaultModel?: { provider: string; name: string } | null;
@@ -31,6 +40,7 @@ export function useChatSessionState(sessionId: string) {
   const [defaultModelId, setDefaultModelId] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState("off");
   const [toolConfig, setToolConfig] = useState<ToolConfig>(DEFAULT_TOOL_CONFIG);
+  const [subagentOf, setSubagentOf] = useState<SubagentParent | null>(null);
 
   // The title the lists outside this component are showing. A chat is named by
   // its first message, server-side, so the only way a sidebar learns about it
@@ -56,6 +66,7 @@ export function useChatSessionState(sessionId: string) {
       // A reload after a run is when a fresh chat's auto title arrives, so the
       // sidebars follow without a request of their own.
       if (session.title) applyTitle(session.title);
+      setSubagentOf(session.subagentOf ?? null);
       if (session.modelProvider && session.modelName) {
         const modelStr = `${session.modelProvider}/${session.modelName}`;
         setModelId(modelStr);
@@ -148,6 +159,7 @@ export function useChatSessionState(sessionId: string) {
     thinkingLevel,
     setThinkingLevel,
     toolConfig,
+    subagentOf,
     applySession,
     saveTitle,
     toggleTool,

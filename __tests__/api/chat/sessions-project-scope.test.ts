@@ -104,7 +104,8 @@ describe("GET /api/chat/sessions", () => {
 
     expect(res.status).toBe(200);
     const args = mockFindMany.mock.calls[0]![0] as { where: Record<string, unknown> };
-    expect(args.where).toEqual({ userId: USER, projectId: null });
+    // A subagent is listed under the chat that started it.
+    expect(args.where).toEqual({ userId: USER, projectId: null, parentSessionId: null });
     const body = (await res.json()) as { sessions: Array<{ id: string; isGenerating: boolean }> };
     expect(body.sessions).toHaveLength(1);
     expect(body.sessions[0]?.id).toBe("chat-1");
@@ -117,7 +118,11 @@ describe("GET /api/chat/sessions", () => {
     expect(res.status).toBe(200);
     expect(mockGetProjectSettings).toHaveBeenCalledWith(USER, "project-1");
     const args = mockFindMany.mock.calls[0]![0] as { where: Record<string, unknown> };
-    expect(args.where).toEqual({ userId: USER, projectId: "project-1" });
+    expect(args.where).toEqual({
+      userId: USER,
+      projectId: "project-1",
+      parentSessionId: null,
+    });
   });
 
   it("names the project and each chat's branch in a project's list", async () => {

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { readJsonBody } from "@/lib/api-body";
 import { requireChatSessionOwner } from "@/lib/auth";
+import { subagentChatHref } from "@/lib/chat/subagent-meta";
 import { prisma } from "@/lib/db";
 import {
   isAgentBuilding,
@@ -173,6 +174,15 @@ export async function GET(
         }
       : null;
 
+  // A subagent is a chat of its own, and the header says which chat asked for
+  // it. Read here, so opening a child from its own page needs no second request.
+  const parent = chatSession.parentSessionId
+    ? await prisma.chatSession.findFirst({
+        where: { id: chatSession.parentSessionId, userId: authResult.userId },
+        select: { id: true, title: true, projectId: true },
+      })
+    : null;
+
   return NextResponse.json({
     session: {
       id: chatSession.id,
@@ -192,6 +202,14 @@ export async function GET(
       isBuilding,
       queueHeld,
       activeTool,
+      subagentOf: parent
+        ? {
+            id: parent.id,
+            title: parent.title,
+            href: subagentChatHref(parent.projectId, parent.id),
+            role: chatSession.agentRole,
+          }
+        : null,
     },
     messages: messages.map(serializeChatMessage),
     queuedMessages: serializeQueuedMessages(queuedMessages),
