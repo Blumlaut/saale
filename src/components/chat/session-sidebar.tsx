@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { GlassPanel } from "@/components/ui/glass-panel";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { PinnedChatGroup, ChatListRow, WatcherChatBadge } from "@/components/chat/chat-list";
+import { SubagentRows } from "@/components/chat/subagent-rows";
 import { useOnResume } from "@/hooks/use-on-resume";
 import { useDeletingPoll } from "@/hooks/use-deleting-poll";
 import { fetchJson } from "@/lib/http";
@@ -55,6 +56,8 @@ interface ChatSession {
   origin?: string;
   /** The checkout a coder chat runs in. */
   worktree?: { branch: string } | null;
+  /** How many child chats this one started. */
+  subagentCount?: number;
 }
 
 /** The project a coder chat list belongs to, as its header names it. */
@@ -315,80 +318,88 @@ export function SessionSidebar({
   );
 
   const renderRow = (session: ChatSession) => (
-    <ChatListRow
-      key={session.id}
-      title={session.title}
-      active={session.id === activeSessionId}
-      pinned={session.pinned}
-      deleting={session.deleting ?? false}
-      deleteError={
-        session.deleteError
-          ? {
-              title: session.title,
-              message: session.deleteError,
-              code: session.deleteErrorCode,
-            }
-          : null
-      }
-      onShowDeleteError={() =>
-        session.deleteError &&
-        setDeleteError({
-          id: session.id,
-          title: session.title,
-          message: session.deleteError,
-          code: session.deleteErrorCode,
-        })
-      }
-      accessories={
-        <>
-          {session.isGenerating && (
-            <Spinner className="text-muted-foreground -ml-0.5 h-3 w-3" label="Generating" />
-          )}
-          {session.forkedFromSessionId && (
-            <GitBranch className="text-muted-foreground h-3 w-3 shrink-0" />
-          )}
-          {session.temporary && <Ghost className="text-muted-foreground h-3 w-3 shrink-0" />}
-          {session.origin === "watcher" && <WatcherChatBadge />}
-          {session.watcherCount > 0 && (
-            // Watchers go when the chat goes, and are otherwise only visible
-            // inside the conversation, so the list has to own up to them.
-            <span
-              role="img"
-              title={watcherLabel(session.watcherCount)}
-              aria-label={watcherLabel(session.watcherCount)}
-              className="text-muted-foreground flex shrink-0 items-center"
-            >
-              <Radar className="h-3.5 w-3.5" />
+    <Fragment key={session.id}>
+      <ChatListRow
+        title={session.title}
+        active={session.id === activeSessionId}
+        pinned={session.pinned}
+        deleting={session.deleting ?? false}
+        deleteError={
+          session.deleteError
+            ? {
+                title: session.title,
+                message: session.deleteError,
+                code: session.deleteErrorCode,
+              }
+            : null
+        }
+        onShowDeleteError={() =>
+          session.deleteError &&
+          setDeleteError({
+            id: session.id,
+            title: session.title,
+            message: session.deleteError,
+            code: session.deleteErrorCode,
+          })
+        }
+        accessories={
+          <>
+            {session.isGenerating && (
+              <Spinner className="text-muted-foreground -ml-0.5 h-3 w-3" label="Generating" />
+            )}
+            {session.forkedFromSessionId && (
+              <GitBranch className="text-muted-foreground h-3 w-3 shrink-0" />
+            )}
+            {session.temporary && <Ghost className="text-muted-foreground h-3 w-3 shrink-0" />}
+            {session.origin === "watcher" && <WatcherChatBadge />}
+            {session.watcherCount > 0 && (
+              // Watchers go when the chat goes, and are otherwise only visible
+              // inside the conversation, so the list has to own up to them.
+              <span
+                role="img"
+                title={watcherLabel(session.watcherCount)}
+                aria-label={watcherLabel(session.watcherCount)}
+                className="text-muted-foreground flex shrink-0 items-center"
+              >
+                <Radar className="h-3.5 w-3.5" />
+              </span>
+            )}
+          </>
+        }
+        subtitle={
+          <>
+            <span className="shrink-0">
+              {formatDate(session.lastActivityAt ?? session.updatedAt)}
             </span>
-          )}
-        </>
-      }
-      subtitle={
-        <>
-          <span className="shrink-0">
-            {formatDate(session.lastActivityAt ?? session.updatedAt)}
-          </span>
-          {/* A branch tells two chats of one project apart, so it takes the room
-              the message count gets in the chat view. */}
-          {session.worktree ? (
-            <span className="min-w-0 truncate">{session.worktree.branch}</span>
-          ) : (
-            <span className="shrink-0">{session.messageCount} messages</span>
-          )}
-          {session.forkedFromSessionId && <span className="shrink-0">fork</span>}
-          {session.temporary && <span className="shrink-0">auto-delete</span>}
-        </>
-      }
-      selection={{
-        selecting,
-        selected: selectedIds.has(session.id),
-        toggle: () => toggleSelect(session.id),
-        start: () => selectRow(session.id),
-      }}
-      href={sessionHref(session.id)}
-      onTogglePin={() => togglePin(session.id, !session.pinned)}
-      onDelete={() => requestDelete([session.id])}
-    />
+            {/* A branch tells two chats of one project apart, so it takes the room
+                the message count gets in the chat view. */}
+            {session.worktree ? (
+              <span className="min-w-0 truncate">{session.worktree.branch}</span>
+            ) : (
+              <span className="shrink-0">{session.messageCount} messages</span>
+            )}
+            {session.forkedFromSessionId && <span className="shrink-0">fork</span>}
+            {session.temporary && <span className="shrink-0">auto-delete</span>}
+          </>
+        }
+        selection={{
+          selecting,
+          selected: selectedIds.has(session.id),
+          toggle: () => toggleSelect(session.id),
+          start: () => selectRow(session.id),
+        }}
+        href={sessionHref(session.id)}
+        onTogglePin={() => togglePin(session.id, !session.pinned)}
+        onDelete={() => requestDelete([session.id])}
+      />
+      {session.subagentCount ? (
+        <SubagentRows
+          sessionId={session.id}
+          count={session.subagentCount}
+          activeSessionId={activeSessionId}
+        />
+      ) : null}
+    </Fragment>
   );
 
   const selectedCount = selectedIds.size;

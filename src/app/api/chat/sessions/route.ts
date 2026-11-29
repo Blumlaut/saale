@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
       lastActivityAt: true,
       origin: true,
       coderWorktree: { select: { branch: true } },
-      _count: { select: { scriptWatchers: true } },
+      _count: { select: { scriptWatchers: true, subagents: true } },
       deletingAt: true,
       deleteError: true,
       deleteErrorCode: true,
@@ -75,6 +75,8 @@ export async function GET(request: NextRequest) {
       pinned: s.pinned,
       messageCount: s.messageCount,
       watcherCount: s._count.scriptWatchers,
+      // A chat that started subagents folds them under itself.
+      subagentCount: s._count.subagents,
       isGenerating: activeSessionIds.has(s.id),
       // The chat is on its way out: the list greys the row and stops offering it.
       deleting: s.deletingAt !== null,
