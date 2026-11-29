@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { batchSizeField, emailAccountField, maxEmailAgeField, modelField } from "./_helpers";
 import type { FieldDef } from "@/lib/queue/job-schemas";
 import { moveMessage, deleteMessage } from "@/lib/email/imap";
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import { runEmailAiJob, type PromptableEmail } from "./email-ai";
 
 export const metadata = {
@@ -99,7 +100,7 @@ export async function handler(params: {
         deleteMessage(message.accountId, message.folder, message.uid).catch((err) => {
           console.error(`Failed to delete UID ${message.uid} from IMAP:`, err);
         });
-        await prisma.emailMessage.delete({ where: { id: email.id } });
+        await deleteMessagesWithAttachments({ where: { id: email.id } });
         deleted.push(email.id);
         return;
       }

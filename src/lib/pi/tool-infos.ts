@@ -260,6 +260,14 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultExposure: "codemode",
   },
   {
+    name: "mail_attachment_save",
+    label: "Save Attachments",
+    description: "Write a message's attachments into the workspace",
+    category: "email",
+    defaultPolicy: "allow",
+    defaultExposure: "deferred",
+  },
+  {
     name: "mail_read",
     label: "Read Email",
     description: "Read email content by ID",
@@ -967,6 +975,7 @@ export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
     accountId: "Account",
   },
   mail_read: { ids: "Emails" },
+  mail_attachment_save: { id: "Email", filenames: "Files" },
   mail_sync: { accountId: "Account", full: "Full refresh" },
   mail_account_update: { accountId: "Account", enabled: "Enabled" },
   mail_list: {

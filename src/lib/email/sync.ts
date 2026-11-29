@@ -1,19 +1,12 @@
-import type { FetchMessageObject, MessageAddressObject, MessageEnvelopeObject } from "imapflow";
+import type { FetchMessageObject, MessageEnvelopeObject } from "imapflow";
 import { ImapFlow } from "imapflow";
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { discoverFolders } from "@/lib/email/folders";
-import { sanitizePostgresString } from "@/lib/email/utils";
+import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { notifyNewMail, type NewMailSummary } from "@/lib/notifications/new-email";
-
-/**
- * Extract a comma-separated address list from an imapflow address array.
- */
-function addressesToString(addrs: MessageAddressObject[] | undefined): string {
-  if (!addrs || addrs.length === 0) return "";
-  return addrs.map((a) => a.address ?? "").join(",");
-}
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 
 /** createMany binds every column of every row (10 here); keep batches well under the cap. */
 const CREATE_BATCH_SIZE = 2000;
@@ -59,8 +52,8 @@ function parseEmailRow(msg: FetchMessageObject, folder: string): ParsedEmailRow 
   const fromAddr = envelope?.from?.[0];
   const fromName = fromAddr?.name || null;
   const fromEmail = fromAddr?.address || "";
-  const toList = addressesToString(envelope?.to);
-  const ccList = addressesToString(envelope?.cc);
+  const toList = addressListToString(envelope?.to);
+  const ccList = addressListToString(envelope?.cc);
   const subject = envelope?.subject || "(no subject)";
   const date = envelope?.date || new Date();
 
@@ -415,7 +408,7 @@ export async function refreshEmailAccount(accountId: string): Promise<{
   updatedMessages: number;
   errors: string[];
 }> {
-  await prisma.emailMessage.deleteMany({ where: { accountId } });
+  await deleteMessagesWithAttachments({ where: { accountId } });
   await prisma.emailAccount.update({
     where: { id: accountId },
     data: { lastSyncedAt: null },
@@ -425,6 +418,7 @@ export async function refreshEmailAccount(accountId: string): Promise<{
 
 /** Longest error string kept on the account row. enough to identify the cause. */
 const MAX_SYNC_ERROR_LENGTH = 500;
+
 /**
  * Persist the result of a sync attempt on the account.
  *

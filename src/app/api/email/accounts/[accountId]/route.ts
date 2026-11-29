@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireAccountOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { deleteMailboxRefreshJob, setEmailAccountEnabled } from "@/lib/email/auto-sync";
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import { encrypt } from "@/lib/crypto";
 
 const portSchema = z.number().int().min(1).max(65535);
@@ -102,6 +103,10 @@ export async function DELETE(
   if (!authResult.ok) return authResult.response;
 
   await deleteMailboxRefreshJob(authResult.account.userId, accountId);
+
+  // The account's messages go with it, and so do the files they put in
+  // the user's workspace.
+  await deleteMessagesWithAttachments({ where: { accountId } });
 
   await prisma.emailAccount.delete({
     where: { id: accountId },

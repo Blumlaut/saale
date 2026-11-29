@@ -15,7 +15,11 @@ export function EmailMessageBody({ message }: { message: EmailMessageDetail }) {
       ) : (
         <pre className="text-sm whitespace-pre-wrap">{message.bodyText || message.bodyPreview}</pre>
       )}
-      <MailAttachments attachments={message.attachments ?? []} />
+      <MailAttachments
+        key={message.id}
+        messageId={message.id}
+        attachments={message.attachments ?? []}
+      />
     </>
   );
 }

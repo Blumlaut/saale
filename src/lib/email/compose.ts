@@ -88,8 +88,8 @@ async function resolveAttachments(
  * Render a message once, so the delivered mail and the copy filed in Sent (or
  * the draft left in Drafts) are the same bytes with the same Message-ID.
  *
- * `keepBcc` is for a draft: the sender still has to see who it was addressed to,
- * where a delivered message must not carry the Bcc header at all.
+ * `keepBcc` keeps the Bcc header on the rendered message, which a stored draft
+ * needs: the sender still has to see who it was addressed to.
  */
 export async function composeMessage(
   params: ComposeParams & { from: string },
@@ -131,9 +131,8 @@ export async function composeMessage(
 /**
  * Put the Bcc header back into a message that stays in the account.
  *
- * The composer drops it from every message, because a delivered mail must not
- * name its blind recipients. A draft is read by its sender, who has to see who
- * it was addressed to before sending it on.
+ * The composer drops it from every message, so a blind recipient is never named
+ * in a delivered mail. A draft is only read by its sender.
  */
 function withBccHeader(raw: Buffer, bcc: SendMailOptions["bcc"]): Buffer {
   if (typeof bcc !== "string" || !bcc) return raw;

@@ -2,13 +2,15 @@ import { ImapFlow } from "imapflow";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
-import { simpleParser, type AddressObject } from "mailparser";
+import { simpleParser, type ParsedMail } from "mailparser";
 import { discoverFolders, resolveSpecialFolder } from "@/lib/email/folders";
 import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
-import { sanitizePostgresString } from "@/lib/email/utils";
+import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
 import { emailBodyText } from "@/lib/email/body-text";
 import {
-  saveMailAttachments,
+  collectMailAttachments,
+  deleteMessagesWithAttachments,
+  mailAttachmentsFrom,
   attachmentsJson,
   type MailAttachmentMeta,
 } from "@/lib/email/attachments";
@@ -125,7 +127,7 @@ export async function syncMessageFlags(
 /**
  * The special-use folders a message can be appended to.
  *
- * A sent copy goes to \\Sent, a draft the user has not sent yet to \\Drafts.
+ * A sent copy goes to \Sent, a draft the user has not sent yet to \Drafts.
  */
 export type AppendTarget = "\\Sent" | "\\Drafts";
 
@@ -195,7 +197,7 @@ export async function appendToFolder(params: {
  * Run one operation on an account's IMAP session, then drop the connection.
  *
  * Every operation opens a session, runs a command or two, and has to close it
- * whether or not it worked: one place instead of one copy per verb.
+ * whether or not it worked.
  */
 async function withMailbox<T>(
   accountId: string,
@@ -213,15 +215,21 @@ async function withMailbox<T>(
   }
 }
 
+/** The account a folder change belongs to, and the user it must belong to. */
+interface AccountOwner {
+  accountId: string;
+  userId: string;
+}
+
 /** What an account row says about its mailboxes, while a folder change edits it. */
 interface FolderFacts {
   folders: string[];
   special: Record<string, string | null>;
 }
 
-async function readFolderFacts(accountId: string): Promise<FolderFacts> {
-  const account = await prisma.emailAccount.findUnique({
-    where: { id: accountId },
+async function readFolderFacts(factsOf: AccountOwner): Promise<FolderFacts> {
+  const account = await prisma.emailAccount.findFirst({
+    where: { id: factsOf.accountId, userId: factsOf.userId },
     select: { cachedFolders: true, specialFolders: true },
   });
   return {
@@ -230,9 +238,9 @@ async function readFolderFacts(accountId: string): Promise<FolderFacts> {
   };
 }
 
-async function writeFolderFacts(accountId: string, facts: FolderFacts): Promise<void> {
+async function writeFolderFacts(factsOf: AccountOwner, facts: FolderFacts): Promise<void> {
   await prisma.emailAccount.update({
-    where: { id: accountId },
+    where: { id: factsOf.accountId, userId: factsOf.userId },
     data: {
       cachedFolders: facts.folders as Prisma.InputJsonValue,
       specialFolders: facts.special as Prisma.InputJsonValue,
@@ -246,34 +254,28 @@ async function writeFolderFacts(accountId: string, facts: FolderFacts): Promise<
  * The cached list is what mail_folders and a folder reference resolve against,
  * so a folder the agent just made is usable without waiting for a sync.
  */
-export async function createMailFolder(params: {
-  accountId: string;
-  path: string;
-}): Promise<{ path: string; created: boolean }> {
+export async function createMailFolder(
+  params: AccountOwner & { path: string },
+): Promise<{ path: string; created: boolean }> {
   return withMailbox(params.accountId, async ({ mailbox }) => {
     const result = await mailbox.mailboxCreate(params.path);
-    const facts = await readFolderFacts(params.accountId);
+    const facts = await readFolderFacts(params);
     if (!facts.folders.includes(result.path)) {
-      await writeFolderFacts(params.accountId, {
-        ...facts,
-        folders: [...facts.folders, result.path],
-      });
+      await writeFolderFacts(params, { ...facts, folders: [...facts.folders, result.path] });
     }
     return { path: result.path, created: result.created };
   });
 }
 
 /** Rename a folder, and move the synced rows and the mappings with it. */
-export async function renameMailFolder(params: {
-  accountId: string;
-  from: string;
-  to: string;
-}): Promise<{ from: string; to: string; messages: number }> {
+export async function renameMailFolder(
+  params: AccountOwner & { from: string; to: string },
+): Promise<{ from: string; to: string; messages: number }> {
   return withMailbox(params.accountId, async ({ mailbox }) => {
     const result = await mailbox.mailboxRename(params.from, params.to);
 
-    const facts = await readFolderFacts(params.accountId);
-    await writeFolderFacts(params.accountId, {
+    const facts = await readFolderFacts(params);
+    await writeFolderFacts(params, {
       folders: facts.folders.map((folder) => (folder === result.path ? result.newPath : folder)),
       special: Object.fromEntries(
         Object.entries(facts.special).map(([attr, path]) => [
@@ -293,15 +295,14 @@ export async function renameMailFolder(params: {
 }
 
 /** Delete a folder on the server along with every message it holds. */
-export async function deleteMailFolder(params: {
-  accountId: string;
-  path: string;
-}): Promise<{ path: string; messages: number }> {
+export async function deleteMailFolder(
+  params: AccountOwner & { path: string },
+): Promise<{ path: string; messages: number }> {
   return withMailbox(params.accountId, async ({ mailbox }) => {
     await mailbox.mailboxDelete(params.path);
 
-    const facts = await readFolderFacts(params.accountId);
-    await writeFolderFacts(params.accountId, {
+    const facts = await readFolderFacts(params);
+    await writeFolderFacts(params, {
       folders: facts.folders.filter((folder) => folder !== params.path),
       // A special-use mapping that pointed here has nowhere to point now.
       special: Object.fromEntries(
@@ -312,7 +313,7 @@ export async function deleteMailFolder(params: {
       ),
     });
 
-    const { count } = await prisma.emailMessage.deleteMany({
+    const count = await deleteMessagesWithAttachments({
       where: { accountId: params.accountId, folder: params.path },
     });
 
@@ -323,19 +324,18 @@ export async function deleteMailFolder(params: {
 /**
  * Delete every message in a folder for good.
  *
- * CLOSE expunges what the delete flagged, so the folder is empty when the
- * session ends instead of holding messages marked for deletion.
+ * CLOSE expunges what the delete flagged, so the folder is empty once the
+ * session ends.
  */
-export async function emptyMailFolder(params: {
-  accountId: string;
-  folder: string;
-}): Promise<{ folder: string; messages: number }> {
+export async function emptyMailFolder(
+  params: AccountOwner & { folder: string },
+): Promise<{ folder: string; messages: number }> {
   return withMailbox(params.accountId, async ({ mailbox }) => {
     await mailbox.mailboxOpen(params.folder);
     await mailbox.messageDelete("1:*");
     await mailbox.mailboxClose();
 
-    const { count } = await prisma.emailMessage.deleteMany({
+    const count = await deleteMessagesWithAttachments({
       where: { accountId: params.accountId, folder: params.folder },
     });
 
@@ -492,13 +492,104 @@ export async function syncMessagesBatch(
   }
 }
 
-/** A parsed recipient list as the one comma-separated string a row holds. */
-function parsedAddresses(field: AddressObject | AddressObject[] | undefined): string {
-  const objects = Array.isArray(field) ? field : field ? [field] : [];
-  return objects
-    .flatMap((object) => object.value.map((address) => address.address ?? ""))
-    .filter(Boolean)
-    .join(", ");
+/**
+ * Read a message's source from the server and parse it.
+ *
+ * The session is closed either way. Everything that needs a message's headers,
+ * its body or its attachments goes through here.
+ */
+async function withParsedMessage<T>(
+  message: { accountId: string; folder: string; uid: string },
+  run: (parsed: ParsedMail) => Promise<T>,
+): Promise<T> {
+  const { mailbox } = await connectImap(message.accountId);
+
+  try {
+    await mailbox.mailboxOpen(message.folder);
+    const fetched = await mailbox.fetchOne(message.uid, { uid: true, source: true }, { uid: true });
+    if (!fetched || !fetched.source) {
+      throw new Error(`No source returned for UID ${message.uid} in ${message.folder}`);
+    }
+    return await run(await simpleParser(fetched.source));
+  } finally {
+    try {
+      await mailbox.mailboxClose();
+      await mailbox.logout();
+    } catch (err) {
+      console.error("Failed to close the IMAP client:", err);
+    }
+  }
+}
+
+/** What an on-demand save did. */
+export interface SavedAttachments {
+  /** Every file the message carries, with a path on the ones now on disk. */
+  attachments: MailAttachmentMeta[];
+  /** Names written by this call. */
+  written: string[];
+}
+
+/**
+ * Write a message's attachments into the user's workspace.
+ *
+ * The bytes only exist in the message source, so this reads it again; the
+ * names came from the body fetch. A file already on disk is answered without
+ * opening a connection at all. Returns null when the message is gone.
+ */
+export async function saveMessageAttachments(params: {
+  userId: string;
+  messageId: string;
+  filenames?: string[];
+}): Promise<SavedAttachments | null> {
+  const message = await prisma.emailMessage.findFirst({
+    where: { id: params.messageId, account: { userId: params.userId } },
+    include: { account: { select: { userId: true } } },
+  });
+  if (!message) return null;
+
+  let known = mailAttachmentsFrom(message.attachments);
+  // Nothing is known about a message nobody has opened yet: read it first, so a
+  // save straight from a listing still finds the files.
+  if (known.length === 0 && !message.bodyText && !message.bodyHtml) {
+    known = (await fetchMessageBody(message.id))?.attachments ?? [];
+  }
+  if (known.length === 0) return { attachments: [], written: [] };
+
+  const wanted = params.filenames?.length ? params.filenames : known.map((file) => file.filename);
+  const unknown = wanted.filter((name) => !known.some((file) => file.filename === name));
+  if (unknown.length > 0) {
+    throw new Error(
+      `Message ${params.messageId} carries no attachment named ${unknown.join(", ")}. It has: ${known.map((file) => file.filename).join(", ")}`,
+    );
+  }
+
+  const missing = known.filter((file) => !file.path && wanted.includes(file.filename));
+  if (missing.length === 0) {
+    return { attachments: known, written: [] };
+  }
+
+  return withParsedMessage(message, async (parsed) => {
+    const written = await collectMailAttachments({
+      userId: message.account.userId,
+      messageId: message.id,
+      attachments: parsed.attachments,
+      write: { filenames: new Set(missing.map((file) => file.filename)) },
+    });
+
+    // The names come from the same source, so the two lists line up.
+    const merged = known.map(
+      (file) => written.find((entry) => entry.filename === file.filename) ?? file,
+    );
+    await prisma.emailMessage.update({
+      where: { id: message.id },
+      data: { attachments: attachmentsJson(merged) },
+    });
+
+    return {
+      attachments: merged,
+      written: written.filter((file) => file.path).map((file) => file.filename),
+    };
+  });
 }
 
 /**
@@ -506,7 +597,7 @@ function parsedAddresses(field: AddressObject | AddressObject[] | undefined): st
  *
  * The headers come along: the thread ids and the Cc list only exist in the
  * source, and answering a message without them starts a new thread. So do the
- * attachments, whose bytes are written into the user's workspace.
+ * attachments, whose names and sizes come from the same parse.
  * Returns the updated message with body fields populated, or null on failure.
  */
 export async function fetchMessageBody(messageId: string): Promise<{
@@ -524,72 +615,66 @@ export async function fetchMessageBody(messageId: string): Promise<{
   });
   if (!message) return null;
 
-  const { mailbox } = await connectImap(message.accountId);
-
   try {
-    await mailbox.mailboxOpen(message.folder);
+    return await withParsedMessage(message, async (parsed) => {
+      const bodyHtml = sanitizeEmailHtml(sanitizePostgresString(parsed.html));
+      const bodyText = emailBodyText({ text: parsed.text, html: parsed.html });
+      const ccObjects = parsed.cc ? (Array.isArray(parsed.cc) ? parsed.cc : [parsed.cc]) : [];
+      const cc = addressListToString(ccObjects.flatMap((object) => object.value));
+      const rfcMessageId = parsed.messageId ? sanitizePostgresString(parsed.messageId) : null;
+      const references = Array.isArray(parsed.references)
+        ? parsed.references.join(" ")
+        : (parsed.references ?? null);
 
-    const fetched = await mailbox.fetchOne(message.uid, { uid: true, source: true }, { uid: true });
-    if (!fetched || !fetched.source) {
-      console.warn(`[imap] No source returned for UID ${message.uid} in ${message.folder}`);
-      return null;
-    }
+      // A message without these headers keeps what the sync already read.
+      const threadData = {
+        ...(cc ? { cc } : {}),
+        ...(rfcMessageId ? { messageId: rfcMessageId } : {}),
+        ...(references ? { references: sanitizePostgresString(references) } : {}),
+      };
 
-    const parsed = await simpleParser(fetched.source);
-    const bodyHtml = sanitizeEmailHtml(sanitizePostgresString(parsed.html));
-    const bodyText = emailBodyText({ text: parsed.text, html: parsed.html });
-    const cc = parsedAddresses(parsed.cc);
-    const rfcMessageId = parsed.messageId ? sanitizePostgresString(parsed.messageId) : null;
-    const references = Array.isArray(parsed.references)
-      ? parsed.references.join(" ")
-      : (parsed.references ?? null);
+      // Names and sizes only: the bytes are written when someone asks for them.
+      // A file already on disk keeps the path an earlier read gave it.
+      const known = mailAttachmentsFrom(message.attachments);
+      const attachments = await collectMailAttachments({
+        userId: message.account.userId,
+        messageId,
+        attachments: parsed.attachments,
+      })
+        .then((collected) =>
+          collected.map((file) => ({
+            ...file,
+            path: known.find((entry) => entry.filename === file.filename)?.path ?? null,
+          })),
+        )
+        .catch((err: unknown) => {
+          console.error(`[imap] Failed to read attachments of message ${messageId}:`, err);
+          return known;
+        });
 
-    // A message without these headers keeps what the sync already read.
-    const threadData = {
-      ...(cc ? { cc } : {}),
-      ...(rfcMessageId ? { messageId: rfcMessageId } : {}),
-      ...(references ? { references: sanitizePostgresString(references) } : {}),
-    };
+      const updated = await prisma.emailMessage.update({
+        where: { id: messageId },
+        data: {
+          bodyPreview: sanitizePostgresString(bodyText?.slice(0, 500)) ?? null,
+          bodyHtml,
+          bodyText: sanitizePostgresString(bodyText),
+          attachments: attachments.length > 0 ? attachmentsJson(attachments) : Prisma.DbNull,
+          ...threadData,
+        },
+      });
 
-    const attachments = await saveMailAttachments({
-      userId: message.account.userId,
-      messageId,
-      attachments: parsed.attachments,
-    }).catch((err: unknown) => {
-      // A body the user can read beats a write that failed on the way.
-      console.error(`[imap] Failed to store attachments of message ${messageId}:`, err);
-      return [] as MailAttachmentMeta[];
+      return {
+        bodyPreview: updated.bodyPreview,
+        bodyHtml: updated.bodyHtml,
+        bodyText: updated.bodyText,
+        cc: updated.cc,
+        messageId: updated.messageId,
+        references: updated.references,
+        attachments,
+      };
     });
-
-    const updated = await prisma.emailMessage.update({
-      where: { id: messageId },
-      data: {
-        bodyPreview: sanitizePostgresString(bodyText?.slice(0, 500)) ?? null,
-        bodyHtml,
-        bodyText: sanitizePostgresString(bodyText),
-        attachments: attachments.length > 0 ? attachmentsJson(attachments) : Prisma.DbNull,
-        ...threadData,
-      },
-    });
-
-    return {
-      bodyPreview: updated.bodyPreview,
-      bodyHtml: updated.bodyHtml,
-      bodyText: updated.bodyText,
-      cc: updated.cc,
-      messageId: updated.messageId,
-      references: updated.references,
-      attachments,
-    };
   } catch (err) {
     console.error(`[imap] Failed to fetch body for message ${messageId}:`, err);
     return null;
-  } finally {
-    try {
-      await mailbox.mailboxClose();
-      await mailbox.logout();
-    } catch (err) {
-      console.error("Failed to close the IMAP client:", err);
-    }
   }
 }

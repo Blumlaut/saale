@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireEmailMessageOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { fetchMessageBody, syncMessageFlags, deleteMessage } from "@/lib/email/imap";
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import { archiveFolder, folderTargetFrom, specialFolder } from "@/lib/email/folders";
 import { fileMessage } from "@/lib/email/file-message";
 import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
@@ -86,7 +87,7 @@ export async function PATCH(
       deleteMessage(message.accountId, message.folder, message.uid).catch(() => {
         // Already logged inside deleteMessage
       });
-      await prisma.emailMessage.delete({ where: { id: messageId } });
+      await deleteMessagesWithAttachments({ where: { id: messageId } });
       return NextResponse.json({ trashed: true, folder: trashFolder });
     }
 

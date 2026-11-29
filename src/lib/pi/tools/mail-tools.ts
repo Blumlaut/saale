@@ -19,9 +19,10 @@ import {
   renameMailFolder,
   deleteMailFolder,
   emptyMailFolder,
+  saveMessageAttachments,
 } from "@/lib/email/imap";
 import { composeMessage, type ComposeParams } from "@/lib/email/compose";
-import type { MailAttachmentMeta } from "@/lib/email/attachments";
+import { deleteMessagesWithAttachments, mailAttachmentsFrom } from "@/lib/email/attachments";
 import { replyHeadersFor } from "@/lib/email/threading";
 import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
@@ -45,9 +46,9 @@ export function formatFrom(fromName: string | null, fromEmail: string): string {
 /**
  * Resolve a folder reference to a path on each of a user's accounts.
  *
- * Each server names its folders its own way, so the reference is resolved per
- * account rather than matched literally. A reference no account knows is an
- * error the caller reports with the folders that are actually there.
+ * Each server names its folders its own way, so the reference is resolved
+ * against each account's own paths. A reference no account knows is an error
+ * the caller reports with the folders that are actually there.
  */
 async function resolveFolderSelection(params: {
   userId: string;
@@ -74,23 +75,6 @@ async function resolveFolderSelection(params: {
     );
   }
   return folders;
-}
-
-/**
- * The attachments stored on a row, as the tool reports them.
- *
- * The column is JSON written by the body fetch, so a row that was never opened,
- * or one written by an older version, answers with an empty list.
- */
-function mailAttachments(stored: unknown): MailAttachmentMeta[] {
-  if (!Array.isArray(stored)) return [];
-  return stored.filter(
-    (entry): entry is MailAttachmentMeta =>
-      typeof entry === "object" &&
-      entry !== null &&
-      typeof (entry as MailAttachmentMeta).filename === "string" &&
-      typeof (entry as MailAttachmentMeta).path === "string",
-  );
 }
 
 /** The arguments a message is composed from. mail_send and mail_draft share them. */
@@ -168,7 +152,7 @@ type MailComposition = {
  * Turn a tool call's fields into the compose params both a send and a draft need.
  *
  * A reply's thread ids are read off the message being answered, so a message
- * the user has never opened is fetched rather than answered out of its thread.
+ * the user has never opened is fetched first.
  */
 async function compositionFor(userId: string, params: MailComposition): Promise<ComposeParams> {
   const thread = params.replyToMessageId
@@ -208,12 +192,26 @@ async function requireOwnedAccount(
   return account;
 }
 
+/** INBOX is the account's identity, so no folder change touches it. */
+function refuseInbox(path: string, action: string): void {
+  if (path.trim().toUpperCase() === "INBOX") throw new Error(`INBOX cannot be ${action}`);
+}
+
 /** A query-string date the search tools accept, or undefined when it does not parse. */
 function searchDate(value: string | undefined): Date | undefined {
   if (!value) return undefined;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
+
+/** One file a message carries, as the tools report it. */
+const MAIL_ATTACHMENT_SCHEMA = Type.Object({
+  filename: Type.String(),
+  contentType: Type.String(),
+  size: Type.Integer(),
+  /** Workspace path of the bytes, once they have been written. */
+  path: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+});
 
 /**
  * A mail message as the mail tools report it. mail_list, mail_read and
@@ -239,17 +237,8 @@ const MAIL_MESSAGE_SCHEMA = Type.Object({
   bodyText: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   aiSummary: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   spamScore: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
-  /** Files the message carries, with the workspace path of each. */
-  attachments: Type.Optional(
-    Type.Array(
-      Type.Object({
-        filename: Type.String(),
-        contentType: Type.String(),
-        size: Type.Integer(),
-        path: Type.String(),
-      }),
-    ),
-  ),
+  /** Files the message carries. `path` is set once the bytes are on disk. */
+  attachments: Type.Optional(Type.Array(MAIL_ATTACHMENT_SCHEMA)),
 });
 
 /** A connected account with its folder list and per-folder message counts. */
@@ -337,6 +326,11 @@ const MAIL_MOVE_SCHEMA = Type.Object({
 
 const MAIL_DELETE_SCHEMA = Type.Object({
   deleted: Type.Integer(),
+});
+
+const MAIL_ATTACHMENT_SAVE_SCHEMA = Type.Object({
+  count: Type.Integer(),
+  attachments: Type.Array(MAIL_ATTACHMENT_SCHEMA),
 });
 
 const MAIL_FOLDER_CREATE_SCHEMA = Type.Object({
@@ -491,14 +485,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: MAIL_FOLDERS_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const account = await prisma.emailAccount.findFirst({
-          where: { id: params.accountId, userId },
-          select: { id: true, email: true, cachedFolders: true, specialFolders: true },
-        });
-
-        if (!account) {
-          throw new Error(`Email account ${params.accountId} not found`);
-        }
+        const account = await requireOwnedAccount(userId, params.accountId);
 
         const folderStats = await prisma.emailMessage.groupBy({
           by: ["folder"],
@@ -555,10 +542,11 @@ export function createMailTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: MAIL_FOLDER_CREATE_SCHEMA,
       execute: async (_toolCallId, params) => {
-        await requireOwnedAccount(userId, params.accountId);
+        const account = await requireOwnedAccount(userId, params.accountId);
 
         const result = await createMailFolder({
-          accountId: params.accountId,
+          accountId: account.id,
+          userId,
           path: params.path.trim(),
         });
 
@@ -591,12 +579,11 @@ export function createMailTools(userId: string): ToolDefinition[] {
       execute: async (_toolCallId, params) => {
         const account = await requireOwnedAccount(userId, params.accountId);
 
-        if (params.from.trim().toUpperCase() === "INBOX") {
-          throw new Error("INBOX cannot be renamed");
-        }
+        refuseInbox(params.from, "renamed");
 
         const result = await renameMailFolder({
           accountId: account.id,
+          userId,
           from: params.from.trim(),
           to: params.to.trim(),
         });
@@ -629,9 +616,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const account = await requireOwnedAccount(userId, params.accountId);
         const path = params.path.trim();
 
-        if (path.toUpperCase() === "INBOX") {
-          throw new Error("INBOX cannot be deleted");
-        }
+        refuseInbox(path, "deleted");
 
         const specialPaths = Object.values(folderTargetFrom(account).special).filter(
           (value): value is string => typeof value === "string",
@@ -642,7 +627,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
           );
         }
 
-        const result = await deleteMailFolder({ accountId: account.id, path });
+        const result = await deleteMailFolder({ accountId: account.id, userId, path });
 
         return {
           value: result,
@@ -672,7 +657,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
           throw new Error(`Account ${account.email} has no trash folder on its mail server`);
         }
 
-        const result = await emptyMailFolder({ accountId: account.id, folder: trash });
+        const result = await emptyMailFolder({ accountId: account.id, userId, folder: trash });
 
         return {
           value: result,
@@ -703,14 +688,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: MAIL_SYNC_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const account = await prisma.emailAccount.findFirst({
-          where: { id: params.accountId, userId },
-          select: { id: true },
-        });
-
-        if (!account) {
-          throw new Error(`Email account ${params.accountId} not found`);
-        }
+        await requireOwnedAccount(userId, params.accountId);
 
         const result = params.full
           ? await refreshEmailAccount(params.accountId)
@@ -1022,7 +1000,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             tags: e.tags,
             aiSummary: e.aiSummary,
             spamScore: e.spamScore,
-            attachments: mailAttachments(e.attachments),
+            attachments: mailAttachmentsFrom(e.attachments),
           }),
         );
 
@@ -1042,6 +1020,47 @@ export function createMailTools(userId: string): ToolDefinition[] {
           text: JSON.stringify(emailData),
           meta: mailMeta,
           details: { count: emails.length },
+        };
+      },
+    }),
+
+    // ─── mail_attachment_save ───────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_attachment_save",
+      label: "Save Attachments",
+      description:
+        "Write the files a message carries into the workspace, so they can be read, passed on, " +
+        "or attached to a reply. Omit `filenames` for every file. A file already saved is " +
+        "answered with its path without opening the mail server.",
+      parameters: Type.Object({
+        id: Type.String({
+          description: "Email message ID.",
+        }),
+        filenames: Type.Optional(
+          Type.Array(
+            Type.String({
+              description: "Attachment names to save, as mail_read reports them.",
+            }),
+            { minItems: 1 },
+          ),
+        ),
+      }),
+      outputSchema: MAIL_ATTACHMENT_SAVE_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const saved = await saveMessageAttachments({
+          userId,
+          messageId: params.id,
+          ...(params.filenames ? { filenames: params.filenames } : {}),
+        });
+
+        if (!saved) {
+          throw new Error(`Email message ${params.id} not found`);
+        }
+
+        return {
+          value: { count: saved.attachments.length, attachments: saved.attachments },
+          details: { count: saved.attachments.length, written: saved.written.length },
         };
       },
     }),
@@ -1284,29 +1303,34 @@ export function createMailTools(userId: string): ToolDefinition[] {
           flags: ["\\Draft"],
         });
 
-        // Without a UID from the server there is no row to point at, and the
-        // next sync adds the draft where it now sits.
+        // Without a UID from the server there is no row to point at, and a row
+        // that cannot be written leaves the next sync to add the draft.
         const saved = uid
-          ? await prisma.emailMessage.create({
-              data: {
-                accountId: account.id,
-                uid,
-                fromName: null,
-                fromEmail: account.email,
-                to: composition.to.join(", "),
-                cc: composition.cc?.join(", ") ?? null,
-                subject: composition.subject,
-                date,
-                bodyText: composition.body,
-                bodyPreview: composition.body.slice(0, 500),
-                bodyHtml: composition.bodyHtml ?? null,
-                folder,
-                isRead: true,
-                messageId,
-                references: composition.references ?? null,
-              },
-              select: { id: true },
-            })
+          ? await prisma.emailMessage
+              .create({
+                data: {
+                  accountId: account.id,
+                  uid,
+                  fromName: null,
+                  fromEmail: account.email,
+                  to: composition.to.join(", "),
+                  cc: composition.cc?.join(", ") ?? null,
+                  subject: composition.subject,
+                  date,
+                  bodyText: composition.body,
+                  bodyPreview: composition.body.slice(0, 500),
+                  bodyHtml: composition.bodyHtml ?? null,
+                  folder,
+                  isRead: true,
+                  messageId,
+                  references: composition.references ?? null,
+                },
+                select: { id: true },
+              })
+              .catch((err: unknown) => {
+                console.error(`Failed to store the draft row for account ${account.id}:`, err);
+                return null;
+              })
           : null;
 
         return {
@@ -1507,7 +1531,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
           deleteMessage(message.accountId, message.folder, message.uid).catch(() => {
             // Already logged inside deleteMessage
           });
-          await prisma.emailMessage.delete({ where: { id: message.id } });
+          await deleteMessagesWithAttachments({ where: { id: message.id } });
           deleted++;
         }
 

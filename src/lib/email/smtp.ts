@@ -30,12 +30,14 @@ export async function sendEmail(
     },
   });
 
+  const { account, password: _password, ...message } = params;
+
   // Compose the message to pin its Message-ID and Date: the transporter renders
   // its own copy for delivery, and both have to agree so the delivered message
   // and the Sent copy are one mail. The pinned id is what the caller reports.
   const { messageId, raw, date, mailOptions } = await composeMessage({
-    from: params.account.email,
-    ...params,
+    from: account.email,
+    ...message,
   });
 
   await transporter.sendMail({ ...mailOptions, messageId, date });

@@ -455,7 +455,8 @@ model EmailMessage {
   messageId       String?      @db.Text
   /// The thread's Message-IDs, space-separated, as the message header carried them.
   references      String?      @db.Text
-  /// [{ filename, contentType, size, path }], the path relative to the user's workspace.
+  /// [{ filename, contentType, size, path? }], read when the body is fetched; the
+  /// path is there once the bytes are written into the user's workspace.
   attachments     Json?
   subject         String
   date            DateTime

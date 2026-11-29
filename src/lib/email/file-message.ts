@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { moveMessage } from "@/lib/email/imap";
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 
 /**
  * Move one message into a folder on the server and keep its local row in step.
@@ -24,7 +25,7 @@ export async function fileMessage(params: {
     // The message keeps its internal date, so an incremental sync would never
     // look for it in the new folder. Dropping the row and clearing the sync
     // mark makes the next run walk the account and find it where it now is.
-    await prisma.emailMessage.delete({ where: { id: message.id } });
+    await deleteMessagesWithAttachments({ where: { id: message.id } });
     await prisma.emailAccount.update({
       where: { id: message.accountId },
       data: { lastSyncedAt: null },
@@ -43,7 +44,7 @@ export async function fileMessage(params: {
       `[email-file] Could not re-file message ${message.id} in ${destination}, dropping the local copy:`,
       err,
     );
-    await prisma.emailMessage.delete({ where: { id: message.id } });
+    await deleteMessagesWithAttachments({ where: { id: message.id } });
   }
   return { moved: true };
 }

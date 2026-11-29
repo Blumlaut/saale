@@ -9,6 +9,16 @@ export function sanitizePostgresString(str: unknown): string | null {
   return String(str).replace(/\0/g, "");
 }
 
+/** A parsed recipient list as the one comma-separated string a row holds. */
+export function addressListToString(
+  addresses: Array<{ address?: string | null | undefined }> | undefined,
+): string {
+  return (addresses ?? [])
+    .map((entry) => entry.address ?? "")
+    .filter(Boolean)
+    .join(", ");
+}
+
 /**
  * Parse a `to` field value that may be stored as a JSON string, array, or plain string.
  */

@@ -4,6 +4,8 @@ const { moveMessage } = vi.hoisted(() => ({ moveMessage: vi.fn() }));
 
 vi.mock("@/lib/email/imap", () => ({ moveMessage }));
 
+vi.mock("@/lib/email/attachments", () => ({ deleteMessagesWithAttachments: vi.fn() }));
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     emailMessage: { update: vi.fn(), delete: vi.fn() },
@@ -12,6 +14,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { prisma } from "@/lib/db";
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import { fileMessage } from "@/lib/email/file-message";
 
 const MESSAGE = { id: "msg-1", accountId: "acc-1", folder: "INBOX", uid: "42" };
@@ -19,7 +22,7 @@ const MESSAGE = { id: "msg-1", accountId: "acc-1", folder: "INBOX", uid: "42" };
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(prisma.emailMessage.update).mockResolvedValue({} as never);
-  vi.mocked(prisma.emailMessage.delete).mockResolvedValue({} as never);
+  vi.mocked(deleteMessagesWithAttachments).mockResolvedValue(1);
   vi.mocked(prisma.emailAccount.update).mockResolvedValue({} as never);
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -47,7 +50,7 @@ describe("fileMessage", () => {
 
     await fileMessage({ message: MESSAGE, destination: "Archive" });
 
-    expect(prisma.emailMessage.delete).toHaveBeenCalledWith({ where: { id: "msg-1" } });
+    expect(deleteMessagesWithAttachments).toHaveBeenCalledWith({ where: { id: "msg-1" } });
     expect(prisma.emailAccount.update).toHaveBeenCalledWith({
       where: { id: "acc-1" },
       data: { lastSyncedAt: null },
@@ -62,7 +65,7 @@ describe("fileMessage", () => {
 
     expect(outcome).toEqual({ moved: false });
     expect(prisma.emailMessage.update).not.toHaveBeenCalled();
-    expect(prisma.emailMessage.delete).not.toHaveBeenCalled();
+    expect(deleteMessagesWithAttachments).not.toHaveBeenCalled();
   });
 
   it("does not touch the server for a message already in the folder", async () => {
@@ -78,7 +81,7 @@ describe("fileMessage", () => {
 
     await fileMessage({ message: MESSAGE, destination: "Archive" });
 
-    expect(prisma.emailMessage.delete).toHaveBeenCalledWith({ where: { id: "msg-1" } });
+    expect(deleteMessagesWithAttachments).toHaveBeenCalledWith({ where: { id: "msg-1" } });
     expect(console.warn).toHaveBeenCalled();
   });
 });

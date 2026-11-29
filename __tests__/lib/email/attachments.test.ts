@@ -9,94 +9,176 @@ vi.mock("@/lib/sandbox/workspace", () => ({
   userWorkspacePath: () => workspace,
 }));
 
-import { saveMailAttachments, mailAttachmentDir } from "@/lib/email/attachments";
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    emailMessage: { findMany: vi.fn(), deleteMany: vi.fn() },
+  },
+}));
+
+import { prisma } from "@/lib/db";
+import {
+  collectMailAttachments,
+  deleteMessagesWithAttachments,
+  mailAttachmentDir,
+  mailAttachmentsFrom,
+} from "@/lib/email/attachments";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mockFindMany = vi.mocked(prisma.emailMessage.findMany as any);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mockDeleteMany = vi.mocked(prisma.emailMessage.deleteMany as any);
+
+const invoice = {
+  filename: "invoice.pdf",
+  contentType: "application/pdf",
+  content: Buffer.from("pdf"),
+};
+const photo = { filename: "photo.jpg", contentType: "image/jpeg", content: Buffer.from("jpg") };
 
 beforeEach(async () => {
+  vi.clearAllMocks();
   await fs.rm(workspace, { recursive: true, force: true });
+  vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await fs.rm(workspace, { recursive: true, force: true });
 });
 
-describe("saveMailAttachments", () => {
-  it("writes each file into the user's workspace and describes where it went", async () => {
-    const saved = await saveMailAttachments({
+describe("collectMailAttachments", () => {
+  it("describes the files without writing any of them", async () => {
+    const collected = await collectMailAttachments({
       userId: "user-1",
       messageId: "msg-1",
-      attachments: [
-        { filename: "invoice.pdf", contentType: "application/pdf", content: Buffer.from("pdf") },
-        { filename: "photo.jpg", contentType: "image/jpeg", content: Buffer.from("jpg") },
-      ],
+      attachments: [invoice, photo],
     });
 
-    expect(saved).toEqual([
-      {
-        filename: "invoice.pdf",
-        contentType: "application/pdf",
-        size: 3,
-        path: `${mailAttachmentDir("msg-1")}/invoice.pdf`,
-      },
-      {
-        filename: "photo.jpg",
-        contentType: "image/jpeg",
-        size: 3,
-        path: `${mailAttachmentDir("msg-1")}/photo.jpg`,
-      },
+    expect(collected).toEqual([
+      { filename: "invoice.pdf", contentType: "application/pdf", size: 3 },
+      { filename: "photo.jpg", contentType: "image/jpeg", size: 3 },
     ]);
+    await expect(fs.stat(path.join(workspace, mailAttachmentDir("msg-1")))).rejects.toThrow();
+  });
+
+  it("writes only the file that was asked for", async () => {
+    const collected = await collectMailAttachments({
+      userId: "user-1",
+      messageId: "msg-1",
+      attachments: [invoice, photo],
+      write: { filenames: new Set(["invoice.pdf"]) },
+    });
+
+    expect(collected[0]?.path).toBe(`${mailAttachmentDir("msg-1")}/invoice.pdf`);
+    expect(collected[1]?.path).toBeUndefined();
     await expect(
       fs.readFile(path.join(workspace, mailAttachmentDir("msg-1"), "invoice.pdf"), "utf8"),
     ).resolves.toBe("pdf");
+    await expect(
+      fs.stat(path.join(workspace, mailAttachmentDir("msg-1"), "photo.jpg")),
+    ).rejects.toThrow();
+  });
+
+  it("writes every file when the whole message is asked for", async () => {
+    const collected = await collectMailAttachments({
+      userId: "user-1",
+      messageId: "msg-1",
+      attachments: [invoice, photo],
+      write: "all",
+    });
+
+    expect(collected.map((file) => file.path)).toEqual([
+      `${mailAttachmentDir("msg-1")}/invoice.pdf`,
+      `${mailAttachmentDir("msg-1")}/photo.jpg`,
+    ]);
   });
 
   it("keeps two files with the same name apart", async () => {
-    const saved = await saveMailAttachments({
+    const collected = await collectMailAttachments({
       userId: "user-1",
       messageId: "msg-1",
-      attachments: [
-        { filename: "report.pdf", contentType: "application/pdf", content: Buffer.from("one") },
-        { filename: "report.pdf", contentType: "application/pdf", content: Buffer.from("two") },
-      ],
+      attachments: [invoice, { ...invoice, content: Buffer.from("second") }],
+      write: "all",
     });
 
-    expect(saved.map((file) => file.path)).toEqual([
-      `${mailAttachmentDir("msg-1")}/report.pdf`,
-      `${mailAttachmentDir("msg-1")}/report-2.pdf`,
+    expect(collected.map((file) => file.filename)).toEqual(["invoice.pdf", "invoice-2.pdf"]);
+    expect(collected.map((file) => file.path)).toEqual([
+      `${mailAttachmentDir("msg-1")}/invoice.pdf`,
+      `${mailAttachmentDir("msg-1")}/invoice-2.pdf`,
     ]);
-    expect(saved).toHaveLength(2);
   });
 
   it("names a file the sender left unnamed", async () => {
-    const saved = await saveMailAttachments({
+    const collected = await collectMailAttachments({
       userId: "user-1",
       messageId: "msg-1",
       attachments: [{ contentType: "image/png", content: Buffer.from("png") }],
     });
 
-    expect(saved[0]?.filename).toBe("attachment-1");
-    expect(saved[0]?.contentType).toBe("image/png");
+    expect(collected[0]?.filename).toBe("attachment-1");
+    expect(collected[0]?.contentType).toBe("image/png");
   });
 
-  it("ignores empty parts and writes nothing at all", async () => {
-    const saved = await saveMailAttachments({
+  it("ignores empty parts", async () => {
+    const collected = await collectMailAttachments({
       userId: "user-1",
       messageId: "msg-1",
       attachments: [{ filename: "empty.txt", contentType: "text/plain", content: Buffer.alloc(0) }],
     });
 
-    expect(saved).toEqual([]);
-    await expect(fs.stat(path.join(workspace, mailAttachmentDir("msg-1")))).rejects.toThrow();
+    expect(collected).toEqual([]);
   });
 
   it("keeps a name inside the directory it was given", async () => {
-    const saved = await saveMailAttachments({
+    const collected = await collectMailAttachments({
       userId: "user-1",
       messageId: "msg-1",
-      attachments: [
-        { filename: "../../etc/passwd", contentType: "text/plain", content: Buffer.from("x") },
-      ],
+      attachments: [{ ...invoice, filename: "../../etc/passwd" }],
+      write: "all",
     });
 
-    expect(saved[0]?.path).toBe(`${mailAttachmentDir("msg-1")}/passwd`);
+    expect(collected[0]?.path).toBe(`${mailAttachmentDir("msg-1")}/passwd`);
+  });
+});
+
+describe("mailAttachmentsFrom", () => {
+  it("accepts what the column holds and ignores anything else", () => {
+    expect(
+      mailAttachmentsFrom([
+        { filename: "a.pdf", contentType: "application/pdf", size: 1 },
+        { nope: true },
+        null,
+      ]),
+    ).toEqual([{ filename: "a.pdf", contentType: "application/pdf", size: 1 }]);
+    expect(mailAttachmentsFrom(null)).toEqual([]);
+  });
+});
+
+describe("deleteMessagesWithAttachments", () => {
+  it("deletes the rows and the files they pointed at", async () => {
+    await collectMailAttachments({
+      userId: "user-1",
+      messageId: "msg-1",
+      attachments: [invoice],
+      write: "all",
+    });
+    mockFindMany.mockResolvedValue([
+      { id: "msg-1", account: { userId: "user-1" } },
+      { id: "msg-2", account: { userId: "user-1" } },
+    ]);
+    mockDeleteMany.mockResolvedValue({ count: 2 });
+
+    const deleted = await deleteMessagesWithAttachments({ where: { accountId: "acc-1" } });
+
+    expect(deleted).toBe(2);
+    await expect(fs.stat(path.join(workspace, mailAttachmentDir("msg-1")))).rejects.toThrow();
+  });
+
+  it("does not touch the database when there is nothing to delete", async () => {
+    mockFindMany.mockResolvedValue([]);
+
+    await deleteMessagesWithAttachments({ where: { accountId: "acc-1" } });
+
+    expect(mockDeleteMany).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,10 @@ vi.mock("@/lib/email/sync", () => ({
   syncEmailAccount: vi.fn().mockResolvedValue({ newMessages: 1, updatedMessages: 0, errors: [] }),
 }));
 
+vi.mock("@/lib/email/attachments", () => ({
+  deleteMessagesWithAttachments: vi.fn().mockResolvedValue(0),
+}));
+
 vi.mock("@/lib/email/auto-sync", () => ({
   createMailboxRefreshJob: vi.fn().mockResolvedValue(undefined),
   setMailboxRefreshJobEnabled: vi.fn().mockResolvedValue(undefined),
@@ -36,6 +40,7 @@ import { Prisma } from "@prisma/client";
 import * as auth from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import * as autoSync from "@/lib/email/auto-sync";
+import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import * as emailSync from "@/lib/email/sync";
 import { POST, GET } from "@/app/api/email/accounts/route";
 import { PATCH, DELETE } from "@/app/api/email/accounts/[accountId]/route";
@@ -376,6 +381,7 @@ describe("DELETE /api/email/accounts/:accountId", () => {
 
     expect(response.status).toBe(200);
     expect(autoSync.deleteMailboxRefreshJob).toHaveBeenCalledWith("user-1", "acc-1");
+    expect(deleteMessagesWithAttachments).toHaveBeenCalledWith({ where: { accountId: "acc-1" } });
     expect(prisma.emailAccount.delete).toHaveBeenCalledWith({ where: { id: "acc-1" } });
   });
 

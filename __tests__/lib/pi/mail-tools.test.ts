@@ -61,6 +61,7 @@ vi.mock("@/lib/email/imap", () => ({
   renameMailFolder: vi.fn(),
   deleteMailFolder: vi.fn(),
   emptyMailFolder: vi.fn(),
+  saveMessageAttachments: vi.fn(),
 }));
 
 vi.mock("@/lib/email/compose", () => ({
@@ -88,6 +89,7 @@ import {
   renameMailFolder,
   deleteMailFolder,
   emptyMailFolder,
+  saveMessageAttachments,
 } from "@/lib/email/imap";
 import { composeMessage } from "@/lib/email/compose";
 import { replyHeadersFor } from "@/lib/email/threading";
@@ -113,6 +115,7 @@ const mockCreateMailFolder = createMailFolder as unknown as ReturnType<typeof vi
 const mockRenameMailFolder = renameMailFolder as unknown as ReturnType<typeof vi.fn>;
 const mockDeleteMailFolder = deleteMailFolder as unknown as ReturnType<typeof vi.fn>;
 const mockEmptyMailFolder = emptyMailFolder as unknown as ReturnType<typeof vi.fn>;
+const mockSaveMessageAttachments = saveMessageAttachments as unknown as ReturnType<typeof vi.fn>;
 
 // Import after mocks
 import { getUserAccountIds, formatFrom, createMailTools } from "@/lib/pi/tools/mail-tools";
@@ -848,6 +851,7 @@ describe("createMailTools", () => {
       );
       expect(mockCreateMailFolder).toHaveBeenCalledWith({
         accountId: "acc-1",
+        userId,
         path: "Archive/2026",
       });
     });
@@ -881,7 +885,11 @@ describe("createMailTools", () => {
       const result = await callExecute(remove.execute, { accountId: "acc-1", path: "Receipts" });
       const value = result.structuredContent as { path: string; messages: number };
 
-      expect(mockDeleteMailFolder).toHaveBeenCalledWith({ accountId: "acc-1", path: "Receipts" });
+      expect(mockDeleteMailFolder).toHaveBeenCalledWith({
+        accountId: "acc-1",
+        userId,
+        path: "Receipts",
+      });
       expect(value).toEqual({ path: "Receipts", messages: 3 });
     });
 
@@ -894,11 +902,15 @@ describe("createMailTools", () => {
       const result = await callExecute(empty.execute, { accountId: "acc-1" });
       const value = result.structuredContent as { folder: string; messages: number };
 
-      expect(mockEmptyMailFolder).toHaveBeenCalledWith({ accountId: "acc-1", folder: "Trash" });
+      expect(mockEmptyMailFolder).toHaveBeenCalledWith({
+        accountId: "acc-1",
+        userId,
+        folder: "Trash",
+      });
       expect(value.messages).toBe(8);
     });
 
-    it("reports an account without a trash folder instead of emptying something else", async () => {
+    it("reports an account that has no trash folder", async () => {
       mockEmailAccount.findFirst.mockResolvedValue({
         id: "acc-1",
         email: "me@example.com",
@@ -980,7 +992,46 @@ describe("createMailTools", () => {
       ]);
     });
 
-    it("answers with an empty list for a message that was never opened", async () => {
+    it("reports a file whose bytes are still on the mail server", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockEmailMessage.findMany.mockResolvedValue([
+        {
+          id: "msg-1",
+          uid: "42",
+          fromName: null,
+          fromEmail: "billing@example.com",
+          to: "me@example.com",
+          cc: null,
+          subject: "Invoice",
+          date: new Date("2026-01-02T10:00:00Z"),
+          bodyHtml: null,
+          bodyText: "hi",
+          bodyPreview: "hi",
+          isRead: true,
+          isStarred: false,
+          folder: "INBOX",
+          tags: [],
+          aiSummary: null,
+          spamScore: null,
+          attachments: [{ filename: "invoice.pdf", contentType: "application/pdf", size: 2048 }],
+          accountId: "acc-1",
+        },
+      ]);
+
+      const tools = createMailTools(userId);
+      const mailRead = tools.find((t) => t.name === "mail_read")!;
+
+      const result = await callExecute(mailRead.execute, { ids: ["msg-1"] });
+      const value = result.structuredContent as {
+        emails: Array<{ attachments?: Array<{ filename: string; path?: string | null }> }>;
+      };
+
+      expect(value.emails[0]?.attachments).toEqual([
+        { filename: "invoice.pdf", contentType: "application/pdf", size: 2048 },
+      ]);
+    });
+
+    it("answers with an empty list for a message with no attachments", async () => {
       mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
       mockEmailMessage.findMany.mockResolvedValue([
         {
@@ -1013,6 +1064,62 @@ describe("createMailTools", () => {
       const value = result.structuredContent as { emails: Array<{ attachments?: unknown[] }> };
 
       expect(value.emails[0]?.attachments).toEqual([]);
+    });
+  });
+
+  describe("mail_attachment_save", () => {
+    it("saves the files of a message for its owner", async () => {
+      mockSaveMessageAttachments.mockResolvedValue({
+        attachments: [
+          {
+            filename: "invoice.pdf",
+            contentType: "application/pdf",
+            size: 9,
+            path: "mail-attachments/msg-1/invoice.pdf",
+          },
+        ],
+        written: ["invoice.pdf"],
+      });
+
+      const tools = createMailTools(userId);
+      const save = tools.find((t) => t.name === "mail_attachment_save")!;
+
+      const result = await callExecute(save.execute, { id: "msg-1" });
+      const value = result.structuredContent as {
+        count: number;
+        attachments: Array<{ path?: string }>;
+      };
+
+      expect(mockSaveMessageAttachments).toHaveBeenCalledWith({
+        userId,
+        messageId: "msg-1",
+      });
+      expect(value.count).toBe(1);
+      expect(value.attachments[0]?.path).toBe("mail-attachments/msg-1/invoice.pdf");
+    });
+
+    it("asks for one file when a name is given", async () => {
+      mockSaveMessageAttachments.mockResolvedValue({ attachments: [], written: [] });
+
+      const tools = createMailTools(userId);
+      const save = tools.find((t) => t.name === "mail_attachment_save")!;
+
+      await callExecute(save.execute, { id: "msg-1", filenames: ["invoice.pdf"] });
+
+      expect(mockSaveMessageAttachments).toHaveBeenCalledWith({
+        userId,
+        messageId: "msg-1",
+        filenames: ["invoice.pdf"],
+      });
+    });
+
+    it("refuses a message that is not there", async () => {
+      mockSaveMessageAttachments.mockResolvedValue(null);
+
+      const tools = createMailTools(userId);
+      const save = tools.find((t) => t.name === "mail_attachment_save")!;
+
+      await expect(callExecute(save.execute, { id: "msg-9" })).rejects.toThrow("not found");
     });
   });
 
@@ -1305,6 +1412,27 @@ describe("createMailTools", () => {
           }),
         }),
       );
+    });
+
+    it("still reports the draft when its row cannot be written", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      mockEmailMessage.create.mockRejectedValue(new Error("Unique constraint failed"));
+
+      const tools = createMailTools(userId);
+      const mailDraft = tools.find((t) => t.name === "mail_draft")!;
+
+      const result = await callExecute(mailDraft.execute, {
+        accountId: "acc-1",
+        to: ["you@example.com"],
+        subject: "hi",
+        body: "body",
+      });
+      const value = result.structuredContent as { saved: boolean; id: string | null };
+
+      expect(value.saved).toBe(true);
+      expect(value.id).toBeNull();
+      expect(console.error).toHaveBeenCalled();
+      vi.mocked(console.error).mockRestore();
     });
 
     it("reports the draft without a row when the server sends no UID back", async () => {
