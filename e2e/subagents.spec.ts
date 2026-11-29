@@ -1,5 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 
+import { mockSubagents, subagentFixtures } from "./subagent-mocks";
 import {
   DESKTOP_VIEWPORT,
   VIEWPORTS,
@@ -8,6 +9,8 @@ import {
   gotoAndSettle,
   sessionContext,
 } from "./utils";
+
+const SUBAGENTS = { subagents: subagentFixtures(null) };
 
 /**
  * Subagents, as the app shows them.
@@ -53,33 +56,6 @@ const CHAT_LIST = {
   ],
 };
 
-const SUBAGENTS = {
-  subagents: [
-    {
-      id: "e2e-child-a",
-      title: "Check the lock order",
-      role: "scout",
-      roleLabel: "Scout",
-      status: "running",
-      activeToolName: "bash",
-      messageCount: 4,
-      lastActivityAt: "2026-01-01T00:05:00.000Z",
-      href: "/dashboard/chat/e2e-child-a",
-    },
-    {
-      id: "e2e-child-b",
-      title: "Run the test suite",
-      role: "worker",
-      roleLabel: "Worker",
-      status: "waiting",
-      activeToolName: "bash",
-      messageCount: 7,
-      lastActivityAt: "2026-01-01T00:05:30.000Z",
-      href: "/dashboard/chat/e2e-child-b",
-    },
-  ],
-};
-
 /** The report a finished subagent call leaves in the transcript. */
 const SUBAGENT_CALL = {
   id: "e2e-subagent-call",
@@ -120,9 +96,7 @@ const TRANSCRIPT = [
 /** The chat list, and the children of the one chat that started any. */
 async function mockChatList(page: Page) {
   await page.route(/\/api\/chat\/sessions(\?.*)?$/, (route) => route.fulfill({ json: CHAT_LIST }));
-  await page.route(new RegExp(`/api/chat/sessions/${PARENT_ID}/subagents`), (route) =>
-    route.fulfill({ json: SUBAGENTS }),
-  );
+  await mockSubagents(page, PARENT_ID, SUBAGENTS.subagents);
 }
 
 /** A real chat, with the transcript that holds the subagent call stubbed. */

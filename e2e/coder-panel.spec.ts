@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 
+import { subagentFixtures } from "./subagent-mocks";
 import { gotoAndSettle, sessionContext, VIEWPORTS } from "./utils";
 
 /**
@@ -163,32 +164,7 @@ const PORTS = {
   ],
 };
 
-const SUBAGENTS = {
-  subagents: [
-    {
-      id: "e2e-child-a",
-      title: "Check the lock order",
-      role: "scout",
-      roleLabel: "Scout",
-      status: "running",
-      activeToolName: "bash",
-      messageCount: 4,
-      lastActivityAt: NOW,
-      href: `/dashboard/coder/${PROJECT_ID}/e2e-child-a`,
-    },
-    {
-      id: "e2e-child-b",
-      title: "Run the test suite",
-      role: "worker",
-      roleLabel: "Worker",
-      status: "waiting",
-      activeToolName: "bash",
-      messageCount: 7,
-      lastActivityAt: NOW,
-      href: `/dashboard/coder/${PROJECT_ID}/e2e-child-b`,
-    },
-  ],
-};
+const SUBAGENTS = { subagents: subagentFixtures(PROJECT_ID, NOW) };
 
 const DIFF = [
   "diff --git a/src/a.ts b/src/a.ts",

@@ -623,6 +623,37 @@ is how a script ends up matching a marker against its own query.
 A new tool needs no registry entry: `ALL_TOOL_INFOS`, `TOOL_CATEGORIES` and the
 codemode exposure derive it. A new _category_ or _purpose_ is likewise derived.
 
+## Subagents
+
+`subagent` (`src/lib/pi/tools/subagent-tools.ts`) hands a task to a child chat
+and takes its report. A child is a `ChatSession` with `parentSessionId` set, not
+a Pi session in the parent's process: it has its own pool entry, transcript,
+approval cards and JSONL, and the user can open it, watch it and continue it.
+
+- **The child runs through `respondInChat`.** That is the same server-side run
+  a message in that chat starts, which is what makes a child work with no client
+  attached and stream to whoever opens it.
+- **The role decides the tool set and the policies.** `scout` reads and runs
+  reads only; `worker` gets the coder set. A child never inherits its parent's
+  `resolveCoderToolPolicies`, so a role states `write`/`edit` itself, and a
+  role's `off` is final: a stored `allow` cannot reopen it. A role's `toolConfig`
+  never opens `subagent`, so a chain is one level.
+- **`readOnlyShell` is what keeps a reader's shell honest.** A command the
+  classifier reads as a read runs; anything else is put to the user even when
+  the chat's policy for `bash` is `allow` (`tool-approval-extension.ts`).
+- **A child works in its parent's checkout.** `ensureChatAgent` passes the
+  parent's id to `ensureWorktree`, so a child never provisions a worktree, and
+  `checkoutOwnerId` (`src/lib/coder/checkout.ts`) is the read side of the same
+  rule for the panel, the terminal and every git action.
+- **`background: true` returns at once** and the report is posted into the
+  parent with `respondInChat` when the child settles (`subagent-report.ts`),
+  retrying while the parent is busy.
+- **Progress reaches the card through `onUpdate`**, built with `toToolResult`
+  so a partial result and a final one carry the same `_saaleSubagentMeta` block.
+- **A child stays out of the top-level chat list, phone notifications and memory
+  extraction.** A new per-chat scan of `ChatSession` needs the same
+  `parentSessionId: null` / skip.
+
 ## Anti-Patterns
 
 | Anti-pattern                                                                       | Why                                                                                                                                                                                                                                                       | Fix                                                                                                                                         |
@@ -644,6 +675,7 @@ codemode exposure derive it. A new _category_ or _purpose_ is likewise derived.
 | Never calling `session.bindExtensions()`                                           | Extensions never get `session_start`: no MCP connections, no codemode activation                                                                                                                                                                          | `startSessionExtensions(session)`                                                                                                           |
 | Gating tools by wrapping their definitions                                         | Tools registered after the session (a plugin's, an MCP server's, codemode) never pass through a wrapper, so `ask`/`off` would be ignored                                                                                                                  | One `createToolApprovalExtension()` on `tool_call`                                                                                          |
 | Letting the MCP extension read the host's `mcp.json` / `mcp-auth.json`             | Config and credentials belong to the machine's Pi install, not to a tenant                                                                                                                                                                                | `createUserMcpExtension(userId)` with `loadConfig`; override `logPath`/`openUrl`/`updateConfig`                                             |
+| Giving a subagent its parent's coder policies                                      | `resolveCoderToolPolicies` opens `write`/`edit`, so a read-only role could edit the checkout                                                                                                                                                              | `resolveSubagentToolPolicies(role, options.toolPolicies)`, never the coder-resolved map                                                     |
 | No timeout on non-streaming calls                                                  | Can hang indefinitely                                                                                                                                                                                                                                     | Always add a timeout (5min default)                                                                                                         |
 | Returning `{ isError: true }` from a tool                                          | Pi's agent loop hardcodes `isError: false` for non-throwing results, so the failure reaches the model and the UI as a successful call                                                                                                                     | `throw new Error("…")` — the loop turns it into a flagged error result with the message                                                     |
 | Omitting `settingsManager` from `createAgentSession`                               | Pi then reads the _host's_ `~/.pi/agent/settings.json`: thinking level, compaction budget, retries, image blocking, proxy, and a `packages` list it resolves (npm install!) on every session creation                                                     | Pass `createSessionSettings()` (`src/lib/pi/settings.ts`)                                                                                   |
