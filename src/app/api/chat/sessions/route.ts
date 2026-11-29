@@ -28,7 +28,9 @@ export async function GET(request: NextRequest) {
   }
 
   const sessions = await prisma.chatSession.findMany({
-    where: { userId: authResult.user.id, projectId },
+    // A subagent is listed under the chat that started it, never in the list of
+    // conversations the user has.
+    where: { userId: authResult.user.id, projectId, parentSessionId: null },
     // Sort by real chat activity (messages sent, title edited). NOT
     // updatedAt, which is bumped by tool state and background jobs. Pinned
     // chats come first so the cut never drops one off the list.

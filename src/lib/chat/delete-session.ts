@@ -41,6 +41,56 @@ export interface DeletedChat {
 export type AutoDeleteResult = { deleted: true } | { deleted: false; kept: AutoDeleteKeepReason };
 
 /**
+ * Remove one chat's rows, files and process state: its attachments, the
+ * pictures it rendered, its messages, its watcher ticks and its transcript.
+ *
+ * The checkout is not part of this. a chat deleted through `deleteChatSession`
+ * has had its worktree handled already, and a subagent never had one.
+ */
+async function deleteChatRecords(userId: string, sessionId: string): Promise<void> {
+  const messages = await prisma.chatMessage.findMany({
+    where: { sessionId, session: { userId } },
+    include: { attachments: true },
+  });
+  const rendered = [...new Set(messages.flatMap((m) => renderedImagePaths(m.toolCalls)))];
+  const storagePaths = [
+    ...messages.flatMap((m) => m.attachments.map((a) => a.storagePath)),
+    ...(await renderedImagesToDelete({
+      userId,
+      paths: rendered,
+      excluded: { sessionId },
+    })),
+  ];
+
+  // Files first: a failure here leaves the DB intact for a retry.
+  if (storagePaths.length > 0) {
+    await deleteAllImages(userId, storagePaths);
+  }
+
+  // The cascade removes the watcher rows, but their tick schedulers are BullMQ
+  // state the database cannot reach. collect the ids before, unschedule after.
+  const watcherIds = await prisma.scriptWatcher
+    .findMany({ where: { sessionId, userId }, select: { id: true } })
+    .then((watchers) => watchers.map((watcher) => watcher.id));
+
+  // `userId` in the where clause as defense in depth, even though ownership was
+  // already checked by the caller.
+  await prisma.chatSession.deleteMany({ where: { id: sessionId, userId } });
+
+  for (const watcherId of watcherIds) {
+    await unscheduleWatcher(watcherId);
+  }
+
+  // Dispose the pooled agent, then remove Pi's JSONL transcript directory.
+  await remove(getPoolKey(userId, sessionId));
+  try {
+    await fs.rm(getSessionDir(userId, sessionId), { recursive: true, force: true });
+  } catch (err) {
+    console.error(`Failed to clean up session files for ${sessionId}:`, err);
+  }
+}
+
+/**
  * Delete one of a user's chats and everything that belongs to it.
  *
  * @throws when the chat does not exist or is not owned by the user.
@@ -69,38 +119,18 @@ export async function deleteChatSession(
     }
   }
 
-  const messages = await prisma.chatMessage.findMany({
-    where: { sessionId, session: { userId } },
-    include: { attachments: true },
+  // A subagent is a chat of its own, with a transcript and files of its own. It
+  // works in this chat's checkout, so there is nothing of its own in git, and
+  // the parent's removal has already refused if that checkout cannot go.
+  const subagents = await prisma.chatSession.findMany({
+    where: { parentSessionId: sessionId, userId },
+    select: { id: true },
   });
-  const rendered = [...new Set(messages.flatMap((m) => renderedImagePaths(m.toolCalls)))];
-  const storagePaths = [
-    ...messages.flatMap((m) => m.attachments.map((a) => a.storagePath)),
-    ...(await renderedImagesToDelete({
-      userId,
-      paths: rendered,
-      excluded: { sessionId },
-    })),
-  ];
 
-  // Files first: a failure here leaves the DB intact for a retry.
-  if (storagePaths.length > 0) {
-    await deleteAllImages(userId, storagePaths);
+  for (const subagent of subagents) {
+    await deleteChatRecords(userId, subagent.id);
   }
-
-  // The cascade removes the watcher rows, but their tick schedulers are BullMQ
-  // state the database cannot reach. collect the ids before, unschedule after.
-  const watcherIds = await prisma.scriptWatcher
-    .findMany({ where: { sessionId, userId }, select: { id: true } })
-    .then((watchers) => watchers.map((watcher) => watcher.id));
-
-  // `userId` in the where clause as defense in depth, even though ownership was
-  // already checked above.
-  await prisma.chatSession.deleteMany({ where: { id: sessionId, userId } });
-
-  for (const watcherId of watcherIds) {
-    await unscheduleWatcher(watcherId);
-  }
+  await deleteChatRecords(userId, sessionId);
 
   // The rows this chat's id belonged to are gone, so the pass can now see what
   // the chat's own sweep cannot name: a dev env started without its id.
@@ -108,14 +138,6 @@ export async function deleteChatSession(
     await sweepUserOrphanProcesses(userId).catch((err) => {
       console.error(`Failed to sweep what the deleted chat ${sessionId} left running:`, err);
     });
-  }
-
-  // Dispose the pooled agent, then remove Pi's JSONL transcript directory.
-  await remove(getPoolKey(userId, sessionId));
-  try {
-    await fs.rm(getSessionDir(userId, sessionId), { recursive: true, force: true });
-  } catch (err) {
-    console.error(`Failed to clean up session files for ${sessionId}:`, err);
   }
 
   return { title: session.title };

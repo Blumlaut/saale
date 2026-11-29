@@ -208,6 +208,7 @@ const SUMMARY_RULES: Record<string, SummaryRule> = {
     count: { field: "count", one: "project", many: "projects" },
   },
   project_chat_start: { text: "Started a coding chat" },
+  subagent: { text: "Asked a subagent" },
 };
 
 const UNKNOWN_TOOL_SUMMARY: SummaryRule = { text: "Ran a tool" };
