@@ -20,6 +20,8 @@ export interface SubagentCardMeta {
   href: string;
   /** The child's report, bounded. The transcript holds the whole of it. */
   reply: string;
+  /** The call returned at once; the report arrives in this chat later. */
+  background?: boolean;
 }
 
 /** The page a subagent's chat lives at. */

@@ -32,7 +32,18 @@ function finishedModel(toolCall: ToolCallData, meta: SubagentCardMeta): ToolCard
     status: toolStatus(toolCall),
     action: { href: meta.href, label: "Open chat" },
     ...(reply ? { defaultOpen: true } : {}),
-    blocks: reply ? [{ kind: "text", text: reply, clamp: true }] : [],
+    blocks: reply
+      ? [{ kind: "text", text: reply, clamp: true }]
+      : [
+          {
+            kind: "text",
+            text: meta.background
+              ? "Working in the background. Its report arrives in this chat, so open the child to follow it now."
+              : "Running.",
+            tone: "muted",
+            clamp: true,
+          },
+        ],
   };
 }
 

@@ -44,6 +44,49 @@ function titleForTask(task: string, fallback: string): string {
   return line || fallback;
 }
 
+/** The child's run, with the timeout that stops it going on forever. */
+async function runChild(options: {
+  respondInChat: (input: {
+    userId: string;
+    sessionId: string;
+    callerSessionId: string;
+    message: string;
+    signal: AbortSignal;
+  }) => Promise<{ reply: string; error: string | null }>;
+  userId: string;
+  parent: { id: string };
+  child: { id: string };
+  role: { label: string };
+  task: string;
+}): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SUBAGENT_TIMEOUT_MS);
+  try {
+    const result = await options.respondInChat({
+      userId: options.userId,
+      sessionId: options.child.id,
+      callerSessionId: options.parent.id,
+      message: options.task,
+      signal: controller.signal,
+    });
+    if (result.error) {
+      throw new Error(`${options.role.label} stopped with an error: ${result.error}`);
+    }
+    return result.reply;
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new Error(`${options.role.label} ran past 30 minutes and was stopped.`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export function createSubagentTools(userId: string, sessionId: string) {
   return defineStructuredTool({
     name: "subagent",
@@ -64,11 +107,19 @@ export function createSubagentTools(userId: string, sessionId: string) {
           "What the child should do, written as a complete instruction. It does not " +
           "see this conversation, so state everything it needs.",
       }),
+      background: Type.Optional(
+        Type.Boolean({
+          description:
+            "Return at once and let the child work on its own. Its report arrives " +
+            "as a message in this chat when it is done. Use it for work you can " +
+            "keep doing without.",
+        }),
+      ),
     }),
     outputSchema: SUBAGENT_OUTPUT_SCHEMA,
     execute: async (
       _toolCallId: string,
-      params: { role: SubagentRoleId; task: string },
+      params: { role: SubagentRoleId; task: string; background?: boolean },
       _signal: AbortSignal | undefined,
     ) => {
       const role = resolveSubagentRole(params.role);
@@ -121,31 +172,58 @@ export function createSubagentTools(userId: string, sessionId: string) {
         runDepth: depth,
       });
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), SUBAGENT_TIMEOUT_MS);
-      let reply: string;
-      try {
-        const result = await respondInChat({
-          userId,
-          sessionId: child.id,
-          callerSessionId: parent.id,
-          message: task,
-          signal: controller.signal,
-        });
-        reply = result.reply;
-        if (result.error) {
-          throw new Error(`${role.label} stopped with an error: ${result.error}`);
-        }
-      } catch (err) {
-        if (controller.signal.aborted) {
-          throw new Error(`${role.label} ran past 30 minutes and was stopped.`);
-        }
-        throw err;
-      } finally {
-        clearTimeout(timer);
+      const href = subagentChatHref(parent.projectId, child.id);
+
+      if (params.background) {
+        const { deliverSubagentReport, trackDetachedSubagent } =
+          await import("@/lib/chat/subagent-report");
+        trackDetachedSubagent(
+          runChild({ respondInChat, userId, parent, child, role, task })
+            .then((reply) =>
+              deliverSubagentReport({
+                userId,
+                parentSessionId: parent.id,
+                roleLabel: role.label,
+                title: child.title,
+                body: reply,
+                href,
+              }),
+            )
+            .catch(async (err: unknown) => {
+              console.error(`The background ${role.label} of chat ${parent.id} failed:`, err);
+              await deliverSubagentReport({
+                userId,
+                parentSessionId: parent.id,
+                roleLabel: role.label,
+                title: child.title,
+                body: `It stopped without a report: ${errorMessage(err)}`,
+                href,
+              });
+            }),
+        );
+
+        return {
+          value: { sessionId: child.id, role: role.id, title: child.title, reply: "" },
+          text:
+            `${role.label} "${child.title}" is working in the background. ` +
+            "Its report will arrive in this chat when it is done.",
+          meta: {
+            _saaleSubagentMeta: {
+              type: "subagent",
+              role: role.id,
+              roleLabel: role.label,
+              sessionId: child.id,
+              title: child.title,
+              href,
+              reply: "",
+              background: true,
+            },
+          },
+          details: { sessionId: child.id, role: role.id, title: child.title, href },
+        };
       }
 
-      const href = subagentChatHref(parent.projectId, child.id);
+      const reply = await runChild({ respondInChat, userId, parent, child, role, task });
 
       return {
         value: { sessionId: child.id, role: role.id, title: child.title, reply },
