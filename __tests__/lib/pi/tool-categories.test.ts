@@ -9,8 +9,8 @@ import {
 } from "@/lib/pi/tool-categories";
 
 describe("tool categories", () => {
-  it("has 16 tool categories", () => {
-    expect(TOOL_CATEGORIES).toHaveLength(16);
+  it("has 17 tool categories", () => {
+    expect(TOOL_CATEGORIES).toHaveLength(17);
   });
 
   it("has unique keys", () => {
@@ -34,6 +34,7 @@ describe("tool categories", () => {
     expect(keys).toContain("coder");
     expect(keys).toContain("mcp");
     expect(keys).toContain("settings");
+    expect(keys).toContain("subagent");
   });
 
   it("each category has required fields", () => {
@@ -49,9 +50,12 @@ describe("tool categories", () => {
     }
   });
 
-  it("every category is enabled by default", () => {
+  it("is on by default, except the one only a coder chat starts with", () => {
     for (const category of TOOL_CATEGORIES) {
-      expect(category.defaultEnabled).toBe(true);
+      // Spending a second agent on a conversation is not the default; a coder
+      // chat turns it on in `coder-tools.ts`.
+      const expected = category.key !== "subagent";
+      expect(category.defaultEnabled, category.key).toBe(expected);
     }
   });
 });
