@@ -8,12 +8,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockFindFirst = vi.fn();
 const mockFindMany = vi.fn();
+const mockChildFindMany = vi.fn();
 const mockDeleteMany = vi.fn();
 const mockWatcherFindMany = vi.fn();
 vi.mock("@/lib/db", () => ({
   prisma: {
     chatSession: {
       findFirst: (...args: unknown[]) => mockFindFirst(...args),
+      findMany: (...args: unknown[]) => mockChildFindMany(...args),
       deleteMany: (...args: unknown[]) => mockDeleteMany(...args),
     },
     chatMessage: { findMany: (...args: unknown[]) => mockFindMany(...args) },
@@ -98,6 +100,7 @@ describe("deleteChatSession", () => {
     vi.clearAllMocks();
     mockFindFirst.mockResolvedValue({ title: "Trip planning" });
     mockFindMany.mockResolvedValue([]);
+    mockChildFindMany.mockResolvedValue([]);
     mockDeleteMany.mockResolvedValue({ count: 1 });
     mockDeleteAllImages.mockResolvedValue(undefined);
     mockWatcherFindMany.mockResolvedValue([]);
@@ -137,6 +140,22 @@ describe("deleteChatSession", () => {
     expect(mockDeleteMany).not.toHaveBeenCalled();
     expect(mockDeleteAllImages).not.toHaveBeenCalled();
     expect(mockRemove).not.toHaveBeenCalled();
+  });
+
+  it("deletes the subagents the chat started, and nothing of their own in git", async () => {
+    mockChildFindMany.mockResolvedValue([{ id: "child-a" }, { id: "child-b" }]);
+
+    await deleteChatSession(USER_ID, SESSION_ID);
+
+    expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: "child-a", userId: USER_ID } });
+    expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: "child-b", userId: USER_ID } });
+    expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: SESSION_ID, userId: USER_ID } });
+    // A child works in its parent's checkout, so it never has a worktree of its own.
+    expect(mockRemoveChatWorktree).not.toHaveBeenCalledWith(USER_ID, "child-a", false);
+    expect(mockRm).toHaveBeenCalledWith(
+      `/tmp/saale-test-uploads/pi_sessions/${USER_ID}/child-a`,
+      expect.anything(),
+    );
   });
 
   it("deletes attachment files before the DB rows", async () => {
@@ -333,6 +352,7 @@ describe("autoDeleteChatSession", () => {
     vi.clearAllMocks();
     mockFindFirst.mockResolvedValue(idleSession);
     mockFindMany.mockResolvedValue([]);
+    mockChildFindMany.mockResolvedValue([]);
     mockDeleteMany.mockResolvedValue({ count: 1 });
     mockDeleteAllImages.mockResolvedValue(undefined);
     mockWatcherFindMany.mockResolvedValue([]);
