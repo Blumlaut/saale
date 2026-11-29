@@ -82,50 +82,71 @@ export function defineStructuredTool<
     outputSchema,
     execute: async (...args: ToolExecuteArgs<TParams, TDetails>) => {
       const outcome = await execute(...args);
-      // A round trip through JSON is what a programmatic caller receives anyway
-      // (Pi serializes the value across the sandbox boundary), and it is the only
-      // way the value can be typed as one: an interface-typed payload is not
-      // assignable to JsonValue, though it serializes to one. It also normalizes
-      // Dates to strings and drops undefined, so the value matches what the text
-      // shows and what `outputSchema` declares.
-      const value = JSON.parse(JSON.stringify(outcome.value)) as JsonValue;
-
-      // Compact: the transcript replays every result on every turn, whitespace included.
-      const text = outcome.text ?? JSON.stringify(value);
-      const blocks = outcome.content ?? [];
-      const content: (TextContent | ImageContent)[] = [];
-
-      // An empty text block adds nothing to a result that carries blocks of its
-      // own. a remote image read has no text to show. but a result needs at
-      // least one block to be a result.
-      if (text !== "" || blocks.length === 0) {
-        content.push({ type: "text", text });
-      }
-      content.push(...blocks);
-
-      if (outcome.meta) {
-        // Appended to the text the model already reads, which is where a tool
-        // has always put it. one block per result, not two. A result whose text
-        // is an attachment rather than prose gets the block on its own, and the
-        // leading newline is what the transcript's separator would have been.
-        const metaText = `\n${JSON.stringify(outcome.meta)}`;
-        const last = content[content.length - 1];
-
-        if (last?.type === "text") {
-          content[content.length - 1] = { type: "text", text: last.text + metaText };
-        } else {
-          content.push({ type: "text", text: metaText });
-        }
-      }
-
-      return {
-        content,
-        // A tool that sets no details declares `TDetails` as `undefined`, so the
-        // field is always the one the tool promised; Pi's result type requires it
-        // present rather than optional.
-        details: outcome.details as TDetails,
-        structuredContent: value,
-      };
+      const result = toToolResult(outcome);
+      // `structuredContent` is what a codemode script receives; Pi takes the
+      // validated value from the schema, not from the outcome's own typing.
+      return { ...result, structuredContent: result.structuredContent as Static<TOutput> };
     },
   });
+}
+
+/**
+ * One outcome as Pi's tool result.
+ *
+ * The same shape a tool returns at the end, so a tool that reports progress
+ * through `onUpdate` (`bash` streaming output, a subagent that has just started)
+ * shows the model and the transcript exactly what a finished call would. The
+ * live card a client draws therefore reads the same metadata block.
+ */
+export function toToolResult<TValue extends JsonValue, TDetails>(
+  outcome: ToolOutcome<TValue, TDetails>,
+): {
+  content: (TextContent | ImageContent)[];
+  details: TDetails;
+  structuredContent: TValue;
+} {
+  // A round trip through JSON is what a programmatic caller receives anyway
+  // (Pi serializes the value across the sandbox boundary), and it is the only
+  // way the value can be typed as one: an interface-typed payload is not
+  // assignable to JsonValue, though it serializes to one. It also normalizes
+  // Dates to strings and drops undefined, so the value matches what the text
+  // shows and what `outputSchema` declares.
+  const value = JSON.parse(JSON.stringify(outcome.value)) as TValue;
+
+  // Compact: the transcript replays every result on every turn, whitespace included.
+  const text = outcome.text ?? JSON.stringify(value);
+  const blocks = outcome.content ?? [];
+  const content: (TextContent | ImageContent)[] = [];
+
+  // An empty text block adds nothing to a result that carries blocks of its
+  // own. a remote image read has no text to show. but a result needs at
+  // least one block to be a result.
+  if (text !== "" || blocks.length === 0) {
+    content.push({ type: "text", text });
+  }
+  content.push(...blocks);
+
+  if (outcome.meta) {
+    // Appended to the text the model already reads, which is where a tool
+    // has always put it. one block per result, not two. A result whose text
+    // is an attachment rather than prose gets the block on its own, and the
+    // leading newline is what the transcript's separator would have been.
+    const metaText = `\n${JSON.stringify(outcome.meta)}`;
+    const last = content[content.length - 1];
+
+    if (last?.type === "text") {
+      content[content.length - 1] = { type: "text", text: last.text + metaText };
+    } else {
+      content.push({ type: "text", text: metaText });
+    }
+  }
+
+  return {
+    content,
+    // A tool that sets no details declares `TDetails` as `undefined`, so the
+    // field is always the one the tool promised; Pi's result type requires it
+    // present rather than optional.
+    details: outcome.details as TDetails,
+    structuredContent: value,
+  };
 }

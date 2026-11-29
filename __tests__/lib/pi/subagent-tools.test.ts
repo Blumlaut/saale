@@ -57,9 +57,13 @@ const CHILD = { id: "chat-child", title: "Check the lock order" };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tool = () => createSubagentTools(USER_ID, SESSION_ID) as any;
 
-const callExecute = (params: Record<string, unknown>) =>
+const callExecute = (
+  params: Record<string, unknown>,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (tool().execute as any)("call-1", params, undefined, undefined, {} as never);
+  onUpdate?: (result: any) => void,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+) => (tool().execute as any)("call-1", params, undefined, onUpdate, {} as never);
+
 
 /** The metadata block the tool appends to its result text. */
 function metaOf(result: { content: Array<{ type: string; text?: string }> }) {
@@ -78,7 +82,24 @@ describe("the subagent tool", () => {
   });
 
   it("starts a scout in this chat's checkout and returns its report", async () => {
-    const result = await callExecute({ role: "scout", task: "  Check the lock order  " });
+    const updates: Array<{ content: Array<{ type: string; text?: string }> }> = [];
+    const result = await callExecute(
+      { role: "scout", task: "  Check the lock order  " },
+      (update: { content: Array<{ type: string; text?: string }> }) => updates.push(update),
+    );
+
+    // The card can open the child while the call is still waiting for it.
+    expect(updates).toHaveLength(1);
+    const progress = extractToolMeta<SubagentCardMeta>(
+      updates[0]!.content.map((block) => block.text ?? "").join("\n"),
+    );
+    expect(progress).toEqual(
+      expect.objectContaining({
+        sessionId: "chat-child",
+        href: "/dashboard/coder/project-1/chat-child",
+        reply: "",
+      }),
+    );
 
     expect(mockCreateChild).toHaveBeenCalledWith(
       USER_ID,
