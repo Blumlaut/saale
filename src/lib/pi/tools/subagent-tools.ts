@@ -1,0 +1,153 @@
+/**
+ * `subagent`: hand a task to a child chat and take its report.
+ *
+ * A subagent is an ordinary chat (see `ChatSession.parentSessionId`), so it
+ * streams to whoever opens it, keeps its own transcript, raises its own
+ * approval cards and can be continued by the user afterwards. The run behind it
+ * is the same one a message in that chat would start (`respondInChat`), which is
+ * what makes a child work with no client attached.
+ *
+ * The call waits for the child's turn. A chat that stops waits too: its children
+ * are work of its own, and only they can be stopped from their own chat.
+ */
+
+import { Type } from "typebox";
+import { prisma } from "@/lib/db";
+import { defineStructuredTool } from "./tool-result";
+import {
+  MAX_SUBAGENT_DEPTH,
+  SUBAGENT_ROLE_IDS,
+  resolveSubagentRole,
+  type SubagentRoleId,
+} from "../subagent-roles";
+
+/** How many children one chat may have running at once. */
+const MAX_CONCURRENT_SUBAGENTS = 3;
+
+/** How long a child gets before its run is stopped. */
+const SUBAGENT_TIMEOUT_MS = 30 * 60_000;
+
+const SUBAGENT_OUTPUT_SCHEMA = Type.Object({
+  sessionId: Type.String(),
+  role: Type.String(),
+  title: Type.String(),
+  reply: Type.String(),
+});
+
+/** The first line of the child's title: what the task is about. */
+function titleForTask(task: string, fallback: string): string {
+  const line = task.replace(/\s+/g, " ").trim().slice(0, 50);
+  return line || fallback;
+}
+
+export function createSubagentTools(userId: string, sessionId: string) {
+  return defineStructuredTool({
+    name: "subagent",
+    label: "Subagent",
+    description:
+      "Hand a task to a child agent that works in this chat's checkout on its own, " +
+      "and wait for its report. The child is a chat of its own, with its own model " +
+      "run and its own transcript. Roles: scout reads code without changing it, " +
+      "worker does the task and edits files. Use it for a second opinion, a focused " +
+      "search, or a piece of work you do not want in this conversation.",
+    parameters: Type.Object({
+      role: Type.Union(
+        SUBAGENT_ROLE_IDS.map((id) => Type.Literal(id)),
+        { description: "What the child is allowed to do." },
+      ),
+      task: Type.String({
+        description:
+          "What the child should do, written as a complete instruction. It does not " +
+          "see this conversation, so state everything it needs.",
+      }),
+    }),
+    outputSchema: SUBAGENT_OUTPUT_SCHEMA,
+    execute: async (
+      _toolCallId: string,
+      params: { role: SubagentRoleId; task: string },
+      _signal: AbortSignal | undefined,
+    ) => {
+      const role = resolveSubagentRole(params.role);
+      if (!role) throw new Error(`Unknown subagent role "${params.role}"`);
+
+      const parent = await prisma.chatSession.findFirst({
+        where: { id: sessionId, userId },
+        select: {
+          id: true,
+          projectId: true,
+          modelProvider: true,
+          modelName: true,
+          thinkingLevel: true,
+          runDepth: true,
+        },
+      });
+      if (!parent) throw new Error("This chat no longer exists");
+
+      const depth = parent.runDepth + 1;
+      if (depth > MAX_SUBAGENT_DEPTH) {
+        throw new Error("A subagent cannot start a subagent. Do the work here.");
+      }
+
+      const running = await prisma.chatRun.count({
+        where: { session: { parentSessionId: parent.id, userId } },
+      });
+      if (running >= MAX_CONCURRENT_SUBAGENTS) {
+        throw new Error(
+          `This chat already has ${running} subagents running. Wait for one to finish.`,
+        );
+      }
+
+      const task = params.task.trim();
+      if (!task) throw new Error("The task is empty");
+
+      // Both are dynamic on purpose: the run builder reaches back through
+      // `tool-registry`, which built this tool.
+      const { createChatSessionRow } = await import("@/lib/chat/create-session");
+      const { respondInChat } = await import("@/lib/chat/respond-in-chat");
+
+      const child = await createChatSessionRow(userId, {
+        title: titleForTask(task, role.label),
+        toolConfig: role.toolConfig,
+        modelProvider: parent.modelProvider,
+        modelName: parent.modelName,
+        thinkingLevel: parent.thinkingLevel,
+        projectId: parent.projectId,
+        parentSessionId: parent.id,
+        agentRole: role.id,
+        runDepth: depth,
+      });
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SUBAGENT_TIMEOUT_MS);
+      let reply: string;
+      try {
+        const result = await respondInChat({
+          userId,
+          sessionId: child.id,
+          callerSessionId: parent.id,
+          message: task,
+          signal: controller.signal,
+        });
+        reply = result.reply;
+        if (result.error) {
+          throw new Error(`${role.label} stopped with an error: ${result.error}`);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) {
+          throw new Error(`${role.label} ran past 30 minutes and was stopped.`);
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+
+      return {
+        value: { sessionId: child.id, role: role.id, title: child.title, reply },
+        text:
+          `${role.label} "${child.title}" replied:\n\n${reply || "(no reply)"}\n\n` +
+          "Its transcript is in that chat if you need more.",
+        details: { sessionId: child.id, role: role.id, title: child.title },
+      };
+    },
+  });
+}

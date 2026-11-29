@@ -277,6 +277,54 @@ describe("a coder chat's tool call, through the real session", () => {
   });
 });
 
+describe("a read-only subagent's tool call", () => {
+  it("runs a command that only reads, without a card", async () => {
+    await runCommand('grep -rn "lock" src && ls -la', {
+      commandScope: WORKSPACE,
+      readOnlyShell: true,
+    });
+
+    expect(executed).toEqual(['grep -rn "lock" src && ls -la']);
+    expect(mockRequestToolApproval).not.toHaveBeenCalled();
+  });
+
+  it("asks about a write the workspace would otherwise allow", async () => {
+    mockRequestToolApproval.mockResolvedValue("denied");
+
+    // Inside the checkout, so a coder chat's own scope would run it.
+    await runCommand("npm test > out.txt", { commandScope: WORKSPACE, readOnlyShell: true });
+
+    expect(executed).toEqual([]);
+    expect(mockRequestToolApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: "bash", args: { command: "npm test > out.txt" } }),
+    );
+  });
+
+  it("asks about a deletion", async () => {
+    mockRequestToolApproval.mockResolvedValue("denied");
+
+    await runCommand("rm -rf node_modules", { commandScope: WORKSPACE, readOnlyShell: true });
+
+    expect(executed).toEqual([]);
+    expect(mockRequestToolApproval).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks about a write even when the settings allow the shell", async () => {
+    mockRequestToolApproval.mockResolvedValue("denied");
+
+    // "Allow" on the tool is a promise about approvals, not about what a
+    // read-only child may do with them.
+    await runCommand("rm -rf node_modules", {
+      commandScope: WORKSPACE,
+      readOnlyShell: true,
+      toolPolicies: { bash: "allow" },
+    });
+
+    expect(executed).toEqual([]);
+    expect(mockRequestToolApproval).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("when the check itself fails", () => {
   it("blocks the one call and leaves the chat running", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});

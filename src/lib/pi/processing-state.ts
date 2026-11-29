@@ -124,6 +124,14 @@ const TELEGRAM_SCHEDULE_PROMPT = `A message that has to go out later needs a sch
 /** Capability: work that outlasts the turn, handed to a script. */
 const AUTOMATION_PROMPT = `Long-running work (a build, a deploy, a file appearing) belongs in an automation: \`automation_create\` with a script that checks on its own schedule and returns a value only when there is news.`;
 
+/**
+ * Capability: handing a task to a child chat.
+ *
+ * The child sees the task and nothing else, which is the one thing a model gets
+ * wrong about delegation. The role rules live in the `subagent` description.
+ */
+const SUBAGENT_PROMPT = `\`subagent\` hands a task to a child chat that works in the same checkout and reports back. The child does not see this conversation, so the task has to say everything it needs. Use it for a second opinion, a focused search, or work you want done outside this thread: a \`scout\` reads without changing anything, a \`worker\` does the task and edits files.`;
+
 /** Capability: searching the web, worded with the instance's own names. */
 export function webSearchSection(sources: SearchSources): string {
   // A model that guesses at a category name gets general results back with no
@@ -184,6 +192,7 @@ export function capabilitySections(
     telegramEnabled ? TELEGRAM_PROMPT : null,
     telegramEnabled && isCategoryEnabled(toolConfig, "watchers") ? TELEGRAM_SCHEDULE_PROMPT : null,
     isCategoryEnabled(toolConfig, "watchers") ? AUTOMATION_PROMPT : null,
+    isCategoryEnabled(toolConfig, "subagent") ? SUBAGENT_PROMPT : null,
   ];
 
   return sections.filter((section): section is string => section !== null);
@@ -290,6 +299,8 @@ export interface AgentResourceOptions {
     mcpScope: McpScope;
     /** Set for a coder chat: shell commands are judged by the workspace. */
     commandScope?: "workspace" | undefined;
+    /** Set for a read-only subagent: its shell runs reads and asks about the rest. */
+    readOnlyShell?: boolean | undefined;
     emitApprovalRequest: (request: ApprovalRequest) => void;
     /** The decision model that judges what `auto` would run (see `decision-model.ts`). */
     decisionModel?: DecisionModelRef | null | undefined;
@@ -334,6 +345,7 @@ export async function createAgentResourceLoader(
         ...(interactive.commandScope === "workspace" && options.workspace
           ? { commandScope: { root: options.workspace.root, cwd: options.workspace.cwd } }
           : {}),
+        ...(interactive.readOnlyShell ? { readOnlyShell: true } : {}),
         emitApprovalRequest: interactive.emitApprovalRequest,
         ...(interactive.decisionModel ? { decisionModel: interactive.decisionModel } : {}),
       }),

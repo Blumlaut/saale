@@ -69,6 +69,8 @@ export async function createPersistentSession(options: {
    * command's read-only nature.
    */
   commandScope?: "workspace" | undefined;
+  /** A read-only subagent: its shell runs reads and asks about the rest. */
+  readOnlyShell?: boolean | undefined;
   /** Where the session runs, so only the servers switched on for it connect. */
   mcpScope: McpScope;
   mcp?: boolean;
@@ -144,6 +146,7 @@ export async function createPersistentSession(options: {
               decisionModel: options.approvalDecisionModel,
               mcpScope: options.mcpScope,
               ...(options.commandScope ? { commandScope: options.commandScope } : {}),
+              ...(options.readOnlyShell ? { readOnlyShell: true } : {}),
               emitApprovalRequest: options.emitApprovalRequest,
             },
           }

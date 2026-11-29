@@ -822,6 +822,17 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultExposure: "deferred",
   },
 
+  // ── Subagents ─────────────────────────────────────────────────────
+  {
+    name: "subagent",
+    label: "Subagent",
+    description: "Hand a task to a child chat that works on its own and reports back",
+    category: "subagent",
+    // A launch is one child run with its own tools and its own budget, so the
+    // user decides once whether this chat may spend it.
+    defaultPolicy: "ask",
+  },
+
   // ── Settings ──────────────────────────────────────────────────────
   {
     name: "settings_list",

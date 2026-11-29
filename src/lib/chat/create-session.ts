@@ -35,6 +35,12 @@ export interface NewChatSessionInput {
   origin?: string | undefined;
   /** The watcher that opened it. */
   originId?: string | null | undefined;
+  /** The chat that started this one. Set for a subagent. */
+  parentSessionId?: string | null | undefined;
+  /** The role a subagent runs as ("scout", "worker"). */
+  agentRole?: string | null | undefined;
+  /** How far down a subagent chain this chat sits. */
+  runDepth?: number | undefined;
   /** Branch its worktree is checked out on; null derives one from the id. */
   worktreeBranch?: string | null | undefined;
 }
@@ -91,6 +97,9 @@ export async function createChatSessionRow(
       ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       ...(input.originId ? { originId: input.originId } : {}),
+      ...(input.parentSessionId ? { parentSessionId: input.parentSessionId } : {}),
+      ...(input.agentRole ? { agentRole: input.agentRole } : {}),
+      ...(input.runDepth ? { runDepth: input.runDepth } : {}),
       ...(input.worktreeBranch ? { worktreeBranch: input.worktreeBranch } : {}),
       ...(toolConfig === undefined ? {} : { toolConfig: toolConfig as Prisma.InputJsonValue }),
     },

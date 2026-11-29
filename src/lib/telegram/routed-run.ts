@@ -78,6 +78,8 @@ export async function runRoutedTelegramMessage(params: RoutedTelegramRunParams):
       thinkingLevel: true,
       toolConfig: true,
       projectId: true,
+      parentSessionId: true,
+      agentRole: true,
       origin: true,
     },
   });

@@ -44,7 +44,7 @@ export const FEATURE_DEFINITIONS: Record<FeatureKey, FeatureDefinition> = {
   coder: {
     label: "Coder",
     description: "Project worktrees and coding chats, with the terminal and file tools.",
-    toolCategories: ["terminal", "coder"],
+    toolCategories: ["terminal", "coder", "subagent"],
     navId: "coder",
     defaultOn: true,
   },
