@@ -7,6 +7,7 @@ import { GlassPanel } from "@/components/ui/glass-panel";
 import { MessageList, type MessageListHandle } from "./message-list";
 import { InputBar, type InputBarHandle } from "./input-bar";
 import { PluginDialog } from "./plugin-dialog";
+import { withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
 import { PluginInteractionBar, PluginStatusStrip, PluginWidgetPanel } from "./plugin-interactions";
 import { FileDropOverlay } from "./file-drop-overlay";
 import { QueuedMessages } from "./queued-messages";
@@ -412,13 +413,7 @@ export function ChatInterface({
         const next = (data.pending ?? [])
           .filter((entry) => entry.sessionId === sessionId)
           .map((entry) => entry.dialog);
-        // Same queue, same state: no re-render every poll.
-        setPluginDialogs((prev) =>
-          prev.length === next.length &&
-          prev.every((dialog, index) => dialog.id === next[index]?.id)
-            ? prev
-            : next,
-        );
+        setPluginDialogs((prev) => withDialogQueue(prev, next));
       } catch (err) {
         console.error("Failed to load the pending plugin dialogs:", err);
       }
@@ -448,7 +443,7 @@ export function ChatInterface({
   }, [pluginDialogs]);
 
   const handlePluginDialogSettled = useCallback((id: string) => {
-    setPluginDialogs((prev) => prev.filter((dialog) => dialog.id !== id));
+    setPluginDialogs((prev) => withoutDialog(prev, id));
   }, []);
 
   // Shared stream orchestration (declared before the message handlers it

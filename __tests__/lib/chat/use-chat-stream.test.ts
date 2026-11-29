@@ -264,3 +264,57 @@ describe("wireStreamListeners coalescing", () => {
     expect(message?.content).toBe("one");
   });
 });
+
+describe("wireStreamListeners plugin dialogs", () => {
+  const dialog: PluginDialogData = {
+    id: "dialog-1",
+    kind: "select",
+    title: "Which parts?",
+    message: null,
+    options: ["Tests"],
+    placeholder: null,
+    prefill: null,
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+
+  /** The queue after every updater the handlers queued, in order. */
+  function queue(
+    setPluginDialogs: Dispatch<SetStateAction<PluginDialogData[]>>,
+  ): PluginDialogData[] {
+    const calls = (setPluginDialogs as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    return calls.reduce(
+      (dialogs: PluginDialogData[], call) =>
+        (call[0] as (prev: PluginDialogData[]) => PluginDialogData[])(dialogs),
+      [] as PluginDialogData[],
+    );
+  }
+
+  it("queues a dialog once, however often the replay sends it", () => {
+    const { eventSource, setPluginDialogs } = wire();
+
+    eventSource.emit("plugin_ui_request", dialog);
+    eventSource.emit("plugin_ui_request", dialog);
+
+    expect(queue(setPluginDialogs).map((queued) => queued.id)).toEqual(["dialog-1"]);
+  });
+
+  it("drops a dialog an answer settled, wherever it was answered", () => {
+    const { eventSource, setPluginDialogs } = wire();
+
+    eventSource.emit("plugin_ui_request", dialog);
+    eventSource.emit("plugin_ui_resolved", { id: "dialog-1", response: { value: "Tests" } });
+
+    expect(queue(setPluginDialogs)).toEqual([]);
+  });
+
+  it("replaces the queue with the server's snapshot", () => {
+    const { eventSource, setPluginDialogs } = wire();
+
+    // A reconnect replays the question it already answered, then the snapshot
+    // says only the newer one is still waiting.
+    eventSource.emit("plugin_ui_request", dialog);
+    eventSource.emit("plugin_ui_snapshot", { dialogs: [{ ...dialog, id: "dialog-2" }] });
+
+    expect(queue(setPluginDialogs).map((queued) => queued.id)).toEqual(["dialog-2"]);
+  });
+});

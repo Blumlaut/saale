@@ -37,6 +37,7 @@ import {
   type PreparedChatRun,
 } from "@/lib/chat/run-prompt";
 import { getPendingApprovals, toApprovalPayload } from "@/lib/pi/tool-approval-gate";
+import { getPendingPluginUiRequests, toPluginUiPayload } from "@/lib/plugin-ui/requests";
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
@@ -109,7 +110,8 @@ async function findPromptTarget(sessionId: string, messageId: string | undefined
  * Emits: turn_start, token, thinking, tool_pending, tool_start, tool_update,
  * tool_end, turn_end, message_saved, token_usage, compaction_start,
  * compaction_end, done, error, tool_approval_request, queue_update,
- * messages_changed, plugin_ui_request, plugin_notice, plugin_status
+ * messages_changed, plugin_ui_request, plugin_ui_snapshot, plugin_notice,
+ * plugin_status
  */
 export async function GET(
   request: NextRequest,
@@ -493,15 +495,20 @@ export async function GET(
             return;
           }
 
-          // ── Pending-approval snapshot: the server's view of outstanding
-          //    approvals, emitted AFTER the buffered replay. The client
-          //    replaces its local list with this, so stale cards (resolved
-          //    elsewhere, expired, or orphaned by a crashed generation) can
-          //    never linger. and live `tool_approval_request`/`resolved`
-          //    events keep it in sync afterwards.
-          const pendingApprovals = await getPendingApprovals(sessionId);
+          // ── Outstanding-work snapshots: the server's view of the approvals
+          //    and plugin dialogs still waiting, emitted AFTER the buffered
+          //    replay. The client replaces its local lists with these, so
+          //    cards answered elsewhere (or by a replay it already saw) cannot
+          //    linger. live events keep them in sync afterwards.
+          const [pendingApprovals, pendingDialogs] = await Promise.all([
+            getPendingApprovals(sessionId),
+            getPendingPluginUiRequests(sessionId),
+          ]);
           dispatcher.emitLocal(controller, "approvals_snapshot", {
             approvals: pendingApprovals.map(toApprovalPayload),
+          });
+          dispatcher.emitLocal(controller, "plugin_ui_snapshot", {
+            dialogs: pendingDialogs.map(toPluginUiPayload),
           });
 
           // ── Idle: nothing to stream right now. emit done so the client

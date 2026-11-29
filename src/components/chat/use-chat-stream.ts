@@ -10,6 +10,7 @@ import type {
 } from "./types";
 import { streamReducer, type StreamAction } from "@/lib/chat/stream-reducer";
 import type { TurnStats } from "@/lib/pi/turn-stats";
+import { withDialog, withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
 
 /**
  * How long the client tolerates silence from the SSE connection before
@@ -562,9 +563,24 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
     markLoading();
     const parsed = parseEvent<PluginDialogData>(event.data);
     if (!parsed) return;
-    opts.setPluginDialogs((prev) =>
-      prev.some((dialog) => dialog.id === parsed.id) ? prev : [...prev, parsed],
-    );
+    opts.setPluginDialogs((prev) => withDialog(prev, parsed));
+  });
+
+  // Answered by any surface: the card goes, whoever answered it.
+  eventSource.addEventListener("plugin_ui_resolved", (event: MessageEvent) => {
+    const id = parseEvent<{ id?: string }>(event.data)?.id;
+    if (!id) return;
+    opts.setPluginDialogs((prev) => withoutDialog(prev, id));
+  });
+
+  // ── Dialog snapshot (server truth, sent after every (re)connect) ───────
+  // A reconnect replays the run from the buffer, which replays the dialogs of
+  // questions already answered. This list replaces the queue so they cannot
+  // come back.
+  eventSource.addEventListener("plugin_ui_snapshot", (event: MessageEvent) => {
+    const parsed = parseEvent<{ dialogs?: PluginDialogData[] }>(event.data);
+    if (!parsed) return;
+    opts.setPluginDialogs((prev) => withDialogQueue(prev, parsed.dialogs ?? []));
   });
 
   eventSource.addEventListener("plugin_notice", (event: MessageEvent) => {
