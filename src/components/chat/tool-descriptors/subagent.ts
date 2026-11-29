@@ -1,0 +1,60 @@
+import { Bot } from "lucide-react";
+import { truncate } from "@/lib/format";
+import { extractToolMeta } from "@/lib/chat/tool-meta";
+import { resolveSubagentRole } from "@/lib/pi/subagent-roles";
+import type { SubagentCardMeta } from "@/lib/chat/subagent-meta";
+import { toolStatus } from "../tool-status";
+import type { ToolCardModel, ToolDescriptor } from "../tool-card-model";
+import type { ToolCallData } from "../types";
+
+/** Longest task line the card's header shows. */
+const MAX_TASK = 90;
+
+/** The card for a subagent call: which role ran, on what, and what it said. */
+export const subagentDescriptor: ToolDescriptor = {
+  names: ["subagent"],
+  describe(toolCall): ToolCardModel | null {
+    const meta = extractToolMeta<SubagentCardMeta>(toolCall.result);
+    if (meta?.type === "subagent") return finishedModel(toolCall, meta);
+    return runningModel(toolCall);
+  },
+};
+
+/** A call whose child has reported: the card keeps the report, not the task. */
+function finishedModel(toolCall: ToolCallData, meta: SubagentCardMeta): ToolCardModel {
+  const reply = meta.reply.trim();
+  const title = meta.roleLabel ? `${meta.roleLabel} subagent` : "Subagent";
+
+  return {
+    icon: Bot,
+    title,
+    ...(meta.title ? { detail: truncate(meta.title, MAX_TASK) } : {}),
+    status: toolStatus(toolCall),
+    action: { href: meta.href, label: "Open chat" },
+    ...(reply ? { defaultOpen: true } : {}),
+    blocks: reply ? [{ kind: "text", text: reply, clamp: true }] : [],
+  };
+}
+
+/**
+ * A call still running, or one that never got far enough to report.
+ *
+ * Read from the arguments, so the card says who is working and on what before
+ * there is a result to show.
+ */
+function runningModel(toolCall: ToolCallData): ToolCardModel | null {
+  const role = resolveSubagentRole(
+    typeof toolCall.args.role === "string" ? toolCall.args.role : null,
+  );
+  if (!role) return null;
+  const task = typeof toolCall.args.task === "string" ? toolCall.args.task : "";
+  const detail = truncate(task.replace(/\s+/g, " ").trim(), MAX_TASK);
+
+  return {
+    icon: Bot,
+    title: `${role.label} subagent`,
+    ...(detail ? { detail } : {}),
+    status: toolStatus(toolCall),
+    blocks: [{ kind: "text", text: role.description, tone: "muted", clamp: true }],
+  };
+}

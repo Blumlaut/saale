@@ -13,6 +13,7 @@
 
 import { Type } from "typebox";
 import { prisma } from "@/lib/db";
+import { subagentChatHref } from "@/lib/chat/subagent-meta";
 import { defineStructuredTool } from "./tool-result";
 import {
   MAX_SUBAGENT_DEPTH,
@@ -26,6 +27,9 @@ const MAX_CONCURRENT_SUBAGENTS = 3;
 
 /** How long a child gets before its run is stopped. */
 const SUBAGENT_TIMEOUT_MS = 30 * 60_000;
+
+/** How much of the child's report the card carries. The chat holds all of it. */
+const MAX_META_REPLY = 1200;
 
 const SUBAGENT_OUTPUT_SCHEMA = Type.Object({
   sessionId: Type.String(),
@@ -141,12 +145,25 @@ export function createSubagentTools(userId: string, sessionId: string) {
         clearTimeout(timer);
       }
 
+      const href = subagentChatHref(parent.projectId, child.id);
+
       return {
         value: { sessionId: child.id, role: role.id, title: child.title, reply },
         text:
           `${role.label} "${child.title}" replied:\n\n${reply || "(no reply)"}\n\n` +
           "Its transcript is in that chat if you need more.",
-        details: { sessionId: child.id, role: role.id, title: child.title },
+        meta: {
+          _saaleSubagentMeta: {
+            type: "subagent",
+            role: role.id,
+            roleLabel: role.label,
+            sessionId: child.id,
+            title: child.title,
+            href,
+            reply: reply.slice(0, MAX_META_REPLY),
+          },
+        },
+        details: { sessionId: child.id, role: role.id, title: child.title, href },
       };
     },
   });
