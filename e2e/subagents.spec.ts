@@ -1,0 +1,273 @@
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+
+import {
+  DESKTOP_VIEWPORT,
+  VIEWPORTS,
+  createChatSession,
+  discardChatSessions,
+  gotoAndSettle,
+  sessionContext,
+} from "./utils";
+
+/**
+ * Subagents, as the app shows them.
+ *
+ * A child is a chat of its own, so the two places it appears are the list under
+ * the chat that started it and the card the call left in that chat. The chat and
+ * subagent APIs are stubbed: this measures the transcript and the list, and
+ * running a real child costs a model.
+ */
+
+const PARENT_ID = "e2e-parent-chat";
+
+/** The list the sidebar reads: one chat with two children, one without. */
+const CHAT_LIST = {
+  project: null,
+  sessions: [
+    {
+      id: PARENT_ID,
+      title: "Fix the worktree lock",
+      temporary: false,
+      pinned: false,
+      messageCount: 6,
+      watcherCount: 0,
+      subagentCount: 2,
+      isGenerating: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:05:00.000Z",
+      lastActivityAt: "2026-01-01T00:05:00.000Z",
+    },
+    {
+      id: "e2e-plain-chat",
+      title: "Refactor the auth flow",
+      temporary: false,
+      pinned: false,
+      messageCount: 3,
+      watcherCount: 0,
+      subagentCount: 0,
+      isGenerating: false,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:04:00.000Z",
+      lastActivityAt: "2026-01-01T00:04:00.000Z",
+    },
+  ],
+};
+
+const SUBAGENTS = {
+  subagents: [
+    {
+      id: "e2e-child-a",
+      title: "Check the lock order",
+      role: "scout",
+      roleLabel: "Scout",
+      status: "running",
+      activeToolName: "bash",
+      messageCount: 4,
+      lastActivityAt: "2026-01-01T00:05:00.000Z",
+      href: "/dashboard/chat/e2e-child-a",
+    },
+    {
+      id: "e2e-child-b",
+      title: "Run the test suite",
+      role: "worker",
+      roleLabel: "Worker",
+      status: "waiting",
+      activeToolName: "bash",
+      messageCount: 7,
+      lastActivityAt: "2026-01-01T00:05:30.000Z",
+      href: "/dashboard/chat/e2e-child-b",
+    },
+  ],
+};
+
+/** The report a finished subagent call leaves in the transcript. */
+const SUBAGENT_CALL = {
+  id: "e2e-subagent-call",
+  name: "subagent",
+  status: "completed",
+  args: { role: "scout", task: "Check the lock order" },
+  result: `Scout "Check the lock order" replied:\n\nThe lock is taken in startRun, then again in saveTurn.\n${JSON.stringify(
+    {
+      _saaleSubagentMeta: {
+        type: "subagent",
+        role: "scout",
+        roleLabel: "Scout",
+        sessionId: "e2e-child-a",
+        title: "Check the lock order",
+        href: "/dashboard/chat/e2e-child-a",
+        reply: "The lock is taken in startRun, then again in saveTurn.",
+      },
+    },
+  )}`,
+};
+
+const TRANSCRIPT = [
+  {
+    id: "e2e-m1",
+    role: "user",
+    content: "Have a scout look at the lock order.",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "e2e-m2",
+    role: "assistant",
+    content: "I sent a scout.",
+    createdAt: "2026-01-01T00:01:00.000Z",
+    toolCalls: [SUBAGENT_CALL],
+  },
+];
+
+/** The chat list, and the children of the one chat that started any. */
+async function mockChatList(page: Page) {
+  await page.route(/\/api\/chat\/sessions(\?.*)?$/, (route) => route.fulfill({ json: CHAT_LIST }));
+  await page.route(new RegExp(`/api/chat/sessions/${PARENT_ID}/subagents`), (route) =>
+    route.fulfill({ json: SUBAGENTS }),
+  );
+}
+
+/** A real chat, with the transcript that holds the subagent call stubbed. */
+async function mockTranscript(
+  page: Page,
+  sessionId: string,
+  options: { subagentOf?: { id: string; title: string; href: string; role: string } } = {},
+) {
+  await page.route(new RegExp(`/api/chat/sessions/${sessionId}/messages`), (route) =>
+    route.fulfill({
+      json: {
+        messages: TRANSCRIPT,
+        hasEarlier: false,
+        queuedMessages: [],
+        session: { title: "Fix the worktree lock", subagentOf: options.subagentOf ?? null },
+      },
+    }),
+  );
+  await page.route(new RegExp(`/api/chat/sessions/${sessionId}/stream`), (route) =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
+  );
+}
+
+/** The toggle under a chat row that folds its children in and out. */
+function subagentToggle(page: Page) {
+  return page.getByRole("button", { name: /show 2 subagents/i }).first();
+}
+
+test.describe("subagents in the chat list", () => {
+  for (const viewport of [...VIEWPORTS, DESKTOP_VIEWPORT]) {
+    test(`fold under the chat that started them @ ${viewport.name}`, async ({ browser }) => {
+      const context = await sessionContext(browser, {
+        viewport: { width: viewport.width, height: viewport.height },
+      });
+      const page = await context.newPage();
+      try {
+        await mockChatList(page);
+        await gotoAndSettle(page, "/dashboard/chat", { quietNetwork: true });
+
+        // The chat itself is still an ordinary row, with a way into its children.
+        await expect(page.getByRole("link", { name: /Fix the worktree lock/ })).toBeVisible();
+        await expect(subagentToggle(page)).toBeVisible();
+
+        // Nothing is read until the fold is opened.
+        await subagentToggle(page).click();
+        const scout = page.getByRole("link", { name: /Check the lock order/ });
+        await expect(scout).toBeVisible();
+        await expect(scout).toHaveAttribute("href", "/dashboard/chat/e2e-child-a");
+        await expect(page.getByRole("link", { name: /Run the test suite/ })).toBeVisible();
+        // A child sitting on an approval card says so, instead of looking busy.
+        await expect(page.getByText("needs approval")).toBeVisible();
+
+        // The fold closes again, and the children leave with it.
+        await page
+          .getByRole("button", { name: /hide 2 subagents/i })
+          .first()
+          .click();
+        await expect(scout).toHaveCount(0);
+
+        // A row two levels in must not push the shell sideways on a phone.
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        ).toBe(true);
+        expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(
+          true,
+        );
+      } finally {
+        await context.close();
+      }
+    });
+  }
+});
+
+test.describe("the subagent card", () => {
+  let sessionId = "";
+  let context: BrowserContext;
+  let page: Page;
+
+  test.beforeEach(async ({ browser, request }) => {
+    sessionId = await createChatSession(request, "e2e subagent card");
+    context = await sessionContext(browser, { viewport: { width: 1280, height: 800 } });
+    page = await context.newPage();
+    await mockTranscript(page, sessionId);
+  });
+
+  test.afterEach(async ({ request }) => {
+    await context.close();
+    await discardChatSessions(request, sessionId ? [sessionId] : []);
+  });
+
+  test("names the child, keeps its report and opens its chat", async () => {
+    await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
+
+    // A turn's calls fold into one row until it is opened.
+    await page.getByRole("button", { name: /used 1 tool/i }).click();
+
+    await expect(page.getByText("Scout subagent")).toBeVisible();
+    await expect(page.getByText("Check the lock order").first()).toBeVisible();
+    await expect(
+      page.getByText("The lock is taken in startRun, then again in saveTurn."),
+    ).toBeVisible();
+
+    const open = page.getByRole("link", { name: "Open chat" });
+    await expect(open).toBeVisible();
+    await expect(open).toHaveAttribute("href", "/dashboard/chat/e2e-child-a");
+
+    // The card is part of the turn, not something that pushes the page sideways.
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
+});
+
+test.describe("a subagent's own chat", () => {
+  let sessionId = "";
+  let context: BrowserContext;
+  let page: Page;
+
+  test.beforeEach(async ({ browser, request }) => {
+    sessionId = await createChatSession(request, "e2e child chat");
+    context = await sessionContext(browser, { viewport: { width: 1280, height: 800 } });
+    page = await context.newPage();
+  });
+
+  test.afterEach(async ({ request }) => {
+    await context.close();
+    await discardChatSessions(request, sessionId ? [sessionId] : []);
+  });
+
+  test("says which chat asked for it, and links back", async () => {
+    await mockTranscript(page, sessionId, {
+      subagentOf: {
+        id: PARENT_ID,
+        title: "Fix the worktree lock",
+        href: `/dashboard/chat/${PARENT_ID}`,
+        role: "scout",
+      },
+    });
+
+    await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
+
+    const back = page.getByRole("link", {
+      name: /Scout subagent\. Started by Fix the worktree lock/,
+    });
+    await expect(back).toBeVisible();
+    await expect(back).toHaveAttribute("href", `/dashboard/chat/${PARENT_ID}`);
+  });
+});

@@ -163,6 +163,33 @@ const PORTS = {
   ],
 };
 
+const SUBAGENTS = {
+  subagents: [
+    {
+      id: "e2e-child-a",
+      title: "Check the lock order",
+      role: "scout",
+      roleLabel: "Scout",
+      status: "running",
+      activeToolName: "bash",
+      messageCount: 4,
+      lastActivityAt: NOW,
+      href: `/dashboard/coder/${PROJECT_ID}/e2e-child-a`,
+    },
+    {
+      id: "e2e-child-b",
+      title: "Run the test suite",
+      role: "worker",
+      roleLabel: "Worker",
+      status: "waiting",
+      activeToolName: "bash",
+      messageCount: 7,
+      lastActivityAt: NOW,
+      href: `/dashboard/coder/${PROJECT_ID}/e2e-child-b`,
+    },
+  ],
+};
+
 const DIFF = [
   "diff --git a/src/a.ts b/src/a.ts",
   "index 0000000..1111111 100644",
@@ -233,6 +260,11 @@ async function mockCoder(page: Page, options: CoderMockOptions = {}) {
 
   await page.route(new RegExp(`/api/coder/sessions/[^/]+/status(\\?|$)`), (route) =>
     route.fulfill({ json: { ...STATUS, ...options.status } }),
+  );
+
+  // The Agents tab, which reads the chat's children the way the sidebar does.
+  await page.route(/\/api\/chat\/sessions\/[^/]+\/subagents$/, (route) =>
+    route.fulfill({ json: SUBAGENTS }),
   );
 
   await page.route(new RegExp(`/api/coder/sessions/[^/]+/diff\\?`), (route) =>
@@ -747,6 +779,30 @@ test.describe("coder panel", () => {
 
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual({ action: "push" });
+
+    await context.close();
+  });
+
+  test("lists the chat's subagents in their own tab", async ({ browser }) => {
+    const { context, page } = await openCoder(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`,
+      {},
+      { viewport: { width: 1400, height: 900 } },
+    );
+
+    await shown(page, '[role="tab"]:has-text("Agents")').click();
+
+    // A child says what it is doing, and opens its own chat.
+    await expect(shownText(page, "Check the lock order")).toBeVisible();
+    await expect(shownText(page, "Run the test suite")).toBeVisible();
+    await expect(shownText(page, "needs approval")).toBeVisible();
+    await expect(shownText(page, "Scout · 4 messages")).toBeVisible();
+
+    const row = page
+      .locator(`a[href="/dashboard/coder/${PROJECT_ID}/e2e-child-a"]:visible`)
+      .first();
+    await expect(row).toBeVisible();
 
     await context.close();
   });
