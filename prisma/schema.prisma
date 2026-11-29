@@ -197,6 +197,16 @@ model ChatSession {
   origin              String          @default("user")
   /// The watcher that opened it.
   originId            String?
+  /// The chat that started this one. A subagent is a chat of its own, works in
+  /// its parent's checkout, and goes when the parent does.
+  parentSessionId     String?
+  parent              ChatSession?  @relation("ChatSubagents", fields: [parentSessionId], references: [id], onDelete: Cascade)
+  subagents           ChatSession[] @relation("ChatSubagents")
+  /// The role a subagent was started as ("scout", "worker"). null for a chat
+  /// the user started.
+  agentRole           String?
+  /// How far down a subagent chain: 0 for a chat the user started.
+  runDepth            Int             @default(0)
   /// Branch its worktree is checked out on. Null derives one from the chat id;
   /// a watcher sets it so the branch names the watcher that made it.
   worktreeBranch      String?
@@ -225,6 +235,7 @@ model ChatSession {
   @@index([projectId, lastActivityAt])
   @@index([shareToken])
   @@index([origin, originId])
+  @@index([parentSessionId])
   @@index([deletingAt])
   @@map("ChatSession")
 }
