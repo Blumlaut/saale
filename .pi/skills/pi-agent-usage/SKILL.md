@@ -649,19 +649,51 @@ approval cards and JSONL, and the user can open it, watch it and continue it.
   `deleteChatSession` stops the commands carrying the child's id and nothing
   else. The child's row menu removes one, the parent's removes them all through
   `requestSubagentDelete`.
+- **Every child has a name**, and the call hands it to the model: `subagentNameFor`
+  (`src/lib/chat/subagent-names.ts`) turns the child's id into `adjective +
+creature` ("Brisk Otter"), so it needs no column and a child from before the
+  name existed has one too. The name is in the output schema, the card's meta,
+  `SubagentSummary` and the report, which is how a chat refers to an agent it is
+  no longer waiting on.
 - **`background: true` returns at once** and the report is posted into the
   parent with `respondInChat` when the child settles (`subagent-report.ts`),
-  retrying while the parent is busy.
+  retrying while the parent is busy. Both the prompt and the tool tell the model
+  to end its turn after a background dispatch: the report is a message that
+  cannot be delivered into a chat still holding the turn, which is what a model
+  that sleeps or polls for the child produces.
 - **Progress reaches the card through `onUpdate`**, built with `toToolResult`
   so a partial result and a final one carry the same `_saaleSubagentMeta` block.
 - **A child stays out of the top-level chat list, phone notifications and memory
   extraction.** A new per-chat scan of `ChatSession` needs the same
   `parentSessionId: null` / skip.
+- **Starting a child broadcasts `broadcastChatsChanged()`**, which is the one
+  signal every chat list reads itself on (see "Chat lists" below). Without it the
+  sidebar keeps showing the count it last read.
 - **The `subagent` category belongs to the `subagents` feature**, so an admin
   switch removes the tool from `resolveTools`, the line from the prompt (the
   factory gates the config with `gateToolConfig`) and every surface that offers
   it: the chat settings row, the sidebar fold and the panel's Agents tab, which
   all read `useFeature("subagents")`.
+
+## Chat lists
+
+Every list of chats (the sidebar, its phone sheet, the coder board and the coder
+panel's list) reads the same rows and subscribes through one hook,
+`useChatsChanged` (`src/hooks/use-chats-changed.ts`).
+
+- **One signal, not one per fact.** A row carries a title, a pin, a watcher mark,
+  a delete in flight and a child count. Each of those used to have its own event,
+  listener and broadcast, and a feature that forgot one left the lists showing a
+  row that had moved on. Now any write that touches a chat row calls
+  `broadcastChatsChanged()` (`src/lib/chat/session-events.ts`) and every list
+  reads the sessions again.
+- **The poll is the backstop.** The hook re-reads on focus and every
+  `CHATS_POLL_MS` while the tab is visible, so a change no client can see (a
+  watcher fire, another device, a background child's report) lands anyway.
+- **A new fact on a row needs nothing here.** Add the field to the sessions
+  endpoint and read it; the list already refetches on everything that writes it.
+- **Aggressive polling is separate.** `useDeletingPoll` (2s) is for a row the
+  server is visibly removing, not for discovering changes.
 
 ## Anti-Patterns
 
