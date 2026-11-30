@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
+import { FeaturesProvider } from "@/components/providers/features-provider";
+import { defaultFeatures } from "@/lib/permissions/features";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
@@ -886,6 +888,33 @@ describe("SessionSidebar subagents", () => {
     });
 
     expect(await screen.findByRole("button", { name: "Show 1 subagent" })).toBeInTheDocument();
+  });
+
+  it("offers nothing of it to an account without the feature", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              project: null,
+              sessions: [{ ...session("s-parent", "Parent chat", 0.2), subagentCount: 2 }],
+            }),
+            { status: 200 },
+          ),
+      ),
+    );
+
+    render(
+      <FeaturesProvider features={{ ...defaultFeatures(), subagents: false }}>
+        <SessionSidebar />
+      </FeaturesProvider>,
+    );
+    await screen.findByText("Parent chat");
+
+    await revealRowActions("Parent chat");
+    expect(screen.queryByRole("menuitem", { name: /subagent/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument();
   });
 
   it("leaves a plain chat without the option", async () => {

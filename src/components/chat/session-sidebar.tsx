@@ -14,6 +14,7 @@ import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
 import { useOnResume } from "@/hooks/use-on-resume";
 import { useDeletingPoll } from "@/hooks/use-deleting-poll";
 import { useChatsChanged } from "@/hooks/use-chats-changed";
+import { useFeature } from "@/components/providers/features-provider";
 import { fetchJson } from "@/lib/http";
 import { saveChatPin } from "@/lib/chat/pin";
 import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
@@ -136,6 +137,7 @@ export function SessionSidebar({
   headerAction?: ReactNode;
 }) {
   const router = useRouter();
+  const hasSubagents = useFeature("subagents");
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [project, setProject] = useState<CoderProjectHeader | null>(null);
   const [loading, setLoading] = useState(true);
@@ -388,7 +390,7 @@ export function SessionSidebar({
         onTogglePin={() => togglePin(session.id, !session.pinned)}
         onDelete={() => requestDelete([session.id])}
         subagents={
-          subagentCountOf(session) > 0
+          hasSubagents && subagentCountOf(session) > 0
             ? {
                 count: subagentCountOf(session),
                 onDelete: () =>
@@ -401,7 +403,7 @@ export function SessionSidebar({
             : undefined
         }
       />
-      {subagentCountOf(session) > 0 ? (
+      {hasSubagents && subagentCountOf(session) > 0 ? (
         <SubagentRows
           sessionId={session.id}
           count={subagentCountOf(session)}

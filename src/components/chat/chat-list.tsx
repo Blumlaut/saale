@@ -206,7 +206,7 @@ export function ChatRowMenu({
   selection?: ChatRowSelection | undefined;
   onTogglePin?: (() => void) | undefined;
   onDelete: () => void;
-  /** What the destructive item says, for a menu whose subject is not a chat. */
+  /** The words of the destructive item. Defaults to "Delete chat". */
   deleteLabel?: string;
   subagents?: ChatSubagentAction | undefined;
 }) {
