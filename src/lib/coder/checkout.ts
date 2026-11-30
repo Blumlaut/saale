@@ -57,13 +57,31 @@ export function checkoutOf(source: CheckoutSource): ChatCheckout | null {
   return null;
 }
 
+/**
+ * The chat whose checkout `sessionId` works in.
+ *
+ * A subagent has none of its own: it runs in the one its parent built, so every
+ * reader of a checkout has to ask here before it looks one up.
+ */
+export async function checkoutOwnerId(userId: string, sessionId: string): Promise<string | null> {
+  const chat = await prisma.chatSession.findFirst({
+    where: { id: sessionId, userId },
+    select: { parentSessionId: true },
+  });
+  if (!chat) return null;
+  return chat.parentSessionId ?? sessionId;
+}
+
 /** The chat's checkout, scoped to its owner. Null when it has none yet. */
 export async function loadChatCheckout(
   userId: string,
   sessionId: string,
 ): Promise<ChatCheckout | null> {
+  const owner = await checkoutOwnerId(userId, sessionId);
+  if (!owner) return null;
+
   const chat = await prisma.chatSession.findFirst({
-    where: { id: sessionId, userId, projectId: { not: null } },
+    where: { id: owner, userId, projectId: { not: null } },
     select: {
       project: { select: { repoPath: true, chatMode: true } },
       coderWorktree: { select: { path: true, branch: true, baseSha: true, status: true } },

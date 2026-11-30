@@ -106,6 +106,23 @@ beforeEach(() => {
 });
 
 describe("loadSessionState", () => {
+  it("reads a subagent's changes out of the checkout it works in", async () => {
+    // The child has no worktree of its own, so the panel has to follow the row
+    // back to the chat that built one.
+    mocks.findSession
+      .mockResolvedValueOnce({ parentSessionId: "chat-parent" })
+      .mockResolvedValue(session({ status: "active" }));
+
+    const state = await loadSessionState(USER, "chat-child");
+
+    expect(state?.branch).toBe("wt/c-1a2b3c4d");
+    expect(mocks.findSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id: "chat-parent", userId: USER, projectId: { not: null } },
+      }),
+    );
+  });
+
   it("merges the changed paths with their line counts", async () => {
     const state = await loadSessionState(USER, SESSION);
 

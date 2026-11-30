@@ -8,7 +8,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { checkoutOf, type ChatMode } from "./checkout";
+import { checkoutOf, checkoutOwnerId, type ChatMode } from "./checkout";
 import { workspaceDirectoryExists } from "./paths";
 import {
   readFileDiff,
@@ -100,10 +100,16 @@ const NOT_READY: CoderSessionState = {
  *
  * Returns null for a chat that does not exist or belongs to someone else. the
  * route answers 404 without saying which.
+ *
+ * A subagent reads as the chat it works for: the checkout is that chat's, and
+ * the row is what every panel and git action needs to reach it.
  */
 export async function loadCoderSession(userId: string, sessionId: string) {
+  const owner = await checkoutOwnerId(userId, sessionId);
+  if (!owner) return null;
+
   return prisma.chatSession.findFirst({
-    where: { id: sessionId, userId, projectId: { not: null } },
+    where: { id: owner, userId, projectId: { not: null } },
     select: {
       id: true,
       projectId: true,
