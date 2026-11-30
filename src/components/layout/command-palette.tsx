@@ -71,7 +71,7 @@ function footerText(trimmed: string, loading: boolean, count: number): string {
  * The ⌘K box: one query over everything the agent can reach, with a chip per
  * kind so a search can be narrowed without retyping it.
  *
- * Opened from the sidebar's search row, from the phone's search button, and
+ * Opened from the bar's search button, from the phone's search button, and
  * from anywhere with ⌘K. Its state is per visit: it opens with an empty box and
  * the chats you were last in.
  */

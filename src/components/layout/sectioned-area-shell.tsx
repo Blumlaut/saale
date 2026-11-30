@@ -5,7 +5,7 @@ import { SectionPicker, type SectionPickerItem } from "@/components/layout/secti
 import { matchAdminSection } from "@/lib/navigation/admin-sections";
 
 /**
- * Frame for an area whose sections sit in the desktop sidebar: on a phone the
+ * Frame for an area whose sections sit in the desktop bar's menu: on a phone the
  * section picker takes its place above the content.
  */
 export function SectionedAreaShell({

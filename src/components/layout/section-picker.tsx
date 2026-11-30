@@ -23,7 +23,7 @@ export interface SectionPickerGroup {
 }
 
 /**
- * Phone navigation for an area whose sections live in the desktop sidebar.
+ * Phone navigation for an area whose sections live in the desktop bar's menu.
  * The bar names the section you are on and opens the full list, so nothing has
  * to be duplicated into a tab strip above the content.
  */

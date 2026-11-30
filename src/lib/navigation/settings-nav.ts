@@ -1,7 +1,7 @@
 /**
  * Settings sections registry.
  *
- * The sidebar's Settings entry expands into these, and each one is a page at
+ * The Settings menu in the top bar expands into these, and each one is a page at
  * `/dashboard/settings/<id>`. A new section is one entry here plus its route
  * (`__tests__/lib/navigation/settings-nav.test.ts` fails when the route is
  * missing).
@@ -58,7 +58,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: "you",
     href: "/dashboard/settings/appearance",
     label: "Appearance",
-    description: "Theme, activity density and what the sidebar shows",
+    description: "Theme, activity density and what the navigation shows",
   },
   {
     id: "notifications",

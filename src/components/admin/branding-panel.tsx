@@ -244,7 +244,7 @@ export function BrandingPanel({
           Workspace name
         </Label>
         <p className="text-muted-foreground text-xs">
-          Shown in the sidebar, the browser tab, the installed app, shared chats and calendar
+          Shown in the navigation bar, the browser tab, the installed app, shared chats and calendar
           exports. Leave it empty to use {DEFAULT_WORKSPACE_NAME}.
         </p>
         <Input

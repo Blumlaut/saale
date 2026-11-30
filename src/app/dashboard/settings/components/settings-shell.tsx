@@ -6,7 +6,7 @@ import { SettingsSectionPicker } from "./settings-section-picker";
 
 /**
  * Frame for every settings page: one settings load for the area, and the phone
- * section picker above the content. The desktop nav lives in the sidebar.
+ * section picker above the content. The desktop nav lives in the top bar.
  */
 export function SettingsShell({ children }: { children: React.ReactNode }) {
   return (

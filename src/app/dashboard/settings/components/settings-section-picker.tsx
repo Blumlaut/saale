@@ -12,7 +12,7 @@ import {
 } from "@/lib/navigation/settings-nav";
 
 /**
- * Phone navigation for settings. The sections live in the desktop sidebar.
+ * Phone navigation for settings. The sections live in the desktop bar's menu.
  */
 export function SettingsSectionPicker() {
   const pathname = usePathname();

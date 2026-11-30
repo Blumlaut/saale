@@ -959,7 +959,7 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     group: GROUP.branding,
     label: "Workspace name",
     description:
-      "Name this instance shows: the sidebar wordmark, the browser title, the installed app, shared chats and calendar exports. Up to 40 characters. Empty shows the built-in name.",
+      "Name this instance shows: the navigation wordmark, the browser title, the installed app, shared chats and calendar exports. Up to 40 characters. Empty shows the built-in name.",
     columns: ["workspaceName"],
     apply: "none",
     scope: "admin",

@@ -6,7 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 
-import { sessionContext } from "./utils";
+import { gotoAndSettle, sessionContext } from "./utils";
 import {
   SIDEBAR_NAV_ITEM_IDS,
   SIDEBAR_NAV_ITEMS,
@@ -14,11 +14,11 @@ import {
 } from "@/lib/navigation/sidebar-nav";
 
 /**
- * Sidebar customization.
+ * Navigation customization.
  *
  * Drives the real settings editor against the real API: reordering and hiding
- * must be visible in the sidebar immediately *and* survive a reload, and the
- * layout must be shared by the desktop sidebar and the mobile bottom bar.
+ * must be visible in the top bar immediately *and* survive a reload, and the
+ * layout must be shared by the desktop bar and the mobile bottom bar.
  *
  * The layout lives on the shared e2e user, so the file runs serially and resets
  * to the default before every test  otherwise one test's layout leaks into the
@@ -40,16 +40,7 @@ const OPT_IN_LABELS = new Set(
   SIDEBAR_NAV_ITEMS.filter((item) => item.defaultHidden === true).map((item) => item.label),
 );
 
-const NAV_LABELS = [
-  "Chat",
-  "Mail",
-  "Contacts",
-  "Calendar",
-  "Tasks",
-  "Jobs",
-  "Infrastructure",
-  "Settings",
-];
+const NAV_LABELS = ["Chat", "Mail", "Contacts", "Calendar", "Tasks", "Jobs", "Servers", "Settings"];
 const NAV_LABELS_ANY = [...NAV_LABELS, ...OPT_IN_LABELS];
 
 test.describe.configure({ mode: "serial" });
@@ -68,9 +59,9 @@ test.afterAll(async ({ request }) => {
   await resetLayout(request);
 });
 
-/** The desktop sidebar's item labels, top to bottom. */
-async function sidebarOrder(page: Page): Promise<string[]> {
-  return page.locator("nav.sidebar-nav").evaluate((nav, labels) => {
+/** The desktop bar's item labels, left to right. */
+async function barOrder(page: Page): Promise<string[]> {
+  return page.locator("nav[data-slot=top-bar]").evaluate((nav, labels) => {
     return [...nav.querySelectorAll("a, button")]
       .map((element) => (element.textContent ?? "").trim())
       .filter((text) => labels.includes(text));
@@ -84,9 +75,12 @@ function rowIndex(id: SidebarNavItemId): number {
   return index;
 }
 
-/** An item of the desktop sidebar. Every row is a link, the section toggle beside it. */
-function sidebarItem(page: Page, label: string) {
-  return page.locator("nav.sidebar-nav").getByRole("link", { name: label, exact: true });
+/** An item of the desktop bar: a link, or a menu button when it has pages. */
+function barItem(page: Page, label: string) {
+  const bar = page.locator("nav[data-slot=top-bar]");
+  return bar
+    .getByRole("link", { name: label, exact: true })
+    .or(bar.getByRole("button", { name: label, exact: true }));
 }
 
 /** Labels of the items in the mobile bottom bar, left to right. */
@@ -113,7 +107,7 @@ async function openAppearance(page: Page) {
   if (!page.url().endsWith("/dashboard/settings/appearance")) {
     await page.goto("/dashboard/settings/appearance", { waitUntil: "domcontentloaded" });
   }
-  await expect(page.getByRole("heading", { name: "Sidebar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Navigation" })).toBeVisible();
 }
 
 test.describe("sidebar customization", () => {
@@ -124,7 +118,7 @@ test.describe("sidebar customization", () => {
     const page = await ctx.newPage();
     await page.goto("/dashboard/settings", { waitUntil: "domcontentloaded" });
 
-    expect(await sidebarOrder(page)).toEqual(NAV_LABELS);
+    expect(await barOrder(page)).toEqual(NAV_LABELS);
 
     await openAppearance(page);
     // The layout also holds hidden items, so Settings needs as many clicks as
@@ -134,7 +128,7 @@ test.describe("sidebar customization", () => {
       await moveUp.click();
     }
 
-    // Settings is first now  in the editor and in the sidebar itself.
+    // Settings is first now  in the editor and in the bar itself.
     await expect(page.getByRole("button", { name: "Move Settings up" })).toBeDisabled();
     await expect
       .poll(() => persistedIds(ctx))
@@ -148,12 +142,12 @@ test.describe("sidebar customization", () => {
       "Calendar",
       "Tasks",
       "Jobs",
-      "Infrastructure",
+      "Servers",
     ];
-    await expect.poll(() => sidebarOrder(page)).toEqual(reordered);
+    await expect.poll(() => barOrder(page)).toEqual(reordered);
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect.poll(() => sidebarOrder(page)).toEqual(reordered);
+    await expect.poll(() => barOrder(page)).toEqual(reordered);
 
     await ctx.close();
   });
@@ -170,37 +164,28 @@ test.describe("sidebar customization", () => {
 
     await expect(page.getByRole("button", { name: "Move Tasks up" })).toBeDisabled();
     await expect
-      .poll(() => sidebarOrder(page))
-      .toEqual([
-        "Tasks",
-        "Chat",
-        "Mail",
-        "Contacts",
-        "Calendar",
-        "Jobs",
-        "Infrastructure",
-        "Settings",
-      ]);
+      .poll(() => barOrder(page))
+      .toEqual(["Tasks", "Chat", "Mail", "Contacts", "Calendar", "Jobs", "Servers", "Settings"]);
 
     await ctx.close();
   });
 
-  test("hides an item from the desktop sidebar and the mobile bar", async ({ browser }) => {
+  test("hides an item from the desktop bar and the mobile bar", async ({ browser }) => {
     const ctx = await sessionContext(browser, { viewport: DESKTOP });
     const page = await ctx.newPage();
     await openAppearance(page);
 
-    await page.getByRole("switch", { name: "Show Mail in the sidebar" }).click();
+    await page.getByRole("switch", { name: "Show Mail in the navigation" }).click();
 
-    // Stored before the phone opens it  the desktop sidebar applies edits optimistically.
+    // Stored before the phone opens it  the desktop bar applies edits optimistically.
     await expect
       .poll(() => persistedIds(ctx))
       .toEqual(["chat", "contacts", "calendar", "tasks", "jobs", "infra", "settings"]);
 
     await expect
-      .poll(() => sidebarOrder(page))
-      .toEqual(["Chat", "Contacts", "Calendar", "Tasks", "Jobs", "Infrastructure", "Settings"]);
-    await expect(sidebarItem(page, "Mail")).toHaveCount(0);
+      .poll(() => barOrder(page))
+      .toEqual(["Chat", "Contacts", "Calendar", "Tasks", "Jobs", "Servers", "Settings"]);
+    await expect(barItem(page, "Mail")).toHaveCount(0);
     await ctx.close();
 
     // Same layout on a phone: the bottom bar drops the item and keeps the order.
@@ -218,6 +203,64 @@ test.describe("sidebar customization", () => {
     // The bar renders the default layout until the stored one arrives  poll.
     await expect.poll(() => mobileNavLabels(mobilePage)).toEqual(expectedLabels);
     await mobile.close();
+  });
+
+  test("fits every item in the bar at 1280", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 900 } });
+    // Every item visible is the widest the bar gets, and the width where labels
+    // start showing: this is where a label can push an item out of reach.
+    const res = await ctx.request.patch("/api/settings/sidebar-nav", {
+      data: { items: SIDEBAR_NAV_ITEM_IDS.map((id) => ({ id, hidden: false })) },
+    });
+    expect(res.status()).toBe(200);
+
+    const page = await ctx.newPage();
+    try {
+      await gotoAndSettle(page, "/dashboard/chat");
+      // The bar renders the default layout until the stored one arrives.
+      await expect
+        .poll(() => page.locator("nav[data-slot=top-bar]").innerText())
+        .toContain("Coder");
+
+      const bar = await page.locator("nav[data-slot=top-bar]").evaluate((nav) => {
+        const items = nav.querySelector<HTMLElement>(".no-scrollbar");
+        if (!items) throw new Error("the bar has no item row");
+        const last = items.lastElementChild as HTMLElement | null;
+        return {
+          overflow: items.scrollWidth - items.clientWidth,
+          lastLabel: (last?.textContent ?? "").trim(),
+          lastRight: last?.getBoundingClientRect().right ?? 0,
+          barRight: nav.getBoundingClientRect().right,
+        };
+      });
+
+      expect(bar.overflow, "the items scroll out of the bar").toBeLessThanOrEqual(1);
+      expect(bar.lastLabel).toBe("Settings");
+      expect(bar.lastRight).toBeLessThanOrEqual(bar.barRight);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("moves the active mark to the item you open", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await gotoAndSettle(page, "/dashboard/chat");
+
+      const mark = page.locator("nav[data-slot=top-bar] [data-slot=nav-mark]");
+      await expect(mark).toBeVisible();
+      const atChat = await mark.evaluate((el) => el.getBoundingClientRect().left);
+
+      await page.getByRole("link", { name: "Contacts", exact: true }).click();
+      await expect(page).toHaveURL(/\/dashboard\/contacts$/);
+      // The one mark slides to the new item instead of each item drawing its own.
+      await expect
+        .poll(() => mark.evaluate((el) => el.getBoundingClientRect().left))
+        .toBeGreaterThan(atChat + 20);
+    } finally {
+      await ctx.close();
+    }
   });
 
   test("reflects a layout saved elsewhere and restores the default on reset", async ({
@@ -242,8 +285,10 @@ test.describe("sidebar customization", () => {
     expect(items.find((item) => item.id === "calendar")?.hidden).toBe(false);
 
     await openAppearance(page);
-    await expect(page.getByRole("switch", { name: "Show Tasks in the sidebar" })).not.toBeChecked();
-    await expect(sidebarItem(page, "Tasks")).toHaveCount(0);
+    await expect(
+      page.getByRole("switch", { name: "Show Tasks in the navigation" }),
+    ).not.toBeChecked();
+    await expect(barItem(page, "Tasks")).toHaveCount(0);
 
     await page.getByRole("button", { name: "Reset" }).click();
 
@@ -252,12 +297,14 @@ test.describe("sidebar customization", () => {
     await expect(switches).toHaveCount(SIDEBAR_NAV_ITEMS.length);
     for (const item of await switches.all()) {
       // The opt-in items start hidden, so only the everyday ones are on.
-      const optIn = (await item.getAttribute("aria-label"))?.match(/^Show (\w+) in the sidebar$/);
+      const optIn = (await item.getAttribute("aria-label"))?.match(
+        /^Show (\w+) in the navigation$/,
+      );
       if (optIn?.[1] && OPT_IN_LABELS.has(optIn[1])) continue;
       await expect(item).toBeChecked();
     }
     await expect(page.getByRole("button", { name: "Reset" })).toBeDisabled();
-    await expect.poll(() => sidebarOrder(page)).toEqual(NAV_LABELS);
+    await expect.poll(() => barOrder(page)).toEqual(NAV_LABELS);
 
     await ctx.close();
   });
@@ -273,11 +320,13 @@ test.describe("sidebar customization", () => {
     expect(res.status()).toBe(200);
 
     await openAppearance(page);
-    const chatSwitch = page.getByRole("switch", { name: "Show Chat in the sidebar" });
+    const chatSwitch = page.getByRole("switch", { name: "Show Chat in the navigation" });
     await expect(chatSwitch).toBeDisabled();
-    await expect(page.getByRole("switch", { name: "Show Mail in the sidebar" })).toBeEnabled();
+    await expect(page.getByRole("switch", { name: "Show Mail in the navigation" })).toBeEnabled();
     // Settings itself can never be hidden  it's the only place the layout is edited.
-    await expect(page.getByRole("switch", { name: "Show Settings in the sidebar" })).toBeDisabled();
+    await expect(
+      page.getByRole("switch", { name: "Show Settings in the navigation" }),
+    ).toBeDisabled();
 
     // The server coerces hidden pinned items back to visible, too.
     const coerced = await ctx.request.patch("/api/settings/sidebar-nav", {
@@ -305,7 +354,7 @@ test.describe("sidebar customization", () => {
     );
     expect(overflow).toBeLessThanOrEqual(2);
 
-    const lastRow = phonePage.getByRole("switch", { name: "Show Settings in the sidebar" });
+    const lastRow = phonePage.getByRole("switch", { name: "Show Settings in the navigation" });
     await lastRow.scrollIntoViewIfNeeded();
     await expect(lastRow).toBeVisible();
     await expect(phonePage.getByRole("button", { name: "Move Settings up" })).toBeInViewport();
