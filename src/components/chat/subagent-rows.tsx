@@ -92,9 +92,8 @@ export function SubagentRows({
     return () => clearInterval(interval);
   }, [visible, reload]);
 
-  const running = (subagents ?? []).some((subagent) => subagent.status === "running");
   // What the list actually holds once it has been read, the server's count before.
-  const total = subagents?.length ?? count ?? 0;
+  const total = subagents?.length ?? count;
 
   if (variant === "panel") {
     return <SubagentPanelList subagents={subagents} loading={loading} />;
@@ -116,12 +115,6 @@ export function SubagentRows({
         <span className="min-w-0 flex-1 truncate">
           {total} {total === 1 ? "subagent" : "subagents"}
         </span>
-        {running && !open && (
-          <Spinner
-            className="text-muted-foreground h-3 w-3 shrink-0"
-            label="A subagent is running"
-          />
-        )}
       </button>
 
       {open && (
@@ -133,23 +126,11 @@ export function SubagentRows({
             </div>
           ) : (
             subagents.map((subagent) => (
-              <Link
+              <SubagentRow
                 key={subagent.id}
-                href={subagent.href}
-                aria-current={subagent.id === activeSessionId ? "page" : undefined}
-                className={cn(
-                  "flex min-w-0 items-center gap-1.5 rounded-lg py-1 pr-2 pl-9 text-xs transition-colors duration-150",
-                  subagent.id === activeSessionId
-                    ? "bg-accent/70 text-foreground"
-                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                )}
-              >
-                <StatusMark status={subagent.status} />
-                <span className="min-w-0 flex-1 truncate">{subagent.title}</span>
-                <span className="text-muted-foreground shrink-0 text-[10px]">
-                  {statusText(subagent)}
-                </span>
-              </Link>
+                subagent={subagent}
+                active={subagent.id === activeSessionId}
+              />
             ))
           )}
         </div>
@@ -190,23 +171,58 @@ function SubagentPanelList({
   return (
     <div className="flex flex-col gap-0.5 p-2">
       {subagents.map((subagent) => (
-        <Link
-          key={subagent.id}
-          href={subagent.href}
-          className="hover:bg-accent/60 flex min-w-0 flex-col gap-0.5 rounded-lg px-2 py-1.5 transition-colors duration-150"
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <StatusMark status={subagent.status} />
-            <span className="min-w-0 flex-1 truncate text-xs font-medium">{subagent.title}</span>
-            <span className="text-muted-foreground shrink-0 text-[10px]">
-              {statusText(subagent)}
-            </span>
-          </span>
-          <span className="text-muted-foreground truncate pl-3.5 text-[10px]">
-            {subagent.roleLabel} · {subagent.messageCount} messages
-          </span>
-        </Link>
+        <SubagentRow key={subagent.id} subagent={subagent} variant="panel" />
       ))}
     </div>
+  );
+}
+
+/**
+ * One child chat.
+ *
+ * The column under a chat row is narrow, so the state shares the title's line
+ * only in the panel: the sidebar gives the title the width and puts the state
+ * under it.
+ */
+function SubagentRow({
+  subagent,
+  active = false,
+  variant = "sidebar",
+}: {
+  subagent: SubagentSummary;
+  active?: boolean;
+  variant?: "sidebar" | "panel";
+}) {
+  const panel = variant === "panel";
+
+  return (
+    <Link
+      href={subagent.href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5 rounded-lg transition-colors duration-150",
+        panel ? "hover:bg-accent/60 px-2 py-1.5" : "py-1 pr-2 pl-9",
+        active
+          ? "bg-accent/70 text-foreground"
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <StatusMark status={subagent.status} />
+        <span className={cn("min-w-0 flex-1 truncate text-xs", panel && "font-medium")}>
+          {subagent.title}
+        </span>
+        {panel && (
+          <span className="text-muted-foreground shrink-0 text-[10px]">{statusText(subagent)}</span>
+        )}
+      </span>
+      <span
+        className={cn("text-muted-foreground truncate text-[10px]", panel ? "pl-3.5" : "pl-[18px]")}
+      >
+        {panel
+          ? `${subagent.roleLabel} · ${subagent.messageCount} messages`
+          : `${subagent.roleLabel} · ${statusText(subagent)}`}
+      </span>
+    </Link>
   );
 }

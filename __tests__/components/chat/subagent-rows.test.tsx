@@ -67,8 +67,9 @@ describe("the subagent list", () => {
       "href",
       "/dashboard/coder/project-1/child-1",
     );
-    expect(screen.getByText("bash")).toBeInTheDocument();
-    expect(screen.getByText("needs approval")).toBeInTheDocument();
+    // The state sits under the title, where the column has room for it.
+    expect(screen.getByText("Scout · bash")).toBeInTheDocument();
+    expect(screen.getByText("Worker · needs approval")).toBeInTheDocument();
     expect(mockFetchJson).toHaveBeenCalledWith("/api/chat/sessions/chat-1/subagents");
   });
 

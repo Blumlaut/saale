@@ -31,7 +31,8 @@ function finishedModel(toolCall: ToolCallData, meta: SubagentCardMeta): ToolCard
     ...(meta.title ? { detail: truncate(meta.title, MAX_TASK) } : {}),
     status: toolStatus(toolCall),
     action: { href: meta.href, label: "Open chat" },
-    ...(reply ? { defaultOpen: true } : {}),
+    // A call with nothing to show yet still says what the child is doing.
+    defaultOpen: true,
     blocks: reply
       ? [{ kind: "text", text: reply, clamp: true }]
       : [

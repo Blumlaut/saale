@@ -83,6 +83,8 @@ describe("the subagent card", () => {
       tone: "muted",
       clamp: true,
     });
+    // The line above is the whole card while it runs, so it starts open.
+    expect(model?.defaultOpen).toBe(true);
   });
 
   it("leaves an unreadable call to the generic card", () => {
