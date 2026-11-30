@@ -114,8 +114,10 @@ export function createSubagentTools(userId: string, sessionId: string) {
         Type.Boolean({
           description:
             "Return at once and let the child work on its own. Its report arrives " +
-            "as a message in this chat when it is done. Use it for work you can " +
-            "keep doing without.",
+            "as a message in this chat when it is done, so end your turn after this " +
+            "and wait for it: sleeping, or polling the child with waits, holds the " +
+            "turn open and keeps the report out. Use it for work you do not have to " +
+            "watch.",
         }),
       ),
     }),
@@ -249,7 +251,10 @@ export function createSubagentTools(userId: string, sessionId: string) {
 
         return answer({
           reply: "",
-          text: `${role.label} "${name}" is working in the background on: ${child.title}`,
+          text:
+            `${role.label} "${name}" is working in the background on: ${child.title} ` +
+            "End your turn now and wait for its report, which arrives in this chat as a " +
+            "message. Do not sleep or poll it: a turn that stays open keeps the report out.",
           background: true,
         });
       }

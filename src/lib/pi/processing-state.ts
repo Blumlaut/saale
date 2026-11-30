@@ -134,7 +134,7 @@ const AUTOMATION_PROMPT = `Long-running work (a build, a deploy, a file appearin
  * The child sees the task and nothing else, which is the one thing a model gets
  * wrong about delegation. The role rules live in the `subagent` description.
  */
-const SUBAGENT_PROMPT = `\`subagent\` hands a task to a child chat that works in the same checkout and reports back. The child does not see this conversation, so the task has to say everything it needs. Use it for a second opinion, a focused search, or work you want done outside this thread: a \`scout\` reads without changing anything, a \`worker\` does the task and edits files. With \`background: true\` it returns at once and its report arrives in this chat when it is done.`;
+const SUBAGENT_PROMPT = `\`subagent\` hands a task to a child chat that works in the same checkout and reports back. The child does not see this conversation, so the task has to say everything it needs, and every child gets a name of its own (say \`Brisk Otter\`) to refer to it by. Use it for a second opinion, a focused search, or work you want done outside this thread: a \`scout\` reads without changing anything, a \`worker\` does the task and edits files. With \`background: true\` it returns at once and its report arrives in this chat as a message. End your turn after a background dispatch and wait for that report: the chat that keeps working, by sleeping or waiting on it, is a chat whose report cannot be delivered.`;
 
 /** Capability: searching the web, worded with the instance's own names. */
 export function webSearchSection(sources: SearchSources): string {
