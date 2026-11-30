@@ -29,7 +29,7 @@ interface SidebarNavEditorProps {
 
 /**
  * Reorders and hides dashboard nav items. Edits apply as they are made: the
- * sidebar itself updates the moment a row is toggled or dropped.
+ * navigation bar updates the moment a row is toggled or dropped.
  */
 export function SidebarNavEditor({
   entries,
@@ -128,7 +128,7 @@ export function SidebarNavEditor({
           <div className="min-w-0 flex-1">
             <h3 className="flex items-center gap-2 text-lg font-medium">
               <LayoutList className="h-5 w-5" />
-              Sidebar
+              Navigation
             </h3>
             <p className="text-muted-foreground mt-1 text-sm">
               Drag to reorder, or hide the items you don&apos;t use.
@@ -207,12 +207,12 @@ export function SidebarNavEditor({
                     checked={!entry.hidden}
                     disabled={isPinned || isLastVisible}
                     onCheckedChange={(checked) => setHidden(entry.id, !checked)}
-                    aria-label={`Show ${item.label} in the sidebar`}
+                    aria-label={`Show ${item.label} in the navigation`}
                     title={
                       isPinned
                         ? "Settings can't be hidden. it's the only place this layout is edited"
                         : isLastVisible
-                          ? "At least one sidebar item must stay visible"
+                          ? "At least one navigation item must stay visible"
                           : undefined
                     }
                   />

@@ -24,9 +24,9 @@ function isItemActive(href: string, pathname: string): boolean {
 }
 
 /**
- * The mobile bottom bar. On app pages it mirrors the user's sidebar layout
+ * The mobile bottom bar. On app pages it mirrors the user's navigation layout
  * (admins get the Admin item appended); inside the admin panel it mirrors the
- * admin sidebar and swaps in a Dashboard item as the way back to the app.
+ * admin bar and swaps in a Dashboard item as the way back to the app.
  *
  * Icons only, with the active one in the accent colour under a tick: labels
  * cost the height this bar exists to save, and eight of them truncate on a

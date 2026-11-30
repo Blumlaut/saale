@@ -6,7 +6,7 @@ import { PushSeenReporter } from "@/components/providers/push-seen-reporter";
 import { SidebarNavProvider } from "@/components/providers/sidebar-nav-provider";
 
 interface AppShellProps {
-  /** Desktop navigation. `DashboardNav`, `AdminNav`, … */
+  /** Desktop navigation bar. `DashboardNav`, `AdminNav`, … */
   nav: React.ReactNode;
   children: React.ReactNode;
   /** Optional banner pinned above the page content (e.g. impersonation notice). */
@@ -18,14 +18,14 @@ interface AppShellProps {
  * all scrolling internal to panels (see AGENTS.md "No External Scroll").
  *
  * The page is rendered once. The frame reshapes itself (`.shell-frame` in
- * globals.css): a column with the bottom bar on phones, a sidebar row on
- * desktop. Rendering the page per breakpoint used to mount every view twice:
+ * globals.css): a column with the bottom bar on phones, a top bar over the page
+ * on desktop. Rendering the page per breakpoint used to mount every view twice:
  * two composers, two SSE streams, two sets of form state.
  *
  * The providers the navs read from live here too, so a layout cannot render the
- * sidebar (desktop or bottom bar) without them. Rendering `MobileNav` outside a
- * `SidebarNavProvider` used to crash every admin page with "useSidebarNav must be
- * used within a SidebarNavProvider".
+ * navigation (desktop or bottom bar) without them. Rendering `MobileNav` outside
+ * a `SidebarNavProvider` used to crash every admin page with "useSidebarNav must
+ * be used within a SidebarNavProvider".
  */
 export function AppShell({ nav, children, banner }: AppShellProps) {
   return (
@@ -35,8 +35,8 @@ export function AppShell({ nav, children, banner }: AppShellProps) {
           <PushSeenReporter />
           <DashboardLayout>
             <div className="shell-frame">
-              {/* Desktop sidebar. on phones the bottom bar is the navigation */}
-              <div className="hidden shrink-0 md:flex">{nav}</div>
+              {/* Desktop navigation. on phones the bottom bar is the navigation */}
+              {nav}
               <main className="shell-main">
                 {banner}
                 {/* Page wrapper. flex-1 fills the remaining space */}

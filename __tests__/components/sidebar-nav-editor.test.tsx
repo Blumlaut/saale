@@ -56,7 +56,7 @@ describe("SidebarNavEditor", () => {
     expect(labels[0]).toBe("Move Chat up");
     expect(labels[1]).toBe("Move Chat down");
     expect(labels[2]).toBe("Move Coder up");
-    expect(screen.getByRole("switch", { name: "Show Settings in the sidebar" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Show Settings in the navigation" })).toBeChecked();
   });
 
   it("moves an item down and reports the whole layout", () => {
@@ -78,7 +78,7 @@ describe("SidebarNavEditor", () => {
   it("hides an item when its switch is turned off", () => {
     const { onChange } = renderEditor();
 
-    fireEvent.click(screen.getByRole("switch", { name: "Show Calendar in the sidebar" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show Calendar in the navigation" }));
 
     expect(onChange).toHaveBeenCalledTimes(1);
     const next = changedEntries(onChange);
@@ -96,14 +96,14 @@ describe("SidebarNavEditor", () => {
     );
     const { onChange } = renderEditor({ entries });
 
-    const tasksSwitch = screen.getByRole("switch", { name: "Show Tasks in the sidebar" });
+    const tasksSwitch = screen.getByRole("switch", { name: "Show Tasks in the navigation" });
     expect(tasksSwitch).toHaveAttribute("data-disabled");
     expect(tasksSwitch).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(tasksSwitch);
     expect(onChange).not.toHaveBeenCalled();
 
     // A hidden sibling can still be brought back.
-    const chatSwitch = screen.getByRole("switch", { name: "Show Chat in the sidebar" });
+    const chatSwitch = screen.getByRole("switch", { name: "Show Chat in the navigation" });
     expect(chatSwitch).not.toHaveAttribute("data-disabled");
     fireEvent.click(chatSwitch);
     const next = changedEntries(onChange);
@@ -113,7 +113,7 @@ describe("SidebarNavEditor", () => {
   it("keeps the pinned Settings item from being hidden", () => {
     const { onChange } = renderEditor();
 
-    const settingsSwitch = screen.getByRole("switch", { name: "Show Settings in the sidebar" });
+    const settingsSwitch = screen.getByRole("switch", { name: "Show Settings in the navigation" });
     expect(settingsSwitch).toHaveAttribute("data-disabled");
     expect(settingsSwitch).toHaveAttribute("aria-disabled", "true");
     expect(settingsSwitch).toBeChecked();

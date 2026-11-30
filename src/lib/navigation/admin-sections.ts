@@ -1,7 +1,8 @@
 /**
  * Admin areas that hold more than one page.
  *
- * The sections of an admin nav item, in display order. They live in the sidebar
+ * The sections of an admin nav item, in display order. The item's menu in the
+ * top bar opens them
  * (and in the phone section picker) instead of a tab strip above the content, so
  * the item a page belongs to expands into them.
  */

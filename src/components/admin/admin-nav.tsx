@@ -1,29 +1,24 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSessionPermissions } from "@/hooks/use-session-permissions";
 import type { AdminAction } from "@/lib/permissions/statements";
-import { Bot, Users, Settings, KeyRound, ArrowLeft, Puzzle, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bot, Users, Settings, KeyRound, Puzzle, type LucideIcon } from "lucide-react";
 import {
-  adminSections,
   canOpenAdminItem,
   isAdminItemPath,
   matchAdminSection,
   visibleAdminSections,
 } from "@/lib/navigation/admin-sections";
 import {
-  SidebarBrand,
-  SidebarFooter,
-  SidebarFrame,
-  SidebarItem,
-  SidebarSectionList,
-  SidebarSections,
-  SidebarSectionToggle,
-  sidebarItemClass,
-  useRowFlip,
-} from "@/components/layout/sidebar-chrome";
+  TopBar,
+  TopBarActions,
+  TopBarBrand,
+  TopBarNav,
+  topBarItemClass,
+  type TopBarEntry,
+} from "@/components/layout/top-bar";
 
 export interface AdminNavItem {
   href: string;
@@ -33,7 +28,7 @@ export interface AdminNavItem {
   action: AdminAction;
 }
 
-/** The admin panel's nav items. shared by the desktop sidebar and the mobile bottom bar. */
+/** The admin panel's items. shared by the top bar and the mobile bottom bar. */
 export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
   { href: "/admin/models", label: "Models", icon: Bot, action: "models" },
   { href: "/admin/users", label: "Users", icon: Users, action: "users" },
@@ -43,8 +38,8 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
 ];
 
 /**
- * The admin sidebar. Same frame, rows and footer as the dashboard's: only the
- * items and the badge differ.
+ * The admin bar. Same frame, items and actions as the dashboard's: only the
+ * items, the badge and the way back differ.
  */
 export function AdminNav({ workspaceName }: { workspaceName: string }) {
   const pathname = usePathname();
@@ -53,70 +48,57 @@ export function AdminNav({ workspaceName }: { workspaceName: string }) {
     ? ADMIN_NAV_ITEMS.filter((item) => canOpenAdminItem(item.href, item.action, access.permissions))
     : [];
 
-  // One item's sections are open at a time: the area you are in opens them, and
-  // leaving closes them again.
-  const [expandedHref, setExpandedHref] = useState<string | null>(null);
-  const areaHref =
-    ADMIN_NAV_ITEMS.find(
-      (item) => adminSections(item.href).length > 0 && isAdminItemPath(item.href, pathname),
-    )?.href ?? null;
+  const entries: TopBarEntry[] = items.map((item) => {
+    const sections = access ? visibleAdminSections(item.href, access.permissions) : [];
+    const active = isAdminItemPath(item.href, pathname);
 
-  useEffect(() => {
-    setExpandedHref(areaHref);
-  }, [areaHref]);
+    if (sections.length === 0) {
+      return {
+        kind: "link",
+        id: item.href,
+        href: item.href,
+        label: item.label,
+        icon: item.icon,
+        active,
+      };
+    }
 
-  const rowRef = useRowFlip(items.map((item) => item.href));
+    const currentId = matchAdminSection(sections, pathname)?.id;
+    return {
+      kind: "menu",
+      id: item.href,
+      label: item.label,
+      icon: item.icon,
+      active,
+      groups: [
+        {
+          label: null,
+          items: sections.map((section) => ({
+            id: section.id,
+            href: section.href,
+            label: section.label,
+            current: currentId === section.id,
+          })),
+        },
+      ],
+    };
+  });
 
   return (
-    <SidebarFrame>
-      <SidebarBrand name={workspaceName} badge="Admin" />
-
-      <div className="space-y-0.5">
-        {items.map((item) => {
-          const sections = access ? visibleAdminSections(item.href, access.permissions) : [];
-          const expanded = expandedHref === item.href;
-          const activeId = matchAdminSection(sections, pathname)?.id;
-
-          return (
-            <div key={item.href}>
-              <SidebarItem
-                rowRef={rowRef(item.href)}
-                href={item.href}
-                label={item.label}
-                icon={item.icon}
-                active={isAdminItemPath(item.href, pathname)}
-                trailing={
-                  sections.length > 0 ? (
-                    <SidebarSectionToggle
-                      label={item.label}
-                      expanded={expanded}
-                      onToggle={() => setExpandedHref(expanded ? null : item.href)}
-                    />
-                  ) : undefined
-                }
-              />
-              {sections.length > 0 ? (
-                <SidebarSections open={expanded}>
-                  <SidebarSectionList
-                    groups={[{ label: null, items: sections }]}
-                    activeId={activeId}
-                  />
-                </SidebarSections>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Back to the app, in the same shape as the items above it */}
-      <div className="border-border/60 mt-3 border-t pt-2">
-        <Link href="/dashboard/chat" className={sidebarItemClass(false)}>
+    <TopBar>
+      <TopBarBrand name={workspaceName} badge="Admin" />
+      <TopBarNav entries={entries} />
+      <TopBarActions>
+        <Link
+          href="/dashboard/chat"
+          title="Back to app"
+          aria-label="Back to app"
+          className={topBarItemClass(false)}
+        >
           <ArrowLeft className="h-4 w-4 shrink-0" />
-          <span className="truncate">Back to app</span>
+          <span className="hidden xl:inline">Back to app</span>
         </Link>
-      </div>
-
-      <SidebarFooter workspaceName={workspaceName} />
-    </SidebarFrame>
+      </TopBarActions>
+    </TopBar>
   );
 }
