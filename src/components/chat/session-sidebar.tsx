@@ -13,14 +13,8 @@ import { SubagentRows } from "@/components/chat/subagent-rows";
 import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
 import { useOnResume } from "@/hooks/use-on-resume";
 import { useDeletingPoll } from "@/hooks/use-deleting-poll";
+import { useChatsChanged } from "@/hooks/use-chats-changed";
 import { fetchJson } from "@/lib/http";
-import {
-  CHAT_PINNED_EVENT,
-  CHAT_RENAMED_EVENT,
-  CHAT_SESSIONS_DELETING_EVENT,
-  CHAT_SUBAGENTS_EVENT,
-  CHAT_WATCHERS_EVENT,
-} from "@/lib/chat/session-events";
 import { saveChatPin } from "@/lib/chat/pin";
 import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
 import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/chat/delete-chat";
@@ -186,42 +180,10 @@ export function SessionSidebar({
     void fetchSessions();
   });
 
-  // Renames happen elsewhere in the tree, deletions in whichever list was
-  // used. both events keep this list in step with the server.
-  useEffect(() => {
-    const onRenamed = () => fetchSessions();
-    // A watcher bound to a chat rides along with it on delete, so the mark has
-    // to appear and vanish as watchers come and go elsewhere in the app.
-    const onWatchers = () => fetchSessions();
-    // A chat that starts a child gains a fold, and nothing in this list was
-    // clicked to cause it.
-    const onSubagents = () => fetchSessions();
-    // A delete started in another list greys the same rows here.
-    const onDeleting = () => fetchSessions();
-    // A pin made in the other copy of this list (phone sheet, desktop panel)
-    // moves the row here too.
-    const onPinned = (event: Event) => {
-      const detail = (event as CustomEvent<{ id?: string; pinned?: boolean }>).detail;
-      if (!detail?.id || typeof detail.pinned !== "boolean") return;
-      const { id, pinned } = detail;
-      setSessions((prev) =>
-        prev.map((session) => (session.id === id ? { ...session, pinned } : session)),
-      );
-    };
-
-    window.addEventListener(CHAT_RENAMED_EVENT, onRenamed);
-    window.addEventListener(CHAT_SESSIONS_DELETING_EVENT, onDeleting);
-    window.addEventListener(CHAT_PINNED_EVENT, onPinned);
-    window.addEventListener(CHAT_WATCHERS_EVENT, onWatchers);
-    window.addEventListener(CHAT_SUBAGENTS_EVENT, onSubagents);
-    return () => {
-      window.removeEventListener(CHAT_RENAMED_EVENT, onRenamed);
-      window.removeEventListener(CHAT_SESSIONS_DELETING_EVENT, onDeleting);
-      window.removeEventListener(CHAT_PINNED_EVENT, onPinned);
-      window.removeEventListener(CHAT_WATCHERS_EVENT, onWatchers);
-      window.removeEventListener(CHAT_SUBAGENTS_EVENT, onSubagents);
-    };
-  }, [fetchSessions]);
+  // A rename, a pin, a delete, a watcher, a chat that started a child: every
+  // write to a chat row ends in one broadcast, and this list reads again. The
+  // poll behind the subscription is what carries the ones no client can see.
+  useChatsChanged(fetchSessions);
 
   // Escape is the keyboard way out, next to the selection bar's ✕.
   useEffect(() => {

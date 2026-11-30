@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
-import { broadcastSubagentsChanged, broadcastWatchersChanged } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
 import { LONG_PRESS_MS } from "@/hooks/use-long-press";
 
@@ -100,9 +100,16 @@ function mockSessions(
       for (const id of reply.queued) deletingNow.add(id);
       return new Response(JSON.stringify(reply), { status: 200 });
     }
-    // Pin/unpin rides on the chat's own PATCH.
+    // Pin/unpin rides on the chat's own PATCH, and the list the next read
+    // answers is the one the server has after it.
     if (url.startsWith("/api/chat/sessions/") && init?.method === "PATCH") {
       const body = JSON.parse(String(init.body)) as { pinned?: boolean };
+      const id = url.split("/").pop();
+      if (typeof body.pinned === "boolean") {
+        listSessions = listSessions.map((chat) =>
+          chat.id === id ? { ...chat, pinned: body.pinned } : chat,
+        );
+      }
       return new Response(JSON.stringify({ session: { pinned: body.pinned } }), { status: 200 });
     }
     expect(url).toBe(listUrl);
@@ -434,7 +441,7 @@ describe("SessionSidebar watcher mark", () => {
     // re-reads rather than trusting a count it was never given.
     list[0] = session("s-plain", "Plain chat", 0.2, 1);
     act(() => {
-      broadcastWatchersChanged();
+      broadcastChatsChanged();
     });
 
     expect(await screen.findByRole("img", { name: "1 watcher attached" })).toBeInTheDocument();
@@ -875,7 +882,7 @@ describe("SessionSidebar subagents", () => {
     expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument();
 
     await act(async () => {
-      broadcastSubagentsChanged();
+      broadcastChatsChanged();
     });
 
     expect(await screen.findByRole("button", { name: "Show 1 subagent" })).toBeInTheDocument();

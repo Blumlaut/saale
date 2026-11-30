@@ -1,5 +1,5 @@
 import { fetchJson, postJson } from "@/lib/http";
-import { broadcastSessionsDeleting } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { forcedRetryError, isForcedRetry } from "@/lib/coder/force-delete";
 
 /** Answer of the delete endpoint. ids on their way out, ids it could not start. */
@@ -24,7 +24,7 @@ export async function requestChatDelete(
     "/api/chat/sessions/delete",
     force ? { ids, force: true } : { ids },
   );
-  broadcastSessionsDeleting(result.queued);
+  broadcastChatsChanged();
   return result;
 }
 

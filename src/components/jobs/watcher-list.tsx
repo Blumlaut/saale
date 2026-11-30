@@ -37,7 +37,7 @@ import { formatRelativeDate } from "@/lib/format";
 import { getCronLabel } from "@/lib/jobs/cron-label";
 import { fetchJson, patchJson, deleteJson } from "@/lib/http";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { broadcastWatchersChanged } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import type { ScriptWatcher, ScriptWatcherTick } from "@/types/shared";
 
 /** The tick outcome, as a badge the user can read at a glance. */
@@ -216,7 +216,7 @@ export function WatcherList({ onRefresh, onEdit, action }: WatcherListProps) {
         setSelectedId(null);
         setTicks([]);
       }
-      broadcastWatchersChanged();
+      broadcastChatsChanged();
       onRefresh?.();
     } catch (err) {
       console.error("Failed to delete automation:", err);

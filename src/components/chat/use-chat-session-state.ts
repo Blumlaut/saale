@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { patchJson } from "@/lib/http";
-import { broadcastChatRenamed } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { DEFAULT_TOOL_CONFIG, type ToolConfig } from "@/lib/pi/tool-config";
 
 /**
@@ -51,7 +51,7 @@ export function useChatSessionState(sessionId: string) {
     if (!title || title === titleRef.current) return;
     titleRef.current = title;
     setSessionTitle(title);
-    broadcastChatRenamed();
+    broadcastChatsChanged();
   }, []);
 
   // ── Apply server session metadata (from GET /messages) ─────────────────
@@ -95,7 +95,7 @@ export function useChatSessionState(sessionId: string) {
       setEditingTitle(false);
       try {
         await patchJson(`/api/chat/sessions/${sessionId}`, { title: sanitized });
-        broadcastChatRenamed();
+        broadcastChatsChanged();
       } catch (err) {
         console.error("Failed to save session title:", err);
       }

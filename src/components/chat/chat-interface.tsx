@@ -33,7 +33,7 @@ import {
 } from "@/lib/chat/outbound-message";
 import { sendChatMessage } from "@/lib/chat/send-message";
 import type { UploadProgress } from "@/lib/files/upload-client";
-import { broadcastSubagentsChanged, broadcastWatchersChanged } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import type { ToolConfig } from "@/lib/pi/tool-config";
 import { useChatSessionState } from "./use-chat-session-state";
 import { useSessionPrompts } from "./use-session-prompts";
@@ -516,7 +516,7 @@ export function ChatInterface({
       // may have changed mid-conversation. Refresh before the next navigation.
       if (!toolName.startsWith("automation_")) return;
       void reloadLinks();
-      broadcastWatchersChanged();
+      broadcastChatsChanged();
     },
     onRetryStart: (retry) => setRetryNotice(retry),
     onRetryEnd: () => setRetryNotice(null),
@@ -1019,7 +1019,7 @@ export function ChatInterface({
     const fresh = unseenSubagentIds(messages, announcedSubagents.current);
     if (fresh.length === 0) return;
     announcedSubagents.current = new Set([...announcedSubagents.current, ...fresh]);
-    broadcastSubagentsChanged();
+    broadcastChatsChanged();
   }, [messages]);
 
   useEffect(() => {

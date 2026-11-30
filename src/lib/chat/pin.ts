@@ -1,5 +1,5 @@
 import { patchJson } from "@/lib/http";
-import { broadcastChatPinned } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 
 /**
  * Saves a chat's pin and tells the other chat lists.
@@ -10,5 +10,5 @@ import { broadcastChatPinned } from "@/lib/chat/session-events";
  */
 export async function saveChatPin(sessionId: string, pinned: boolean): Promise<void> {
   await patchJson(`/api/chat/sessions/${encodeURIComponent(sessionId)}`, { pinned });
-  broadcastChatPinned(sessionId, pinned);
+  broadcastChatsChanged();
 }

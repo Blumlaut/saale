@@ -26,7 +26,7 @@ import { formatRelativeDate } from "@/lib/format";
 import { formatModelReference, splitModelReference } from "@/lib/pi/model-ref";
 import { getCronLabel } from "@/lib/jobs/cron-label";
 import { THINKING_LEVEL_OPTIONS } from "@/lib/pi/thinking-levels";
-import { broadcastWatchersChanged } from "@/lib/chat/session-events";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { ModelPicker } from "@/components/shared/model-picker";
 import type { ScriptWatcher } from "@/types/shared";
 
@@ -349,7 +349,7 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
       }
 
       // The chat lists mark the conversations a watcher rides along with.
-      broadcastWatchersChanged();
+      broadcastChatsChanged();
       onSuccess?.();
       onOpenChange(false);
     } catch (err) {

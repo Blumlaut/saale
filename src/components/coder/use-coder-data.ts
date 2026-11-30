@@ -4,12 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchJson, isNotFound } from "@/lib/http";
 import { createChatSession } from "@/lib/chat-session";
-import {
-  CHAT_PINNED_EVENT,
-  CHAT_RENAMED_EVENT,
-  CHAT_SESSIONS_DELETING_EVENT,
-} from "@/lib/chat/session-events";
 import { useDeletingPoll } from "@/hooks/use-deleting-poll";
+import { useChatsChanged } from "@/hooks/use-chats-changed";
 
 /** How a project hands its chats their checkout. */
 export type CoderChatMode = "worktree" | "repo";
@@ -148,16 +144,12 @@ export interface CoderSetupFailure {
   failedAt: string;
 }
 
-/** How often an open coder list re-reads itself while the tab is visible. */
-const LIST_POLL_MS = 20_000;
-
 /**
  * A re-read signal for a list that goes stale while it stays open.
  *
- * A title the server assigns (the first message names a new chat), a chat
- * deleted from the other list, a tab the user comes back to, and a slow poll
- * all land here. The poll is the only way a chat started on another device can
- * appear, and it is what keeps `isGenerating` honest on chats this panel is not
+ * Every write to a chat row broadcasts, and `useChatsChanged` turns that into a
+ * re-read; its poll and focus re-read are what carries a chat started on another
+ * device, and what keeps `isGenerating` honest on chats this panel is not
  * streaming.
  *
  * `key` is folded into the result, so passing the open chat's id refetches the
@@ -167,27 +159,7 @@ const LIST_POLL_MS = 20_000;
 export function useListRefresh(key: string | null = null): string {
   const [tick, setTick] = useState(0);
   const bump = useCallback(() => setTick((value) => value + 1), []);
-
-  useEffect(() => {
-    const onFocus = () => bump();
-    // A hidden tab does not need the poll, but the focus listener above means
-    // coming back to it is enough to catch up.
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") bump();
-    }, LIST_POLL_MS);
-
-    window.addEventListener(CHAT_RENAMED_EVENT, bump);
-    window.addEventListener(CHAT_SESSIONS_DELETING_EVENT, bump);
-    window.addEventListener(CHAT_PINNED_EVENT, bump);
-    window.addEventListener("focus", onFocus);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener(CHAT_RENAMED_EVENT, bump);
-      window.removeEventListener(CHAT_SESSIONS_DELETING_EVENT, bump);
-      window.removeEventListener(CHAT_PINNED_EVENT, bump);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [bump]);
+  useChatsChanged(bump);
 
   return `${key ?? ""}:${tick}`;
 }

@@ -84,7 +84,9 @@ describe("useChatSessionState", () => {
     });
 
     expect(result.current.sessionTitle).toBe("Fix the sidebar refresh");
-    expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "chat-renamed" }));
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "chat-sessions-changed" }),
+    );
   });
 
   it("applySession stays quiet when the title did not change", () => {
@@ -106,7 +108,9 @@ describe("useChatSessionState", () => {
       });
     });
 
-    expect(dispatchSpy).not.toHaveBeenCalledWith(expect.objectContaining({ type: "chat-renamed" }));
+    expect(dispatchSpy).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "chat-sessions-changed" }),
+    );
   });
 
   it("saveTitle sanitizes, patches and notifies other tabs", async () => {
@@ -122,7 +126,9 @@ describe("useChatSessionState", () => {
     });
     expect(result.current.sessionTitle).toBe("My New Title");
     expect(result.current.editingTitle).toBe(false);
-    expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "chat-renamed" }));
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "chat-sessions-changed" }),
+    );
   });
 
   it("saveTitle ignores empty titles without patching", async () => {
