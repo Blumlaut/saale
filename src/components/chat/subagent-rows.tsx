@@ -1,11 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Bot, ChevronRight, Loader2 } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
+import { ChatRowMenu } from "@/components/chat/chat-list";
+import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
 import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/http";
+import { deleteFailure, requestChatDelete } from "@/lib/chat/delete-chat";
 import { useFeature } from "@/components/providers/features-provider";
 import { formatRelativeDate } from "@/lib/format";
 import type { SubagentSummary } from "@/lib/chat/subagents";
@@ -42,7 +46,8 @@ function statusText(subagent: SubagentSummary): string {
  * One row per child chat.
  *
  * The list is read when it is opened and again while it is open, so a sidebar
- * that never shows a child costs nothing.
+ * that never shows a child costs nothing. A child can be removed from its own
+ * row, and the whole list from the row of the chat that started them.
  */
 export function SubagentRows({
   sessionId,
@@ -51,6 +56,8 @@ export function SubagentRows({
   variant = "sidebar",
   defaultOpen = false,
   enabled = true,
+  parentHref,
+  onCountChange,
 }: {
   /** The chat that started them. */
   sessionId: string;
@@ -63,13 +70,27 @@ export function SubagentRows({
   defaultOpen?: boolean;
   /** False keeps the list off the wire, for a tab that is not on screen. */
   enabled?: boolean;
+  /** Where to go when the child on screen is one of the ones deleted. */
+  parentHref?: string | undefined;
+  /** How many are left, so a fold with nothing under it can go. */
+  onCountChange?: ((count: number) => void) | undefined;
 }) {
+  const router = useRouter();
   const hasSubagents = useFeature("subagents");
   const [open, setOpen] = useState(defaultOpen);
   const [subagents, setSubagents] = useState<SubagentSummary[] | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
   // The panel's copy has no fold: its tab is the fold, so it reads right away.
   const visible = hasSubagents && enabled && (open || variant === "panel");
+
+  // The count belongs to the row above, whose callback is a new arrow each
+  // render. Held in a ref so the polling effect below keeps its identity.
+  const reportCount = useRef(onCountChange);
+  useEffect(() => {
+    reportCount.current = onCountChange;
+  }, [onCountChange]);
 
   const reload = useCallback(async () => {
     try {
@@ -77,6 +98,7 @@ export function SubagentRows({
         `/api/chat/sessions/${sessionId}/subagents`,
       );
       setSubagents(data.subagents);
+      reportCount.current?.(data.subagents.length);
     } catch (err) {
       console.error(`Failed to load the subagents of ${sessionId}:`, err);
     } finally {
@@ -97,11 +119,50 @@ export function SubagentRows({
   // What the list actually holds once it has been read, the server's count before.
   const total = subagents?.length ?? count;
 
+  // A child that leaves is gone from the list at once: the server has queued
+  // the removal, and a failure to start it comes back as a thrown reason.
+  const removeChildren = async (ids: string[]) => {
+    setDeleting((prev) => new Set([...prev, ...ids]));
+    try {
+      const result = await requestChatDelete(ids, false);
+      const going = new Set(result.queued);
+      setSubagents((prev) => (prev ? prev.filter((child) => !going.has(child.id)) : prev));
+      reportCount.current?.((subagents?.length ?? 0) - going.size);
+      if (parentHref && activeSessionId && going.has(activeSessionId)) router.push(parentHref);
+      if (result.failed.length > 0) throw deleteFailure(result.failed);
+    } finally {
+      setDeleting((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  };
+
   // An account without the feature is offered neither the list nor its count.
   if (!hasSubagents) return null;
 
+  const dialog = (
+    <SubagentDeleteDialog
+      count={pendingDelete?.length ?? 0}
+      open={pendingDelete !== null}
+      onOpenChange={(next) => !next && setPendingDelete(null)}
+      onDelete={() => (pendingDelete ? removeChildren(pendingDelete) : Promise.resolve())}
+    />
+  );
+
   if (variant === "panel") {
-    return <SubagentPanelList subagents={subagents} loading={loading} />;
+    return (
+      <>
+        <SubagentPanelList
+          subagents={subagents}
+          loading={loading}
+          deleting={deleting}
+          onDelete={(ids) => setPendingDelete(ids)}
+        />
+        {dialog}
+      </>
+    );
   }
 
   return (
@@ -109,7 +170,7 @@ export function SubagentRows({
       <button
         type="button"
         aria-expanded={open}
-        aria-label={open ? `Hide ${total} subagents` : `Show ${total} subagents`}
+        aria-label={`${open ? "Hide" : "Show"} ${total} ${total === 1 ? "subagent" : "subagents"}`}
         onClick={() => setOpen((value) => !value)}
         className="group text-muted-foreground hover:bg-accent/60 hover:text-foreground flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 pl-7 text-left text-xs transition-colors duration-150"
       >
@@ -135,11 +196,15 @@ export function SubagentRows({
                 key={subagent.id}
                 subagent={subagent}
                 active={subagent.id === activeSessionId}
+                deleting={deleting.has(subagent.id)}
+                onDelete={() => setPendingDelete([subagent.id])}
               />
             ))
           )}
         </div>
       )}
+
+      {dialog}
     </div>
   );
 }
@@ -148,9 +213,13 @@ export function SubagentRows({
 function SubagentPanelList({
   subagents,
   loading,
+  deleting,
+  onDelete,
 }: {
   subagents: SubagentSummary[] | null;
   loading: boolean;
+  deleting: ReadonlySet<string>;
+  onDelete: (ids: string[]) => void;
 }) {
   if (subagents === null) {
     return (
@@ -176,7 +245,13 @@ function SubagentPanelList({
   return (
     <div className="flex flex-col gap-0.5 p-2">
       {subagents.map((subagent) => (
-        <SubagentRow key={subagent.id} subagent={subagent} variant="panel" />
+        <SubagentRow
+          key={subagent.id}
+          subagent={subagent}
+          variant="panel"
+          deleting={deleting.has(subagent.id)}
+          onDelete={() => onDelete([subagent.id])}
+        />
       ))}
     </div>
   );
@@ -187,47 +262,71 @@ function SubagentPanelList({
  *
  * The column under a chat row is narrow, so the state shares the title's line
  * only in the panel: the sidebar gives the title the width and puts the state
- * under it.
+ * under it. Its delete sits in the row's own menu, where the lists put it.
  */
 function SubagentRow({
   subagent,
   active = false,
   variant = "sidebar",
+  deleting = false,
+  onDelete,
 }: {
   subagent: SubagentSummary;
   active?: boolean;
   variant?: "sidebar" | "panel";
+  deleting?: boolean;
+  onDelete: () => void;
 }) {
   const panel = variant === "panel";
 
   return (
-    <Link
-      href={subagent.href}
-      aria-current={active ? "page" : undefined}
+    <div
+      aria-busy={deleting || undefined}
       className={cn(
-        "flex min-w-0 flex-col gap-0.5 rounded-lg transition-colors duration-150",
-        panel ? "hover:bg-accent/60 px-2 py-1.5" : "py-1 pr-2 pl-9",
-        active
-          ? "bg-accent/70 text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        "flex min-w-0 items-center gap-1 rounded-lg transition-colors duration-150",
+        deleting
+          ? "pointer-events-none opacity-60"
+          : active
+            ? "bg-accent/70 text-foreground"
+            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <StatusMark status={subagent.status} />
-        <span className={cn("min-w-0 flex-1 truncate text-xs", panel && "font-medium")}>
-          {subagent.title}
-        </span>
-        {panel && (
-          <span className="text-muted-foreground shrink-0 text-[10px]">{statusText(subagent)}</span>
+      <Link
+        href={subagent.href}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "flex min-w-0 flex-1 flex-col gap-0.5",
+          panel ? "px-2 py-1.5" : "py-1 pr-1 pl-9",
         )}
-      </span>
-      <span
-        className={cn("text-muted-foreground truncate text-[10px]", panel ? "pl-3.5" : "pl-[18px]")}
       >
-        {panel
-          ? `${subagent.roleLabel} · ${subagent.messageCount} messages`
-          : `${subagent.roleLabel} · ${statusText(subagent)}`}
-      </span>
-    </Link>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <StatusMark status={subagent.status} />
+          <span className={cn("min-w-0 flex-1 truncate text-xs", panel && "font-medium")}>
+            {subagent.title}
+          </span>
+          {panel && (
+            <span className="text-muted-foreground shrink-0 text-[10px]">
+              {statusText(subagent)}
+            </span>
+          )}
+        </span>
+        <span
+          className={cn(
+            "text-muted-foreground truncate text-[10px]",
+            panel ? "pl-3.5" : "pl-[18px]",
+          )}
+        >
+          {panel
+            ? `${subagent.roleLabel} · ${subagent.messageCount} messages`
+            : `${subagent.roleLabel} · ${statusText(subagent)}`}
+        </span>
+      </Link>
+      <ChatRowMenu
+        title={subagent.title}
+        deleting={deleting}
+        onDelete={onDelete}
+        deleteLabel="Delete subagent"
+      />
+    </div>
   );
 }

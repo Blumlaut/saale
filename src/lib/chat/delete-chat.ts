@@ -1,4 +1,4 @@
-import { postJson } from "@/lib/http";
+import { fetchJson, postJson } from "@/lib/http";
 import { broadcastSessionsDeleting } from "@/lib/chat/session-events";
 import { forcedRetryError, isForcedRetry } from "@/lib/coder/force-delete";
 
@@ -26,6 +26,21 @@ export async function requestChatDelete(
   );
   broadcastSessionsDeleting(result.queued);
   return result;
+}
+
+/**
+ * Ask the server to delete every subagent a chat started.
+ *
+ * The ids are read here rather than handed in: the parent's row menu removes
+ * children its fold may never have loaded.
+ */
+export async function requestSubagentDelete(sessionId: string): Promise<DeleteChatsResponse> {
+  const { subagents } = await fetchJson<{ subagents: Array<{ id: string }> }>(
+    `/api/chat/sessions/${sessionId}/subagents`,
+  );
+  const ids = subagents.map((subagent) => subagent.id);
+  if (ids.length === 0) return { queued: [], failed: [] };
+  return requestChatDelete(ids, false);
 }
 
 /**

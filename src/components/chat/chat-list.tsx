@@ -51,8 +51,16 @@ export interface ChatListRowProps {
   selection?: ChatRowSelection;
   onTogglePin?: () => void;
   onDelete: () => void;
+  /** The child chats under this one, when it has any to remove. */
+  subagents?: ChatSubagentAction | undefined;
   /** The chat's page. The row is a link, so the browser opens it as one. */
   href: string;
+}
+
+/** The child chats a row can remove in one go. */
+export interface ChatSubagentAction {
+  count: number;
+  onDelete: () => void;
 }
 
 export function ChatListRow({
@@ -67,6 +75,7 @@ export function ChatListRow({
   selection,
   onTogglePin,
   onDelete,
+  subagents,
   href,
 }: ChatListRowProps) {
   // Holding a row is the touch way into a selection; ctrl/⌘-click is the pointer
@@ -168,6 +177,7 @@ export function ChatListRow({
           selection={selection}
           onTogglePin={onTogglePin}
           onDelete={onDelete}
+          subagents={subagents}
         />
       )}
     </div>
@@ -187,6 +197,8 @@ export function ChatRowMenu({
   selection,
   onTogglePin,
   onDelete,
+  deleteLabel = "Delete chat",
+  subagents,
 }: {
   title: string;
   pinned?: boolean | undefined;
@@ -194,6 +206,9 @@ export function ChatRowMenu({
   selection?: ChatRowSelection | undefined;
   onTogglePin?: (() => void) | undefined;
   onDelete: () => void;
+  /** What the destructive item says, for a menu whose subject is not a chat. */
+  deleteLabel?: string;
+  subagents?: ChatSubagentAction | undefined;
 }) {
   return (
     <DropdownMenu>
@@ -210,7 +225,7 @@ export function ChatRowMenu({
           </Button>
         )}
       />
-      <DropdownMenuContent align="end" className="min-w-40">
+      <DropdownMenuContent align="end" className="min-w-40 whitespace-nowrap">
         {onTogglePin && (
           <DropdownMenuItem onClick={onTogglePin}>
             {pinned ? <PinOff /> : <Pin />}
@@ -223,9 +238,15 @@ export function ChatRowMenu({
             Select chat
           </DropdownMenuItem>
         )}
+        {subagents && (
+          <DropdownMenuItem variant="destructive" disabled={deleting} onClick={subagents.onDelete}>
+            <Trash2 />
+            Delete {subagents.count} {subagents.count === 1 ? "subagent" : "subagents"}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem variant="destructive" disabled={deleting} onClick={onDelete}>
           <Trash2 />
-          Delete chat
+          {deleteLabel}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

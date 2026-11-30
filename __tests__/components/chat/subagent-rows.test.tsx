@@ -13,9 +13,15 @@ import type { SubagentSummary } from "@/lib/chat/subagents";
  */
 
 const mockFetchJson = vi.fn();
+const mockPostJson = vi.fn();
+const { mockPush } = vi.hoisted(() => ({ mockPush: vi.fn() }));
+
 vi.mock("@/lib/http", () => ({
   fetchJson: (...args: unknown[]) => mockFetchJson(...args),
+  postJson: (...args: unknown[]) => mockPostJson(...args),
 }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 
 function subagent(overrides: Partial<SubagentSummary> = {}): SubagentSummary {
   return {
@@ -95,7 +101,7 @@ describe("the subagent list", () => {
       expect(screen.getByText("Check the lock order")).toBeInTheDocument();
     });
     expect(screen.getByText("Scout · 3 messages")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument();
   });
 
   it("asks nothing more once the tab is off screen", async () => {
@@ -106,5 +112,56 @@ describe("the subagent list", () => {
 
     rerender(<SubagentRows sessionId="chat-1" variant="panel" enabled={false} />);
     expect(mockFetchJson).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes one child from its own row menu, once the box is answered", async () => {
+    mockFetchJson.mockResolvedValue({
+      subagents: [subagent(), subagent({ id: "child-2", title: "Run the tests", status: "idle" })],
+    });
+    mockPostJson.mockResolvedValue({ queued: ["child-1"], failed: [] });
+    const onCountChange = vi.fn();
+
+    render(<SubagentRows sessionId="chat-1" count={2} defaultOpen onCountChange={onCountChange} />);
+    await screen.findByText("Check the lock order");
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Check the lock order" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete subagent" }));
+
+    // The menu is the ask, the box is the confirmation.
+    expect(await screen.findByText("Delete 1 subagent?")).toBeInTheDocument();
+    expect(mockPostJson).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+
+    expect(mockPostJson).toHaveBeenCalledWith("/api/chat/sessions/delete", { ids: ["child-1"] });
+    await waitFor(() => expect(screen.queryByText("Check the lock order")).not.toBeInTheDocument());
+    expect(screen.getByText("Run the tests")).toBeInTheDocument();
+    expect(onCountChange).toHaveBeenLastCalledWith(1);
+  });
+
+  it("leaves a child that was on screen for the chat that started it", async () => {
+    mockFetchJson.mockResolvedValue({ subagents: [subagent()] });
+    mockPostJson.mockResolvedValue({ queued: ["child-1"], failed: [] });
+
+    render(
+      <SubagentRows
+        sessionId="chat-1"
+        count={1}
+        defaultOpen
+        activeSessionId="child-1"
+        parentHref="/dashboard/chat/chat-1"
+      />,
+    );
+    await screen.findByText("Check the lock order");
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Check the lock order" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete subagent" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    });
+
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/dashboard/chat/chat-1"));
   });
 });

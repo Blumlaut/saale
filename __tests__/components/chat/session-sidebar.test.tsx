@@ -764,3 +764,101 @@ describe("SessionSidebar row dates", () => {
     expect(screen.queryByText("-1 days ago")).not.toBeInTheDocument();
   });
 });
+
+describe("SessionSidebar subagents", () => {
+  /** A parent chat with two children, and a delete that takes them both. */
+  function mockParentWithChildren() {
+    let deleted = false;
+    const deletes: string[][] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/chat/sessions/s-parent/subagents") {
+          return new Response(
+            JSON.stringify({
+              subagents: deleted
+                ? []
+                : [
+                    {
+                      id: "c-1",
+                      title: "Check the lock order",
+                      role: "scout",
+                      roleLabel: "Scout",
+                      status: "idle",
+                      activeToolName: null,
+                      messageCount: 2,
+                      lastActivityAt: iso(0.1),
+                      href: "/dashboard/chat/c-1",
+                    },
+                    {
+                      id: "c-2",
+                      title: "Run the tests",
+                      role: "worker",
+                      roleLabel: "Worker",
+                      status: "idle",
+                      activeToolName: null,
+                      messageCount: 2,
+                      lastActivityAt: iso(0.1),
+                      href: "/dashboard/chat/c-2",
+                    },
+                  ],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === "/api/chat/sessions/delete") {
+          deletes.push((JSON.parse(String(init?.body)) as { ids: string[] }).ids);
+          deleted = true;
+          return new Response(JSON.stringify({ queued: ["c-1", "c-2"], failed: [] }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            project: null,
+            sessions: [
+              { ...session("s-parent", "Parent chat", 0.2), subagentCount: deleted ? 0 : 2 },
+              session("s-other", "Other chat", 0.1),
+            ],
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    return deletes;
+  }
+
+  it("removes every child from the chat's own row menu", async () => {
+    const deletes = mockParentWithChildren();
+    render(<SessionSidebar />);
+    await screen.findByText("Parent chat");
+
+    await revealRowActions("Parent chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete 2 subagents" }));
+
+    // The box names what goes before anything does.
+    expect(await screen.findByText("Delete 2 subagents?")).toBeInTheDocument();
+    expect(deletes).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(deletes).toEqual([["c-1", "c-2"]]));
+    // The fold goes with the children, rather than folding an empty list.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("leaves a plain chat without the option", async () => {
+    mockSessions();
+
+    render(<SessionSidebar />);
+    await screen.findByText("Fresh chat");
+
+    await revealRowActions("Fresh chat");
+    expect(screen.getByRole("menuitem", { name: "Delete chat" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Delete .* subagent/i })).not.toBeInTheDocument();
+  });
+});

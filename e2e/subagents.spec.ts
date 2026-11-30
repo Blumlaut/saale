@@ -1,6 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 
-import { mockSubagents, subagentFixtures } from "./subagent-mocks";
+import { mockSubagents, subagentFixtures, type SubagentFixture } from "./subagent-mocks";
 import {
   DESKTOP_VIEWPORT,
   VIEWPORTS,
@@ -243,5 +243,87 @@ test.describe("a subagent's own chat", () => {
     });
     await expect(back).toBeVisible();
     await expect(back).toHaveAttribute("href", `/dashboard/chat/${PARENT_ID}`);
+  });
+});
+
+/** The chat list, with the parent's fold counting the children it has left. */
+async function mockDeletableList(page: Page, children: SubagentFixture[]) {
+  await page.route(/\/api\/chat\/sessions(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        ...CHAT_LIST,
+        sessions: CHAT_LIST.sessions.map((chat) =>
+          chat.id === PARENT_ID ? { ...chat, subagentCount: children.length } : chat,
+        ),
+      },
+    }),
+  );
+  await mockSubagents(page, PARENT_ID, children);
+}
+
+/** The deletes the page asked for, and the children they took off the server. */
+async function mockDeletes(page: Page, children: SubagentFixture[]): Promise<string[][]> {
+  const deletes: string[][] = [];
+  await page.route(/\/api\/chat\/sessions\/delete$/, async (route) => {
+    const { ids } = route.request().postDataJSON() as { ids: string[] };
+    deletes.push(ids);
+    for (const id of ids) {
+      const index = children.findIndex((child) => child.id === id);
+      if (index >= 0) children.splice(index, 1);
+    }
+    await route.fulfill({ json: { queued: ids, failed: [] } });
+  });
+  return deletes;
+}
+
+test.describe("removing subagents", () => {
+  test("a child goes from its own row menu", async ({ browser }) => {
+    const context = await sessionContext(browser, { viewport: DESKTOP_VIEWPORT });
+    const page = await context.newPage();
+    const children = subagentFixtures(null);
+    try {
+      await mockDeletableList(page, children);
+      const deletes = await mockDeletes(page, children);
+      await gotoAndSettle(page, "/dashboard/chat", { quietNetwork: true });
+
+      await subagentToggle(page).click();
+      await expect(page.getByRole("link", { name: /Check the lock order/ })).toBeVisible();
+
+      await page.getByRole("button", { name: "Actions for Check the lock order" }).click();
+      await page.getByRole("menuitem", { name: "Delete subagent" }).click();
+
+      // The row menu is the ask, the box is the confirmation.
+      await expect(page.getByRole("alertdialog")).toContainText("Delete 1 subagent?");
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+      await expect.poll(() => deletes).toEqual([["e2e-child-a"]]);
+      await expect(page.getByRole("link", { name: /Check the lock order/ })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: /Run the test suite/ })).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the chat's own menu removes all of them", async ({ browser }) => {
+    const context = await sessionContext(browser, { viewport: DESKTOP_VIEWPORT });
+    const page = await context.newPage();
+    const children = subagentFixtures(null);
+    try {
+      await mockDeletableList(page, children);
+      const deletes = await mockDeletes(page, children);
+      await gotoAndSettle(page, "/dashboard/chat", { quietNetwork: true });
+
+      await page.getByRole("button", { name: "Actions for Fix the worktree lock" }).click();
+      await page.getByRole("menuitem", { name: "Delete 2 subagents" }).click();
+
+      await expect(page.getByRole("alertdialog")).toContainText("Delete 2 subagents?");
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+
+      await expect.poll(() => deletes).toEqual([["e2e-child-a", "e2e-child-b"]]);
+      // The fold goes with the children, rather than folding an empty list.
+      await expect(subagentToggle(page)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 });

@@ -10,6 +10,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Spinner } from "@/components/ui/spinner";
 import { PinnedChatGroup, ChatListRow, WatcherChatBadge } from "@/components/chat/chat-list";
 import { SubagentRows } from "@/components/chat/subagent-rows";
+import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
 import { useOnResume } from "@/hooks/use-on-resume";
 import { useDeletingPoll } from "@/hooks/use-deleting-poll";
 import { fetchJson } from "@/lib/http";
@@ -21,7 +22,7 @@ import {
 } from "@/lib/chat/session-events";
 import { saveChatPin } from "@/lib/chat/pin";
 import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
-import { deleteFailure, requestChatDelete } from "@/lib/chat/delete-chat";
+import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/chat/delete-chat";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
 import { splitPinnedSessions, splitSessionsByActivity } from "@/lib/chat/session-recency";
 import {
@@ -66,6 +67,15 @@ interface CoderProjectHeader {
   name: string;
   slug: string;
   defaultBranch: string;
+}
+
+/** A delete waiting for the user's answer. */
+type PendingDelete =
+  { kind: "chats"; ids: string[] } | { kind: "subagents"; sessionId: string; count: number };
+
+/** How many children a chat started, which is what its fold and menu count. */
+function subagentCountOf(session: ChatSession): number {
+  return session.subagentCount ?? 0;
 }
 
 /** The same list with these rows marked (or unmarked) as on their way out. */
@@ -136,9 +146,9 @@ export function SessionSidebar({
   const [loading, setLoading] = useState(true);
   const [olderOpen, setOlderOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
-  // The pending delete's ids. one from the row menu, several from the
-  // selection bar. so both paths run through the same confirmation.
-  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  // The delete waiting for an answer: chats, one from the row menu or several
+  // from the selection bar, or every child of one chat.
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   // The chat a red mark was clicked on, and what stopped its delete.
   const [deleteError, setDeleteError] = useState<(ChatDeleteError & { id: string }) | null>(null);
 
@@ -246,7 +256,7 @@ export function SessionSidebar({
     // Whatever survived stays picked, and stays in the box, so the retry that
     // confirms the discard targets only the chats still there.
     setSelectedIds(new Set(survivors));
-    setPendingDelete(survivors.length > 0 ? survivors : null);
+    setPendingDelete(survivors.length > 0 ? { kind: "chats", ids: survivors } : null);
     if (activeSessionId && going.has(activeSessionId)) {
       router.push(projectId ? `/dashboard/coder/${projectId}` : "/dashboard/chat");
     }
@@ -262,7 +272,7 @@ export function SessionSidebar({
     throw deleteFailure(result.failed);
   };
 
-  const requestDelete = (ids: string[]) => setPendingDelete(ids);
+  const requestDelete = (ids: string[]) => setPendingDelete({ kind: "chats", ids });
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
@@ -316,6 +326,24 @@ export function SessionSidebar({
     (id: string) => (projectId ? `/dashboard/coder/${projectId}/${id}` : `/dashboard/chat/${id}`),
     [projectId],
   );
+
+  // Every child of one chat goes in a single request. The row's count drops as
+  // they are queued, so a fold with nothing left under it goes with them.
+  const deleteSubagents = async (sessionId: string) => {
+    const result = await requestSubagentDelete(sessionId);
+    const going = new Set(result.queued);
+    if (activeSessionId && going.has(activeSessionId)) router.push(sessionHref(sessionId));
+    if (going.size > 0) {
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === sessionId
+            ? { ...session, subagentCount: Math.max(0, subagentCountOf(session) - going.size) }
+            : session,
+        ),
+      );
+    }
+    if (result.failed.length > 0) throw deleteFailure(result.failed);
+  };
 
   const renderRow = (session: ChatSession) => (
     <Fragment key={session.id}>
@@ -391,12 +419,35 @@ export function SessionSidebar({
         href={sessionHref(session.id)}
         onTogglePin={() => togglePin(session.id, !session.pinned)}
         onDelete={() => requestDelete([session.id])}
+        subagents={
+          subagentCountOf(session) > 0
+            ? {
+                count: subagentCountOf(session),
+                onDelete: () =>
+                  setPendingDelete({
+                    kind: "subagents",
+                    sessionId: session.id,
+                    count: subagentCountOf(session),
+                  }),
+              }
+            : undefined
+        }
       />
-      {session.subagentCount ? (
+      {subagentCountOf(session) > 0 ? (
         <SubagentRows
           sessionId={session.id}
-          count={session.subagentCount}
+          count={subagentCountOf(session)}
           activeSessionId={activeSessionId}
+          parentHref={sessionHref(session.id)}
+          onCountChange={(count) =>
+            setSessions((prev) => {
+              const row = prev.find((candidate) => candidate.id === session.id);
+              if (!row || row.subagentCount === count) return prev;
+              return prev.map((candidate) =>
+                candidate.id === session.id ? { ...candidate, subagentCount: count } : candidate,
+              );
+            })
+          }
         />
       ) : null}
     </Fragment>
@@ -404,8 +455,10 @@ export function SessionSidebar({
 
   const selectedCount = selectedIds.size;
 
-  const pendingCount = pendingDelete?.length ?? 0;
-  const pendingWatcherCount = (pendingDelete ?? []).reduce(
+  const pendingChats = pendingDelete?.kind === "chats" ? pendingDelete.ids : null;
+  const pendingSubagents = pendingDelete?.kind === "subagents" ? pendingDelete : null;
+  const pendingCount = pendingChats?.length ?? pendingSubagents?.count ?? 0;
+  const pendingWatcherCount = (pendingChats ?? []).reduce(
     (count, id) => count + (sessions.find((s) => s.id === id)?.watcherCount ?? 0),
     0,
   );
@@ -530,7 +583,7 @@ export function SessionSidebar({
           chat (the DB cascade removes them), so the box says so when any are
           attached. otherwise the user loses scheduled jobs without a trace. */}
       <ForceDeleteDialog
-        open={pendingDelete !== null}
+        open={pendingChats !== null}
         onOpenChange={(open) => !open && setPendingDelete(null)}
         title={`Delete ${pendingCount} ${pendingCount === 1 ? "chat" : "chats"}?`}
         description={
@@ -553,8 +606,16 @@ export function SessionSidebar({
             ? "this chat's uncommitted changes"
             : "these chats' uncommitted changes"
         }
-        onDelete={(force) =>
-          pendingDelete ? deleteChats(pendingDelete, force) : Promise.resolve()
+        onDelete={(force) => (pendingChats ? deleteChats(pendingChats, force) : Promise.resolve())}
+      />
+
+      {/* The other delete a row can start: every child of one chat. */}
+      <SubagentDeleteDialog
+        count={pendingSubagents?.count ?? 0}
+        open={pendingSubagents !== null}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        onDelete={() =>
+          pendingSubagents ? deleteSubagents(pendingSubagents.sessionId) : Promise.resolve()
         }
       />
 

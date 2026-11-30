@@ -167,6 +167,7 @@ const CODER_CHAT_LIST = "src/components/coder/project-list.tsx";
 const DELETE_CHAT_DIALOG = "src/components/coder/delete-chat-dialog.tsx";
 const FORCE_DELETE_DIALOG = "src/components/shared/force-delete-dialog.tsx";
 const DELETE_ERROR_DIALOG = "src/components/chat/delete-error-dialog.tsx";
+const SUBAGENT_DELETE_DIALOG = "src/components/chat/subagent-delete-dialog.tsx";
 const PROJECT_SETTINGS_SHEET = "src/components/coder/project-settings-sheet.tsx";
 const CODER_LAYOUT = "src/app/dashboard/coder/layout.tsx";
 const SETTINGS = settingsSection("profile").href;
@@ -890,6 +891,53 @@ async function mockChatDeleteError(page: Page): Promise<void> {
   );
 }
 
+/** The chat a subagent confirmation belongs to, long enough to need wrapping. */
+const SUBAGENT_PARENT_TITLE = "A chat whose subagents worked in its own checkout";
+
+/** One chat with two children, so its row menu can remove them together. */
+async function mockSubagentFold(page: Page): Promise<void> {
+  await page.route(/\/api\/chat\/sessions$/, (route) =>
+    route.fulfill({
+      json: {
+        project: null,
+        sessions: [
+          {
+            id: "e2e-subagent-parent",
+            title: SUBAGENT_PARENT_TITLE,
+            temporary: false,
+            pinned: false,
+            messageCount: 6,
+            watcherCount: 0,
+            subagentCount: 2,
+            isGenerating: false,
+            origin: "user",
+            createdAt: NOW,
+            updatedAt: NOW,
+            lastActivityAt: NOW,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/api\/chat\/sessions\/e2e-subagent-parent\/subagents$/, (route) =>
+    route.fulfill({
+      json: {
+        subagents: ["Check the lock order", "Run the test suite"].map((title, index) => ({
+          id: `e2e-subagent-${index}`,
+          title,
+          role: index === 0 ? "scout" : "worker",
+          roleLabel: index === 0 ? "Scout" : "Worker",
+          status: "idle",
+          activeToolName: null,
+          messageCount: 3,
+          lastActivityAt: NOW,
+          href: `/dashboard/chat/e2e-subagent-${index}`,
+        })),
+      },
+    }),
+  );
+}
+
 /** A project list and one project's chats, so the coder overlays have rows. */
 async function mockCoderProjects(page: Page) {
   // The project's chat list reads the chat endpoint, filtered by project.
@@ -1308,6 +1356,16 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     sources: [DELETE_ERROR_DIALOG],
     mock: mockChatDeleteError,
     open: (page) => click(page, `button[aria-label="Delete failed for ${DELETE_ERROR_TITLE}"]`),
+  },
+  {
+    name: "chat · delete a subagent confirmation",
+    path: "/dashboard/chat",
+    sources: [FORCE_DELETE_DIALOG, SUBAGENT_DELETE_DIALOG, SESSION_SIDEBAR],
+    mock: mockSubagentFold,
+    open: async (page) => {
+      await click(page, `[aria-label="Actions for ${SUBAGENT_PARENT_TITLE}"]`);
+      await click(page, '[role="menuitem"]:has-text("Delete 2 subagents")');
+    },
   },
   {
     name: "chat · share dialog",
