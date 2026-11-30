@@ -255,11 +255,13 @@ export function SessionPanelSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-4/5 max-w-[380px] p-0">
+      {/* The sheet's close control floats: the band above the panel is its room,
+          so the tab strip under it keeps every tab clickable. */}
+      <SheetContent side="right" className="w-4/5 max-w-[380px] gap-0 p-0 pt-11">
         <SheetHeader className="sr-only">
           <SheetTitle>{title}</SheetTitle>
         </SheetHeader>
-        <div className="h-full">{children}</div>
+        <div className="min-h-0 flex-1">{children}</div>
       </SheetContent>
     </Sheet>
   );
