@@ -2,32 +2,48 @@
 
 ## Dashboard Navigation
 
-The dashboard uses a **floating console sidebar** — a `GlassPanel` (flat, bordered) with an orange-tick active state and a console footer.
+The dashboard uses a **floating console bar** across the top of the shell — flat,
+bordered, rounded like every other panel, with an orange-tick active state.
 
-### Structure (from `src/components/layout/dashboard-nav.tsx`)
+### Structure (from `src/components/layout/top-bar.tsx`)
 
 ```
-nav.sidebar-nav (sticky top-6 h-fit w-56 shrink-0)
-└─ GlassPanel (shadow-md)
-   └─ GlassPanelContent p-3
-      ├─ Brand row: ChevronRight (orange) + "Saale" + NotificationBell
-      ├─ Separator
-      ├─ Search button (ghost, w-full, ⌘K kbd) → the ⌘K dialog (command-palette.tsx)
-      └─ Nav items (space-y-0.5): the user's visible items, in the user's order (+ Admin for admins)
-└─ Console footer (mt-4 border-t px-3 pt-3)
-   ├─ Row: console-label "Saale 2026.10.0" (version in normal-case, same font) + theme toggle icon button
-   └─ Orange tick: div.bg-primary.h-0.5.w-8.rounded-full
+nav[data-slot=top-bar] (hidden md:flex h-12 rounded-2xl border bg-card px-2)
+├─ Brand: ChevronRight (orange) + workspace name (+ an "Admin" badge in that area) → /dashboard/chat,
+│  with the build under it as a console label that opens the changelog
+├─ Separator (vertical)
+├─ Items: the user's visible items, in the user's order (+ Admin for admins)
+│  ├─ Link: icon + label
+│  └─ Menu (DropdownMenu): the area's pages, grouped, with the current one marked
+└─ Actions: search (⌘K), notification bell, theme toggle, then the area's last item
 ```
+
+- The bar is the first row of `.shell-frame`; the page keeps the rest. The shell
+  never scrolls, the bar never moves.
+- **Labels from `xl`.** Below that an item is its icon; `aria-label` and `title`
+  carry the name. Space is what the bar is short of, not meaning.
+- **An area with pages of its own is a menu**, not a second navigation column.
+  The trigger names the area; the menu opens its pages. Settings groups them
+  through `src/lib/navigation/settings-nav.ts`, Mail lists the user's accounts
+  under "All mail", Jobs and the admin items list theirs from their registries.
+  Never build a second column for them.
+- **The build number lives under the wordmark**, as the brand's second line, and
+  opens the changelog. It is a console label, so it sits where the identity is
+  rather than taking room from the items.
+- **Space is budgeted**: the items row is the only part that may scroll, and
+  `e2e/sidebar-nav.spec.ts` fails when all ten items no longer fit at 1280px.
 
 ### Nav Items Come From the Registry
 
 `src/lib/navigation/sidebar-nav.ts` is the single source of truth for ids, routes,
-labels, and the default order. The desktop sidebar, the mobile bottom bar, and the
+labels, and the default order. The desktop bar, the mobile bottom bar, and the
 settings editor all resolve items through it:
 
 - `SIDEBAR_NAV_ITEMS` — registry in default order (id, href, label, `mobileLabel`).
 - `useSidebarNav()` (`src/components/providers/sidebar-nav-provider.tsx`) — the
   user's layout: `entries` (every item, in order, with `hidden`) and `visibleItems`.
+- The bar shows a registry item's `mobileLabel` where it has one: the bar has
+  less room than the column had, so Infrastructure reads "Servers" there.
 - Icons live in the client-only `src/components/layout/sidebar-nav-icons.ts`,
   typed `Record<SidebarNavItemId, LucideIcon>` so a new id must get an icon.
 - The stored layout is `AppSettings.sidebarItems` — an ordered `[{ id, hidden }]`
@@ -35,82 +51,92 @@ settings editor all resolve items through it:
   registry** (unknown ids dropped, ids added later appended visible, an all-hidden
   layout falls back to the default), so nav items can change without a migration.
 - **Never hardcode a nav list in a component.** Add the item to the registry, give
-  it an icon, and it shows up in the sidebar, the bottom bar, and the settings
+  it an icon, and it shows up in the bar, the bottom bar, and the settings
   editor automatically.
 - Users reorder (drag, or ↑/↓ on touch) and hide items in **Settings → Appearance
-  → Sidebar** (`src/app/dashboard/settings/components/sidebar-nav-editor.tsx`); at
+  → Navigation** (`src/app/dashboard/settings/components/sidebar-nav-editor.tsx`); at
   least one non-pinned item must stay visible. Pinned ids
   (`PINNED_SIDEBAR_NAV_IDS` — today just `settings`) can never be hidden: the
   toggle is disabled in the editor and `normalizeSidebarNav` force-reveals them,
   so hiding Settings can't lock a user out of the editor.
-- Mail is the one item with extra behaviour: it is a `<button>` that expands into
-  the user's accounts instead of a plain link.
+- Mail is the one item with extra behaviour: once the user has accounts it
+  becomes a menu, with "All mail" and one row per account.
 
 ### Nav Item States
 
 ```tsx
-/* Console nav item — active state gets an accent fill + orange edge bar */
-function navItemClass(active: boolean) {
+/* Console bar item — active gets an accent fill; the mark is the row's own */
+function topBarItemClass(active: boolean, extra = "") {
   return cn(
-    "relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm transition-colors duration-150",
+    "relative flex h-8 shrink-0 items-center gap-1 rounded-lg px-1.5 text-[12.5px] whitespace-nowrap transition-colors duration-150",
     active
-      ? "bg-accent font-medium text-foreground before:absolute before:left-0 before:top-1/2 before:h-5 before:w-[3px] before:-translate-y-1/2 before:rounded-full before:bg-primary"
-      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+      ? "bg-accent text-foreground font-medium after:absolute after:inset-x-1.5 after:bottom-1 after:h-0.5 after:rounded-full after:bg-primary"
+      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground font-normal",
+    extra,
   );
 }
 ```
 
-- **Active:** `bg-accent` fill + `font-medium` + 3px orange edge bar (`before:` pseudo-element, `bg-primary`, left edge, 20px tall)
-- **Inactive:** `text-muted-foreground`, hover `bg-accent/60`
+- **Active:** `bg-accent` fill + `font-medium`
+- **Inactive:** `text-muted-foreground`, hover `bg-accent/60`, `font-normal`
 - **Never** `bg-white/N` for either state
+- **The orange mark is one element for the whole row** (`data-slot="nav-mark"`),
+  measured from the active item and slid there with a `transform`/`width`
+  transition. It costs one line instead of a pseudo-element per item, and it is
+  what makes switching areas read as a movement. `prefers-reduced-motion` makes
+  it jump, and the item keeps a static `after:` line until the first
+  measurement so nothing flickers on load.
 
-### Console Footer
+### Console Version Line
 
-The version block is the canonical console micro-label:
+The build under the wordmark is the canonical console micro-label:
 
 ```tsx
-<div className="border-border/60 mt-4 border-t px-3 pt-3">
-  <div className="flex items-center justify-between">
-    <p className="console-label">
-      Saale{" "}
-      <span className="text-muted-foreground/70 tracking-normal normal-case">{APP_VERSION}</span>
-    </p>
-    <Button variant="ghost" size="icon" className="size-7 rounded-md" onClick={/* theme toggle */} aria-label="Toggle theme">
-      <Sun className="h-3.5 w-3.5 dark:hidden" />
-      <Moon className="hidden h-3.5 w-3.5 dark:block" />
-    </Button>
-  </div>
-  <div className="bg-primary mt-2 h-0.5 w-8 rounded-full" />
+<div className="flex min-w-0 flex-col items-start">
+  <Link href="/dashboard/chat" className="max-w-40 truncate text-[15px] leading-tight font-bold">
+    {workspaceName}
+  </Link>
+  <Button
+    variant="ghost"
+    className="console-label hover:text-foreground h-4 gap-1 px-0 leading-none"
+    title="Changelog"
+  >
+    {APP_VERSION}
+  </Button>
 </div>
 ```
 
 Reproduce this pattern for other "console identity" moments: `console-label` + short orange tick line.
 
-### Sidebar Rules
+### Bar Rules
 
-- **Width:** 224px (`w-56`), `sticky top-6 h-fit` — floats, doesn't stretch
-- **Icons:** `h-4 w-4`, `gap-2` to label
-- **Items:** sentence case, `text-sm`
-- **Search:** ghost button with `⌘K` kbd; it opens the ⌘K dialog
+- **Height:** `h-12`, rounded like a panel, one gutter away from the page
+- **Icons:** `h-4 w-4`, `gap-1` to the label
+- **Items:** sentence case, `text-[12.5px]`
+- **Search:** a ghost icon button; it opens the ⌘K dialog
   (`src/components/layout/command-palette.tsx`), which takes every result kind
   behind one row of filter chips. It is a Dialog on purpose: the box needs the
   whole width for one input, and no sheet has that shape. `CommandPalette` is
-  rendered once by `CommandPaletteProvider` in the app shell, so the sidebar
-  row, the phone bar's search button and the shortcut all open the same box.
-- **Admin item:** only rendered for admin users, same styling, always last — it is
-  not part of the user's layout and can't be reordered or hidden (the bottom bar
-  appends it the same way)
+  rendered once by `CommandPaletteProvider` in the app shell, so the bar's
+  search button, the phone bar's button and the shortcut all open the same box.
+- **Admin item:** only rendered for admin users, same styling, after the user's
+  items — it is not part of the user's layout and can't be reordered or hidden
+  (the bottom bar appends it the same way)
+- **Admin area:** the same bar renders `ADMIN_NAV_ITEMS`, the "Admin" badge on
+  the wordmark, and a Back to app item at the end
 
 ## Mobile Navigation
 
-On < 768px the sidebar is replaced by a **flat fixed bottom bar** (`src/components/layout/mobile-nav.tsx`) — not a sheet:
+On < 768px the bar is replaced by a **flat fixed bottom bar** (`src/components/layout/mobile-nav.tsx`) — not a sheet:
 
 ```tsx
 <nav className="border-border bg-card fixed inset-x-0 bottom-0 z-40 border-t md:hidden">
   <div className="flex h-14 items-center px-1">
     {navItems.map((item) => (
       <Link className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-0.5 py-1.5">
-        <Icon className={cn("h-5 w-5", isActive ? "text-primary stroke-[2.5px]" : "stroke-[1.5px]")} />
+        <Icon
+          className={cn("h-5 w-5", isActive ? "text-primary stroke-[2.5px]" : "stroke-[1.5px]")}
+        />
         <span className="max-w-full truncate text-[10px] font-medium">{item.label}</span>
       </Link>
     ))}
@@ -136,9 +162,13 @@ For nested views within a section:
 ```tsx
 <Breadcrumb>
   <BreadcrumbList>
-    <BreadcrumbItem><BreadcrumbLink href="/dashboard/mail">Mail</BreadcrumbLink></BreadcrumbItem>
+    <BreadcrumbItem>
+      <BreadcrumbLink href="/dashboard/mail">Mail</BreadcrumbLink>
+    </BreadcrumbItem>
     <BreadcrumbSeparator />
-    <BreadcrumbItem><BreadcrumbPage>Inbox</BreadcrumbPage></BreadcrumbItem>
+    <BreadcrumbItem>
+      <BreadcrumbPage>Inbox</BreadcrumbPage>
+    </BreadcrumbItem>
   </BreadcrumbList>
 </Breadcrumb>
 ```
@@ -148,18 +178,19 @@ For nested views within a section:
 
 ## Rules
 
-- **Nav is a floating panel** with margin from the viewport edge (sidebar) — the only exception is the mobile bottom bar.
-- **Active state = accent fill + orange edge bar.** Never a `bg-white/N` tint.
-- **Icons always have labels.** No icon-only navigation on desktop.
+- **The nav is a floating bar** one gutter from the window edge — the only exception is the phone's bottom bar.
+- **Active state = accent fill + orange line.** Never a `bg-white/N` tint.
+- **An icon never stands alone without a name.** `aria-label` and `title` carry it below `xl`.
+- **An area with pages opens a menu.** Never a second navigation column.
 - **Mobile uses the bottom bar.** Not a sheet, not a hamburger.
-- **Max 6 nav items.** More than that needs groups or a dropdown.
 
 ## Common Mistakes
 
-| Mistake | Fix |
-|---------|-----|
-| Frosted-glass mobile nav | Flat `bg-card border-t` bottom bar |
-| Active item without orange bar | `before:` pseudo-element tick (3px, `bg-primary`) |
-| `bg-white/N` nav fills | `bg-accent` / `hover:bg-accent/60` |
-| Icon-only desktop nav | Always include text labels |
-| Version text in body font | `console-label` + normal-case version, orange tick below |
+| Mistake                                 | Fix                                               |
+| --------------------------------------- | ------------------------------------------------- |
+| Frosted-glass mobile nav                | Flat `bg-card border-t` bottom bar                |
+| Active item without orange bar          | `before:` pseudo-element tick (3px, `bg-primary`) |
+| `bg-white/N` nav fills                  | `bg-accent` / `hover:bg-accent/60`                |
+| Icon without a name below `xl`          | `aria-label` + `title` on the item                |
+| A second nav column for an area's pages | A DropdownMenu on the area's item                 |
+| Version text in body font               | `console-label` + normal-case version             |

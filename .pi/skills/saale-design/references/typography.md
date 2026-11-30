@@ -30,7 +30,7 @@ The `.console-label` class is the signature of the console language:
 
 - Small caps, wide tracking (`0.18em`), semibold, muted color
 - Use for: panel section labels, footer version blocks, status lines, metadata groupings
-- Pair with the orange tick where a "live" feel is wanted (see the sidebar footer: `console-label` + a short `h-0.5 w-6 bg-primary` line)
+- Pair with the orange tick where a "live" feel is wanted (see the build line under the wordmark: `console-label` + a short `h-0.5 w-6 bg-primary` line)
 - Do NOT use for headings, body text, or button labels
 
 ## Letter Spacing

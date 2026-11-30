@@ -134,7 +134,7 @@ All spacing follows the 4px rhythm (Tailwind default scale):
 | Element       | Desktop (≥768px) | Mobile (<768px)   |
 | ------------- | ---------------- | ----------------- |
 | Panel layout  | 2-col if needed  | Single column     |
-| Navigation    | Floating sidebar | Flat bottom bar   |
+| Navigation    | Floating top bar | Flat bottom bar   |
 | Page margins  | 20–24px          | 16px + bottom nav |
 | Panel padding | 24px             | 16px              |
 | Font sizes    | Scaled (clamp)   | Scaled (clamp)    |

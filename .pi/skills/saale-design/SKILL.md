@@ -58,7 +58,7 @@ When the user asks for a UI element or page:
 | Buttons (all variants)       | `references/buttons.md`      |
 | Inputs, forms, selects       | `references/inputs.md`       |
 | Lists, rows, tables          | `references/lists.md`        |
-| Navigation, sidebar          | `references/navigation.md`   |
+| Navigation, top bar          | `references/navigation.md`   |
 | Modals, dialogs, sheets      | `references/modals.md`       |
 | Badges, tags, status         | `references/badges.md`       |
 | Cards with media             | `references/cards.md`        |
@@ -299,7 +299,7 @@ There is no surface class to remember. Every surface is the same three utilities
 
 ## Console Micro-Labels
 
-Section labels, panel footers, and metadata use the `.console-label` class — small caps, wide tracking, muted color (`10px / 600 / 0.18em uppercase`). The sidebar footer (`Saale 2026.10.0`) and the orange tick under it are the canonical example. Use for: section headers inside panels, status lines, version info. **Do not** use for body text or button labels.
+Section labels, panel footers, and metadata use the `.console-label` class — small caps, wide tracking, muted color (`10px / 600 / 0.18em uppercase`). The build under the wordmark in the top bar (`2026.10.0`) is the canonical example. Use for: section headers inside panels, status lines, version info. **Do not** use for body text or button labels.
 
 ## Terminal Styling
 

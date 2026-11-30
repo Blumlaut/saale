@@ -84,7 +84,7 @@ className={cn(
 ```
 
 - `bg-accent/70` for the active item, `hover:bg-accent/60` for hover (token fills, both modes)
-- For the main sidebar nav, the active state is the console treatment: dark fill + orange left tick (`border-l-2 border-primary`) — see `references/navigation.md`
+- For the top bar's nav, the active state is the console treatment: accent fill + a short orange line under the item (`after:bg-primary`) — see `references/navigation.md`
 - No color shift on hover (just brightness)
 
 ## Row Actions
