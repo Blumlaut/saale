@@ -26,6 +26,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** The message a finished background subagent leaves in the chat that asked. */
 export function buildSubagentReport(options: {
   roleLabel: string;
+  /** The name the child goes by, which is how the chat refers to it after this. */
+  name: string;
   title: string;
   body: string;
   href: string;
@@ -38,10 +40,11 @@ export function buildSubagentReport(options: {
 
   // A user message, so the parent answers it the way it answers any other.
   return [
-    `The ${options.roleLabel.toLowerCase()} subagent "${options.title}" is done.`,
+    `The ${options.roleLabel.toLowerCase()} subagent "${options.name}" is done.`,
     "",
     body,
     "",
+    `It was working on: ${options.title}`,
     `Its chat is ${options.href} if you need the rest of what it did.`,
   ].join("\n");
 }
@@ -56,6 +59,7 @@ export async function deliverSubagentReport(options: {
   userId: string;
   parentSessionId: string;
   roleLabel: string;
+  name: string;
   title: string;
   body: string;
   href: string;

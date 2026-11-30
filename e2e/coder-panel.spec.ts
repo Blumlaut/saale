@@ -772,8 +772,8 @@ test.describe("coder panel", () => {
     // A child says what it is doing, and opens its own chat.
     await expect(shownText(page, "Check the lock order")).toBeVisible();
     await expect(shownText(page, "Run the test suite")).toBeVisible();
-    await expect(shownText(page, "needs approval")).toBeVisible();
-    await expect(shownText(page, "Scout · 4 messages")).toBeVisible();
+    await expect(shownText(page, "needs you")).toBeVisible();
+    await expect(shownText(page, "Swift Otter · Scout · 4 messages")).toBeVisible();
 
     const row = page
       .locator(`a[href="/dashboard/coder/${PROJECT_ID}/e2e-child-a"]:visible`)

@@ -10,7 +10,7 @@ function finishedCall(meta: SubagentCardMeta): ToolCallData {
     name: "subagent",
     args: { role: meta.role, task: "Check the lock order" },
     status: "completed",
-    result: `${meta.roleLabel} "${meta.title}" replied:\n\n${meta.reply}\n${JSON.stringify({
+    result: `${meta.roleLabel} "${meta.name}" replied:\n\n${meta.reply}\n${JSON.stringify({
       _saaleSubagentMeta: meta,
     })}`,
     error: undefined,
@@ -23,6 +23,7 @@ function meta(overrides: Partial<SubagentCardMeta> = {}): SubagentCardMeta {
     role: "scout",
     roleLabel: "Scout",
     sessionId: "child-1",
+    name: "Brisk Otter",
     title: "Check the lock order",
     href: "/dashboard/coder/project-1/child-1",
     reply: "The lock is taken in startRun, then again in saveTurn.",
@@ -31,10 +32,19 @@ function meta(overrides: Partial<SubagentCardMeta> = {}): SubagentCardMeta {
 }
 
 describe("the subagent card", () => {
+  it("falls back to the role when the call predates names", () => {
+    const old = meta();
+    delete (old as { name?: string }).name;
+
+    const model = subagentDescriptor.describe(finishedCall(old));
+
+    expect(model?.title).toBe("Scout subagent");
+  });
+
   it("opens the child chat and keeps its report", () => {
     const model = subagentDescriptor.describe(finishedCall(meta()));
 
-    expect(model?.title).toBe("Scout subagent");
+    expect(model?.title).toBe('Scout "Brisk Otter"');
     expect(model?.detail).toBe("Check the lock order");
     expect(model?.action).toEqual({
       href: "/dashboard/coder/project-1/child-1",

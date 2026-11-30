@@ -29,6 +29,7 @@ vi.mock("@/lib/pi/tool-approval-gate", () => ({
 }));
 
 import { listSubagents, subagentStatus } from "@/lib/chat/subagents";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 
 const USER_ID = "user-1";
 const PARENT_ID = "chat-parent";
@@ -75,6 +76,7 @@ describe("listSubagents", () => {
     expect(subagents).toEqual([
       {
         id: "child-a",
+        name: subagentNameFor("child-a"),
         title: "Check the lock order",
         role: "scout",
         roleLabel: "Scout",
@@ -86,6 +88,7 @@ describe("listSubagents", () => {
       },
       {
         id: "child-b",
+        name: subagentNameFor("child-b"),
         title: "Run the tests",
         role: "worker",
         roleLabel: "Worker",

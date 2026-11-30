@@ -62,13 +62,14 @@ const SUBAGENT_CALL = {
   name: "subagent",
   status: "completed",
   args: { role: "scout", task: "Check the lock order" },
-  result: `Scout "Check the lock order" replied:\n\nThe lock is taken in startRun, then again in saveTurn.\n${JSON.stringify(
+  result: `Scout "Swift Otter" replied:\n\nThe lock is taken in startRun, then again in saveTurn.\n${JSON.stringify(
     {
       _saaleSubagentMeta: {
         type: "subagent",
         role: "scout",
         roleLabel: "Scout",
         sessionId: "e2e-child-a",
+        name: "Swift Otter",
         title: "Check the lock order",
         href: "/dashboard/chat/e2e-child-a",
         reply: "The lock is taken in startRun, then again in saveTurn.",
@@ -146,8 +147,11 @@ test.describe("subagents in the chat list", () => {
         await expect(scout).toBeVisible();
         await expect(scout).toHaveAttribute("href", "/dashboard/chat/e2e-child-a");
         await expect(page.getByRole("link", { name: /Run the test suite/ })).toBeVisible();
+        // Each child is named, so one can be pointed at without reading the task.
+        await expect(page.getByText(/Swift Otter/)).toBeVisible();
+        await expect(page.getByText(/Clever Bison/)).toBeVisible();
         // A child sitting on an approval card says so, instead of looking busy.
-        await expect(page.getByText("needs approval")).toBeVisible();
+        await expect(page.getByText("needs you")).toBeVisible();
 
         // The fold closes again, and the children leave with it.
         await page
@@ -193,7 +197,7 @@ test.describe("the subagent card", () => {
     // A turn's calls fold into one row until it is opened.
     await page.getByRole("button", { name: /used 1 tool/i }).click();
 
-    await expect(page.getByText("Scout subagent")).toBeVisible();
+    await expect(page.getByText('Scout "Swift Otter"')).toBeVisible();
     await expect(page.getByText("Check the lock order").first()).toBeVisible();
     await expect(
       page.getByText("The lock is taken in startRun, then again in saveTurn."),
@@ -340,6 +344,7 @@ function liveSubagentTurn(turnId: string): string {
     role: "scout",
     roleLabel: "Scout",
     sessionId: "e2e-live-child",
+    name: "Swift Otter",
     title: "Check the lock order",
     href: "/dashboard/chat/e2e-live-child",
     reply: "",
@@ -357,7 +362,7 @@ function liveSubagentTurn(turnId: string): string {
       turnId,
       toolCallId: "e2e-live-call",
       toolName: "subagent",
-      result: `Scout "Check the lock order" is working.\n${JSON.stringify({ _saaleSubagentMeta: meta })}`,
+      result: `Scout "Swift Otter" is working.\n${JSON.stringify({ _saaleSubagentMeta: meta })}`,
     }),
   ].join("");
 }

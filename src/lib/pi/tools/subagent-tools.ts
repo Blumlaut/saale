@@ -14,6 +14,7 @@
 import { Type } from "typebox";
 import { prisma } from "@/lib/db";
 import { subagentChatHref } from "@/lib/chat/subagent-meta";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 import { defineStructuredTool, toToolResult } from "./tool-result";
 import {
   MAX_SUBAGENT_DEPTH,
@@ -33,6 +34,8 @@ const MAX_META_REPLY = 1200;
 
 const SUBAGENT_OUTPUT_SCHEMA = Type.Object({
   sessionId: Type.String(),
+  /** The name the child goes by, for referring to it in a later turn. */
+  name: Type.String(),
   role: Type.String(),
   title: Type.String(),
   reply: Type.String(),
@@ -95,7 +98,8 @@ export function createSubagentTools(userId: string, sessionId: string) {
       "Roles: scout reads code without changing it, worker does the task and edits " +
       "files. Use it for a second opinion, a focused search, or a piece of work you " +
       "do not want in this conversation. The call waits for the child's report, or " +
-      "returns at once with `background`.",
+      'returns at once with `background`. Every child is given a name ("Brisk Otter") ' +
+      "to refer to it by, in this chat and in its report.",
     parameters: Type.Object({
       role: Type.Union(
         SUBAGENT_ROLE_IDS.map((id) => Type.Literal(id)),
@@ -172,10 +176,18 @@ export function createSubagentTools(userId: string, sessionId: string) {
       });
 
       const href = subagentChatHref(parent.projectId, child.id);
+      // The handle the model calls this child by, in this answer and after it.
+      const name = subagentNameFor(child.id);
       // Every answer of this call carries the same block, so the card reads the
       // same whether it is the progress note, the launch or the report.
       const answer = (input: { reply: string; text: string; background?: boolean }) => ({
-        value: { sessionId: child.id, role: role.id, title: child.title, reply: input.reply },
+        value: {
+          sessionId: child.id,
+          name,
+          role: role.id,
+          title: child.title,
+          reply: input.reply,
+        },
         text: input.text,
         meta: {
           _saaleSubagentMeta: {
@@ -183,6 +195,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
             role: role.id,
             roleLabel: role.label,
             sessionId: child.id,
+            name,
             title: child.title,
             href,
             reply: input.reply.slice(0, MAX_META_REPLY),
@@ -198,7 +211,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
         toToolResult(
           answer({
             reply: "",
-            text: `${role.label} "${child.title}" is working.`,
+            text: `${role.label} "${name}" is working on: ${child.title}`,
             ...(params.background ? { background: true } : {}),
           }),
         ),
@@ -214,6 +227,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
                 userId,
                 parentSessionId: parent.id,
                 roleLabel: role.label,
+                name,
                 title: child.title,
                 body: reply,
                 href,
@@ -225,6 +239,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
                 userId,
                 parentSessionId: parent.id,
                 roleLabel: role.label,
+                name,
                 title: child.title,
                 body: `It stopped without a report: ${errorMessage(err)}`,
                 href,
@@ -234,9 +249,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
 
         return answer({
           reply: "",
-          text:
-            `${role.label} "${child.title}" is working in the background. ` +
-            "Its report will arrive in this chat when it is done.",
+          text: `${role.label} "${name}" is working in the background on: ${child.title}`,
           background: true,
         });
       }
@@ -246,7 +259,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
       return answer({
         reply,
         text:
-          `${role.label} "${child.title}" replied:\n\n${reply || "(no reply)"}\n\n` +
+          `${role.label} "${name}" replied:\n\n${reply || "(no reply)"}\n\n` +
           "Its transcript is in that chat if you need more.",
       });
     },

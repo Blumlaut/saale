@@ -16,6 +16,8 @@ export interface SubagentCardMeta {
   roleLabel: string;
   /** The child chat the call started. */
   sessionId: string;
+  /** The name that chat's agent goes by. Absent from a card written before it had one. */
+  name?: string;
   /** The child's title, which is the task. */
   title: string;
   /** Where that chat's page is, so the card can open it. */

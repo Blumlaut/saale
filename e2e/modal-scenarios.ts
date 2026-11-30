@@ -933,6 +933,7 @@ async function mockSubagentFold(page: Page): Promise<void> {
       json: {
         subagents: ["Check the lock order", "Run the test suite"].map((title, index) => ({
           id: `e2e-subagent-${index}`,
+          name: index === 0 ? "Swift Otter" : "Clever Bison",
           title,
           role: index === 0 ? "scout" : "worker",
           roleLabel: index === 0 ? "Scout" : "Worker",

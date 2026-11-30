@@ -10,6 +10,7 @@ import type { Page } from "@playwright/test";
 
 export interface SubagentFixture {
   id: string;
+  name: string;
   title: string;
   role: string;
   roleLabel: string;
@@ -31,6 +32,7 @@ export function subagentFixtures(
   return [
     {
       id: "e2e-child-a",
+      name: "Swift Otter",
       title: "Check the lock order",
       role: "scout",
       roleLabel: "Scout",
@@ -42,6 +44,7 @@ export function subagentFixtures(
     },
     {
       id: "e2e-child-b",
+      name: "Clever Bison",
       title: "Run the test suite",
       role: "worker",
       roleLabel: "Worker",

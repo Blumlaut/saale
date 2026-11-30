@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 function subagent(overrides: Partial<SubagentSummary> = {}): SubagentSummary {
   return {
     id: "child-1",
+    name: "Brisk Otter",
     title: "Check the lock order",
     role: "scout",
     roleLabel: "Scout",
@@ -70,7 +71,13 @@ describe("the subagent list", () => {
     mockFetchJson.mockResolvedValue({
       subagents: [
         subagent(),
-        subagent({ id: "child-2", title: "Run the tests", roleLabel: "Worker", status: "waiting" }),
+        subagent({
+          id: "child-2",
+          name: "Clever Bison",
+          title: "Run the tests",
+          roleLabel: "Worker",
+          status: "waiting",
+        }),
       ],
     });
 
@@ -87,8 +94,8 @@ describe("the subagent list", () => {
       "/dashboard/coder/project-1/child-1",
     );
     // The state sits under the title, where the column has room for it.
-    expect(screen.getByText("Scout · bash")).toBeInTheDocument();
-    expect(screen.getByText("Worker · needs approval")).toBeInTheDocument();
+    expect(screen.getByText("Brisk Otter · bash")).toBeInTheDocument();
+    expect(screen.getByText("Clever Bison · needs you")).toBeInTheDocument();
     expect(mockFetchJson).toHaveBeenCalledWith("/api/chat/sessions/chat-1/subagents");
   });
 
@@ -100,7 +107,7 @@ describe("the subagent list", () => {
     await waitFor(() => {
       expect(screen.getByText("Check the lock order")).toBeInTheDocument();
     });
-    expect(screen.getByText("Scout · 3 messages")).toBeInTheDocument();
+    expect(screen.getByText("Brisk Otter · Scout · 3 messages")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument();
   });
 

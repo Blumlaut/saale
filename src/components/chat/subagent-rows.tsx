@@ -37,7 +37,8 @@ function StatusMark({ status }: { status: SubagentSummary["status"] }) {
 
 /** What a child is doing, in the few words a row has room for. */
 function statusText(subagent: SubagentSummary): string {
-  if (subagent.status === "waiting") return "needs approval";
+  // Short enough to sit beside the name in a row this narrow; the mark explains it.
+  if (subagent.status === "waiting") return "needs you";
   if (subagent.status === "running") return subagent.activeToolName ?? "working";
   return formatRelativeDate(subagent.lastActivityAt);
 }
@@ -301,24 +302,19 @@ function SubagentRow({
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <StatusMark status={subagent.status} />
-          <span className={cn("min-w-0 flex-1 truncate text-xs", panel && "font-medium")}>
-            {subagent.title}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-xs font-medium">{subagent.title}</span>
           {panel && (
             <span className="text-muted-foreground shrink-0 text-[10px]">
               {statusText(subagent)}
             </span>
           )}
         </span>
-        <span
-          className={cn(
-            "text-muted-foreground truncate text-[10px]",
-            panel ? "pl-3.5" : "pl-[18px]",
-          )}
-        >
+        <span className="text-muted-foreground truncate text-[10px]">
           {panel
-            ? `${subagent.roleLabel} · ${subagent.messageCount} messages`
-            : `${subagent.roleLabel} · ${statusText(subagent)}`}
+            ? `${subagent.name} · ${subagent.roleLabel} · ${subagent.messageCount} ${
+                subagent.messageCount === 1 ? "message" : "messages"
+              }`
+            : `${subagent.name} · ${statusText(subagent)}`}
         </span>
       </Link>
       <ChatRowMenu

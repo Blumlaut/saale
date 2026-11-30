@@ -20,14 +20,19 @@ export const subagentDescriptor: ToolDescriptor = {
   },
 };
 
+/** The card's heading: the role and the name, as far as this call knows them. */
+function cardTitle(meta: SubagentCardMeta): string {
+  if (!meta.roleLabel) return meta.name ?? "Subagent";
+  return meta.name ? `${meta.roleLabel} "${meta.name}"` : `${meta.roleLabel} subagent`;
+}
+
 /** A call whose child has reported: the card keeps the report, not the task. */
 function finishedModel(toolCall: ToolCallData, meta: SubagentCardMeta): ToolCardModel {
   const reply = meta.reply.trim();
-  const title = meta.roleLabel ? `${meta.roleLabel} subagent` : "Subagent";
 
   return {
     icon: Bot,
-    title,
+    title: cardTitle(meta),
     ...(meta.title ? { detail: truncate(meta.title, MAX_TASK) } : {}),
     status: toolStatus(toolCall),
     action: { href: meta.href, label: "Open chat" },

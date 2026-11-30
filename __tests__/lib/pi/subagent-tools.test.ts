@@ -39,6 +39,7 @@ vi.mock("@/lib/chat/subagent-report", () => ({
 }));
 
 import { createSubagentTools } from "@/lib/pi/tools/subagent-tools";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 
 const USER_ID = "user-1";
 const SESSION_ID = "chat-parent";
@@ -124,6 +125,7 @@ describe("the subagent tool", () => {
       role: "scout",
       roleLabel: "Scout",
       sessionId: "chat-child",
+      name: subagentNameFor("chat-child"),
       title: "Check the lock order",
       href: "/dashboard/coder/project-1/chat-child",
       reply: "The lock is taken twice.",
@@ -164,6 +166,7 @@ describe("the subagent tool", () => {
       expect(mockDeliver).toHaveBeenCalledWith(
         expect.objectContaining({
           parentSessionId: SESSION_ID,
+          name: subagentNameFor("chat-child"),
           title: "Check the lock order",
           body: "The lock is taken twice.",
         }),

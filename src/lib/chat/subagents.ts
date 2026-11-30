@@ -10,12 +10,16 @@ import { resolveSubagentRole } from "@/lib/pi/subagent-roles";
 import { getActiveSessions } from "@/lib/redis";
 import { prisma } from "@/lib/db";
 import { subagentChatHref } from "./subagent-meta";
+import { subagentNameFor } from "./subagent-names";
 
 /** What a child's run is doing right now. */
 export type SubagentStatus = "running" | "waiting" | "idle";
 
 export interface SubagentSummary {
   id: string;
+  /** The name the agent goes by, which is what the user and the model call it. */
+  name: string;
+  /** The task it was given, which is also the chat's title. */
   title: string;
   /** The role id the child runs as. */
   role: string;
@@ -75,6 +79,7 @@ export async function listSubagents(
 
       return {
         id: child.id,
+        name: subagentNameFor(child.id),
         title: child.title,
         role: child.agentRole ?? "",
         roleLabel: role?.label ?? "Subagent",
