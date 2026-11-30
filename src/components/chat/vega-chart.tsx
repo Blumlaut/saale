@@ -145,6 +145,9 @@ function chartConfig(theme: RichBlockTheme): Config {
     background: "transparent",
     font: theme.fontFamily,
     range: { category: theme.palette },
+    // A mark with no `color` encoding takes vega's own blue, which is neither
+    // the console's nor visible on the dark bubble.
+    mark: { color: theme.palette[0] ?? theme.foreground },
     axis: {
       labelColor: theme.mutedForeground,
       titleColor: theme.mutedForeground,

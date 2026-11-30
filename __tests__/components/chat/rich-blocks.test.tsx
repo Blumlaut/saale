@@ -87,6 +87,9 @@ describe("vega-lite fences", () => {
     expect(config.background).toBe("transparent");
     expect(config.range).toEqual({ category: expect.any(Array) });
     expect((config.range as { category: unknown[] }).category).toHaveLength(5);
+    // A mark with no `color` encoding would take vega's own blue, which is
+    // invisible on the dark bubble.
+    expect(config.mark).toEqual({ color: (config.range as { category: unknown[] }).category[0] });
   });
 
   it("falls back to the code block when the fence is not JSON", () => {
