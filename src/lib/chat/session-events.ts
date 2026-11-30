@@ -49,3 +49,15 @@ export const CHAT_WATCHERS_EVENT = "chat-watchers-changed";
 export function broadcastWatchersChanged(): void {
   window.dispatchEvent(new CustomEvent(CHAT_WATCHERS_EVENT));
 }
+
+/**
+ * A chat started or lost a subagent. The lists carry the child count on each
+ * row, and nothing in the list was clicked, so the transcript that saw the call
+ * is what tells them.
+ */
+export const CHAT_SUBAGENTS_EVENT = "chat-subagents-changed";
+
+/** Tell every chat list that a chat's subagents changed. */
+export function broadcastSubagentsChanged(): void {
+  window.dispatchEvent(new CustomEvent(CHAT_SUBAGENTS_EVENT));
+}

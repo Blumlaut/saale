@@ -18,6 +18,7 @@ import {
   CHAT_PINNED_EVENT,
   CHAT_RENAMED_EVENT,
   CHAT_SESSIONS_DELETING_EVENT,
+  CHAT_SUBAGENTS_EVENT,
   CHAT_WATCHERS_EVENT,
 } from "@/lib/chat/session-events";
 import { saveChatPin } from "@/lib/chat/pin";
@@ -192,6 +193,9 @@ export function SessionSidebar({
     // A watcher bound to a chat rides along with it on delete, so the mark has
     // to appear and vanish as watchers come and go elsewhere in the app.
     const onWatchers = () => fetchSessions();
+    // A chat that starts a child gains a fold, and nothing in this list was
+    // clicked to cause it.
+    const onSubagents = () => fetchSessions();
     // A delete started in another list greys the same rows here.
     const onDeleting = () => fetchSessions();
     // A pin made in the other copy of this list (phone sheet, desktop panel)
@@ -209,11 +213,13 @@ export function SessionSidebar({
     window.addEventListener(CHAT_SESSIONS_DELETING_EVENT, onDeleting);
     window.addEventListener(CHAT_PINNED_EVENT, onPinned);
     window.addEventListener(CHAT_WATCHERS_EVENT, onWatchers);
+    window.addEventListener(CHAT_SUBAGENTS_EVENT, onSubagents);
     return () => {
       window.removeEventListener(CHAT_RENAMED_EVENT, onRenamed);
       window.removeEventListener(CHAT_SESSIONS_DELETING_EVENT, onDeleting);
       window.removeEventListener(CHAT_PINNED_EVENT, onPinned);
       window.removeEventListener(CHAT_WATCHERS_EVENT, onWatchers);
+      window.removeEventListener(CHAT_SUBAGENTS_EVENT, onSubagents);
     };
   }, [fetchSessions]);
 

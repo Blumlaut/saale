@@ -4,7 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
-import { broadcastWatchersChanged } from "@/lib/chat/session-events";
+import { broadcastSubagentsChanged, broadcastWatchersChanged } from "@/lib/chat/session-events";
 import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
 import { LONG_PRESS_MS } from "@/hooks/use-long-press";
 
@@ -849,6 +849,36 @@ describe("SessionSidebar subagents", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument(),
     );
+  });
+
+  it("gains the fold when the open chat starts a child", async () => {
+    // The list knows of no children until the transcript announces one.
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        reads += 1;
+        return new Response(
+          JSON.stringify({
+            project: null,
+            sessions: [
+              { ...session("s-parent", "Parent chat", 0.2), subagentCount: reads > 1 ? 1 : 0 },
+            ],
+          }),
+          { status: 200 },
+        );
+      }),
+    );
+
+    render(<SessionSidebar />);
+    await screen.findByText("Parent chat");
+    expect(screen.queryByRole("button", { name: /subagents/i })).not.toBeInTheDocument();
+
+    await act(async () => {
+      broadcastSubagentsChanged();
+    });
+
+    expect(await screen.findByRole("button", { name: "Show 1 subagent" })).toBeInTheDocument();
   });
 
   it("leaves a plain chat without the option", async () => {

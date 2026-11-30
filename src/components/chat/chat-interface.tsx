@@ -33,7 +33,7 @@ import {
 } from "@/lib/chat/outbound-message";
 import { sendChatMessage } from "@/lib/chat/send-message";
 import type { UploadProgress } from "@/lib/files/upload-client";
-import { broadcastWatchersChanged } from "@/lib/chat/session-events";
+import { broadcastSubagentsChanged, broadcastWatchersChanged } from "@/lib/chat/session-events";
 import type { ToolConfig } from "@/lib/pi/tool-config";
 import { useChatSessionState } from "./use-chat-session-state";
 import { useSessionPrompts } from "./use-session-prompts";
@@ -57,6 +57,7 @@ import { PanelResizeHandle, PanelResizeSpacer } from "@/components/layout/panel-
 import { ChatPanel, ChatPanelSheet } from "./chat-panel";
 import { SESSION_RAIL_WIDTH } from "@/components/session/session-panel";
 import { latestShownFile, type ShownFile } from "@/lib/chat/shown-file";
+import { unseenSubagentIds } from "@/lib/chat/subagent-meta";
 import { CommandSheet } from "./command-sheet";
 import { getCommandMeta } from "@/lib/commands/catalog";
 import { takesFiles } from "@/lib/commands/arguments";
@@ -1008,6 +1009,17 @@ export function ChatInterface({
 
   useEffect(() => {
     messagesCountRef.current = messages.length;
+  }, [messages]);
+
+  // A child chat the transcript started is a row the sidebar has to count, and
+  // nothing over there was clicked. One announcement per child, however often a
+  // live turn re-renders its rows.
+  const announcedSubagents = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const fresh = unseenSubagentIds(messages, announcedSubagents.current);
+    if (fresh.length === 0) return;
+    announcedSubagents.current = new Set([...announcedSubagents.current, ...fresh]);
+    broadcastSubagentsChanged();
   }, [messages]);
 
   useEffect(() => {

@@ -327,3 +327,119 @@ test.describe("removing subagents", () => {
     }
   });
 });
+
+/** One SSE frame, in the wire format the server writes. */
+function sse(id: number, event: string, data: unknown): string {
+  return `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
+/** A turn that starts a child while the chat is open. */
+function liveSubagentTurn(turnId: string): string {
+  const meta = {
+    type: "subagent",
+    role: "scout",
+    roleLabel: "Scout",
+    sessionId: "e2e-live-child",
+    title: "Check the lock order",
+    href: "/dashboard/chat/e2e-live-child",
+    reply: "",
+  };
+
+  return [
+    sse(1, "turn_start", { turnId, startedAt: new Date().toISOString() }),
+    sse(2, "tool_start", {
+      turnId,
+      toolCallId: "e2e-live-call",
+      toolName: "subagent",
+      args: { role: "scout", task: "Check the lock order" },
+    }),
+    sse(3, "tool_end", {
+      turnId,
+      toolCallId: "e2e-live-call",
+      toolName: "subagent",
+      result: `Scout "Check the lock order" is working.\n${JSON.stringify({ _saaleSubagentMeta: meta })}`,
+    }),
+  ].join("");
+}
+
+test.describe("a child started mid-run", () => {
+  let sessionId = "";
+  let context: BrowserContext;
+  let page: Page;
+
+  test.beforeEach(async ({ browser, request }) => {
+    sessionId = await createChatSession(request, "e2e live subagent");
+    context = await sessionContext(browser, { viewport: DESKTOP_VIEWPORT });
+    page = await context.newPage();
+  });
+
+  test.afterEach(async ({ request }) => {
+    await context.close();
+    await discardChatSessions(request, sessionId ? [sessionId] : []);
+  });
+
+  test("reaches the sidebar without a reload", async () => {
+    // Opening a chat costs the list two reads: its own, and the one the title
+    // arriving causes. The child exists from the third, which only the run's
+    // own announcement can cause.
+    let reads = 0;
+    await page.route(/\/api\/chat\/sessions(\?.*)?$/, (route) => {
+      reads += 1;
+      return route.fulfill({
+        json: {
+          project: null,
+          sessions: [
+            {
+              id: sessionId,
+              title: "A chat the model works in",
+              temporary: false,
+              pinned: false,
+              messageCount: 2,
+              watcherCount: 0,
+              subagentCount: reads > 2 ? 1 : 0,
+              isGenerating: true,
+              createdAt: "2026-01-01T00:00:00.000Z",
+              updatedAt: "2026-01-01T00:05:00.000Z",
+              lastActivityAt: "2026-01-01T00:05:00.000Z",
+            },
+          ],
+        },
+      });
+    });
+
+    await page.route(new RegExp(`/api/chat/sessions/${sessionId}/messages`), (route) =>
+      route.fulfill({
+        json: {
+          messages: [],
+          queuedMessages: [],
+          session: { title: "A chat the model works in" },
+        },
+      }),
+    );
+
+    // One connection carries the run; the reconnects the ended body causes get
+    // nothing, so nothing is replayed on top of it.
+    let served = false;
+    await page.route(new RegExp(`/api/chat/sessions/${sessionId}/stream`), (route) => {
+      if (served) {
+        void route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+        return;
+      }
+      served = true;
+      void route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        headers: { "Cache-Control": "no-cache", "X-Accel-Buffering": "no" },
+        body: liveSubagentTurn("turn-live"),
+      });
+    });
+
+    await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
+
+    // Nothing was clicked in the list, and nothing there knew about the child.
+    await expect(page.getByRole("button", { name: /subagents/i })).toHaveCount(0);
+
+    // The transcript that saw the call is what tells the list.
+    await expect(page.getByRole("button", { name: "Show 1 subagent" })).toBeVisible();
+  });
+});
