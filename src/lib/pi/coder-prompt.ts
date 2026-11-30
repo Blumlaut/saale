@@ -103,6 +103,8 @@ export function buildCoderSystemPrompt(options: {
   codemodeTools?: boolean | undefined;
   /** Where search runs. See `capabilitySections`. */
   searchSources?: SearchSources | undefined;
+  /** Whether the app ships the visuals skill. See `capabilitySections`. */
+  visualsSkill?: boolean | undefined;
   /** The checkout the chat runs in: its own worktree, or the project's one. */
   checkout?: "worktree" | "repo" | undefined;
   /** The trailer every commit ends with, or null when the instance has none. */
@@ -124,7 +126,13 @@ export function buildCoderSystemPrompt(options: {
     // generic sentence is about a token the user put in their sandbox variables.
     options.githubApp ? GITHUB_APP_PROMPT : envNames.includes("GH_TOKEN") ? GH_TOKEN_PROMPT : null,
     shared ? SHARED_CHECKOUT_REPORTING_PROMPT : REPORTING_PROMPT,
-    ...capabilitySections(toolConfig, envNames, options.codemodeTools, options.searchSources),
+    ...capabilitySections(
+      toolConfig,
+      envNames,
+      options.codemodeTools,
+      options.searchSources,
+      options.visualsSkill,
+    ),
   ];
 
   return sections.filter((section): section is string => section !== null).join("\n\n");

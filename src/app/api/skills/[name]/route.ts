@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { evictUserSessions } from "@/lib/pi/agent-pool";
+import { isBuiltinSkillName } from "@/lib/skills/builtin";
 import { removeGlobalSkill } from "@/lib/skills/global";
 
 /**
@@ -16,6 +17,11 @@ export async function DELETE(
   const userId = authResult.user.id;
 
   const { name } = await params;
+  // A shipped skill is the app's own file: no chat of any account removes it.
+  if (await isBuiltinSkillName(name)) {
+    return NextResponse.json({ error: `"${name}" is a skill Saale ships.` }, { status: 409 });
+  }
+
   const removed = await removeGlobalSkill(userId, name);
   if (!removed) return NextResponse.json({ error: "Not found" }, { status: 404 });
 

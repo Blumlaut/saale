@@ -287,3 +287,57 @@ describe("file operations", () => {
     expect(error).not.toBeInstanceOf(FileNotFoundError);
   });
 });
+
+describe("file operations with a read-only root", () => {
+  let extraRoot: string;
+
+  beforeAll(async () => {
+    extraRoot = path.join(tempRoot, "app-skills");
+    await fs.mkdir(path.join(extraRoot, "visuals"), { recursive: true });
+    await fs.writeFile(path.join(extraRoot, "visuals", "SKILL.md"), "# visuals");
+  });
+
+  function withExtraRoots() {
+    return createSandboxOperations({
+      identity: "user-abc",
+      root,
+      extraReadRoots: [extraRoot],
+    });
+  }
+
+  it("reads a file inside a root the app allows", async () => {
+    const ops = withExtraRoots();
+    const skill = path.join(extraRoot, "visuals", "SKILL.md");
+
+    await expect(ops.read.readFile(skill)).resolves.toEqual(Buffer.from("# visuals"));
+    await expect(ops.edit.access(skill)).resolves.toBeUndefined();
+
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of ops.read.createReadStream!(skill, {})) chunks.push(chunk);
+    expect(Buffer.concat(chunks).toString()).toBe("# visuals");
+  });
+
+  it("keeps writes to the workspace", async () => {
+    const ops = withExtraRoots();
+    const skill = path.join(extraRoot, "visuals", "SKILL.md");
+
+    await expect(ops.write.writeFile(skill, "rewritten")).rejects.toThrow(/outside the workspace/);
+    await expect(ops.edit.writeFile(skill, "rewritten")).rejects.toThrow(/outside the workspace/);
+    await expect(ops.write.mkdir(path.join(extraRoot, "new"))).rejects.toThrow(
+      /outside the workspace/,
+    );
+    expect(await fs.readFile(skill, "utf8")).toBe("# visuals");
+  });
+
+  it("still points at the scratch directory for a read outside every root", async () => {
+    await expect(withExtraRoots().read.readFile("/etc/passwd")).rejects.toThrow(
+      /outside the workspace.*\.tmp\/.*emptied automatically/,
+    );
+  });
+
+  it("leaves an extra root out of reach when none is configured", async () => {
+    await expect(
+      operations().read.readFile(path.join(extraRoot, "visuals", "SKILL.md")),
+    ).rejects.toThrow(/outside the workspace/);
+  });
+});

@@ -10,12 +10,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { loadSkills, parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import { isNotFoundError } from "@/lib/files/errors";
 import { requireWithinRoot } from "@/lib/files/paths";
 import { userWorkspacePath, writeWorkspaceFile } from "@/lib/sandbox/workspace";
 import { fetchUrl } from "@/lib/web/fetch";
 import {
   GLOBAL_SKILLS_DIR,
+  isDirectory,
   isSkillName,
   SKILL_DESCRIPTION_MAX,
   SKILL_FILE_MAX_BYTES,
@@ -193,13 +193,4 @@ async function fetchSkillMarkdown(address: string): Promise<FetchSkillResult> {
     };
   }
   return { ok: true, markdown: result.content.trim() };
-}
-
-async function isDirectory(target: string): Promise<boolean> {
-  const stat = await fs.stat(target).catch((err: unknown) => {
-    if (isNotFoundError(err)) return null;
-    console.error(`Failed to inspect ${target}:`, err);
-    return null;
-  });
-  return stat?.isDirectory() ?? false;
 }

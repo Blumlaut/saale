@@ -18,6 +18,11 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION || packageJson.version,
   },
   output: "standalone",
+  // The skills the app ships are read from disk at run time, so the standalone
+  // image carries the directory beside the server.
+  outputFileTracingIncludes: {
+    "/*": ["./skills/**"],
+  },
   serverExternalPackages: [
     "@better-auth/kysely-adapter",
     // Native bindings — Turbopack cannot bundle non-ESM assets

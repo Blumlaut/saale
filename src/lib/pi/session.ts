@@ -6,6 +6,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { createSandboxOperations } from "@/lib/sandbox/operations";
+import { builtinSkillsDir } from "@/lib/skills/builtin";
 import { githubCredentialPolicy } from "@/lib/integrations/github-credentials";
 import { resolveGithubSessionEnv } from "@/lib/integrations/github-session";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
@@ -56,6 +57,8 @@ export async function createSandboxScopedTools(
   const ops = createSandboxOperations({
     identity: userIdentity(userId),
     root: homeDir,
+    // A shipped skill is loaded by reading it, and it sits beside the app.
+    extraReadRoots: [builtinSkillsDir()],
     // A name the user set wins over Saale's — except `GH_TOKEN`, where the app's
     // installation token has to win: it is what puts the installation's ceiling
     // where the account's own token would not. Resolved per command, because the

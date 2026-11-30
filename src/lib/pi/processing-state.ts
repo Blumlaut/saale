@@ -20,9 +20,10 @@ import {
   recordPluginLog,
 } from "./plugins";
 import { hasFeature } from "@/lib/permissions/check";
+import { VISUALS_SKILL } from "@/lib/skills/builtin";
 import { createSessionSettings } from "./settings";
 import {
-  isInWorkspace,
+  isSessionSkillPath,
   projectContextFiles,
   sessionSkillPaths,
   type SessionWorkspace,
@@ -86,6 +87,9 @@ function terminalSection(envNames: string[]): string {
     ", ",
   )}. Their values are not shown to you.`;
 }
+
+/** The two fences a chat draws, and where the grammar for them lives. */
+const VISUALS_PROMPT = `A message draws two kinds of fenced block: \`vega-lite\` holds a Vega-Lite JSON spec and renders a chart, \`mermaid\` holds Mermaid source and renders a diagram. Read the \`${VISUALS_SKILL}\` skill before writing one: it carries the templates and the rules. Draw when the shape of the data is the point, not for numbers a sentence already carries.`;
 
 /** Capability: persistent memory. Defaults on. */
 const MEMORY_PROMPT = `You have a persistent memory system. If the user references something you don't know about, search it with \`memory_search\` before answering. Save durable facts and preferences the user states with \`memory_create\`; correct them with \`memory_update\`, remove stale ones with \`memory_delete\`.`;
@@ -171,6 +175,11 @@ export function capabilitySections(
    * block out: without the instance there is nothing to name.
    */
   searchSources?: SearchSources | undefined,
+  /**
+   * Whether this deployment ships the visuals skill. False drops the block: the
+   * model is not sent to read a skill the image does not carry.
+   */
+  visualsSkill: boolean = true,
 ): string[] {
   // Resolve through the category registry, exactly as `resolveTools` does: an
   // absent key means the category sits at its default, not off. Reading the raw
@@ -193,6 +202,7 @@ export function capabilitySections(
     telegramEnabled && isCategoryEnabled(toolConfig, "watchers") ? TELEGRAM_SCHEDULE_PROMPT : null,
     isCategoryEnabled(toolConfig, "watchers") ? AUTOMATION_PROMPT : null,
     isCategoryEnabled(toolConfig, "subagent") ? SUBAGENT_PROMPT : null,
+    visualsSkill ? VISUALS_PROMPT : null,
   ];
 
   return sections.filter((section): section is string => section !== null);
@@ -215,6 +225,8 @@ export function buildAgentSystemPrompt(options: {
   codemodeTools?: boolean | undefined;
   /** Where search runs. See `capabilitySections`. */
   searchSources?: SearchSources | undefined;
+  /** Whether the app ships the visuals skill. See `capabilitySections`. */
+  visualsSkill?: boolean | undefined;
 }): string {
   const toolConfig = (options.toolConfig ?? {}) as Record<string, boolean | undefined>;
   const customInstructions = options.customInstructions?.trim();
@@ -227,6 +239,7 @@ export function buildAgentSystemPrompt(options: {
       options.sandboxEnvNames ?? [],
       options.codemodeTools,
       options.searchSources,
+      options.visualsSkill,
     ),
   ];
 
@@ -382,13 +395,14 @@ export async function createAgentResourceLoader(
     appendSystemPrompt: [],
     // Pi walks from the working directory up to the filesystem root and reads
     // the host's own `~/.agents/skills`; above and beside the workspace root is
-    // the operator's, not the tenant's.
+    // the operator's, not the tenant's. The app's own skills are the one
+    // directory outside a workspace that a session may be offered.
     ...(workspace
       ? {
           agentsFilesOverride: () => ({ agentsFiles: projectContextFiles(workspace) }),
           skillsOverride: (base: { skills: Skill[]; diagnostics: ResourceDiagnostic[] }) => ({
             ...base,
-            skills: base.skills.filter((skill) => isInWorkspace(workspace, skill.filePath)),
+            skills: base.skills.filter((skill) => isSessionSkillPath(workspace, skill.filePath)),
           }),
         }
       : {}),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { BookOpen, MoreVertical, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -19,10 +19,10 @@ import { SkillAddDialog } from "@/components/skills/skill-add-dialog";
 
 /**
  * Settings → Skills. A skill installed here is read by every chat of this
- * account, whichever project it works in.
+ * account, whichever project it works in; the ones below them ship with Saale.
  */
 export function SkillsPanel() {
-  const { skills, loading, installSkill, removeSkill } = useSkills();
+  const { skills, builtinSkills, loading, installSkill, removeSkill } = useSkills();
   const [addOpen, setAddOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<SkillView | null>(null);
 
@@ -75,12 +75,9 @@ export function SkillsPanel() {
               {skills.map((skill, index) => (
                 <div key={skill.name}>
                   {index > 0 && <Separator />}
-                  <div className="flex flex-wrap items-center gap-3 px-4 py-3 md:px-6">
-                    <div className="min-w-0 flex-1">
-                      <span className="font-mono text-sm font-medium">{skill.name}</span>
-                      <p className="text-muted-foreground mt-1 text-xs">{skill.description}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
+                  <SkillRow
+                    skill={skill}
+                    action={
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={(triggerProps) => (
@@ -105,11 +102,31 @@ export function SkillsPanel() {
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
-                    </div>
-                  </div>
+                    }
+                  />
                 </div>
               ))}
             </div>
+          )}
+
+          {builtinSkills.length > 0 && (
+            <>
+              <Separator />
+              <div className="px-4 pt-4 md:px-6">
+                <p className="console-label">Ships with Saale</p>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  Part of every install. Every chat can read these, and they cannot be removed.
+                </p>
+              </div>
+              <div className="mt-1">
+                {builtinSkills.map((skill, index) => (
+                  <div key={skill.name}>
+                    {index > 0 && <Separator />}
+                    <SkillRow skill={skill} />
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </GlassPanelContent>
       </GlassPanel>
@@ -126,5 +143,18 @@ export function SkillsPanel() {
         onConfirm={handleDelete}
       />
     </>
+  );
+}
+
+/** One listed skill. A shipped skill carries no action, so nothing offers to remove it. */
+function SkillRow({ skill, action }: { skill: SkillView; action?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-4 py-3 md:px-6">
+      <div className="min-w-0 flex-1">
+        <span className="font-mono text-sm font-medium">{skill.name}</span>
+        <p className="text-muted-foreground mt-1 text-xs">{skill.description}</p>
+      </div>
+      {action ? <div className="flex shrink-0 items-center gap-1">{action}</div> : null}
+    </div>
   );
 }

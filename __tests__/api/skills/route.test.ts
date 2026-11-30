@@ -6,15 +6,25 @@ const mockList = vi.fn();
 const mockInstall = vi.fn();
 const mockRemove = vi.fn();
 const mockEvict = vi.fn();
+const mockListBuiltin = vi.fn();
+const mockIsBuiltinName = vi.fn();
 
 vi.mock("@/lib/auth", () => ({
   requireSession: (...args: unknown[]) => mockRequireSession(...args),
 }));
 
-vi.mock("@/lib/skills/global", () => ({
+vi.mock("@/lib/skills/global", async (importOriginal) => ({
+  // The real parser, so a pasted skill is named before it is installed.
+  parseSkillMarkdown: (await importOriginal<typeof import("@/lib/skills/global")>())
+    .parseSkillMarkdown,
   listGlobalSkills: (...args: unknown[]) => mockList(...args),
   installGlobalSkill: (...args: unknown[]) => mockInstall(...args),
   removeGlobalSkill: (...args: unknown[]) => mockRemove(...args),
+}));
+
+vi.mock("@/lib/skills/builtin", () => ({
+  listBuiltinSkills: (...args: unknown[]) => mockListBuiltin(...args),
+  isBuiltinSkillName: (...args: unknown[]) => mockIsBuiltinName(...args),
 }));
 
 vi.mock("@/lib/pi/agent-pool", () => ({
@@ -30,6 +40,12 @@ const SKILL = {
   description: "Stack Overflow for Agents",
   path: "/w/user-1/.agents/skills/sofa/SKILL.md",
 };
+const BUILTIN = {
+  name: "visuals",
+  description: "How to put a chart in a chat message. Use when numbers read better drawn.",
+  path: "/app/skills/visuals/SKILL.md",
+  builtin: true,
+};
 
 function post(body: unknown): NextRequest {
   return new NextRequest("http://localhost/api/skills", {
@@ -39,18 +55,28 @@ function post(body: unknown): NextRequest {
   });
 }
 
+function remove(name: string) {
+  return DELETE(new NextRequest(`http://localhost/api/skills/${name}`), {
+    params: Promise.resolve({ name }),
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockRequireSession.mockResolvedValue({ ok: true, user: { id: USER_ID } });
+  mockList.mockResolvedValue([]);
+  mockListBuiltin.mockResolvedValue([]);
+  mockIsBuiltinName.mockResolvedValue(false);
 });
 
 describe("GET /api/skills", () => {
-  it("lists the account's skills", async () => {
+  it("lists the account's skills and the ones Saale ships", async () => {
     mockList.mockResolvedValue([SKILL]);
+    mockListBuiltin.mockResolvedValue([BUILTIN]);
 
     const response = await GET();
 
-    expect(await response.json()).toEqual({ skills: [SKILL] });
+    expect(await response.json()).toEqual({ skills: [SKILL], builtinSkills: [BUILTIN] });
     expect(mockList).toHaveBeenCalledWith(USER_ID);
   });
 
@@ -109,15 +135,46 @@ describe("POST /api/skills", () => {
     expect(await response.json()).toEqual({ error: "The frontmatter needs a name." });
     expect(mockEvict).not.toHaveBeenCalled();
   });
+
+  it("refuses a pasted skill that takes a shipped skill's name, before it lands", async () => {
+    mockIsBuiltinName.mockResolvedValue(true);
+
+    const response = await POST(post({ markdown: "---\nname: visuals\ndescription: x\n---\n\nD" }));
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/visuals.*ships/);
+    expect(mockInstall).not.toHaveBeenCalled();
+    expect(mockEvict).not.toHaveBeenCalled();
+  });
+
+  it("undoes an address's install when the name it arrived with is a shipped one", async () => {
+    mockIsBuiltinName.mockResolvedValue(true);
+    mockInstall.mockResolvedValue({ ok: true, skill: BUILTIN });
+
+    const response = await POST(post({ url: "https://example.com/visuals/SKILL.md" }));
+
+    expect(response.status).toBe(409);
+    expect(mockRemove).toHaveBeenCalledWith(USER_ID, "visuals");
+    expect(mockEvict).not.toHaveBeenCalled();
+  });
+
+  it("leaves a skill that was installed before the refusal where it is", async () => {
+    mockIsBuiltinName.mockResolvedValue(true);
+    mockList.mockResolvedValue([{ ...SKILL, name: "visuals" }]);
+    mockInstall.mockResolvedValue({ ok: true, skill: BUILTIN });
+
+    const response = await POST(post({ url: "https://example.com/visuals/SKILL.md" }));
+
+    expect(response.status).toBe(409);
+    expect(mockRemove).not.toHaveBeenCalled();
+  });
 });
 
 describe("DELETE /api/skills/:name", () => {
   it("removes a skill and evicts the account's pooled chats", async () => {
     mockRemove.mockResolvedValue(true);
 
-    const response = await DELETE(new NextRequest("http://localhost/api/skills/sofa"), {
-      params: Promise.resolve({ name: "sofa" }),
-    });
+    const response = await remove("sofa");
 
     expect(response.status).toBe(200);
     expect(mockRemove).toHaveBeenCalledWith(USER_ID, "sofa");
@@ -127,11 +184,19 @@ describe("DELETE /api/skills/:name", () => {
   it("answers 404 for a name that is not installed", async () => {
     mockRemove.mockResolvedValue(false);
 
-    const response = await DELETE(new NextRequest("http://localhost/api/skills/nope"), {
-      params: Promise.resolve({ name: "nope" }),
-    });
+    const response = await remove("nope");
 
     expect(response.status).toBe(404);
+    expect(mockEvict).not.toHaveBeenCalled();
+  });
+
+  it("refuses to remove a skill the app ships", async () => {
+    mockIsBuiltinName.mockResolvedValue(true);
+
+    const response = await remove("visuals");
+
+    expect(response.status).toBe(409);
+    expect(mockRemove).not.toHaveBeenCalled();
     expect(mockEvict).not.toHaveBeenCalled();
   });
 });

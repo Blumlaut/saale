@@ -7,6 +7,9 @@
  * and a skill added by hand in the file browser shows up like an installed one.
  */
 
+import fs from "node:fs/promises";
+import { isNotFoundError } from "@/lib/files/errors";
+
 /** Installed skills live here, relative to the workspace root. */
 export const GLOBAL_SKILLS_DIR = ".agents/skills";
 
@@ -24,6 +27,22 @@ export const SKILL_FILE_MAX_BYTES = 128 * 1024;
 
 const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/**
+ * Whether a path is a directory. A missing one is a plain "no"; anything else
+ * that goes wrong is logged, because a removed skills directory is a choice and
+ * a permission error is not.
+ */
+export async function isDirectory(target: string): Promise<boolean> {
+  return fs.stat(target).then(
+    (stat) => stat.isDirectory(),
+    (err: unknown) => {
+      if (isNotFoundError(err)) return false;
+      console.error(`Failed to inspect ${target}:`, err);
+      return false;
+    },
+  );
+}
+
 /** Whether a name is one Pi accepts: lowercase, digits, single hyphens. */
 export function isSkillName(value: string): boolean {
   return value.length > 0 && value.length <= SKILL_NAME_MAX && SKILL_NAME_PATTERN.test(value);
@@ -33,6 +52,8 @@ export function isSkillName(value: string): boolean {
 export interface SkillView {
   name: string;
   description: string;
-  /** Absolute path of its `SKILL.md`, inside the user's workspace. */
+  /** Absolute path of its `SKILL.md`. */
   path: string;
+  /** One of the skills Saale ships: read by every chat, owned by nobody. */
+  builtin?: boolean;
 }

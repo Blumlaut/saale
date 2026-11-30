@@ -11,20 +11,26 @@ export interface InstallSkillInput {
 }
 
 /**
- * The skills the user installed for all of their chats.
+ * The skills every chat of this account reads: the ones the user installed,
+ * and the ones that ship with Saale.
  *
  * Installing or removing one evicts their pooled chats on the server, so the
- * next message of a running conversation sees the new list.
+ * next message of a running conversation sees the new list. A shipped skill is
+ * read-only, so it never leaves the list.
  */
 export function useSkills() {
   const [skills, setSkills] = useState<SkillView[]>([]);
+  const [builtinSkills, setBuiltinSkills] = useState<SkillView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const loadSkills = useCallback(async () => {
     try {
-      const data = await fetchJson<{ skills: SkillView[] }>("/api/skills");
+      const data = await fetchJson<{ skills: SkillView[]; builtinSkills: SkillView[] }>(
+        "/api/skills",
+      );
       setSkills(data.skills);
+      setBuiltinSkills(data.builtinSkills);
       setError(null);
     } catch (err) {
       console.error("Failed to load skills:", err);
@@ -55,5 +61,5 @@ export function useSkills() {
     [loadSkills],
   );
 
-  return { skills, loading, error, loadSkills, installSkill, removeSkill };
+  return { skills, builtinSkills, loading, error, loadSkills, installSkill, removeSkill };
 }

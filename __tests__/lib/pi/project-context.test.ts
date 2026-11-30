@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  isSessionSkillPath,
   projectContextFiles,
   projectSkillPaths,
   sessionSkillPaths,
@@ -24,18 +25,24 @@ const IDENTITY = userIdentity(USER);
 
 let volumeDir = "";
 let root = "";
+let builtinDir = "";
 let originalWorkspacesDir: string | undefined;
+let originalSkillsDir: string | undefined;
 
 beforeEach(async () => {
   originalWorkspacesDir = process.env.SANDBOX_WORKSPACES_DIR;
+  originalSkillsDir = process.env.SAALE_SKILLS_DIR;
   volumeDir = await fs.mkdtemp(path.join(os.tmpdir(), "saale-project-context-"));
   process.env.SANDBOX_WORKSPACES_DIR = volumeDir;
   root = path.join(volumeDir, IDENTITY);
+  builtinDir = path.join(volumeDir, "app-skills");
+  process.env.SAALE_SKILLS_DIR = builtinDir;
   await fs.mkdir(root, { recursive: true });
 });
 
 afterEach(async () => {
   restoreEnv("SANDBOX_WORKSPACES_DIR", originalWorkspacesDir);
+  restoreEnv("SAALE_SKILLS_DIR", originalSkillsDir);
   await fs.rm(volumeDir, { recursive: true, force: true });
 });
 
@@ -144,5 +151,50 @@ describe("sessionSkillPaths", () => {
     const paths = await sessionSkillPaths(sessionWorkspace(USER, path.join(root, "projects/x")));
 
     expect(paths).toEqual([path.join(root, ".agents/skills")]);
+  });
+
+  it("appends the skills the app ships, after the project's and the user's", async () => {
+    const worktree = path.join(root, "worktrees/saale/c-1");
+    await write(path.join(worktree, ".pi/skills/release/SKILL.md"), SKILL);
+    await write(path.join(root, ".agents/skills/sofa/SKILL.md"), SKILL);
+    await write(path.join(builtinDir, "visuals/SKILL.md"), SKILL);
+
+    const paths = await sessionSkillPaths(sessionWorkspace(USER, worktree));
+
+    expect(paths).toEqual([
+      path.join(worktree, ".pi/skills"),
+      path.join(root, ".agents/skills"),
+      builtinDir,
+    ]);
+  });
+
+  it("names no shipped directory when the app has none", async () => {
+    const paths = await sessionSkillPaths(sessionWorkspace(USER, path.join(root, "projects/x")));
+
+    expect(paths).toEqual([]);
+  });
+});
+
+describe("isSessionSkillPath", () => {
+  it("keeps a skill inside the workspace", () => {
+    const workspace = sessionWorkspace(USER, root);
+
+    expect(isSessionSkillPath(workspace, path.join(root, ".agents/skills/sofa/SKILL.md"))).toBe(
+      true,
+    );
+  });
+
+  it("keeps a skill the app ships", () => {
+    const workspace = sessionWorkspace(USER, path.join(root, "projects/x"));
+
+    expect(isSessionSkillPath(workspace, path.join(builtinDir, "visuals/SKILL.md"))).toBe(true);
+  });
+
+  it("drops the host's own skills, which sit beside both", () => {
+    const workspace = sessionWorkspace(USER, path.join(root, "projects/x"));
+
+    expect(
+      isSessionSkillPath(workspace, path.join(volumeDir, ".agents/skills/sofa/SKILL.md")),
+    ).toBe(false);
   });
 });

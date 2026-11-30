@@ -495,7 +495,7 @@ async function mockProviderSignIn(page: Page) {
   });
 }
 
-/** Installed skills, as Settings → Skills lists them. */
+/** Installed and shipped skills, as Settings → Skills lists them. */
 async function mockSkills(page: Page) {
   await page.route(/\/api\/skills(\?|$)/, async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -511,6 +511,15 @@ async function mockSkills(page: Page) {
             name: "release-notes",
             description: "Write a changelog entry from the commits since the last tag.",
             path: "/w/e2e/.agents/skills/release-notes/SKILL.md",
+          },
+        ],
+        builtinSkills: [
+          {
+            name: "visuals",
+            description:
+              "How to put a chart, plot or diagram in a chat message to present statistics and numbers.",
+            path: "/app/skills/visuals/SKILL.md",
+            builtin: true,
           },
         ],
       },

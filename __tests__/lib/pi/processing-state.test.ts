@@ -201,6 +201,25 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain("Long-running work");
   });
 
+  it("tells the model which fenced blocks the chat draws", () => {
+    const prompt = buildAgentSystemPrompt({});
+
+    // Nothing else in the prompt or Pi's skill listing says these fences render
+    // as pictures, so a model that never reads it writes prose and a table.
+    expect(prompt).toContain("`vega-lite`");
+    expect(prompt).toContain("`mermaid`");
+    expect(prompt).toContain("`visuals`");
+  });
+
+  it("leaves the visual blocks out when the app ships no such skill", () => {
+    // An image built without the skill has nothing for the model to read, so
+    // the prompt does not send it looking.
+    const prompt = buildAgentSystemPrompt({ visualsSkill: false });
+
+    expect(prompt).not.toContain("`vega-lite`");
+    expect(prompt).not.toContain("`visuals`");
+  });
+
   it("trims user custom instructions", () => {
     const prompt = buildAgentSystemPrompt({
       customInstructions: "  Be friendly.  ",
@@ -248,15 +267,20 @@ describe("createSystemPromptLoader", () => {
 describe("createAgentResourceLoader: workspace", () => {
   let volumeDir = "";
   let originalWorkspacesDir: string | undefined;
+  let originalSkillsDir: string | undefined;
 
   beforeEach(async () => {
     originalWorkspacesDir = process.env.SANDBOX_WORKSPACES_DIR;
+    originalSkillsDir = process.env.SAALE_SKILLS_DIR;
     volumeDir = fs.mkdtempSync(path.join(os.tmpdir(), "saale-loader-workspace-"));
     process.env.SANDBOX_WORKSPACES_DIR = volumeDir;
+    // No shipped skills, so a test names every skill the loader may offer.
+    process.env.SAALE_SKILLS_DIR = path.join(volumeDir, "no-builtin-skills");
   });
 
   afterEach(() => {
     restoreEnv("SANDBOX_WORKSPACES_DIR", originalWorkspacesDir);
+    restoreEnv("SAALE_SKILLS_DIR", originalSkillsDir);
     fs.rmSync(volumeDir, { recursive: true, force: true });
   });
 
@@ -299,6 +323,26 @@ describe("createAgentResourceLoader: workspace", () => {
     });
 
     expect(loader.getSkills().skills.map((skill) => skill.name)).toEqual(["sofa"]);
+  });
+
+  it("offers a skill the app ships, which sits outside every workspace", async () => {
+    const root = path.join(volumeDir, userIdentity("user-1"));
+    const worktree = path.join(root, "worktrees/saale/c-1");
+    fs.mkdirSync(worktree, { recursive: true });
+    process.env.SAALE_SKILLS_DIR = path.join(volumeDir, "app-skills");
+    fs.mkdirSync(path.join(volumeDir, "app-skills/visuals"), { recursive: true });
+    fs.writeFileSync(
+      path.join(volumeDir, "app-skills/visuals/SKILL.md"),
+      ["---", "name: visuals", "description: Draw a chart", "---", "", "Steps."].join("\n"),
+    );
+
+    const loader = await createAgentResourceLoader({
+      prompt: "test prompt",
+      cwd: "/tmp/saale-loader-session",
+      workspace: sessionWorkspace("user-1", worktree),
+    });
+
+    expect(loader.getSkills().skills.map((skill) => skill.name)).toEqual(["visuals"]);
   });
 
   it("reads no file from above the workspace root", async () => {

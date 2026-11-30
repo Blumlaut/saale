@@ -210,6 +210,14 @@ describe("buildCoderSystemPrompt with the GitHub app", () => {
     expect(withVariable).toContain("`GH_TOKEN` is set for every command");
   });
 
+  it("names the visual blocks a coder chat can draw with", () => {
+    // A coder chat answers in the same transcript, so the same two fences draw.
+    expect(buildCoderSystemPrompt({ toolConfig: { terminal: true } })).toContain("`vega-lite`");
+    expect(
+      buildCoderSystemPrompt({ toolConfig: { terminal: true }, visualsSkill: false }),
+    ).not.toContain("`vega-lite`");
+  });
+
   it("stays out of the prompt without the app", () => {
     const without = buildCoderSystemPrompt({
       toolConfig: { terminal: true },

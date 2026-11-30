@@ -20,7 +20,7 @@ import type {
 import { detectImageMimeTypeFromBuffer, IMAGE_SNIFF_BYTES } from "@/lib/image-sniff";
 import { createLocalFileProvider } from "@/lib/files/local-provider";
 import { FileNotFoundError, FilePathEscapeError } from "@/lib/files/errors";
-import { requireWithinRoot } from "@/lib/files/paths";
+import { isWithinRoot, requireWithinRoot } from "@/lib/files/paths";
 import type { FileProvider } from "@/lib/files/provider";
 import { kill, exec as sandboxExec } from "./client";
 import { WORKSPACE_TMP_DIR, workspaceOwner } from "./workspace";
@@ -39,6 +39,8 @@ export interface SandboxOperationsOptions {
   root: string;
   /** Variables injected into every command. */
   env?: SandboxEnv | undefined;
+  /** Directories outside the workspace a read may reach, read-only: the app's own skills. */
+  extraReadRoots?: string[] | undefined;
 }
 
 export interface SandboxOperations {
@@ -56,26 +58,56 @@ export function createWorkspaceProvider(root: string): FileProvider {
 export function createSandboxOperations(options: SandboxOperationsOptions): SandboxOperations {
   const { identity, root, env } = options;
   const files = createWorkspaceProvider(root);
+  const readRoots = [root, ...(options.extraReadRoots ?? [])];
+  // An extra root reads through its own provider, so the realpath guard a
+  // workspace gets applies there too.
+  const extraProviders = new Map<string, FileProvider>();
 
-  const inside = (path: string): string => {
+  function providerFor(dir: string): FileProvider {
+    if (dir === root) return files;
+    let provider = extraProviders.get(dir);
+    if (!provider) {
+      provider = createWorkspaceProvider(dir);
+      extraProviders.set(dir, provider);
+    }
+    return provider;
+  }
+
+  const escaped = (err: FilePathEscapeError): Error =>
+    new Error(
+      `${err.message}. Write scratch files under ${WORKSPACE_TMP_DIR}/ in the working directory: they are emptied automatically.`,
+    );
+
+  const confined = (base: string, path: string): string => {
     try {
-      return requireWithinRoot(root, path);
+      return requireWithinRoot(base, path);
     } catch (err) {
       if (!(err instanceof FilePathEscapeError)) throw err;
-      throw new Error(
-        `${err.message}. Write scratch files under ${WORKSPACE_TMP_DIR}/ in the working directory: they are emptied automatically.`,
-      );
+      throw escaped(err);
     }
   };
 
+  const inside = (path: string): string => confined(root, path);
+
+  /** The file a read names, and the provider that serves it: the workspace or an extra root. */
+  function readable(absolutePath: string): { provider: FileProvider; path: string } {
+    for (const dir of readRoots) {
+      if (isWithinRoot(dir, absolutePath)) {
+        return { provider: providerFor(dir), path: confined(dir, absolutePath) };
+      }
+    }
+    throw escaped(new FilePathEscapeError(absolutePath));
+  }
+
   async function readFileOp(absolutePath: string): Promise<Buffer> {
-    const bytes = await files.read(inside(absolutePath));
+    const target = readable(absolutePath);
+    const bytes = await target.provider.read(target.path);
     return Buffer.from(bytes.buffer);
   }
 
   async function accessOp(absolutePath: string): Promise<void> {
-    const path = inside(absolutePath);
-    if ((await files.stat(path)) === null) {
+    const target = readable(absolutePath);
+    if ((await target.provider.stat(target.path)) === null) {
       throw new Error(`ENOENT: no such file or directory, access '${absolutePath}'`);
     }
   }
@@ -85,7 +117,8 @@ export function createSandboxOperations(options: SandboxOperationsOptions): Sand
     absolutePath: string,
     signal: AbortSignal | undefined,
   ): AsyncGenerator<Uint8Array> {
-    const reader = (await files.openReadStream(inside(absolutePath))).getReader();
+    const target = readable(absolutePath);
+    const reader = (await target.provider.openReadStream(target.path)).getReader();
     try {
       while (!signal?.aborted) {
         const { done, value } = await reader.read();

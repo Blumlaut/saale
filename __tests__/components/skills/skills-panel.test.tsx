@@ -23,10 +23,20 @@ const SKILLS = [
   },
 ];
 
+const BUILTIN_SKILLS = [
+  {
+    name: "visuals",
+    description: "Draw a chart or a diagram in a message.",
+    path: "/app/skills/visuals/SKILL.md",
+    builtin: true,
+  },
+];
+
 function renderPanel(overrides: Partial<ReturnType<typeof mockUseSkills>> = {}) {
   const removeSkill = vi.fn().mockResolvedValue(undefined);
   mockUseSkills.mockReturnValue({
     skills: SKILLS,
+    builtinSkills: BUILTIN_SKILLS,
     loading: false,
     error: null,
     loadSkills: vi.fn(),
@@ -67,5 +77,19 @@ describe("SkillsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /^remove$/i }));
 
     await waitFor(() => expect(removeSkill).toHaveBeenCalledWith("sofa"));
+  });
+
+  it("lists the shipped skills apart, with nothing to remove", () => {
+    renderPanel();
+
+    expect(screen.getByText("Ships with Saale")).toBeInTheDocument();
+    expect(screen.getByText("visuals")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Actions for visuals" })).toBeNull();
+  });
+
+  it("hides the shipped group when the app ships none", () => {
+    renderPanel({ builtinSkills: [] });
+
+    expect(screen.queryByText("Ships with Saale")).toBeNull();
   });
 });
