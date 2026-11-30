@@ -146,6 +146,9 @@ COPY --from=prod-deps /app/package.json ./package.json
 # Pre-compiled worker binary, sandbox service + prisma schema
 COPY --from=build-worker /app/dist/worker.mjs ./worker.mjs
 COPY --from=build-worker /app/dist/sandbox.mjs ./sandbox.mjs
+# The worker answers Telegram messages with Pi sessions of its own, and such a
+# session reads the skills Saale ships from beside the app.
+COPY --from=build-worker /app/skills ./skills
 COPY --from=build-worker /app/prisma ./prisma
 COPY --from=build-worker /app/prisma.config.mjs ./prisma.config.mjs
 
