@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026.11.25 - 2026-11-30
+
+- put subagents behind their own feature switch (25478388)
+- read a subagent's checkout from its parent (dd6e4cfb)
+- give a child row and a running card their words (11adfec6)
+- say how long a report waited from its own limit (6098df74)
+- write down how a subagent runs (57907a30)
+- cover subagents end to end (b8c44a4e)
+- say who removes a deleted chat's checkout (e150d15a)
+- name a child chat's role in its way back (510db770)
+- count the subagents a list has read (019c5531)
+- let a working subagent's card link to its chat (953137c6)
+- report a subagent's progress while it waits (9609c03f)
+- keep a subagent's role policies out of its parent's (18941aef)
+- keep the way back to a subagent's parent on a phone (dacf25d3)
+- cover the subagent tool's launch rules (69163b6e)
+- let a coder chat be the one that starts subagents (547d078e)
+- say which chat a subagent works for (172f67c1)
+- let a subagent work in the background (de98f4f7)
+- show a chat's subagents in both lists (03f60442)
+- give a subagent call its own card (f52f742c)
+- leave subagent work out of phones and memories (9ef9830f)
+- keep subagent chats out of the chat list (608c7621)
+- add a subagent tool (521546ad)
+- add subagent links to chat sessions (eed6d43a)
+- answer the workspace audit from its cached sizes (0f5b5f0d)
+- cover mail attachments and Cc in e2e (1f0f6532)
+- save mail attachments on demand and delete them with the mail (12ee6155)
+- cover account enable in the accounts route test (336067aa)
+- store mail attachments in the workspace (84ef7b3e)
+- let the agent create, rename and delete mail folders (9e79edd1)
+- thread mail replies and save drafts (1813d104)
+- report sync failures and manage accounts from mail tools (e10458e1)
+- filter mail_search by folder, tag, date and read state (8cdfd632)
+- update minor and patch dependencies (d4cfa878)
+
 ## 2026.11.24 - 2026-11-29
 
 - stop a replayed dialog from asking again (a18529ee)
