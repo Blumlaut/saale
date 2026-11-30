@@ -1,14 +1,17 @@
 "use client";
 
-import React, { memo, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import React, { memo, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
+import type { ExtraProps } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import type { PluggableList } from "unified";
 import { streamBlocks } from "@/lib/chat/stream-blocks";
 import { cn } from "@/lib/utils";
+import { CodeBlock } from "./code-block";
+import { MermaidDiagram } from "./mermaid-diagram";
+import { VegaChart } from "./vega-chart";
 
 /* ------------------------------------------------------------------ */
 /*  Markdown Renderer. liquid glass styling for every element        */
@@ -27,7 +30,7 @@ interface MarkdownRendererProps {
    * Where an image `src` points. A file preview resolves a relative reference
    * against the file it sits in; a chat has no file to be relative to.
    */
-  resolveImageSrc?: (src: string | Blob | undefined) => string | undefined;
+  resolveImageSrc?: ((src: string | Blob | undefined) => string | undefined) | undefined;
 }
 
 /**
@@ -46,13 +49,13 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   hardBreaks = false,
   resolveImageSrc,
 }: MarkdownRendererProps) {
-  const components = useMemo(
-    () => (resolveImageSrc ? { ...COMPONENTS, img: imageComponent(resolveImageSrc) } : COMPONENTS),
-    [resolveImageSrc],
-  );
   return (
     <div className={cn("markdown-body text-sm leading-relaxed", className)}>
-      <MarkdownDocument content={content} hardBreaks={hardBreaks} components={components} />
+      <MarkdownDocument
+        content={content}
+        hardBreaks={hardBreaks}
+        resolveImageSrc={resolveImageSrc}
+      />
     </div>
   );
 });
@@ -61,8 +64,16 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 const MarkdownDocument = memo(function MarkdownDocument({
   content,
   hardBreaks = false,
-  components,
-}: MarkdownRendererProps & { components: typeof COMPONENTS }) {
+  rich = true,
+  resolveImageSrc,
+}: MarkdownRendererProps & {
+  /**
+   * Whether a `vega-lite` or `mermaid` fence draws itself. A block still being
+   * written does not, or every token would redraw the chart.
+   */
+  rich?: boolean;
+}) {
+  const components = useMemo(() => buildComponents(rich, resolveImageSrc), [rich, resolveImageSrc]);
   return (
     <ReactMarkdown
       remarkPlugins={hardBreaks ? REMARK_PLUGINS_HARD_BREAKS : REMARK_PLUGINS}
@@ -75,8 +86,14 @@ const MarkdownDocument = memo(function MarkdownDocument({
 });
 
 /** A block that has stopped changing, so it parses once and stays put. */
-const StreamBlock = memo(function StreamBlock({ content }: { content: string }) {
-  return <MarkdownDocument content={content} components={COMPONENTS} />;
+const StreamBlock = memo(function StreamBlock({
+  content,
+  rich,
+}: {
+  content: string;
+  rich: boolean;
+}) {
+  return <MarkdownDocument content={content} rich={rich} />;
 });
 
 /**
@@ -92,64 +109,8 @@ export function StreamingMarkdown({ content, className }: MarkdownRendererProps)
   return (
     <div className={cn("markdown-body text-sm leading-relaxed", className)}>
       {blocks.map((block, index) => (
-        <StreamBlock key={index} content={block} />
+        <StreamBlock key={index} content={block} rich={index < blocks.length - 1} />
       ))}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  Code block with copy button                                       */
-/* ------------------------------------------------------------------ */
-
-const COPY_RESET_MS = 2000;
-
-function CodeBlock({ children, className, ...rest }: React.ComponentProps<"pre">) {
-  const preRef = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, []);
-
-  const handleCopy = async () => {
-    // innerText reflects rendered text; jsdom only implements textContent.
-    const text = preRef.current?.innerText ?? preRef.current?.textContent;
-    if (text === undefined) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => setCopied(false), COPY_RESET_MS);
-    } catch (err) {
-      console.error("Failed to copy code to clipboard:", err);
-    }
-  };
-
-  return (
-    <div className="group/code relative my-2 overflow-hidden rounded-xl last:mb-0">
-      <button
-        type="button"
-        onClick={handleCopy}
-        aria-label={copied ? "Code copied" : "Copy code"}
-        title={copied ? "Copied" : "Copy code"}
-        className="absolute top-2 right-2 z-10 rounded-md bg-white/10 p-1.5 text-gray-300 opacity-0 transition-opacity group-hover/code:opacity-100 hover:bg-white/20 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
-      >
-        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-      </button>
-      <pre
-        ref={preRef}
-        className={cn(
-          "overflow-x-auto bg-[#1e1e2e] p-4 font-mono text-xs leading-relaxed text-gray-200",
-          className,
-        )}
-        {...rest}
-      >
-        {children}
-      </pre>
     </div>
   );
 }
@@ -179,7 +140,62 @@ function imageComponent(resolve: (src: string | Blob | undefined) => string | un
   return ResolvedImage;
 }
 
-const COMPONENTS = {
+/* ------------------------------------------------------------------ */
+/*  Fenced charts and diagrams                                       */
+/* ------------------------------------------------------------------ */
+
+/** The fence languages that draw themselves, from the markdown contract. */
+const VEGA_LITE_LANGUAGE = "vega-lite";
+const MERMAID_LANGUAGE = "mermaid";
+/** A highlighted code element carries its fence language as a class. */
+const FENCE_CLASS = /^language-(.+)$/;
+
+/**
+ * A `pre` that hands a chart or diagram fence to its renderer and everything
+ * else to the code block.
+ */
+function RichPre({ node, children, ...props }: React.ComponentProps<"pre"> & ExtraProps) {
+  const language = fenceLanguage(node);
+  if (language === VEGA_LITE_LANGUAGE) return <VegaChart spec={fenceText(node)} />;
+  if (language === MERMAID_LANGUAGE) return <MermaidDiagram code={fenceText(node)} />;
+  return <CodeBlock {...props}>{children}</CodeBlock>;
+}
+
+/** The same block as text, for a fence that is still arriving. */
+function PlainPre({ node: _node, ...props }: React.ComponentProps<"pre"> & ExtraProps) {
+  return <CodeBlock {...props} />;
+}
+
+/** The language a fence names, read off the `code` element inside its `pre`. */
+function fenceLanguage(node: ExtraProps["node"]): string | null {
+  const code = node?.children[0];
+  if (code?.type !== "element" || code.tagName !== "code") return null;
+
+  const className = code.properties.className;
+  if (!Array.isArray(className)) return null;
+
+  for (const value of className) {
+    const language = FENCE_CLASS.exec(String(value))?.[1];
+    if (language) return language;
+  }
+  return null;
+}
+
+/** The source text of a fence. */
+function fenceText(node: ExtraProps["node"]): string {
+  return node ? textOf(node) : "";
+}
+
+function textOf(node: ExtraProps["node"]): string {
+  if (!node) return "";
+  return node.children
+    .map((child) =>
+      child.type === "text" ? child.value : child.type === "element" ? textOf(child) : "",
+    )
+    .join("");
+}
+
+const BASE_COMPONENTS = {
   /* ---- Headings ---- */
   h1: ({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
     <h1
@@ -267,9 +283,6 @@ const COMPONENTS = {
       </code>
     );
   },
-
-  /* ---- Code block (pre wrapping code) ---- */
-  pre: (props: React.ComponentProps<"pre">) => <CodeBlock {...props} />,
 
   /* ---- Blockquote ---- */
   blockquote: ({ className, children, ...props }: React.HTMLAttributes<HTMLQuoteElement>) => (
@@ -364,3 +377,15 @@ const COMPONENTS = {
   /* ---- Line breaks ---- */
   br: () => <br />,
 };
+
+const PLAIN_COMPONENTS = { ...BASE_COMPONENTS, pre: PlainPre };
+const RICH_COMPONENTS = { ...BASE_COMPONENTS, pre: RichPre };
+
+/** One component map per block, with the caller deciding where images point. */
+function buildComponents(
+  rich: boolean,
+  resolveImageSrc?: (src: string | Blob | undefined) => string | undefined,
+) {
+  const base = rich ? RICH_COMPONENTS : PLAIN_COMPONENTS;
+  return resolveImageSrc ? { ...base, img: imageComponent(resolveImageSrc) } : base;
+}
