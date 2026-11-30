@@ -29,5 +29,6 @@ They carry working templates. Copy one and replace the data. Do not invent gramm
 - One fence per visual, with a blank line before and after it.
 - Omit `width`; the chart is fitted to the message. `height` is 260 by default, and anything from 160 to 420 is honoured.
 - Leave colours and fonts out. The console themes every mark, axis and legend from its own palette, in light and dark mode.
+- Every `field` in `encoding` has to name a key in the rows. A spec that names one the rows do not have shows as the code block.
 - Keep a spec under 64 KB: past that it shows as the code block. A diagram past a couple of hundred nodes is unreadable in a message anyway; send a summary and say the full data is in a file.
 - A spec that does not parse or does not compile shows as the code block it was written in. Nothing is lost, but the user sees source instead of a picture, so check the spec against the reference before you write it.

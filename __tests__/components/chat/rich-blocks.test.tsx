@@ -130,6 +130,38 @@ describe("vega-lite fences", () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("over the 65536 cap"));
   });
 
+  it("falls back when an encoding names a field the rows do not have", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const spec = JSON.stringify({
+      mark: "bar",
+      data: { values: [{ ticker: "AAPL", w: 7.73 }] },
+      encoding: {
+        y: { field: "ticker", type: "nominal" },
+        x: { field: "weight", type: "quantitative" },
+      },
+    });
+    render(<MarkdownRenderer content={fence("vega-lite", spec)} />);
+
+    expect(document.querySelector('[data-rich-block="vega-lite"]')).toBeNull();
+    expect(vega.embed).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("names fields the rows do not have: weight"),
+    );
+  });
+
+  it("draws a field the marks build themselves", async () => {
+    const spec = JSON.stringify({
+      transform: [{ calculate: "datum.a * 2", as: "doubled" }],
+      mark: "bar",
+      data: { values: [{ a: 1 }] },
+      encoding: { x: { field: "doubled", type: "quantitative" } },
+    });
+    render(<MarkdownRenderer content={fence("vega-lite", spec)} />);
+
+    await waitFor(() => expect(vega.embed).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[data-rich-block="vega-lite"]')).not.toBeNull();
+  });
+
   it("falls back when vega refuses the spec", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vega.embed.mockRejectedValue(new Error("Unrecognized function: nonsense"));

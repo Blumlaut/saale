@@ -69,6 +69,19 @@ const FLOWCHART = `flowchart LR
   B -->|later| D[Queue]
   D --> E[Digest]`;
 
+/** The encoding asks for a field the rows spell differently. */
+const MISNAMED_FIELD = `{
+  "data": { "values": [
+    { "ticker": "AAPL", "w": 7.73 },
+    { "ticker": "NVDA", "w": 5.41 }
+  ] },
+  "mark": "bar",
+  "encoding": {
+    "y": { "field": "ticker", "type": "nominal" },
+    "x": { "field": "weight", "type": "quantitative" }
+  }
+}`;
+
 const OPENING =
   "Here is the quarter at a glance. Revenue climbs every month, and the EU is the larger half.";
 
@@ -244,6 +257,28 @@ test.describe("charts and diagrams in a message", () => {
       }
     });
   }
+
+  test("shows the source when an encoding names a field the rows do not have", async ({
+    browser,
+  }) => {
+    // Vega would draw this, with an empty plot and a zero axis, which reads as
+    // a broken chart rather than a spec that misses a name.
+    const { page, close } = await openChat(browser, {
+      width: 1440,
+      height: 900,
+      content: ["Weights by ticker.", "", "```vega-lite", MISNAMED_FIELD, "```"].join("\n"),
+      opening: "Weights by ticker.",
+    });
+    try {
+      const bubble = page.locator("[data-quoteable]").last();
+      await expect(bubble.locator("pre")).toHaveCount(1);
+      await expect(bubble.locator("pre")).toContainText('"weight"');
+      await expect(bubble.locator('[data-rich-block="vega-lite"]')).toHaveCount(0);
+      await page.screenshot({ path: path.join(SHOTS, "chart-bad-field.png") });
+    } finally {
+      await close();
+    }
+  });
 
   test("fits a phone", async ({ browser }) => {
     const { page, close } = await openChat(browser, { width: 375, height: 800 });

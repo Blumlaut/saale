@@ -19,6 +19,17 @@ const MAX_CHART_HEIGHT = 420;
 const DATA_URL_PROPERTY = "url";
 /** The fence renders at the message's width. */
 const CONTAINER_WIDTH = "container";
+/** Spec keys that make a mark read rows other than the ones at the top of the spec. */
+const DERIVED_SHAPES = [
+  "transform",
+  "layer",
+  "facet",
+  "spec",
+  "concat",
+  "hconcat",
+  "vconcat",
+  "repeat",
+] as const;
 
 type ChartSpec = Record<string, unknown>;
 
@@ -109,7 +120,63 @@ function parseSpec(source: string): ChartSpec | null {
     console.error("Refusing a Vega-Lite spec whose data comes from a url:", spec);
     return null;
   }
+
+  const rows = rowsOf(spec);
+  const unknown = unknownFields(spec, rows);
+  if (unknown.length > 0) {
+    // Vega draws the axis for a field the rows never had and leaves the plot
+    // empty, which reads as a broken chart rather than a wrong spec.
+    const carried = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+    console.error(
+      `Refusing a Vega-Lite spec whose encoding names fields the rows do not have: ${unknown.join(
+        ", ",
+      )}. The rows carry: ${carried.join(", ")}.`,
+    );
+    return null;
+  }
+
   return spec;
+}
+
+/**
+ * The fields the encoding names that no row carries. Only a single view with
+ * its rows at the top is checked: anywhere else the marks read fields the spec
+ * builds, and a name that is not in the source is expected.
+ */
+function unknownFields(spec: ChartSpec, rows: ChartSpec[]): string[] {
+  if (DERIVED_SHAPES.some((key) => key in spec)) return [];
+  if (rows.length === 0) return [];
+
+  const carried = new Set(rows.flatMap((row) => Object.keys(row)));
+  const named = encodedFields(spec.encoding);
+  // A dotted name reaches into a nested object, and the rows carry its root.
+  return [...new Set(named.filter((field) => !carried.has(field.split(".")[0] ?? field)))];
+}
+
+/** The inline rows, or none when the data is a name, a sequence or a url. */
+function rowsOf(spec: ChartSpec): ChartSpec[] {
+  const data = spec.data;
+  if (typeof data !== "object" || data === null) return [];
+  const values = (data as { values?: unknown }).values;
+  if (!Array.isArray(values)) return [];
+  return values.filter(
+    (row): row is ChartSpec => typeof row === "object" && row !== null && !Array.isArray(row),
+  );
+}
+
+/** Every `field` named by the encoding, `tooltip` and `detail` lists included. */
+function encodedFields(encoding: unknown): string[] {
+  if (typeof encoding !== "object" || encoding === null) return [];
+
+  const fields: string[] = [];
+  for (const channel of Object.values(encoding)) {
+    for (const definition of Array.isArray(channel) ? channel : [channel]) {
+      if (typeof definition !== "object" || definition === null) continue;
+      const field = (definition as { field?: unknown }).field;
+      if (typeof field === "string") fields.push(field);
+    }
+  }
+  return fields;
 }
 
 /** Whether the spec points its data at a url instead of carrying it inline. */
