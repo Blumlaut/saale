@@ -644,7 +644,11 @@ approval cards and JSONL, and the user can open it, watch it and continue it.
 - **A child works in its parent's checkout.** `ensureChatAgent` passes the
   parent's id to `ensureWorktree`, so a child never provisions a worktree, and
   `checkoutOwnerId` (`src/lib/coder/checkout.ts`) is the read side of the same
-  rule for the panel, the terminal and every git action.
+  rule for the panel, the terminal and every git action. Removing a child leaves
+  that checkout where it is: it has no `CoderWorktree` row of its own, so
+  `deleteChatSession` stops the commands carrying the child's id and nothing
+  else. The child's row menu removes one, the parent's removes them all through
+  `requestSubagentDelete`.
 - **`background: true` returns at once** and the report is posted into the
   parent with `respondInChat` when the child settles (`subagent-report.ts`),
   retrying while the parent is busy.
