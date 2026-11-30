@@ -100,6 +100,12 @@ describe("listSubagents", () => {
         href: "/dashboard/coder/project-1/child-b",
       },
     ]);
+    // A child on its way out is gone from the fold at once.
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ parentSessionId: PARENT_ID, deletingAt: null }),
+      }),
+    );
     // Only the live child can be holding a card open.
     expect(mockGetPendingApprovals).toHaveBeenCalledTimes(1);
     expect(mockGetPendingApprovals).toHaveBeenCalledWith("child-a");

@@ -54,7 +54,9 @@ export async function listSubagents(
   if (!parent) return [];
 
   const children = await prisma.chatSession.findMany({
-    where: { parentSessionId, userId },
+    // One on its way out is gone from here at once: its row is what the fold
+    // would offer to open.
+    where: { parentSessionId, userId, deletingAt: null },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,

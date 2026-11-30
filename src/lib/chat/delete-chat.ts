@@ -31,8 +31,8 @@ export async function requestChatDelete(
 /**
  * Ask the server to delete every subagent a chat started.
  *
- * The ids are read here rather than handed in: the parent's row menu removes
- * children its fold may never have loaded.
+ * Reads the ids itself, so the parent's row menu can remove children its fold
+ * never loaded.
  */
 export async function requestSubagentDelete(sessionId: string): Promise<DeleteChatsResponse> {
   const { subagents } = await fetchJson<{ subagents: Array<{ id: string }> }>(

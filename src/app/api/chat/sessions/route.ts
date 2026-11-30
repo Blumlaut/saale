@@ -47,7 +47,8 @@ export async function GET(request: NextRequest) {
       lastActivityAt: true,
       origin: true,
       coderWorktree: { select: { branch: true } },
-      _count: { select: { scriptWatchers: true, subagents: true } },
+      // A child the server is already removing is not one the fold offers.
+      _count: { select: { scriptWatchers: true, subagents: { where: { deletingAt: null } } } },
       deletingAt: true,
       deleteError: true,
       deleteErrorCode: true,
