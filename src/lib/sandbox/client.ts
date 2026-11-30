@@ -99,6 +99,9 @@ async function failure(response: Response): Promise<SandboxApiError> {
   return new SandboxApiError(response.status, body);
 }
 
+/** How long listing the containers may take before the audit reads `unknown`. */
+const CONTAINER_LIST_TIMEOUT_MS = 5_000;
+
 /** The service is up and the key it was given matches. */
 export async function health(): Promise<{ status: string }> {
   const response = await fetch(`${serviceUrl()}/health`, {
@@ -294,7 +297,11 @@ export interface SandboxContainer {
 
 /** Every sandbox container on the host, whatever its state. */
 export async function listContainers(): Promise<SandboxContainer[]> {
-  const response = await fetch(`${serviceUrl()}/containers`, { headers: authHeaders() });
+  const response = await fetch(`${serviceUrl()}/containers`, {
+    headers: authHeaders(),
+    // The audit page waits on this: a service that hangs cannot hang the page.
+    signal: AbortSignal.timeout(CONTAINER_LIST_TIMEOUT_MS),
+  });
   if (!response.ok) throw await failure(response);
   const body = (await response.json()) as { containers?: unknown };
   return Array.isArray(body.containers) ? (body.containers as SandboxContainer[]) : [];

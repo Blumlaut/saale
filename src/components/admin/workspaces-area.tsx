@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Loader2, MoreVertical, RefreshCw, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -23,9 +23,6 @@ import type { WorkspaceAudit, WorkspaceAuditRow } from "@/lib/admin/workspaces";
 /** How often a running measurement is polled. */
 const POLL_MS = 2000;
 
-/** A visit this soon after a measurement shows the numbers it has. */
-const FRESH_ENOUGH_MS = 60_000;
-
 /** Owners with a colour of their own. The rest share one grey. */
 const COLORED_OWNERS = 5;
 
@@ -45,7 +42,6 @@ export function WorkspacesArea() {
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const askedForMeasurement = useRef(false);
 
   const load = useCallback(async (): Promise<WorkspaceAudit | null> => {
     try {
@@ -72,16 +68,11 @@ export function WorkspacesArea() {
     await load();
   }, [load]);
 
-  // First look: the last measurement, and a new one when those numbers are old.
+  // The server answers with the last measurement and walks the volume behind
+  // the page, so a visit never waits for it.
   useEffect(() => {
-    void (async () => {
-      const first = await load();
-      if (!first || askedForMeasurement.current) return;
-      askedForMeasurement.current = true;
-      const fresh = first.measuredAt !== null && Date.now() - first.measuredAt < FRESH_ENOUGH_MS;
-      if (!fresh && !first.measuring) await measure();
-    })();
-  }, [load, measure]);
+    void load();
+  }, [load]);
 
   // A measurement runs in the server; poll until it lands.
   useEffect(() => {

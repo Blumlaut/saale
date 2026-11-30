@@ -164,6 +164,41 @@ export async function getActiveSessions(userId: string): Promise<Set<string>> {
   }
 }
 
+/**
+ * Live generations counted per owner, in one pass over the heartbeat keys.
+ *
+ * A page that lists every owner wants this instead of a pair of round trips
+ * each. The keys carry the owner's id, so a heartbeat expiring is all it takes
+ * for the count to drop.
+ */
+export async function countActiveSessionsByUser(): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  try {
+    const redis = getRedis();
+    let cursor = "0";
+    do {
+      const [next, keys] = await redis.scan(
+        cursor,
+        "MATCH",
+        `${ACTIVE_SESSION_KEY_PREFIX}*`,
+        "COUNT",
+        1000,
+      );
+      cursor = next;
+      for (const key of keys) {
+        const rest = key.slice(ACTIVE_SESSION_KEY_PREFIX.length);
+        const separator = rest.lastIndexOf(":");
+        if (separator <= 0) continue;
+        const userId = rest.slice(0, separator);
+        counts.set(userId, (counts.get(userId) ?? 0) + 1);
+      }
+    } while (cursor !== "0");
+  } catch (err) {
+    console.error("Failed to count active sessions:", err);
+  }
+  return counts;
+}
+
 // ─── Chat Seen Tracking ─────────────────────────────────────────────────────
 
 /**

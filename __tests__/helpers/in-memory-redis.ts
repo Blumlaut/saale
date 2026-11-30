@@ -551,6 +551,34 @@ export async function getActiveSessions(userId: string): Promise<Set<string>> {
   }
 }
 
+export async function countActiveSessionsByUser(): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  try {
+    const redis = getRedis();
+    let cursor = "0";
+    do {
+      const [next, keys] = await redis.scan(
+        cursor,
+        "MATCH",
+        `${ACTIVE_SESSION_KEY_PREFIX}*`,
+        "COUNT",
+        1000,
+      );
+      cursor = next;
+      for (const key of keys) {
+        const rest = key.slice(ACTIVE_SESSION_KEY_PREFIX.length);
+        const separator = rest.lastIndexOf(":");
+        if (separator <= 0) continue;
+        const userId = rest.slice(0, separator);
+        counts.set(userId, (counts.get(userId) ?? 0) + 1);
+      }
+    } while (cursor !== "0");
+  } catch (err) {
+    console.error("Failed to count active sessions:", err);
+  }
+  return counts;
+}
+
 const PENDING_PROMPT_PREFIX = "chat:pending_prompt:";
 const PENDING_PROMPT_TTL_SECONDS = 600;
 
