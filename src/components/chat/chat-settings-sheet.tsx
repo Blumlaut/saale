@@ -16,7 +16,9 @@ import { Switch } from "@/components/ui/switch";
 import { ToolCategoryRow } from "@/components/shared/tool-category-row";
 import { useModelThinkingLevels } from "@/hooks/use-thinking-levels";
 import { thinkingLevelOptionsFor } from "@/lib/pi/thinking-levels";
-import { isCategoryEnabled, TOOL_CATEGORIES, type ToolCategoryKey } from "@/lib/pi/tool-categories";
+import { isCategoryEnabled, type ToolCategoryKey } from "@/lib/pi/tool-categories";
+import { availableToolCategories } from "@/lib/permissions/tool-gating";
+import { useFeatures } from "@/components/providers/features-provider";
 import type { ToolConfig } from "@/lib/pi/tool-categories";
 import { SlidersHorizontal } from "lucide-react";
 
@@ -36,6 +38,8 @@ export interface ChatSettings {
  */
 export function ChatSettingsSheet({ settings }: { settings: ChatSettings }) {
   const [open, setOpen] = useState(false);
+  // A category whose feature this account lacks is not offered at all.
+  const categories = availableToolCategories(useFeatures());
   const [provider, ...modelParts] = settings.modelId.split("/");
   const thinking = useModelThinkingLevels(provider, modelParts.join("/"), settings.thinkingLevel);
   const levels = thinkingLevelOptionsFor(thinking.levels);
@@ -63,7 +67,7 @@ export function ChatSettingsSheet({ settings }: { settings: ChatSettings }) {
           <div>
             <p className="console-label text-muted-foreground">Tools</p>
             <div className="mt-1">
-              {TOOL_CATEGORIES.map((category, index) => (
+              {categories.map((category, index) => (
                 <div key={category.key}>
                   {index > 0 && <Separator />}
                   <ToolCategoryRow

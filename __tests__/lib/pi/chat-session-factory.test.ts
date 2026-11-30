@@ -11,10 +11,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockFindUnique = vi.fn();
 const mockAdminSettingsFindUnique = vi.fn();
+const mockUserFindUnique = vi.fn();
 vi.mock("@/lib/db", () => ({
   prisma: {
     appSettings: { findUnique: (...args: unknown[]) => mockFindUnique(...args) },
     adminSettings: { findUnique: (...args: unknown[]) => mockAdminSettingsFindUnique(...args) },
+    user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },
   },
 }));
 
@@ -56,6 +58,8 @@ describe("chat session factory", () => {
     process.env.UPLOADS_DIR = "/tmp/saale-test-uploads";
     mockCreatePersistentSession.mockResolvedValue({ session: { id: "agent-session" } });
     mockResolveApprovalDecisionModel.mockResolvedValue(null);
+    mockUserFindUnique.mockResolvedValue({ role: "user" });
+    mockAdminSettingsFindUnique.mockResolvedValue(null);
     mockFindUnique.mockResolvedValue({
       agentCustomInstructions: "Be brief.",
       coderCustomInstructions: "Never add a dependency without asking.",
@@ -330,6 +334,27 @@ describe("chat session factory", () => {
         (mockCreatePersistentSession.mock.calls[1]![0] as Record<string, unknown>).systemPrompt,
       );
       expect(chat).toContain("You are a scout.");
+    });
+
+    it("drops a category an admin switched off, prompt and tools together", async () => {
+      mockAdminSettingsFindUnique.mockResolvedValue({
+        featureDefaults: { subagents: false, memory: false },
+      });
+
+      await createChatAgentSession({
+        userId: "user-1",
+        sessionId: "chat-gated",
+        chatSession: { ...CHAT, toolConfig: { terminal: true, subagent: true, memory: true } },
+        customInstructions: null,
+        toolPolicies: null,
+        toolExposure: null,
+        emitApprovalRequest: vi.fn(),
+      });
+
+      const options = mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>;
+      expect(options.toolConfig).toMatchObject({ subagent: false, memory: false, terminal: true });
+      // The model is not told about a tool it cannot call.
+      expect(String(options.systemPrompt)).not.toContain("`subagent` hands a task");
     });
 
     it("uses the resolved fallback model when the chat has none", async () => {
