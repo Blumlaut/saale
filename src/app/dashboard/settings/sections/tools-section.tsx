@@ -24,10 +24,12 @@ import {
   DEFAULT_TOOL_EXPOSURE,
   isCategoryEnabled,
   resolveCategoryExposure,
-  TOOL_CATEGORIES,
   TOOL_EXPOSURES,
+  type ToolCategoryKey,
   type ToolExposure,
 } from "@/lib/pi/tool-categories";
+import { useFeatures } from "@/components/providers/features-provider";
+import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import { getToolsByCategory, getUncategorizedTools, getDefaultPolicy } from "@/lib/pi/tool-infos";
 import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
 import { useMcpServers, type McpServer } from "@/hooks/use-mcp-servers";
@@ -44,6 +46,8 @@ const exposureDescriptions = Object.fromEntries(
 
 export function ToolsSection() {
   const { settings, update, saveState } = useUserSettings();
+  // A feature the account lacks takes its categories with it.
+  const categories = availableToolCategories(useFeatures());
   const toolConfig = (settings?.defaultToolConfig ?? DEFAULT_TOOL_CONFIG) as Required<ToolConfig>;
   const coderToolConfig = resolveCoderToolConfig(settings?.coderToolConfig);
   const toolPolicies = (settings?.toolPolicies ?? {}) as Record<string, ToolPolicy>;
@@ -67,7 +71,7 @@ export function ToolsSection() {
   /** A coder toggle, written to the same column shape as `defaultToolConfig`. */
   const handleCoderToggle = (key: string) => {
     if (!settings) return;
-    const categoryKey = key as (typeof TOOL_CATEGORIES)[number]["key"];
+    const categoryKey = key as ToolCategoryKey;
     update({
       coderToolConfig: {
         ...coderToolConfig,
@@ -164,7 +168,7 @@ export function ToolsSection() {
             <ToolScopeHeader />
 
             <div className="space-y-1">
-              {TOOL_CATEGORIES.map((category, index) => {
+              {categories.map((category, index) => {
                 const chatEnabled = isCategoryEnabled(toolConfig, category.key);
                 const coderEnabled = !!coderToolConfig[category.key];
                 const isExpanded = !!expanded[category.key];

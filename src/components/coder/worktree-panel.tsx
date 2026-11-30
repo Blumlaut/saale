@@ -17,6 +17,7 @@ import { FileBrowser } from "@/components/files/file-browser";
 import { CloseTab, useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
 import { SubagentRows } from "@/components/chat/subagent-rows";
+import { useFeature } from "@/components/providers/features-provider";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
 import { ChangesView } from "./changes-view";
 import { CommitDiffView } from "./commit-diff-view";
@@ -134,6 +135,10 @@ export function WorktreePanel({
   const [tab, setTab] = usePersistedState<string>("coder:panelTab", "changes", {
     validate: oneOf("changes", "files", "terminal", "ports", "agents"),
   });
+  // An account without subagents has no tab for them, and a remembered one
+  // falls back instead of opening on nothing.
+  const hasSubagents = useFeature("subagents");
+  const activeTab = hasSubagents || tab !== "agents" ? tab : "changes";
   // The commit the Diff tab shows, or null for no tab at all.
   const [diffTarget, setDiffTarget] = useState<{ commit: CoderCommit; path: string } | null>(null);
   const files = useFileTab({
@@ -157,7 +162,7 @@ export function WorktreePanel({
   // Lifted out of the tab, because the badge has to light while another tab is
   // open. The poll slows down when Ports is not the visible one.
   const closing = gone || state?.deleting === true;
-  const ports = usePorts(closing ? null : sessionId, tab === "ports");
+  const ports = usePorts(closing ? null : sessionId, activeTab === "ports");
 
   // The panel keeps the terminal mounted once visited, so its shell survives a
   // tab switch; the first command waits for the mount.
@@ -278,12 +283,22 @@ export function WorktreePanel({
         />
       ),
     },
-    {
-      id: "agents",
-      label: "Agents",
-      icon: <Bot className="h-3.5 w-3.5" />,
-      content: <SubagentRows sessionId={sessionId} variant="panel" enabled={tab === "agents"} />,
-    },
+    ...(hasSubagents
+      ? [
+          {
+            id: "agents",
+            label: "Agents",
+            icon: <Bot className="h-3.5 w-3.5" />,
+            content: (
+              <SubagentRows
+                sessionId={sessionId}
+                variant="panel"
+                enabled={activeTab === "agents"}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: "ports",
       label: "Ports",
@@ -304,7 +319,7 @@ export function WorktreePanel({
 
   return (
     <SessionPanel
-      value={tab}
+      value={activeTab}
       onValueChange={setTab}
       tabs={tabs}
       notice={<SetupFailureNotice failure={state?.setupFailure ?? null} />}

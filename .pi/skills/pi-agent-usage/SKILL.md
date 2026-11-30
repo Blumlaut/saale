@@ -653,6 +653,11 @@ approval cards and JSONL, and the user can open it, watch it and continue it.
 - **A child stays out of the top-level chat list, phone notifications and memory
   extraction.** A new per-chat scan of `ChatSession` needs the same
   `parentSessionId: null` / skip.
+- **The `subagent` category belongs to the `subagents` feature**, so an admin
+  switch removes the tool from `resolveTools`, the line from the prompt (the
+  factory gates the config with `gateToolConfig`) and every surface that offers
+  it: the chat settings row, the sidebar fold and the panel's Agents tab, which
+  all read `useFeature("subagents")`.
 
 ## Anti-Patterns
 

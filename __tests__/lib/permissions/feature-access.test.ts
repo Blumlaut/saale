@@ -61,6 +61,8 @@ describe("feature definitions", () => {
     expect(featureForToolCategory("email")).toBe("mail");
     expect(featureForToolCategory("contacts")).toBe("mail");
     expect(featureForToolCategory("terminal")).toBe("terminal");
+    // Subagents have their own switch, so a coder chat does not decide them.
+    expect(featureForToolCategory("subagent")).toBe("subagents");
   });
 
   it("ships the everyday modules on", () => {
@@ -68,6 +70,7 @@ describe("feature definitions", () => {
     expect(defaults.mail).toBe(true);
     expect(defaults.terminal).toBe(true);
     expect(defaults.coder).toBe(true);
+    expect(defaults.subagents).toBe(true);
   });
 });
 

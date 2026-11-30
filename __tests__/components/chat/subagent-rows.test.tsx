@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SubagentRows } from "@/components/chat/subagent-rows";
+import { FeaturesProvider } from "@/components/providers/features-provider";
+import { defaultFeatures } from "@/lib/permissions/features";
 import type { SubagentSummary } from "@/lib/chat/subagents";
 
 /**
@@ -38,6 +40,17 @@ describe("the subagent list", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("offers nothing at all to an account without the feature", () => {
+    render(
+      <FeaturesProvider features={{ ...defaultFeatures(), subagents: false }}>
+        <SubagentRows sessionId="chat-1" count={2} />
+      </FeaturesProvider>,
+    );
+
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(mockFetchJson).not.toHaveBeenCalled();
   });
 
   it("stays off the wire until it is opened", () => {

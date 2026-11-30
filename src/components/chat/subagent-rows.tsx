@@ -6,6 +6,7 @@ import { Bot, ChevronRight, Loader2 } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/http";
+import { useFeature } from "@/components/providers/features-provider";
 import { formatRelativeDate } from "@/lib/format";
 import type { SubagentSummary } from "@/lib/chat/subagents";
 
@@ -63,11 +64,12 @@ export function SubagentRows({
   /** False keeps the list off the wire, for a tab that is not on screen. */
   enabled?: boolean;
 }) {
+  const hasSubagents = useFeature("subagents");
   const [open, setOpen] = useState(defaultOpen);
   const [subagents, setSubagents] = useState<SubagentSummary[] | null>(null);
   const [loading, setLoading] = useState(false);
   // The panel's copy has no fold: its tab is the fold, so it reads right away.
-  const visible = enabled && (open || variant === "panel");
+  const visible = hasSubagents && enabled && (open || variant === "panel");
 
   const reload = useCallback(async () => {
     try {
@@ -94,6 +96,9 @@ export function SubagentRows({
 
   // What the list actually holds once it has been read, the server's count before.
   const total = subagents?.length ?? count;
+
+  // An account without the feature is offered neither the list nor its count.
+  if (!hasSubagents) return null;
 
   if (variant === "panel") {
     return <SubagentPanelList subagents={subagents} loading={loading} />;

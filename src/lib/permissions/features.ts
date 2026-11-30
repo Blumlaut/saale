@@ -36,6 +36,7 @@ export const FEATURES = [
   "image",
   "chatSearch",
   "coder",
+  "subagents",
 ] as const;
 
 export type FeatureKey = (typeof FEATURES)[number];
@@ -44,7 +45,7 @@ export const FEATURE_DEFINITIONS: Record<FeatureKey, FeatureDefinition> = {
   coder: {
     label: "Coder",
     description: "Project worktrees and coding chats, with the terminal and file tools.",
-    toolCategories: ["terminal", "coder", "subagent"],
+    toolCategories: ["terminal", "coder"],
     navId: "coder",
     defaultOn: true,
   },
@@ -123,6 +124,12 @@ export const FEATURE_DEFINITIONS: Record<FeatureKey, FeatureDefinition> = {
     label: "Memory",
     description: "Persistent memories the assistant can search and update.",
     toolCategories: ["memory"],
+    defaultOn: true,
+  },
+  subagents: {
+    label: "Subagents",
+    description: "Child chats a chat hands work to, with their own tools and their own reports.",
+    toolCategories: ["subagent"],
     defaultOn: true,
   },
   chatSearch: {

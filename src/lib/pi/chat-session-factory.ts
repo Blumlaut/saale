@@ -9,6 +9,8 @@ import { buildCoderSystemPrompt } from "./coder-prompt";
 import { sessionEnvValues } from "./session-env";
 import { commitAttributionLine, resolveAttributionLine } from "./commit-attribution";
 import { resolveCoderToolConfig, resolveCoderToolPolicies } from "./coder-tools";
+import { loadUserFeatures } from "@/lib/permissions/feature-access";
+import { gateToolConfig } from "@/lib/permissions/tool-gating";
 import {
   resolveSubagentRole,
   resolveSubagentToolConfig,
@@ -230,13 +232,16 @@ export async function createChatAgentSession(
   // A subagent's role decides its tool set. The parent's config stays with the
   // parent, so a child only ever has what its role allows.
   const role = resolveSubagentRole(chatSession.agentRole);
-  const toolConfig: ToolConfig = role
+  const configured: ToolConfig = role
     ? (resolveSubagentToolConfig(role, stored as Record<string, unknown> | null) as ToolConfig)
     : chatSession.projectId
       ? (resolveCoderToolConfig(stored as Record<string, unknown> | null) as ToolConfig)
       : stored
         ? { ...stored }
         : {};
+  // A feature an admin switched off takes its categories with it: the tool is
+  // not offered, and the prompt does not announce one.
+  const toolConfig = gateToolConfig(configured, await loadUserFeatures(userId));
   // A coder chat asks about less: its own policies stand open on the file tools,
   // and the gate judges its shell commands by the workspace.
   const basePolicies = chatSession.projectId
