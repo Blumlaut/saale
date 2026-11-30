@@ -4,7 +4,7 @@
 
 1. **Every component supports dark mode.** No exceptions.
 2. **System preference is the default.** `next-themes` with `attribute="class"`, `defaultTheme="system"`.
-3. **User choice overrides system.** The toggle (sidebar footer: sun/moon button) stores the choice in `localStorage` via next-themes.
+3. **User choice overrides system.** The toggle (top bar: sun/moon button) stores the choice in `localStorage` via next-themes.
 4. **No flash of wrong theme.** Theme applied before first render; `suppressHydrationWarning` on `<html>`.
 5. **Both modes are equally polished.** Dark mode is not an afterthought — the palette is designed for both (near-black `#0b0b0c` background, `#1a1a1c` panels, brighter orange `#ff7a2e`).
 
@@ -87,5 +87,5 @@ Globals apply a 0.2s color crossfade on all elements (background-color, border-c
 - [ ] Borders and dividers visible in both modes
 - [ ] No hardcoded hex/rgb in components
 - [ ] No `dark:bg-white/N` residue (glass idiom)
-- [ ] Theme toggle (sidebar footer) works and persists
+- [ ] Theme toggle (top bar) works and persists
 - [ ] No flash of wrong theme on page load
