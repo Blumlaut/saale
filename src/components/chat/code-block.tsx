@@ -33,20 +33,20 @@ export function CodeBlock({ children, className, ...rest }: React.ComponentProps
   };
 
   return (
-    <div className="group/code relative my-2 overflow-hidden rounded-xl last:mb-0">
+    <div className="group/code bg-card border-border relative my-2 overflow-hidden rounded-xl border last:mb-0">
       <button
         type="button"
         onClick={handleCopy}
         aria-label={copied ? "Code copied" : "Copy code"}
         title={copied ? "Copied" : "Copy code"}
-        className="absolute top-2 right-2 z-10 rounded-md bg-white/10 p-1.5 text-gray-300 opacity-0 transition-opacity group-hover/code:opacity-100 hover:bg-white/20 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
+        className="bg-muted text-muted-foreground hover:bg-accent hover:text-foreground absolute top-2 right-2 z-10 rounded-md p-1.5 opacity-0 transition-opacity group-hover/code:opacity-100 focus-visible:opacity-100 any-pointer-coarse:opacity-100"
       >
         {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
       <pre
         ref={preRef}
         className={cn(
-          "overflow-x-auto bg-[#1e1e2e] p-4 font-mono text-xs leading-relaxed text-gray-200",
+          "text-foreground overflow-x-auto p-4 font-mono text-xs leading-relaxed",
           className,
         )}
         {...rest}

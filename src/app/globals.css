@@ -322,21 +322,47 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
 
 /* ===== Syntax highlighting (rehype-highlight / hljs) ===== */
 
-/* Only apply inside markdown code blocks. uses our dark bg-[#1e1e2e] */
+/*
+ * One palette per mode: the code panel is the page's own background, so the inks
+ * flip with it. These are the two halves of Atom One, which is what the chat has
+ * always used in the dark.
+ */
+.markdown-body {
+  --hljs-text: #383a42;
+  --hljs-comment: #837d73;
+  --hljs-keyword: #a626a4;
+  --hljs-tag: #e45649;
+  --hljs-type: #0184bc;
+  --hljs-string: #50a14f;
+  --hljs-attr: #c18401;
+  --hljs-number: #986801;
+}
+
+.dark .markdown-body {
+  --hljs-text: #abb2bf;
+  --hljs-comment: #5c6370;
+  --hljs-keyword: #c678dd;
+  --hljs-tag: #e06c75;
+  --hljs-type: #56b6c2;
+  --hljs-string: #98c379;
+  --hljs-attr: #e6c07b;
+  --hljs-number: #d19a66;
+}
+
 .markdown-body .hljs {
-  color: #abb2bf;
+  color: var(--hljs-text);
 }
 
 .markdown-body .hljs-comment,
 .markdown-body .hljs-quote {
-  color: #5c6370;
+  color: var(--hljs-comment);
   font-style: italic;
 }
 
 .markdown-body .hljs-keyword,
 .markdown-body .hljs-doctag,
 .markdown-body .hljs-formula {
-  color: #c678dd;
+  color: var(--hljs-keyword);
 }
 
 .markdown-body .hljs-section,
@@ -344,19 +370,19 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
 .markdown-body .hljs-selector-tag,
 .markdown-body .hljs-deletion,
 .markdown-body .hljs-subst {
-  color: #e06c75;
+  color: var(--hljs-tag);
 }
 
 .markdown-body .hljs-literal,
 .markdown-body .hljs-type {
-  color: #56b6c2;
+  color: var(--hljs-type);
 }
 
 .markdown-body .hljs-string,
 .markdown-body .hljs-regexp,
 .markdown-body .hljs-addition,
 .markdown-body .hljs-meta .hljs-string {
-  color: #98c379;
+  color: var(--hljs-string);
 }
 
 .markdown-body .hljs-attr,
@@ -365,24 +391,24 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
 .markdown-body .hljs-attribute,
 .markdown-body .hljs-built_in,
 .markdown-body .hljs-builtin-name {
-  color: #e6c07b;
+  color: var(--hljs-attr);
 }
 
 .markdown-body .hljs-number {
-  color: #d19a66;
+  color: var(--hljs-number);
 }
 
 .markdown-body .hljs-title,
 .markdown-body .hljs-symbol,
 .markdown-body .hljs-bullet,
 .markdown-body .hljs-link {
-  color: #e06c75;
+  color: var(--hljs-tag);
 }
 
 .markdown-body .hljs-meta,
 .markdown-body .hljs-selector-id,
 .markdown-body .hljs-selector-class {
-  color: #e6c07b;
+  color: var(--hljs-attr);
 }
 
 /* ===== Response just arrived. sharp pop then dissolve ===== */
