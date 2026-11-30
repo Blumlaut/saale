@@ -254,6 +254,14 @@ navigation *and* the view, so the chat is a card there, not a viewport. */
   .dashboard-layout[data-text-field-focus="true"] .shell-frame:has(.full-bleed) {
     padding-bottom: env(safe-area-inset-bottom);
   }
+
+  /* A composer owns the bottom edge (an open chat): the bar would sit one tap
+     away from send, attach and the microphone, so it is not rendered and the
+     composer takes its room. */
+  .dashboard-layout[data-mobile-nav="aside"] .shell-frame,
+  .dashboard-layout[data-mobile-nav="aside"] .shell-frame:has(.full-bleed) {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
 }
 
 /* ===== Scrollable tab strips =====

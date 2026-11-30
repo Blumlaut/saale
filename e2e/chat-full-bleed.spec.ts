@@ -84,43 +84,73 @@ test.describe("chat full-bleed layout", () => {
         // background in the nook of the window edge.
         expect(radius, "the full-bleed chat surface is rounded").toBe(0);
 
-        // The bottom nav is fixed over the shell, so the composer has to end
-        // above it  a full-bleed view must not hand its input row to the nav.
+        // An open chat owns the bottom edge: the bar is not rendered at all, so
+        // send, attach and the microphone have that strip to themselves.
         expect(composer, "no composer rendered").not.toBeNull();
-        expect(nav, "no bottom nav rendered").not.toBeNull();
-        expect(
-          nav!.top - composer!.bottom,
-          "the composer is hidden behind the bottom nav",
-        ).toBeGreaterThanOrEqual(-1);
+        expect(nav, "the bottom bar still shares the composer's edge").toBeNull();
         expect(composer!.bottom).toBeLessThanOrEqual(viewportHeight);
+        // The composer card keeps its own gutter; what matters is that the bar's
+        // height is not reserved under it any more.
+        expect(
+          viewportHeight - composer!.bottom,
+          "the shell still reserves the bar's height under the composer",
+        ).toBeLessThanOrEqual(20);
       } finally {
         await ctx.close();
       }
     });
   }
 
-  test("the bottom bar steps aside while typing on a phone", async ({ browser }) => {
-    const { ctx, page } = await openChat(browser, { width: 375, height: 812 });
+  test("the bar steps aside for a composer, and comes back on a list", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 375, height: 812 } });
+    const page = await ctx.newPage();
 
     try {
       const bar = page.locator(".mobile-nav");
+
+      // The chat list has no composer at the bottom, so the bar is there.
+      await page.goto("/dashboard/chat", { waitUntil: "domcontentloaded" });
+      await settle(page);
       await expect(bar).toBeVisible();
-      const typingGap = async () => {
-        const { composer, viewportHeight } = await measure(page);
-        return viewportHeight - composer!.bottom;
-      };
-      const idleGap = await typingGap();
-      const barHeight = (await bar.boundingBox())?.height ?? 45;
+
+      // An open chat has one, so the bar is gone and its room is the composer's.
+      await page.goto(`/dashboard/chat/${sessionId}`, { waitUntil: "domcontentloaded" });
+      await settle(page);
+      await expect(bar).toHaveCount(0);
+
+      // The areas the bar used to carry are one tap away in the chat's sheet.
+      await page.getByRole("button", { name: "Open session list" }).click();
+      await expect(page.getByRole("navigation", { name: "Areas" })).toBeVisible();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("the bottom bar steps aside while typing on a page with inputs", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 375, height: 812 } });
+    const page = await ctx.newPage();
+
+    try {
+      await page.goto("/dashboard/contacts", { waitUntil: "domcontentloaded" });
+      await settle(page);
+
+      const bar = page.locator(".mobile-nav");
+      await expect(bar).toBeVisible();
+      const clearance = () =>
+        page.evaluate(
+          () => window.innerHeight - document.querySelector("main")!.getBoundingClientRect().bottom,
+        );
+
+      const idle = await clearance();
+      await page.getByRole("textbox", { name: "Search contacts" }).focus();
 
       // Focus is what raises the phone keyboard, and the bar hides for it.
-      await page.locator("textarea").first().focus();
-
       await expect(bar).toBeHidden();
-      // The bar slides away and the shell keeps a small margin, so most of its
-      // height comes back to the composer, not all of it.
+      // With the bar gone the page takes its room back, which shows as less
+      // clearance under the shell.
       await expect
-        .poll(typingGap, { message: "the shell still reserves the bar's height" })
-        .toBeLessThan(idleGap - barHeight / 2);
+        .poll(clearance, { message: "the shell still reserves the bar's height" })
+        .toBeLessThan(idle - 20);
     } finally {
       await ctx.close();
     }

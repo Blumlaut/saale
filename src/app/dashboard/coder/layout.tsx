@@ -6,6 +6,7 @@ import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { ChatInterface } from "@/components/chat/chat-interface";
+import { MobileAreas } from "@/components/layout/mobile-areas";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { ProjectList } from "@/components/coder/project-list";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
@@ -204,17 +205,18 @@ export default function CoderLayout() {
                     <FolderGit2 className="h-4 w-4" />
                   </span>
                 </SheetTrigger>
-                <SheetContent side="left" className="w-4/5 max-w-[280px] p-0">
+                <SheetContent side="left" className="w-4/5 max-w-[300px] gap-0 p-0 pt-11">
                   <SheetHeader className="sr-only">
                     <SheetTitle>Project chats</SheetTitle>
                   </SheetHeader>
-                  <div className="h-full">
+                  <div className="min-h-0 flex-1">
                     <SessionSidebar
                       projectId={projectId}
                       activeSessionId={sessionId}
                       onNewChat={newChat}
                     />
                   </div>
+                  <MobileAreas />
                 </SheetContent>
               </Sheet>
             }

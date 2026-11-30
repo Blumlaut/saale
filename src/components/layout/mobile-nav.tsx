@@ -24,6 +24,20 @@ function isItemActive(href: string, pathname: string): boolean {
 }
 
 /**
+ * Whether the view in front of the user has a composer at the bottom edge, where
+ * the bar would sit one tap away from send, attach and the microphone. A chat
+ * owns that edge on a phone; its own sheet still lists the areas.
+ */
+export function barStepsAside(pathname: string): boolean {
+  const [, area, ...rest] = pathname.split("/").filter(Boolean);
+  // /dashboard/chat/<sessionId>
+  if (area === "chat") return rest.length >= 1;
+  // /dashboard/coder/<projectId>/<chatId>
+  if (area === "coder") return rest.length >= 2;
+  return false;
+}
+
+/**
  * The mobile bottom bar. On app pages it mirrors the user's navigation layout
  * (admins get the Admin item appended); inside the admin panel it mirrors the
  * admin bar and swaps in a Dashboard item as the way back to the app.
@@ -57,6 +71,8 @@ export function MobileNav() {
         })),
         ...(isAdmin ? [{ href: "/admin/models", label: "Admin", icon: Shield }] : []),
       ];
+
+  if (barStepsAside(pathname)) return null;
 
   return (
     <nav className="mobile-nav border-border bg-card fixed inset-x-0 bottom-0 z-40 border-t md:hidden">
