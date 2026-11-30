@@ -333,6 +333,17 @@ describe("stripAttachmentPromptText", () => {
     expect(attachmentsModule.stripAttachmentPromptText(content)).toBe("");
   });
 
+  it("removes a voice note's line and keeps its transcript", () => {
+    const content = [
+      "erinner mich an die rechnung",
+      "[Voice message attached: voice_1234_42.ogg (audio/ogg) at /home/u/telegram_files/voice_1234_42.ogg]",
+    ].join("\n");
+
+    expect(attachmentsModule.stripAttachmentPromptText(content)).toBe(
+      "erinner mich an die rechnung",
+    );
+  });
+
   it("leaves content without attachment lines unchanged (except surrounding trim)", () => {
     const content = "just plain text\nwith two lines";
     expect(attachmentsModule.stripAttachmentPromptText(content)).toBe(content);

@@ -1,4 +1,4 @@
-const ATTACHMENT_LINE = /^\[(?:Image|File) attached: .*\]$/;
+const ATTACHMENT_LINE = /^\[(?:Image|File|Voice message) attached: .*\]$/;
 
 export function stripAttachmentPromptText(content: string): string {
   return content

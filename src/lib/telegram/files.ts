@@ -6,6 +6,8 @@ import { readWorkspaceFile } from "@/lib/files/workspace-file";
 import { writeWorkspaceFile } from "@/lib/sandbox/workspace";
 import { sendTelegramFile } from "./client";
 import { prisma } from "@/lib/db";
+import { voiceConfig } from "@/lib/voice/config";
+import { transcribeRecording } from "@/lib/voice/transcribe";
 
 /** Workspace-relative directory where Telegram documents are stored */
 export const TELEGRAM_FILES_DIR = "telegram_files";
@@ -56,11 +58,13 @@ export interface ProcessedFile {
   mimeType: string;
   /** Original file name */
   fileName: string;
+  /** A recording's bytes, kept long enough to transcribe it once it is saved */
+  audio?: Buffer | undefined;
 }
 
 /**
- * Record a document sent through Telegram against the message it arrived with,
- * so the workspace cleanup helpers can find it later.
+ * Record a document or voice note sent through Telegram against the message it
+ * arrived with, so the workspace cleanup helpers can find it later.
  *
  * Images are base64-only and never land on disk, so they have nothing to record.
  */
@@ -91,9 +95,10 @@ export async function recordTelegramDocumentAttachment(params: {
  * Download a file from Telegram's CDN and process it.
  *
  * For image files: returns base64 data ready for the vision model.
- * For document files: saves the file into the user's workspace and returns the
- * absolute path, which is the same string the agent's tools and the container
- * see.
+ * For documents and voice notes: saves the file into the user's workspace and
+ * returns the absolute path, which is the same string the agent's tools and the
+ * container see. A voice note also keeps its bytes, so the caller can transcribe
+ * what it just downloaded.
  */
 export async function downloadAndProcessTelegramFile(
   bot: Bot<Context>,
@@ -138,7 +143,43 @@ export async function downloadAndProcessTelegramFile(
 
   const filePath = await writeWorkspaceFile(userId, `${TELEGRAM_FILES_DIR}/${safeName}`, buffer);
 
+  // A recording keeps its bytes, so the caller can transcribe it once the file
+  // is saved.
+  if (mimeType.startsWith("audio/")) {
+    return { filePath, size: buffer.length, mimeType, fileName, audio: buffer };
+  }
+
   return { filePath, size: buffer.length, mimeType, fileName };
+}
+
+/**
+ * Turn a saved voice note into words.
+ *
+ * Null when there are none to be had: no transcription server on this instance,
+ * a request that failed, or silence. The file still reaches the agent and is
+ * named in the prompt.
+ */
+export async function transcribeTelegramVoice(file: ProcessedFile): Promise<string | null> {
+  if (!file.audio) return null;
+
+  const config = await voiceConfig();
+  if (!config) {
+    console.warn(`Not transcribing "${file.fileName}": this instance has no voice server`);
+    return null;
+  }
+
+  const recording = new File([new Uint8Array(file.audio)], file.fileName, {
+    type: file.mimeType,
+  });
+  const result = await transcribeRecording(recording, config);
+  if (!result.ok) {
+    console.error(
+      `Could not transcribe the Telegram voice note "${file.fileName}": ${result.failure}`,
+    );
+    return null;
+  }
+
+  return result.text;
 }
 
 /**
@@ -154,7 +195,8 @@ export function buildFilePromptText(processedFile: ProcessedFile): string {
   }
 
   if (processedFile.filePath) {
-    return `[File attached: ${processedFile.fileName} (${processedFile.mimeType}) at ${processedFile.filePath}]`;
+    const kind = processedFile.audio ? "Voice message" : "File";
+    return `[${kind} attached: ${processedFile.fileName} (${processedFile.mimeType}) at ${processedFile.filePath}]`;
   }
 
   return "";

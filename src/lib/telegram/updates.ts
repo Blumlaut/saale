@@ -12,7 +12,7 @@ import {
   updateLinkDisplayName,
 } from "./links";
 import { processTelegramMessage } from "./processor";
-import type { TelegramFileInfo } from "./files";
+import { extractMessageContent } from "./content";
 import { handleApprovalCallback } from "./approval";
 import { handlePluginDialogCallback, takePluginDialogReply } from "./plugin-dialogs";
 import { handleCommandPromptCallback, handleTelegramCommand } from "./command-prompts";
@@ -30,67 +30,6 @@ import { interruptTelegramChat, nextMessageSeq } from "./session-registry";
  * poll, and both run through here so a bot behaves the same whichever one the
  * instance ended up with.
  */
-
-/**
- * Extract processable content from a Telegram message.
- * Handles text, photo, and document messages.
- */
-function extractMessageContent(message: Record<string, unknown>): {
-  text?: string | undefined;
-  caption?: string | undefined;
-  fileInfo?: TelegramFileInfo | undefined;
-} | null {
-  if (!message) return null;
-
-  // Text messages
-  if (message.text) {
-    return { text: message.text as string };
-  }
-
-  // Photo messages. use the largest available size
-  if (message.photo && Array.isArray(message.photo) && message.photo.length > 0) {
-    const photos = message.photo as Array<{
-      file_id: string;
-      width: number;
-      height: number;
-      file_size?: number | undefined;
-    }>;
-    const largest = photos[photos.length - 1];
-    if (!largest) return null;
-    return {
-      caption: (message.caption as string) ?? undefined,
-      fileInfo: {
-        fileId: largest.file_id,
-        width: largest.width,
-        height: largest.height,
-        fileSize: largest.file_size ?? undefined,
-        mimeType: "image/jpeg", // Telegram photos are always JPEG
-      },
-    };
-  }
-
-  // Document messages (files sent as documents)
-  if (message.document) {
-    const doc = message.document as {
-      file_id: string;
-      file_name?: string | undefined;
-      mime_type?: string | undefined;
-      file_size?: number | undefined;
-      thumbnail?: { file_id: string; width: number; height: number };
-    };
-    return {
-      caption: (message.caption as string) ?? undefined,
-      fileInfo: {
-        fileId: doc.file_id,
-        fileName: doc.file_name ?? undefined,
-        mimeType: doc.mime_type ?? undefined,
-        fileSize: doc.file_size ?? undefined,
-      },
-    };
-  }
-
-  return null;
-}
 
 /**
  * Read a `/start` (or `/link`) deep-link payload from a message.
@@ -203,6 +142,7 @@ export async function handleTelegramUpdate(
         caption?: string;
         photo?: unknown[];
         document?: unknown;
+        voice?: unknown;
         chat: { id: number; type: string; title?: string };
         from?: { id: number; first_name?: string; last_name?: string };
         message_id: number;
@@ -239,7 +179,7 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  // Extract content (text, photo, or document)
+  // Extract content (text, photo, document, or voice note)
   const content = extractMessageContent(message);
   if (!content) return;
 

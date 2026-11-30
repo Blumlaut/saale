@@ -15,8 +15,11 @@ const h = vi.hoisted(() => ({
   runRoutedTelegramMessage: vi.fn(),
   sendTelegramMessage: vi.fn(),
   createBot: vi.fn(),
+  startTypingIndicator: vi.fn().mockReturnValue(() => {}),
   downloadAndProcessTelegramFile: vi.fn(),
   setActiveTelegramSession: vi.fn(),
+  voiceConfig: vi.fn(),
+  transcribeRecording: vi.fn(),
 }));
 
 // `./files` is imported for its real `buildFilePromptText`, and it pulls in the
@@ -34,6 +37,13 @@ vi.mock("@/lib/telegram/routed-run", () => ({
 vi.mock("@/lib/telegram/client", () => ({
   createBot: (...args: unknown[]) => h.createBot(...args),
   sendTelegramMessage: (...args: unknown[]) => h.sendTelegramMessage(...args),
+  startTypingIndicator: (...args: unknown[]) => h.startTypingIndicator(...args),
+}));
+
+vi.mock("@/lib/voice/config", () => ({ voiceConfig: () => h.voiceConfig() }));
+
+vi.mock("@/lib/voice/transcribe", () => ({
+  transcribeRecording: (...args: unknown[]) => h.transcribeRecording(...args),
 }));
 
 vi.mock("@/lib/telegram/links", () => ({
@@ -247,6 +257,84 @@ describe("processTelegramMessage  attachments", () => {
 
     expect(h.runRoutedTelegramMessage).toHaveBeenCalledWith(
       expect.objectContaining({ promptText: "what is this?" }),
+    );
+  });
+
+  it("answers a voice note with its transcript and names the saved file", async () => {
+    const chatId = nextChatId();
+    const note = {
+      filePath: "/tmp/workspace/voice_1_42.ogg",
+      fileName: "voice_1_42.ogg",
+      mimeType: "audio/ogg",
+      size: 20,
+      audio: Buffer.from("ogg"),
+    };
+    h.downloadAndProcessTelegramFile.mockResolvedValue(note);
+    h.voiceConfig.mockResolvedValue({ url: "http://voice:8000", model: "m", language: null });
+    h.transcribeRecording.mockResolvedValue({ ok: true, text: "erinner mich an die rechnung" });
+
+    await processTelegramMessage(
+      params(chatId, { messageText: "", fileInfo: { fileId: "v1", mimeType: "audio/ogg" } }),
+    );
+
+    const call = h.runRoutedTelegramMessage.mock.calls[0]![0] as {
+      promptText: string;
+      content: string;
+      document?: unknown;
+    };
+    expect(call.promptText).toBe(
+      "erinner mich an die rechnung\n[Voice message attached: voice_1_42.ogg (audio/ogg) at /tmp/workspace/voice_1_42.ogg]",
+    );
+    expect(call.content).toBe(call.promptText);
+    expect(call.document).toEqual(note);
+  });
+
+  it("still hands the file over when the transcription server is off", async () => {
+    const chatId = nextChatId();
+    h.downloadAndProcessTelegramFile.mockResolvedValue({
+      filePath: "/tmp/workspace/voice_1_42.ogg",
+      fileName: "voice_1_42.ogg",
+      mimeType: "audio/ogg",
+      size: 20,
+      audio: Buffer.from("ogg"),
+    });
+    h.voiceConfig.mockResolvedValue(null);
+
+    await processTelegramMessage(
+      params(chatId, { messageText: "", fileInfo: { fileId: "v1", mimeType: "audio/ogg" } }),
+    );
+
+    expect(h.runRoutedTelegramMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptText:
+          "[Voice message attached: voice_1_42.ogg (audio/ogg) at /tmp/workspace/voice_1_42.ogg]",
+      }),
+    );
+    expect(h.transcribeRecording).not.toHaveBeenCalled();
+  });
+
+  it("keeps the phone's working signal on while the recording is transcribed", async () => {
+    const chatId = nextChatId();
+    const stop = vi.fn();
+    h.startTypingIndicator.mockReturnValueOnce(stop);
+    h.downloadAndProcessTelegramFile.mockResolvedValue({
+      filePath: "/tmp/workspace/voice_1_42.ogg",
+      fileName: "voice_1_42.ogg",
+      mimeType: "audio/ogg",
+      size: 20,
+      audio: Buffer.from("ogg"),
+    });
+    h.voiceConfig.mockResolvedValue({ url: "http://voice:8000", model: "m", language: null });
+    h.transcribeRecording.mockResolvedValue({ ok: true, text: "hallo" });
+
+    await processTelegramMessage(
+      params(chatId, { messageText: "", fileInfo: { fileId: "v1", mimeType: "audio/ogg" } }),
+    );
+
+    expect(h.startTypingIndicator).toHaveBeenCalledWith(TOKEN, chatId);
+    // The run gives the phone its own signal, so this one is gone by then.
+    expect(stop.mock.invocationCallOrder[0]).toBeLessThan(
+      h.runRoutedTelegramMessage.mock.invocationCallOrder[0]!,
     );
   });
 });

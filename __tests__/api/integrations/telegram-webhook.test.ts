@@ -410,9 +410,33 @@ describe("message routing", () => {
   });
 
   it("ignores a message with nothing to process", async () => {
-    await POST(update(messageUpdate({ text: undefined, voice: {} })));
+    await POST(update(messageUpdate({ text: undefined, sticker: { file_id: "s1" } })));
 
     expect(mockProcessTelegramMessage).not.toHaveBeenCalled();
+  });
+
+  it("hands a voice note to the processor as a recording", async () => {
+    await POST(
+      update(
+        messageUpdate({
+          text: undefined,
+          message_id: 42,
+          voice: { file_id: "v1", mime_type: "audio/ogg", file_size: 5150 },
+        }),
+      ),
+    );
+
+    expect(mockProcessTelegramMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "user-1",
+        fileInfo: {
+          fileId: "v1",
+          fileName: `voice_${CHAT_ID}_42.ogg`,
+          mimeType: "audio/ogg",
+          fileSize: 5150,
+        },
+      }),
+    );
   });
 
   it("supersedes an in-flight run before starting the new one", async () => {

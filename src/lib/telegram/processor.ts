@@ -1,4 +1,4 @@
-import { createBot } from "./client";
+import { createBot, startTypingIndicator } from "./client";
 import { expandPromptInChat } from "@/lib/prompts/chat";
 import { resolveOrStartTelegramTarget } from "./routing";
 import { runRoutedTelegramMessage } from "./routed-run";
@@ -7,6 +7,7 @@ import { beginTelegramRun, clearTelegramRun, isLatestMessage } from "./session-r
 import {
   downloadAndProcessTelegramFile,
   buildFilePromptText,
+  transcribeTelegramVoice,
   type ProcessedFile,
   type TelegramFileInfo,
 } from "./files";
@@ -18,8 +19,8 @@ import { setActiveTelegramSession } from "./links";
  *
  * The message runs in the Saale chat it continues, on that chat's own pooled
  * agent, so the phone and the browser share one transcript. Photos are passed to
- * the vision model, and documents are saved into the chat's workspace and named
- * in the prompt.
+ * the vision model, documents are saved into the chat's workspace and named in
+ * the prompt, and a voice note is saved the same way and transcribed.
  */
 export async function processTelegramMessage(params: ProcessTelegramMessageParams): Promise<void> {
   // One run per chat: two overlapping runs share a transcript directory and can
@@ -56,6 +57,17 @@ interface ProcessTelegramMessageParams {
   /** The message the user quote-replied to, when they used Telegram's reply feature. */
   replyToQuoted?: QuotedMessageContext | undefined;
 }
+
+/** The phone's working signal, or null when the client cannot start one. */
+function startTyping(encryptedToken: string, chatId: bigint): (() => void) | null {
+  try {
+    return startTypingIndicator(encryptedToken, chatId);
+  } catch (err) {
+    console.error("Failed to show the Telegram typing indicator:", err);
+    return null;
+  }
+}
+
 /** The body of `processTelegramMessage`, run exclusively per chat. */
 async function runTelegramMessage(params: ProcessTelegramMessageParams): Promise<void> {
   const {
@@ -101,19 +113,34 @@ async function runTelegramMessage(params: ProcessTelegramMessageParams): Promise
     console.error(`Failed to remember the active Telegram chat for ${userId}:`, err);
   });
 
-  // 2. Download and process any attached file
+  // 2. Download and process any attached file. A voice note is transcribed here
+  //    too, which takes long enough that the phone needs the working signal
+  //    before the run can give it one.
   let processedFile: ProcessedFile | undefined;
+  let transcript: string | null = null;
   let promptText = messageText || messageCaption || "";
 
-  if (fileInfo) {
-    const telegramBot = createBot(encryptedToken);
+  const stopTyping = fileInfo ? startTyping(encryptedToken, telegramChatId) : null;
+  try {
+    if (fileInfo) {
+      const telegramBot = createBot(encryptedToken);
 
-    try {
-      processedFile = await downloadAndProcessTelegramFile(telegramBot, userId, fileInfo);
-    } catch (err) {
-      console.error(`Failed to download Telegram file:`, err);
-      // Continue without the file. the text/caption is still processed
+      try {
+        processedFile = await downloadAndProcessTelegramFile(telegramBot, userId, fileInfo);
+      } catch (err) {
+        console.error(`Failed to download Telegram file:`, err);
+        // Continue without the file. the text/caption is still processed
+      }
+
+      if (processedFile?.audio) {
+        transcript = await transcribeTelegramVoice(processedFile).catch((err: unknown) => {
+          console.error(`Failed to transcribe the Telegram voice note:`, err);
+          return null;
+        });
+      }
     }
+  } finally {
+    stopTyping?.();
   }
 
   // A `/name` that names one of the chat's prompts becomes its content here,
@@ -124,6 +151,10 @@ async function runTelegramMessage(params: ProcessTelegramMessageParams): Promise
     sessionId: target.sessionId,
     text: promptText,
   });
+
+  // A voice note's words are the message it carries. Kept out of the prompt
+  // expansion above, so a spoken "/name" stays the user's own words.
+  if (transcript) promptText = promptText ? `${transcript}\n${promptText}` : transcript;
 
   // Build final prompt text (caption + file description for media messages)
   if (processedFile) {

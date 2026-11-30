@@ -7,14 +7,22 @@ import { userIdentity } from "@/lib/sandbox/identity";
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
-const { mockReadWorkspaceFile, mockSendTelegramFile } = vi.hoisted(() => ({
-  mockReadWorkspaceFile: vi.fn(),
-  mockSendTelegramFile: vi.fn(),
-}));
+const { mockReadWorkspaceFile, mockSendTelegramFile, mockVoiceConfig, mockTranscribe } = vi.hoisted(
+  () => ({
+    mockReadWorkspaceFile: vi.fn(),
+    mockSendTelegramFile: vi.fn(),
+    mockVoiceConfig: vi.fn(),
+    mockTranscribe: vi.fn(),
+  }),
+);
 
 vi.mock("@/lib/files/workspace-file", () => ({
   readWorkspaceFile: mockReadWorkspaceFile,
 }));
+
+vi.mock("@/lib/voice/config", () => ({ voiceConfig: mockVoiceConfig }));
+
+vi.mock("@/lib/voice/transcribe", () => ({ transcribeRecording: mockTranscribe }));
 
 vi.mock("@/lib/telegram/client", () => ({
   sendTelegramFile: mockSendTelegramFile,
@@ -56,7 +64,7 @@ beforeAll(async () => {
   vi.stubEnv("SANDBOX_USER", "root");
   vi.resetModules();
   filesModule = await import("@/lib/telegram/files");
-});
+}, 60_000);
 
 afterAll(async () => {
   await fs.rm(tmpRoot, { recursive: true, force: true });
@@ -210,6 +218,89 @@ describe("downloadAndProcessTelegramFile", () => {
       }),
     ).rejects.toThrow(/telegram_files/);
   });
+
+  it("saves a voice note and keeps its bytes for transcription", async () => {
+    const content = Buffer.from("ogg-opus-bytes");
+    stubDownload(new Uint8Array(content));
+
+    const bot = makeBot("voice/file_1.oga", "v1");
+    const result = await filesModule.downloadAndProcessTelegramFile(bot, "user-1", {
+      fileId: "v1",
+      mimeType: "audio/ogg",
+      fileName: "voice_1234_42.ogg",
+    });
+
+    expect(result.filePath).toBe(
+      path.join(workspaceOf("user-1"), "telegram_files", "voice_1234_42.ogg"),
+    );
+    expect(result.audio?.equals(content)).toBe(true);
+    expect(result.imageData).toBeUndefined();
+    const written = await fs.readFile(result.filePath!);
+    expect(written.equals(content)).toBe(true);
+  });
+
+  it("keeps no bytes for a document that is not a recording", async () => {
+    stubDownload(new Uint8Array(Buffer.from("pdf")));
+
+    const bot = makeBot("files/1.pdf", "1");
+    const result = await filesModule.downloadAndProcessTelegramFile(bot, "user-1", {
+      fileId: "1",
+      mimeType: "application/pdf",
+      fileName: "1.pdf",
+    });
+
+    expect(result.audio).toBeUndefined();
+  });
+});
+
+// ─── transcribeTelegramVoice ────────────────────────────────────────────────
+
+describe("transcribeTelegramVoice", () => {
+  const note = {
+    filePath: "/home/u12345678/telegram_files/voice_1234_42.ogg",
+    size: 8,
+    mimeType: "audio/ogg",
+    fileName: "voice_1234_42.ogg",
+    audio: Buffer.from("ogg-bytes"),
+  };
+
+  beforeEach(() => {
+    mockVoiceConfig.mockReset();
+    mockTranscribe.mockReset();
+    consoleErrorSpy.mockClear();
+  });
+
+  it("returns the words the recording carried", async () => {
+    mockVoiceConfig.mockResolvedValue({ url: "http://voice:8000", model: "m", language: null });
+    mockTranscribe.mockResolvedValue({ ok: true, text: "erinner mich an die rechnung" });
+
+    expect(await filesModule.transcribeTelegramVoice(note)).toBe("erinner mich an die rechnung");
+
+    const recording = mockTranscribe.mock.calls[0]![0] as File;
+    expect(recording.name).toBe("voice_1234_42.ogg");
+    expect(recording.type).toBe("audio/ogg");
+    expect(Buffer.from(await recording.arrayBuffer()).toString()).toBe("ogg-bytes");
+  });
+
+  it("gives nothing back when the instance has no transcription server", async () => {
+    mockVoiceConfig.mockResolvedValue(null);
+
+    expect(await filesModule.transcribeTelegramVoice(note)).toBeNull();
+    expect(mockTranscribe).not.toHaveBeenCalled();
+  });
+
+  it("gives nothing back when the recording could not be decoded", async () => {
+    mockVoiceConfig.mockResolvedValue({ url: "http://voice:8000", model: "m", language: null });
+    mockTranscribe.mockResolvedValue({ ok: false, failure: "empty" });
+
+    expect(await filesModule.transcribeTelegramVoice(note)).toBeNull();
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("voice_1234_42.ogg"));
+  });
+
+  it("does nothing for a file with no bytes of its own", async () => {
+    expect(await filesModule.transcribeTelegramVoice({ ...note, audio: undefined })).toBeNull();
+    expect(mockVoiceConfig).not.toHaveBeenCalled();
+  });
 });
 
 // ─── buildFilePromptText ─────────────────────────────────────────────────────
@@ -225,6 +316,20 @@ describe("buildFilePromptText", () => {
 
     expect(text).toBe(
       "[File attached: contract.pdf (application/pdf) at /home/u12345678/telegram_files/contract.pdf]",
+    );
+  });
+
+  it("names a voice note as the message it carries", () => {
+    const text = filesModule.buildFilePromptText({
+      filePath: "/home/u12345678/telegram_files/voice_1234_42.ogg",
+      size: 1234,
+      mimeType: "audio/ogg",
+      fileName: "voice_1234_42.ogg",
+      audio: Buffer.from("x"),
+    });
+
+    expect(text).toBe(
+      "[Voice message attached: voice_1234_42.ogg (audio/ogg) at /home/u12345678/telegram_files/voice_1234_42.ogg]",
     );
   });
 

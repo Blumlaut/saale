@@ -121,6 +121,10 @@ When Telegram refuses that URL (an instance on a LAN address, or no public DNS),
 worker polls Telegram for updates instead, so the bot still answers. A webhook is
 preferred when it works, and the two never run at the same time.
 
+A photo is passed to the vision model, a document is saved into the chat's workspace
+and named in the prompt, and a voice note is transcribed by the voice container first
+and saved the same way. Group chats are never read.
+
 ## Mail
 
 Saale sends verification links, password resets and invitations through one SMTP relay,
