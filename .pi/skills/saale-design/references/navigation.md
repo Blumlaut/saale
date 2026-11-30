@@ -127,7 +127,7 @@ Reproduce this pattern for other "console identity" moments: `console-label` + s
 
 ## Mobile Navigation
 
-On < 768px the bar is replaced by a **flat fixed bottom bar** (`src/components/layout/mobile-nav.tsx`) — not a sheet:
+On < 768px the bar is replaced by a **flat fixed bottom bar** (`src/components/layout/mobile-nav.tsx`) — not a sheet. It steps aside (`barStepsAside()`) on any view whose own composer owns the bottom edge, so send, attach and the microphone never sit one tap from an area:
 
 ```tsx
 <nav className="border-border bg-card fixed inset-x-0 bottom-0 z-40 border-t md:hidden">
@@ -183,6 +183,7 @@ For nested views within a section:
 - **An icon never stands alone without a name.** `aria-label` and `title` carry it below `xl`.
 - **An area with pages opens a menu.** Never a second navigation column.
 - **Mobile uses the bottom bar.** Not a sheet, not a hamburger.
+- **A composer owns the bottom edge.** Inside an open chat the bar is not rendered at all, and the chat's own sheet carries the areas (`mobile-areas.tsx`), so nothing is one mistap from send.
 
 ## Common Mistakes
 
