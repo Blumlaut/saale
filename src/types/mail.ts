@@ -27,6 +27,8 @@ export interface EmailMessage {
   tags: string[];
   attachments?: MailAttachment[] | null;
   accountId: string;
+  /** The message sits in the account's Drafts folder. */
+  isDraft?: boolean;
 }
 
 export interface EmailMessageDetail extends EmailMessage {
@@ -117,9 +119,8 @@ export interface MailDraft {
   bcc: string[];
   subject: string;
   body: string;
-  /** The message this draft answers, when it answers one. */
+  /** The row id of the message this draft answers, when it answers one. */
   inReplyTo: string | null;
-  references: string | null;
 }
 
 /** The fields `POST /api/email/drafts` stores. */
@@ -134,5 +135,4 @@ export interface MailDraftInput {
   body: string;
   /** The row id of the message this draft answers. */
   inReplyTo?: string | null;
-  references?: string | null;
 }

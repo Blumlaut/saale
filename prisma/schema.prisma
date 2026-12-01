@@ -469,6 +469,8 @@ model EmailMessage {
   messageId       String?      @db.Text
   /// The thread's Message-IDs, space-separated, as the message header carried them.
   references      String?      @db.Text
+  /// What a saved draft needs to reopen in the composer: its blind recipients and the message it answers.
+  draftMeta       Json?
   /// [{ filename, contentType, size, path? }], read when the body is fetched; the
   /// path is there once the bytes are written into the user's workspace.
   attachments     Json?
