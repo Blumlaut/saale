@@ -242,6 +242,34 @@ test.describe("sidebar customization", () => {
     }
   });
 
+  test("marks the items that open a menu", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await gotoAndSettle(page, "/dashboard/chat");
+      const menus = page.locator('nav[data-slot=top-bar] [data-nav-id][aria-haspopup="menu"]');
+      const chevron = "[data-slot=nav-menu-chevron]";
+      // Jobs and Settings always have pages of their own.
+      await expect(menus.first()).toBeVisible();
+      for (const item of await menus.all()) await expect(item.locator(chevron)).toBeVisible();
+
+      // A plain link goes straight to its page, so a chevron there would lie.
+      const links = page.locator("nav[data-slot=top-bar] a[data-nav-id]");
+      for (const link of await links.all()) await expect(link.locator(chevron)).toHaveCount(0);
+
+      const first = menus.first();
+      const mark = first.locator(chevron);
+      await expect(mark).toHaveCSS("rotate", "none");
+      await first.click();
+      // The chevron turns over while the menu is open, and back when it closes.
+      await expect(mark).toHaveCSS("rotate", "180deg");
+      await page.keyboard.press("Escape");
+      await expect(mark).toHaveCSS("rotate", "none");
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test("moves the active mark to the item you open", async ({ browser }) => {
     const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 900 } });
     const page = await ctx.newPage();
