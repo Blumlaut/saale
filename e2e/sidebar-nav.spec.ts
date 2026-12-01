@@ -263,6 +263,47 @@ test.describe("sidebar customization", () => {
     }
   });
 
+  test("keeps the mark visible on the item it marks", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await gotoAndSettle(page, "/dashboard/chat");
+      await page.getByRole("link", { name: "Contacts", exact: true }).click();
+      await expect(page).toHaveURL(/\/dashboard\/contacts$/);
+
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const mark = document.querySelector<HTMLElement>('[data-slot="nav-mark"]');
+            const active = document.querySelector<HTMLElement>(
+              'nav[data-slot="top-bar"] [aria-current="page"]',
+            );
+            if (!mark || !active) return "no mark or no active item";
+
+            // The active item's accent fill comes later in the tree, so a mark
+            // without its own layer is painted under it and reads as missing.
+            // Hit testing follows the same order as painting.
+            mark.style.pointerEvents = "auto";
+            const box = mark.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            );
+            mark.style.pointerEvents = "";
+
+            const item = active.getBoundingClientRect();
+            if (hit !== mark) return `the mark is under ${hit?.tagName ?? "nothing"}`;
+            if (box.left < item.left - 1 || box.right > item.right + 1)
+              return "the mark is not inside its item";
+            return "visible";
+          }),
+        )
+        .toBe("visible");
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test("reflects a layout saved elsewhere and restores the default on reset", async ({
     browser,
   }) => {
