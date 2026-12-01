@@ -25,7 +25,12 @@ import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
 import type { ProjectHeaderInfo } from "./project-page";
 
-/** A query parameter, or "" for none. The docs page keeps the open file in one. */
+/**
+ * The open file's path, relative to the workspace root, in the query string.
+ *
+ * It is the path a chat would type and a file row shows, so the URL stays
+ * readable and carries nothing about where the workspace sits on disk.
+ */
 const DOC_PARAM = "doc";
 
 const GROUP_OF: { id: "docs" | "data" | "other"; label: string; pattern: RegExp }[] = [
@@ -161,11 +166,18 @@ export function ProjectDocuments({
     entries: entries.filter((entry) => entry.kind === "file" && groupFor(entry) === group.id),
   })).filter((group) => group.entries.length > 0);
 
-  const opened = doc ? (entries.find((entry) => entry.path === doc) ?? null) : null;
+  const root = listing?.target.root ?? "";
+  /** A row's path is absolute; the query string holds it workspace-relative. */
+  const absolute = (path: string) => (path.startsWith("/") ? path : `${root}/${path}`);
+  const workspaceRelative = (path: string) =>
+    root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+
+  const opened = doc ? (entries.find((entry) => entry.path === absolute(doc)) ?? null) : null;
+  const missing = doc !== null && listing !== null && opened === null;
   const atRoot = dir === project.repoPath;
 
   const open = (entry: FileEntry) => {
-    router.push(`?${DOC_PARAM}=${encodeURIComponent(entry.path)}`);
+    router.push(`?${DOC_PARAM}=${encodeURIComponent(workspaceRelative(entry.path))}`);
   };
 
   const send = async () => {
@@ -231,7 +243,7 @@ export function ProjectDocuments({
                 key={entry.path}
                 icon={<Folder className="h-3.5 w-3.5" />}
                 name={entry.name}
-                onClick={() => setDir(entry.path)}
+                onClick={() => setDir(workspaceRelative(entry.path))}
               />
             ))}
 
@@ -250,7 +262,7 @@ export function ProjectDocuments({
                     }
                     name={entry.name}
                     note={formatRelativeDate(new Date(entry.modified))}
-                    active={entry.path === doc}
+                    active={entry.path === absolute(doc ?? "")}
                     onClick={() => open(entry)}
                   />
                 ))}
@@ -306,7 +318,11 @@ export function ProjectDocuments({
               </div>
               <div className="min-h-0 flex-1 overflow-hidden p-3">
                 {opened ? (
-                  <FileView target="user" entry={opened} />
+                  <FileView target="user" entry={opened} initialView="preview" />
+                ) : missing ? (
+                  <p className="text-muted-foreground p-2 text-xs">
+                    This file is not in the project folder any more.
+                  </p>
                 ) : (
                   <p className="text-muted-foreground p-2 text-xs">Reading the file…</p>
                 )}
