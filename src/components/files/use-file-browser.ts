@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fetchJson, postJson, type FetchError } from "@/lib/http";
-import { HIDE_DOTFILES_DEFAULT, MAX_UPLOAD_FILES } from "@/lib/files/config";
-import { uploadFile, type UploadFailure, type UploadProgress } from "@/lib/files/upload-client";
+import { HIDE_DOTFILES_DEFAULT } from "@/lib/files/config";
+import type { UploadProgress } from "@/lib/files/upload-client";
+import { useFolderUpload } from "./use-folder-upload";
 import { isBoolean, usePersistedState } from "@/hooks/use-persisted-state";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 
@@ -65,52 +66,6 @@ export interface UseFileBrowserOptions {
  * on screen while the next one loads (`refreshing`) instead of blanking the
  * panel. a folder switch that flashes empty reads as a failure.
  */
-/** What the upload endpoints reported, one entry per file that did not land. */
-type UploadSkipped = { name: string; reason: UploadFailure; message: string };
-type UploadOutcome =
-  { ok: true; uploaded: string[]; skipped: UploadSkipped[] } | { ok: false; message: string };
-
-/**
- * Say what happened to an upload.
- *
- * Module-level on purpose: the conflict case offers a retry that reports itself
- * again, and a component-scoped callback cannot reference itself.
- */
-function reportUpload(
-  files: File[],
-  outcome: UploadOutcome,
-  retry: (files: File[]) => Promise<UploadOutcome>,
-  report: (message: string) => void,
-): void {
-  if (!outcome.ok) {
-    report(outcome.message);
-    return;
-  }
-
-  // Replacing a file an agent may be working in is never implicit: the server
-  // reports the conflicts and this offers the one way to force it.
-  const conflicts = outcome.skipped.filter((skip) => skip.reason === "exists");
-  if (conflicts.length > 0) {
-    const what = conflicts.length === 1 ? "1 file" : `${conflicts.length} files`;
-    toast.warning(`${what} already ${conflicts.length === 1 ? "exists" : "exist"} here`, {
-      description: "Nothing was replaced.",
-      action: {
-        label: "Overwrite",
-        onClick: () => void retry(files).then((next) => reportUpload(files, next, retry, report)),
-      },
-    });
-  } else if (outcome.uploaded.length > 0) {
-    toast.success(
-      `Uploaded ${outcome.uploaded.length} file${outcome.uploaded.length === 1 ? "" : "s"}`,
-    );
-  }
-
-  const rejected = outcome.skipped.filter((skip) => skip.reason !== "exists");
-  if (rejected.length > 0) {
-    report(rejected.map((skip) => `${skip.name}: ${skip.message}`).join(" "));
-  }
-}
-
 export function useFileBrowser({
   target,
   startPath,
@@ -128,7 +83,6 @@ export function useFileBrowser({
     { validate: isBoolean },
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [uploadProgress, setUploadProgress] = useState<UploadProgress | null>(null);
 
   const sequence = useRef(0);
   const anchor = useRef<number | null>(null);
@@ -299,61 +253,12 @@ export function useFileBrowser({
     [afterMutation, report],
   );
 
-  /**
-   * Send the batch and refresh; success or failure is reported by the caller.
-   *
-   * Files go one at a time: the workspace is a folder the user is watching, and
-   * a batch that streams in order is easier to follow than one bar for four
-   * files moving together.
-   */
-  const applyUpload = useCallback(
-    async (files: File[], overwrite: boolean): Promise<UploadOutcome> => {
-      if (files.length === 0) return { ok: true, uploaded: [], skipped: [] };
-      if (files.length > MAX_UPLOAD_FILES) {
-        return { ok: false, message: `Upload at most ${MAX_UPLOAD_FILES} files at a time` };
-      }
-
-      // The resolved folder, not what was asked for: the server hands back
-      // absolute paths, and an upload into the root names it.
-      const dir = path;
-      const uploaded: string[] = [];
-      const skipped: UploadSkipped[] = [];
-
-      try {
-        for (const [position, file] of files.entries()) {
-          const result = await uploadFile(file, {
-            target,
-            dir,
-            overwrite,
-            batch: { index: position + 1, count: files.length },
-            onProgress: setUploadProgress,
-          });
-          if (result.ok) uploaded.push(result.name);
-          else skipped.push({ name: result.name, reason: result.reason, message: result.message });
-        }
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : "Upload failed." };
-      } finally {
-        setUploadProgress(null);
-      }
-
-      await afterMutation();
-      return { ok: true, uploaded, skipped };
-    },
-    [target, path, afterMutation],
-  );
-
-  const retryUpload = useCallback((files: File[]) => applyUpload(files, true), [applyUpload]);
-
-  const upload = useCallback(
-    async (files: File[], options: { overwrite?: boolean } = {}) => {
-      if (files.length === 0) return false;
-      const outcome = await applyUpload(files, options.overwrite ?? false);
-      reportUpload(files, outcome, retryUpload, report);
-      return outcome.ok;
-    },
-    [applyUpload, retryUpload, report],
-  );
+  const { upload, uploadProgress } = useFolderUpload({
+    target,
+    dir: path,
+    onUploaded: afterMutation,
+    onError,
+  });
 
   const open = useCallback(
     (next: string) => {

@@ -18,7 +18,10 @@ import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { Input } from "@/components/ui/input";
 import { FileView } from "@/components/files/file-view";
+import { UploadProgressBar } from "@/components/ui/upload-progress";
+import { useFolderUpload } from "@/components/files/use-folder-upload";
 import { fetchJson } from "@/lib/http";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import { useFilesChanged } from "@/hooks/use-files-changed";
 import { formatRelativeDate } from "@/lib/format";
 import { dirName, relativeToRoot } from "@/lib/files/paths";
@@ -170,6 +173,11 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   const reread = useCallback(() => setReloadKey((key) => key + 1), []);
   useFilesChanged(reread, { poll: false });
 
+  // Files land in the folder the user is looking at, whichever pane they are
+  // dropped on.
+  const { upload, uploadProgress } = useFolderUpload({ target: "user", dir, onUploaded: reread });
+  const { isDragging, dropZoneProps } = useFileDrop((files) => void upload(files));
+
   const entries = useMemo(
     () => (listing?.entries ?? []).filter((entry) => !entry.name.startsWith(".")),
     [listing],
@@ -230,7 +238,11 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+    <div
+      data-slot="docs-drop-zone"
+      className="relative flex min-h-0 flex-1 gap-3 overflow-hidden"
+      {...dropZoneProps}
+    >
       <div
         className={cn(
           "min-h-0 md:w-[268px] md:shrink-0",
@@ -289,6 +301,12 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
                 );
               })}
             </nav>
+          )}
+
+          {uploadProgress && (
+            <div className="border-border/30 shrink-0 border-b px-2 py-2">
+              <UploadProgressBar progress={uploadProgress} />
+            </div>
           )}
 
           <div className="min-h-0 flex-1 overflow-y-auto p-1">
@@ -432,11 +450,22 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
                 Pick one on the left. Charts and tables render in place, and a chat can rewrite the
                 file while it is open.
               </p>
+              <p className="text-muted-foreground max-w-sm text-sm">
+                Drop files here to upload them into this folder.
+              </p>
               <p className="text-muted-foreground mt-2 font-mono text-[10px]">{project.repoPath}</p>
             </div>
           )}
         </GlassPanel>
       </div>
+
+      {isDragging && (
+        <div className="bg-background/70 pointer-events-none absolute inset-0 flex items-center justify-center">
+          <p className="border-border bg-popover rounded-md border px-4 py-2 text-sm shadow-sm">
+            Drop files to upload
+          </p>
+        </div>
+      )}
 
       <NewDocumentDialog
         open={creating}

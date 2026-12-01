@@ -90,6 +90,46 @@ test.describe("documents project", () => {
     await context.close();
   });
 
+  test("uploads a file dropped on the page into the open folder", async ({ browser }) => {
+    const inits: string[] = [];
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (page) => {
+        await page.route(/\/api\/files\/upload\/init\?/, async (route) => {
+          inits.push(route.request().postData() ?? "");
+          await route.fulfill({ json: { uploadId: "e2e-upload" } });
+        });
+        await page.route(/\/api\/files\/upload\/chunk\?/, (route) => route.fulfill({ json: {} }));
+        await page.route(/\/api\/files\/upload\/complete\?/, (route) =>
+          route.fulfill({ json: {} }),
+        );
+      },
+    );
+
+    const zone = page.locator('[data-slot="docs-drop-zone"]').first();
+    const dataTransfer = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["dropped"], "q4-review.md", { type: "text/markdown" }));
+      return transfer;
+    });
+    await zone.dispatchEvent("dragenter", { dataTransfer });
+    await zone.dispatchEvent("dragover", { dataTransfer });
+    await expect(page.getByText("Drop files to upload")).toBeVisible();
+
+    await zone.dispatchEvent("drop", { dataTransfer });
+
+    await expect(page.getByText("Uploaded 1 file")).toBeVisible();
+    // The drop lands wherever the user is standing in the tree.
+    expect(inits).toHaveLength(1);
+    expect(JSON.parse(inits[0]!)).toMatchObject({
+      path: DOCS_PROJECT.repoPath,
+      name: "q4-review.md",
+    });
+
+    await context.close();
+  });
+
   test("opens a document in the pane, rendered", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
     await page.getByRole("button", { name: "q3-review.md" }).click();
