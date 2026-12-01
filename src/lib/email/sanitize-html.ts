@@ -11,6 +11,9 @@
  */
 import DOMPurify from "dompurify";
 import { JSDOM } from "jsdom";
+import { mailAttachmentsFrom } from "@/lib/email/attachments";
+import { rawFileUrl } from "@/lib/files/urls";
+import { USER_FILE_TARGET } from "@/lib/files/target-tokens";
 
 // Initialize DOMPurify with a JSDOM window (required in Node.js environments)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSDOM window is compatible at runtime
@@ -32,7 +35,7 @@ function postProcess(html: string): string {
     if (style) {
       const safe = style
         .replace(/expression\s*\([^)]*\)/gi, "")
-        .replace(/url\s*\([^)]*\)/gi, "")
+        .replace(/url\s*\(\s*['"]?\s*(?!(?:https?:|data:image\/))[^)]*\)/gi, "")
         .replace(/behavior\s*:[^;]*/gi, "")
         .replace(/-moz-binding\s*:[^;]*/gi, "")
         .replace(/javascript\s*:[^;]*/gi, "")
@@ -196,4 +199,71 @@ export function sanitizeEmailHtml(html: string | null | undefined): string | nul
   // Phase 2: Post-processing for CSS and link hardening
   const hardened = postProcess(sanitized as string);
   return hardened || null;
+}
+
+/** The id an html source names a file by: no scheme, no angle brackets. */
+export function inlineImageId(source: string): string {
+  const id = source.replace(/^cid:/i, "").replace(/^</, "").replace(/>$/, "").trim();
+  // Some senders percent-encode the @ of an id in the body and not in the header.
+  try {
+    return decodeURIComponent(id).toLowerCase();
+  } catch {
+    return id.toLowerCase();
+  }
+}
+
+/** The inline image ids an html body names, once each. */
+export function inlineImageIds(html: string | null | undefined): string[] {
+  if (!html) return [];
+  const found = html.match(/cid:[^"'"\s>)]+/gi) ?? [];
+  return [...new Set(found.map((source) => inlineImageId(source)))];
+}
+
+/**
+ * Point a body's inline images at the files the message wrote.
+ *
+ * A mail names an inline image `cid:...`, which a browser cannot fetch. The
+ * bytes are the message's own attachments, so the source becomes their url.
+ * Images still without a file are left alone: the reader says so.
+ */
+export function resolveInlineImages(
+  html: string | null | undefined,
+  attachments: unknown,
+): string | null {
+  if (!html) return null;
+  if (!/cid:/i.test(html)) return html;
+
+  const paths = new Map<string, string>();
+  for (const file of mailAttachmentsFrom(attachments)) {
+    if (file.contentId && file.path) paths.set(inlineImageId(file.contentId), file.path);
+  }
+  if (paths.size === 0) return html;
+
+  const doc = new jsdomWindow.DOMParser().parseFromString(html, "text/html");
+  for (const image of Array.from(doc.querySelectorAll("img[src]")) as Element[]) {
+    const source = image.getAttribute("src") ?? "";
+    if (!/^cid:/i.test(source)) continue;
+    const path = paths.get(inlineImageId(source));
+    if (path) image.setAttribute("src", rawFileUrl(USER_FILE_TARGET, path));
+  }
+
+  return doc.body.innerHTML || null;
+}
+
+/**
+ * Whether a body names inline images the message has not been read for.
+ *
+ * A body stored before its images were kept names ids the row does not know,
+ * and one read is enough: the ids are what a read writes down.
+ */
+export function needsInlineImages(html: string | null | undefined, attachments: unknown): boolean {
+  const ids = inlineImageIds(html);
+  if (ids.length === 0) return false;
+
+  const known = new Set(
+    mailAttachmentsFrom(attachments)
+      .filter((file) => file.contentId)
+      .map((file) => inlineImageId(file.contentId as string)),
+  );
+  return ids.some((id) => !known.has(id));
 }

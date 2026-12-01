@@ -23,6 +23,7 @@ import {
 } from "@/lib/email/imap";
 import { composeMessage, type ComposeParams } from "@/lib/email/compose";
 import { deleteMessagesWithAttachments, mailAttachmentsFrom } from "@/lib/email/attachments";
+import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
 import { replyHeadersFor } from "@/lib/email/threading";
 import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
@@ -1319,7 +1320,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
                   date,
                   bodyText: composition.body,
                   bodyPreview: composition.body.slice(0, 500),
-                  bodyHtml: composition.bodyHtml ?? null,
+                  bodyHtml: composition.bodyHtml ? sanitizeEmailHtml(composition.bodyHtml) : null,
                   folder,
                   isRead: true,
                   messageId,

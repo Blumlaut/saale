@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
+import {
+  inlineImageIds,
+  needsInlineImages,
+  resolveInlineImages,
+  sanitizeEmailHtml,
+} from "@/lib/email/sanitize-html";
 
 describe("sanitizeEmailHtml", () => {
   it("returns null for empty input", () => {
@@ -234,5 +239,48 @@ describe("sanitizeEmailHtml", () => {
       '<table bgcolor="#FFFFFF"><tr><td bgcolor="#000000"><p>text</p></td></tr></table>';
     const result = sanitizeEmailHtml(input);
     expect(result).not.toContain("bgcolor");
+  });
+});
+
+describe("inline images", () => {
+  const hero = {
+    filename: "hero.png",
+    contentType: "image/png",
+    size: 3,
+    contentId: "hero-image@example.com",
+    path: "mail-attachments/msg-1/hero.png",
+  };
+
+  it("names every image a body asks for, once", () => {
+    const html =
+      '<img src="cid:hero-image@example.com"><img src="cid:<hero-image@example.com>"><img src="cid:other%40example.com">';
+
+    expect(inlineImageIds(html)).toEqual(["hero-image@example.com", "other@example.com"]);
+  });
+
+  it("points an inline image at the file the message wrote", () => {
+    const html = '<div class="email-content"><img src="cid:hero-image@example.com" alt=""></div>';
+    const resolved = resolveInlineImages(html, [hero]);
+
+    expect(resolved).toContain(
+      'src="/api/files/raw?target=user&amp;path=mail-attachments%2Fmsg-1%2Fhero.png"',
+    );
+    expect(resolved).not.toContain("cid:");
+  });
+
+  it("leaves an image alone while its bytes are nowhere", () => {
+    const html = '<img src="cid:hero-image@example.com">';
+
+    expect(resolveInlineImages(html, [{ ...hero, path: null }])).toContain("cid:");
+    expect(resolveInlineImages(html, [])).toContain("cid:");
+  });
+
+  it("asks for a read when the body names an image the row never stored", () => {
+    const html = '<img src="cid:hero-image@example.com">';
+
+    expect(needsInlineImages(html, [])).toBe(true);
+    expect(needsInlineImages(html, [{ ...hero, path: null }])).toBe(false);
+    expect(needsInlineImages(html, [hero])).toBe(false);
+    expect(needsInlineImages("<p>no images here</p>", [])).toBe(false);
   });
 });

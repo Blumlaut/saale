@@ -4,6 +4,7 @@ import {
   clearMailbox,
   SEEDED_BODY,
   SEEDED_ATTACHMENTS,
+  SEEDED_IMAGE_MAIL_SUBJECT,
   SEEDED_THREAD_SUBJECT,
   seedMailbox,
   stubMessageBodies,
@@ -160,6 +161,20 @@ test.describe("mail inbox", () => {
 
     await expect(page.getByText("Body read on demand")).toBeVisible();
     expect(asked).toHaveLength(1);
+  });
+
+  test("shows the image a message carries inside itself", async ({ page }) => {
+    await gotoAndSettle(page, inbox);
+    await row(page, SEEDED_IMAGE_MAIL_SUBJECT).click();
+
+    // The body names the image by its content id, which a browser cannot fetch;
+    // its bytes are the message's own attachment, so they arrive from a file url.
+    const image = page.locator('img[src^="/api/files/raw"]');
+    await expect(image).toHaveCount(1);
+    await expect
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(page.getByText(/did not load/)).toHaveCount(0);
   });
 
   test("names the mailbox the list is showing", async ({ page }) => {

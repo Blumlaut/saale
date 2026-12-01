@@ -79,6 +79,34 @@ describe("collectMailAttachments", () => {
     ).rejects.toThrow();
   });
 
+  it("writes an inline image with the body, since the body is what shows it", async () => {
+    const hero = {
+      filename: "hero.png",
+      contentType: "image/png",
+      content: Buffer.from("png"),
+      contentId: "hero@example.com",
+    };
+
+    const collected = await collectMailAttachments({
+      userId: "user-1",
+      messageId: "msg-1",
+      attachments: [hero, photo],
+    });
+
+    expect(collected[0]).toEqual({
+      filename: "hero.png",
+      contentType: "image/png",
+      size: 3,
+      contentId: "hero@example.com",
+      path: `${mailAttachmentDir("msg-1")}/hero.png`,
+    });
+    // A file the body does not name waits for someone to ask for it.
+    expect(collected[1]?.path).toBeUndefined();
+    await expect(
+      fs.readFile(path.join(workspace, mailAttachmentDir("msg-1"), "hero.png"), "utf8"),
+    ).resolves.toBe("png");
+  });
+
   it("writes every file when the whole message is asked for", async () => {
     const collected = await collectMailAttachments({
       userId: "user-1",

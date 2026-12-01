@@ -1,5 +1,10 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+
 import type { Page } from "@playwright/test";
 
+import { mailAttachmentDir } from "@/lib/email/attachments";
+import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import { E2E_EMAIL } from "./utils";
 import { withDb, type Db } from "./db";
 
@@ -77,6 +82,13 @@ export const SEEDED_BODY = "Your invoice is attached.";
 export const SEEDED_THREAD_SUBJECT = "Quarterly numbers";
 const SEEDED_THREAD_ROOT = "seeded-thread@example.com";
 const SEEDED_THREAD_SENDERS = ["Ada Lovelace", "Grace Hopper", "Alan Turing"];
+
+/** A mail whose whole body is one image, whose file lives in the message itself. */
+export const SEEDED_IMAGE_MAIL_SUBJECT = "seeded image mail";
+const SEEDED_INLINE_IMAGE = "seeded-hero.png";
+/** A red block, so a reader can tell a drawn image from an empty cell. */
+const SEEDED_INLINE_IMAGE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAHgAAAAwCAIAAABVDSmEAAAAcklEQVR4nO3QAQkAIADAMOMYx/4YxhYKd/AAZ2OvqQuN5wefBBp0K9CgW4EG3Qo06FagQbcCDboVaNCtQINuBRp0K9CgW4EG3Qo06FagQbcCDboVaNCtQINuBRp0K9CgW4EG3Qo06FagQbcCDboVaNCtDgxM47RUjRZJAAAAAElFTkSuQmCC";
 
 /** The file that message carries. The bytes stay on the (unreachable) server. */
 export const SEEDED_ATTACHMENTS = [
@@ -163,6 +175,44 @@ export async function seedMailbox(count: number): Promise<string> {
             ? `<${SEEDED_THREAD_ROOT}>`
             : `<${SEEDED_THREAD_ROOT}> <seeded-${index - 1}@example.com>`,
       })),
+    });
+
+    // A newsletter that draws nothing but its own image, which lives in the
+    // message and nowhere else.
+    const imageMail = await db.emailMessage.create({
+      data: {
+        accountId: account.id,
+        uid: String(count + SEEDED_THREAD_SENDERS.length + 1),
+        fromName: "AVM",
+        fromEmail: "news@example.com",
+        to: JSON.stringify([email]),
+        subject: SEEDED_IMAGE_MAIL_SUBJECT,
+        date: new Date(Date.UTC(2026, 0, 3)),
+        folder: "INBOX",
+        isRead: true,
+        tags: [],
+        bodyHtml: '<div class="email-content"><img src="cid:seeded-hero@example.com" alt=""></div>',
+      },
+      select: { id: true },
+    });
+
+    const inlinePath = `${mailAttachmentDir(imageMail.id)}/${SEEDED_INLINE_IMAGE}`;
+    const absolute = path.join(userWorkspacePath(userId), inlinePath);
+    await fs.mkdir(path.dirname(absolute), { recursive: true });
+    await fs.writeFile(absolute, Buffer.from(SEEDED_INLINE_IMAGE_PNG, "base64"));
+    await db.emailMessage.update({
+      where: { id: imageMail.id },
+      data: {
+        attachments: [
+          {
+            filename: SEEDED_INLINE_IMAGE,
+            contentType: "image/png",
+            size: 171,
+            contentId: "seeded-hero@example.com",
+            path: inlinePath,
+          },
+        ],
+      },
     });
 
     return account.id;

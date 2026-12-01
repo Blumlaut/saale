@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
+import { fetchMessageBody } from "@/lib/email/imap";
+import { needsInlineImages, resolveInlineImages } from "@/lib/email/sanitize-html";
 import { parseSearchTerms } from "@/lib/search/terms";
 import type { EmailMessageDetail, MailAttachment, MailThread } from "@/types/mail";
 
@@ -288,9 +289,8 @@ function toThread(row: ThreadRow): MailThread {
 /**
  * Every message of one conversation, oldest first.
  *
- * The bodies are the ones the sync stored. A message the user has never opened
- * has no body yet, and reading it here would stall the list on the mail server;
- * opening it through the message route fetches it.
+ * A body the sync stored is shown as it was kept. One whose inline images were
+ * never written is read again, so the images it draws arrive with it.
  */
 export async function loadMailThread(
   userId: string,
@@ -328,11 +328,22 @@ export async function loadMailThread(
     ORDER BY m.date ASC, m.id ASC
   `);
 
+  // A body stored before its inline images were kept names files nobody wrote.
+  // Reading it again writes them, once; a message nobody has opened stays
+  // without a body until the reader asks for that message alone.
+  const complete = await Promise.all(
+    rows.map(async (row) => {
+      if (!row.bodyHtml || !needsInlineImages(row.bodyHtml, row.attachments)) return row;
+      const body = await fetchMessageBody(row.id);
+      return body ? { ...row, ...body } : row;
+    }),
+  );
+
   const drafts = new Set(
     (params.draftsFolders ?? []).map((target) => `${target.accountId}\u0000${target.path}`),
   );
 
-  return rows.map((row) => ({
+  return complete.map((row) => ({
     id: row.id,
     uid: row.uid,
     fromName: row.fromName,
@@ -342,7 +353,7 @@ export async function loadMailThread(
     subject: row.subject,
     date: row.date.toISOString(),
     bodyPreview: row.bodyPreview,
-    bodyHtml: sanitizeEmailHtml(row.bodyHtml),
+    bodyHtml: resolveInlineImages(row.bodyHtml, row.attachments),
     bodyText: row.bodyText,
     isRead: row.isRead,
     isStarred: row.isStarred,

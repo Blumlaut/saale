@@ -5,11 +5,22 @@ vi.mock("@/lib/db", () => ({
 }));
 
 vi.mock("@/lib/email/sanitize-html", () => ({
-  sanitizeEmailHtml: vi.fn((html: string | null) => (html ? `clean:${html}` : null)),
+  // A body is shown as stored; the inline image rewrite is its own test.
+  resolveInlineImages: vi.fn((html: string | null) => html),
+  // Nothing here carries an inline image, so no message asks for a read.
+  needsInlineImages: vi.fn(() => false),
+}));
+
+vi.mock("@/lib/email/imap", () => ({
+  fetchMessageBody: vi.fn(),
 }));
 
 import { prisma } from "@/lib/db";
+import { fetchMessageBody } from "@/lib/email/imap";
+import { needsInlineImages } from "@/lib/email/sanitize-html";
 import { loadMailThread, listMailThreads } from "@/lib/email/threads";
+
+const mockFetchMessageBody = vi.mocked(fetchMessageBody);
 
 const mockQueryRaw = vi.mocked(
   prisma.$queryRaw as unknown as (statement: unknown) => Promise<unknown>,
@@ -164,7 +175,7 @@ function messageRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe("loadMailThread", () => {
-  it("reports every message of the thread, oldest first, with its body cleaned", async () => {
+  it("reports every message of the thread, oldest first, with the body it stored", async () => {
     mockQueryRaw.mockResolvedValue([messageRow()]);
 
     const messages = await loadMailThread("user-1", { key: "root@example.com" });
@@ -173,11 +184,33 @@ describe("loadMailThread", () => {
     expect(messages[0]).toMatchObject({
       id: "msg-1",
       date: "2026-02-01T10:00:00.000Z",
-      bodyHtml: "clean:<p onclick='steal()'>Anbei</p>",
+      // The body was cleaned when it was stored, so reading it cleans nothing.
+      bodyHtml: "<p onclick='steal()'>Anbei</p>",
       attachments: [expect.objectContaining({ filename: "a.pdf" })],
     });
     expect(lastStatement().values).toContain("user-1");
     expect(lastStatement().values).toContain("root@example.com");
+  });
+
+  it("reads a message again when its inline images were never written", async () => {
+    mockQueryRaw.mockResolvedValue([
+      messageRow({ bodyHtml: '<img src="cid:hero@example.com">', attachments: [] }),
+    ]);
+    vi.mocked(needsInlineImages).mockReturnValueOnce(true);
+    mockFetchMessageBody.mockResolvedValue({
+      bodyPreview: "Anbei",
+      bodyHtml: '<img src="/api/files/raw?target=user&amp;path=hero.png">',
+      bodyText: "Anbei",
+      cc: null,
+      messageId: null,
+      references: null,
+      attachments: [],
+    });
+
+    const messages = await loadMailThread("user-1", { key: "root@example.com" });
+
+    expect(mockFetchMessageBody).toHaveBeenCalledWith("msg-1");
+    expect(messages[0]?.bodyHtml).toContain("/api/files/raw");
   });
 
   it("marks the messages that sit in the account's Drafts folder", async () => {

@@ -6,7 +6,7 @@ import { fetchMessageBody, syncMessageFlags, deleteMessage } from "@/lib/email/i
 import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import { archiveFolder, folderTargetFrom, specialFolder } from "@/lib/email/folders";
 import { fileMessage } from "@/lib/email/file-message";
-import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
+import { needsInlineImages, resolveInlineImages } from "@/lib/email/sanitize-html";
 
 /**
  * GET /api/email/messages/:messageId. Get a single email message (with body)
@@ -23,8 +23,10 @@ export async function GET(
 
   let message = authResult.message;
 
-  // Fetch body on-demand if not yet stored
-  if (!message.bodyHtml && !message.bodyText) {
+  // Read the body when it was never fetched, and again when its inline images
+  // are still only on the mail server.
+  const bodyless = !message.bodyHtml && !message.bodyText;
+  if (bodyless || needsInlineImages(message.bodyHtml, message.attachments)) {
     const body = await fetchMessageBody(messageId);
     if (body) {
       message = {
@@ -46,7 +48,7 @@ export async function GET(
       subject: message.subject,
       date: message.date.toISOString(),
       bodyPreview: message.bodyPreview,
-      bodyHtml: sanitizeEmailHtml(message.bodyHtml),
+      bodyHtml: resolveInlineImages(message.bodyHtml, message.attachments),
       bodyText: message.bodyText,
       isRead: message.isRead,
       isStarred: message.isStarred,

@@ -52,7 +52,12 @@ export interface Db {
     deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
   };
   emailMessage: {
+    create: (args: {
+      data: Record<string, unknown>;
+      select?: { id: true };
+    }) => Promise<{ id: string }>;
     createMany: (args: { data: Record<string, unknown>[] }) => Promise<{ count: number }>;
+    update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
     deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
   };
 }

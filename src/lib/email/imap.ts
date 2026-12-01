@@ -13,6 +13,7 @@ import {
   mailAttachmentsFrom,
   attachmentsJson,
   type MailAttachmentMeta,
+  type ParsedAttachment,
 } from "@/lib/email/attachments";
 
 /**
@@ -498,6 +499,16 @@ export async function syncMessagesBatch(
  * The session is closed either way. Everything that needs a message's headers,
  * its body or its attachments goes through here.
  */
+/** The parser's files, each with the id an html body may name it by. */
+function parsedAttachments(files: ParsedMail["attachments"]): ParsedAttachment[] {
+  return files.map((file) => ({
+    filename: file.filename,
+    contentType: file.contentType,
+    content: file.content,
+    contentId: file.cid ?? null,
+  }));
+}
+
 async function withParsedMessage<T>(
   message: { accountId: string; folder: string; uid: string },
   run: (parsed: ParsedMail) => Promise<T>,
@@ -572,7 +583,7 @@ export async function saveMessageAttachments(params: {
     const written = await collectMailAttachments({
       userId: message.account.userId,
       messageId: message.id,
-      attachments: parsed.attachments,
+      attachments: parsedAttachments(parsed.attachments),
       write: { filenames: new Set(missing.map((file) => file.filename)) },
     });
 
@@ -639,7 +650,7 @@ export async function fetchMessageBody(messageId: string): Promise<{
       const attachments = await collectMailAttachments({
         userId: message.account.userId,
         messageId,
-        attachments: parsed.attachments,
+        attachments: parsedAttachments(parsed.attachments),
       })
         .then((collected) =>
           collected.map((file) => ({

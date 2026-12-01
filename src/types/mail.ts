@@ -5,8 +5,10 @@ export interface MailAttachment {
   filename: string;
   contentType: string;
   size: number;
-  /** Path inside the user's workspace. */
-  path: string;
+  /** The id an html body names this file by, when the message shows it inline. */
+  contentId?: string | null;
+  /** Path inside the user's workspace, once the bytes have been written. */
+  path?: string | null;
 }
 
 export interface EmailMessage {

@@ -1,4 +1,5 @@
 import fs from "fs/promises";
+import type { MailAttachment } from "@/types/mail";
 import path from "path";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -8,19 +9,14 @@ import { userWorkspacePath } from "@/lib/sandbox/workspace";
 /** Workspace directory holding the bytes of mail attachments. */
 export const MAIL_ATTACHMENTS_DIR = "mail-attachments";
 
-/** One file a message carries. */
-export interface MailAttachmentMeta {
-  filename: string;
-  contentType: string;
-  size: number;
-  /** Workspace path of the bytes, once someone has asked for them. */
-  path?: string | null;
-}
+/** One file a message carries, as the row stores it and the reader sees it. */
+export type MailAttachmentMeta = MailAttachment;
 
 /** What the parser hands over for one attachment. */
 export interface ParsedAttachment {
   filename?: string | undefined;
   contentType?: string | undefined;
+  contentId?: string | null | undefined;
   content: Buffer;
 }
 
@@ -53,7 +49,8 @@ export function mailAttachmentsFrom(stored: unknown): MailAttachmentMeta[] {
  * Turn a parsed message's attachments into the list a row stores.
  *
  * Names and sizes are always read; `write` decides which files also land in the
- * workspace. A message nobody has asked a file of costs no disk.
+ * workspace. An inline image lands with the body, since the body is what shows
+ * it, and a message nobody has asked the rest of costs no disk.
  */
 export async function collectMailAttachments(params: {
   userId: string;
@@ -76,7 +73,8 @@ export async function collectMailAttachments(params: {
     );
     used.add(filename);
 
-    const writing = wanted === "all" || Boolean(wanted?.has(filename));
+    const writing =
+      wanted === "all" || Boolean(wanted?.has(filename)) || Boolean(attachment.contentId);
     if (writing) {
       await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(path.join(dir, filename), attachment.content);
@@ -86,6 +84,7 @@ export async function collectMailAttachments(params: {
       filename,
       contentType: attachment.contentType || "application/octet-stream",
       size: attachment.content.length,
+      ...(attachment.contentId ? { contentId: attachment.contentId } : {}),
       ...(writing ? { path: `${mailAttachmentDir(params.messageId)}/${filename}` } : {}),
     });
   }
