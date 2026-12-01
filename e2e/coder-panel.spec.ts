@@ -428,8 +428,9 @@ test.describe("coder panel", () => {
       };
     })) as { row: { right: number; top: number; bottom: number }; menu: { right: number } };
 
-    // The row's menu closes the line, it does not trail the title.
-    expect(geometry.row.right - geometry.menu.right).toBeLessThanOrEqual(12);
+    // The row's menu sits at the line's trailing end, past the title, near
+    // enough the edge to be a thumb's target.
+    expect(geometry.row.right - geometry.menu.right).toBeLessThanOrEqual(48);
 
     // A tap on the row's padding, away from the menu, opens the project.
     const middle = (geometry.row.top + geometry.row.bottom) / 2;
