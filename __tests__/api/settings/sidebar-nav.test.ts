@@ -105,7 +105,8 @@ describe("GET /api/settings/sidebar-nav", () => {
     expect(body.items.map((item: { id: string }) => item.id)).toEqual([...SIDEBAR_NAV_ITEM_IDS]);
     // Visible by default is per item: the opt-in entries start hidden.
     expect(body.items.find((item: { id: string }) => item.id === "chat").hidden).toBe(false);
-    expect(body.items.find((item: { id: string }) => item.id === "coder").hidden).toBe(true);
+    expect(body.items.find((item: { id: string }) => item.id === "coder").hidden).toBe(false);
+    expect(body.items.find((item: { id: string }) => item.id === "files").hidden).toBe(true);
   });
 
   it("drops a nav item whose feature is off", async () => {

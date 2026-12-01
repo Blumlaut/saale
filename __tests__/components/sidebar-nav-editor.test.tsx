@@ -55,7 +55,7 @@ describe("SidebarNavEditor", () => {
 
     expect(labels[0]).toBe("Move Chat up");
     expect(labels[1]).toBe("Move Chat down");
-    expect(labels[2]).toBe("Move Coder up");
+    expect(labels[2]).toBe("Move Projects up");
     expect(screen.getByRole("switch", { name: "Show Settings in the navigation" })).toBeChecked();
   });
 
