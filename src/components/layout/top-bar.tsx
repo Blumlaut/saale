@@ -219,7 +219,8 @@ export function TopBarNav({ entries }: { entries: readonly TopBarEntry[] }) {
         <span
           aria-hidden
           data-slot="nav-mark"
-          className="bg-primary pointer-events-none absolute bottom-1 h-0.5 rounded-full transition-[transform,width] duration-200 ease-out motion-reduce:transition-none"
+          // the active item's accent fill comes later in the tree, so the mark needs its own layer
+          className="bg-primary pointer-events-none absolute bottom-1 z-10 h-0.5 rounded-full transition-[transform,width] duration-200 ease-out motion-reduce:transition-none"
           style={{
             transform: `translateX(${mark.left + 6}px)`,
             width: Math.max(0, mark.width - 12),
