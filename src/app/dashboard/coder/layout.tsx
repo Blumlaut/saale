@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { GlassPanel } from "@/components/ui/glass-panel";
 import { ChatInterface } from "@/components/chat/chat-interface";
 import { MobileAreaGrid } from "@/components/layout/mobile-areas";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { ProjectsIndex } from "@/components/coder/projects-index";
+import { ProjectPage } from "@/components/coder/project-page";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
 import {
@@ -148,30 +148,7 @@ export default function CoderLayout() {
 
   if (!projectId) return <ProjectsIndex />;
 
-  if (!sessionId) {
-    return (
-      <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
-        {/* Phones show only the chat list; the header button starts a new
-            chat, so the empty state only earns its half at md and up. */}
-        <div className="min-w-0 flex-1 md:w-64 md:flex-none">
-          <SessionSidebar projectId={projectId} onNewChat={newChat} />
-        </div>
-        <div className="hidden min-w-0 flex-1 md:block">
-          <GlassPanel className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-            <FolderGit2 className="text-muted-foreground h-8 w-8" />
-            <p className="text-sm font-medium">No chat open</p>
-            <p className="text-muted-foreground max-w-sm text-sm">
-              A chat works in a checkout of the project, with a terminal and the files it changed
-              beside it.
-            </p>
-            <Button size="sm" onClick={newChat}>
-              New coder chat
-            </Button>
-          </GlassPanel>
-        </div>
-      </div>
-    );
-  }
+  if (!sessionId) return <ProjectPage projectId={projectId} onNewChat={newChat} />;
 
   // A chat on its way out has no tabs to offer, so the panel says what is
   // happening instead of folding down to its rail.

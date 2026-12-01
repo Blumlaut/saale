@@ -11,6 +11,7 @@
 import { isConfigured, killPort, listPorts, type SandboxPort } from "@/lib/sandbox/client";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { previewConfig, previewUrl } from "@/lib/preview/url";
+import { isWithinRoot } from "@/lib/files/paths";
 import { resolveTerminalTarget } from "./terminal";
 
 /** One port as the panel shows it. */
@@ -32,12 +33,6 @@ export interface ChatPorts {
   ports: CoderPort[];
 }
 
-/** Whether a process's directory is inside the worktree. */
-function isInside(cwd: string | null, root: string): boolean {
-  if (!cwd) return false;
-  return cwd === root || cwd.startsWith(`${root}/`);
-}
-
 /**
  * The chat's ports, and the preview URL for each.
  *
@@ -57,13 +52,14 @@ export async function listChatPorts(userId: string, sessionId: string): Promise<
     enabled: domain !== null,
     domain,
     ports: found
-      .filter((entry) => isInside(entry.cwd, target.cwd))
+      // A process only belongs to the chat whose checkout it runs in.
+      .filter((entry) => isWithinRoot(target.cwd, entry.cwd ?? ""))
       .map((entry) => toCoderPort(entry, identity)),
   };
 }
 
 /** One URL failing to build must not take the rest of the list down with it. */
-function urlOrNull(identity: string, port: number): string | null {
+export function previewUrlOrNull(identity: string, port: number): string | null {
   try {
     return previewUrl(identity, port);
   } catch (err) {
@@ -75,7 +71,7 @@ function urlOrNull(identity: string, port: number): string | null {
 function toCoderPort(entry: SandboxPort, identity: string): CoderPort {
   const { domain } = previewConfig();
   // A loopback bind cannot be reached from the proxy either, so it gets no link.
-  const url = domain && !entry.loopback ? urlOrNull(identity, entry.port) : null;
+  const url = domain && !entry.loopback ? previewUrlOrNull(identity, entry.port) : null;
 
   return {
     port: entry.port,
@@ -104,7 +100,7 @@ export async function killChatPort(
 
   const identity = userIdentity(userId);
   const entry = (await listPorts(identity)).find((candidate) => candidate.port === port);
-  if (!entry || !isInside(entry.cwd, target.cwd)) {
+  if (!entry || !isWithinRoot(target.cwd, entry.cwd ?? "")) {
     throw new UnknownChatPortError(port);
   }
 
