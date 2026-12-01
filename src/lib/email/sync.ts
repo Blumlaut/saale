@@ -517,9 +517,8 @@ export async function syncEmailAccount(accountId: string): Promise<{
       const orphaned = await prisma.emailMessage.findMany({
         where: { accountId, folder: { notIn: folders } },
         select: { folder: true },
-        distinct: ["folder"],
       });
-      for (const { folder } of orphaned) {
+      for (const folder of new Set(orphaned.map((row) => row.folder))) {
         const removed = await deleteMessagesWithAttachments({ where: { accountId, folder } });
         // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
         console.log(
