@@ -15,8 +15,17 @@ import { getRedis } from "@/lib/redis";
 /** How long a catalogue is worth showing before it is looked up again. */
 const TOOLS_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+/** A stand-in tool name, so the prefix a server's tools share can be derived. */
+const TOOL_NAME_SAMPLE = "tool";
+
 function toolsKey(serverId: string): string {
   return `mcp-tools:${serverId}`;
+}
+
+/** What every tool of a server is named after, e.g. `mcp__home_assistant__`. */
+function namePrefix(serverName: string): string {
+  const sample = createMcpToolName(serverName, TOOL_NAME_SAMPLE, () => false);
+  return sample.slice(0, sample.length - TOOL_NAME_SAMPLE.length);
 }
 
 /**
@@ -45,20 +54,45 @@ export async function cacheMcpTools(
   }
 }
 
-/** The cached tool list of a server, or null when it has not been reached. */
-export async function readCachedMcpTools(serverId: string): Promise<McpToolSummary[] | null> {
+/**
+ * The cached tool list of a server, or null when it has not answered for this
+ * one.
+ *
+ * A catalogue that names tools after another server belongs to a list kept from
+ * an earlier setup of this row, so it is dropped rather than shown as this
+ * server's tools.
+ */
+export async function readCachedMcpTools(server: {
+  id: string;
+  name: string;
+}): Promise<McpToolSummary[] | null> {
   try {
-    const raw = await getRedis().get(toolsKey(serverId));
+    const raw = await getRedis().get(toolsKey(server.id));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
-    return parsed.filter((entry): entry is McpToolSummary => {
+    const tools = parsed.filter((entry): entry is McpToolSummary => {
       if (!entry || typeof entry !== "object") return false;
       const tool = entry as Partial<McpToolSummary>;
       return typeof tool.name === "string" && typeof tool.label === "string";
     });
+    const prefix = namePrefix(server.name);
+    return tools.every((tool) => tool.name.startsWith(prefix)) ? tools : null;
   } catch (err) {
-    console.error(`Failed to read the cached tools of MCP server ${serverId}:`, err);
+    console.error(`Failed to read the cached tools of MCP server ${server.id}:`, err);
     return null;
+  }
+}
+
+/**
+ * Forget a server's catalogue, for when what it answers with has changed: a new
+ * endpoint, command or name makes the kept list a different server's.
+ */
+export async function clearCachedMcpTools(serverId: string): Promise<void> {
+  try {
+    await getRedis().del(toolsKey(serverId));
+  } catch (err) {
+    // The list is a cache and its own expiry takes it, so this costs a probe.
+    console.error(`Failed to drop the cached tools of MCP server ${serverId}:`, err);
   }
 }

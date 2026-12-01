@@ -23,5 +23,5 @@ export async function GET(
   const server = await prisma.mcpServer.findFirst({ where: { id: serverId, userId } });
   if (!server) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  return NextResponse.json({ tools: await readCachedMcpTools(serverId) });
+  return NextResponse.json({ tools: await readCachedMcpTools(server) });
 }

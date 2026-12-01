@@ -9,10 +9,11 @@ vi.mock("@/lib/redis", () => ({
       return "OK";
     }),
     get: vi.fn(async (key: string) => store.redis.get(key) ?? null),
+    del: vi.fn(async (key: string) => (store.redis.delete(key) ? 1 : 0)),
   }),
 }));
 
-import { cacheMcpTools, readCachedMcpTools } from "@/lib/mcp/tool-cache";
+import { cacheMcpTools, clearCachedMcpTools, readCachedMcpTools } from "@/lib/mcp/tool-cache";
 
 describe("MCP tool cache", () => {
   beforeEach(() => store.redis.clear());
@@ -23,7 +24,7 @@ describe("MCP tool cache", () => {
       { name: "turn-off", description: null },
     ]);
 
-    expect(await readCachedMcpTools("srv-1")).toEqual([
+    expect(await readCachedMcpTools({ id: "srv-1", name: "home assistant" })).toEqual([
       {
         name: "mcp__home_assistant__HassTurnOn",
         label: "HassTurnOn",
@@ -34,6 +35,21 @@ describe("MCP tool cache", () => {
   });
 
   it("reports a server that has not answered yet", async () => {
-    expect(await readCachedMcpTools("srv-unknown")).toBeNull();
+    expect(await readCachedMcpTools({ id: "srv-unknown", name: "unknown" })).toBeNull();
+  });
+
+  it("drops a list named after another server", async () => {
+    await cacheMcpTools("srv-1", "yfinance", [{ name: "get_stock_info", description: null }]);
+
+    // The row was pointed elsewhere since, so the kept names are not its own.
+    expect(await readCachedMcpTools({ id: "srv-1", name: "stackoverflow" })).toBeNull();
+  });
+
+  it("forgets a catalogue when the server it described is gone", async () => {
+    await cacheMcpTools("srv-1", "linear", [{ name: "create_issue", description: null }]);
+
+    await clearCachedMcpTools("srv-1");
+
+    expect(await readCachedMcpTools({ id: "srv-1", name: "linear" })).toBeNull();
   });
 });

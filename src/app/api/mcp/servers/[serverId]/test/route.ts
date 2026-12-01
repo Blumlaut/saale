@@ -101,8 +101,12 @@ export async function POST(
       token,
       ...(authProvider ? { authProvider } : {}),
     });
-    // The tools a server answered with are what its own approval rows name.
-    if (stored) await cacheMcpTools(stored.id, stored.name, result.tools);
+    // The tools a server answered with are what its own approval rows name, and
+    // only the server itself names them: a probe of an address the form is still
+    // editing says nothing about the stored one.
+    if (stored && url === (stored.url ?? "")) {
+      await cacheMcpTools(stored.id, stored.name, result.tools);
+    }
     return NextResponse.json({
       success: true,
       serverName: result.serverName,
@@ -168,7 +172,10 @@ async function probeCommand(options: {
       { userId, name, command, cwd: cwd || null, env },
       { timeoutMs: STDIO_PROBE_TIMEOUT_MS },
     );
-    if (options.serverId) await cacheMcpTools(options.serverId, name, result.tools);
+    // A command the form changed is not the one the stored row runs, so what it
+    // answers with is not this server's tool list.
+    const sameTarget = command === (options.command ?? "") && cwd === (options.cwd ?? "");
+    if (options.serverId && sameTarget) await cacheMcpTools(options.serverId, name, result.tools);
     return NextResponse.json({
       success: true,
       serverName: result.serverName,

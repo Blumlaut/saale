@@ -185,6 +185,8 @@ export function McpPanel() {
       </GlassPanel>
 
       <McpServerDialog
+        // Another server is another form, so nothing of the last one may show.
+        key={editing?.id ?? "new"}
         open={dialogOpen}
         onOpenChange={(open) => {
           setDialogOpen(open);

@@ -18,6 +18,7 @@ import type { McpServer, SharedMcpServer } from "@prisma/client";
 import { encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { clearMcpOAuthCredential, clearMcpOAuthFlow, hasMcpOAuthCredential } from "./oauth";
+import { clearCachedMcpTools } from "./tool-cache";
 import { evictAllSessions, evictUserSessions } from "@/lib/pi/agent-pool";
 import {
   isMcpToolPolicy,
@@ -460,6 +461,15 @@ export async function updateMcpServer(
     hasOAuth = urlChanged ? false : await hasMcpOAuthCredential(owner.userId, id);
   }
 
+  // The kept tool list describes whatever the row pointed at before, and a
+  // renamed row names its tools after a name it no longer has.
+  const targetChanged =
+    (data.name !== undefined && data.name !== existing.name) ||
+    urlChanged ||
+    (data.command !== undefined && data.command !== existing.command) ||
+    (data.transport !== undefined && data.transport !== existing.transport);
+  if (targetChanged) await clearCachedMcpTools(id);
+
   await evictFor(owner);
   return { ok: true, server, hasOAuth };
 }
@@ -475,6 +485,7 @@ export async function deleteMcpServer(owner: McpServerOwner, id: string): Promis
   // A credential row cascades with the server; the short-lived sign-in state
   // does not, so forget it explicitly.
   if (owner.kind === "user") await clearMcpOAuthFlow(id);
+  await clearCachedMcpTools(id);
   await evictFor(owner);
   return true;
 }

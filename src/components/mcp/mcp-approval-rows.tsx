@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Wrench } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, RefreshCw, Wrench } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -322,6 +322,10 @@ export function McpToolPolicyRows({
           </div>
         );
       })}
+      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onProbe}>
+        <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+        Refresh tools
+      </Button>
     </div>
   );
 }

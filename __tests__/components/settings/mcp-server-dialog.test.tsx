@@ -319,6 +319,80 @@ describe("McpServerDialog OAuth sign-in", () => {
     expect(onToolPolicyChange).toHaveBeenCalledWith("mcp__linear__create_issue", "off");
   });
 
+  it("reads the next server's tools on its own step, with its own form", async () => {
+    const loadTools = vi.fn().mockResolvedValue(null);
+    const onTest = vi.fn().mockResolvedValue({ success: true, tools: [] });
+    const props = sheetProps({
+      allowStdio: true,
+      server: savedServer({
+        id: "srv-yf",
+        name: "yfinance",
+        transport: "stdio",
+        url: null,
+        command:
+          "uvx --from git+https://github.com/alex2yang97/yahoo-finance-mcp yahoo-finance-mcp",
+      }),
+      loadTools,
+      onTest,
+      onToolPolicyChange: vi.fn(),
+    });
+    const view = render(<McpServerDialog {...props} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to Tools" }));
+    await waitFor(() => expect(onTest).toHaveBeenCalledTimes(1));
+    expect(onTest.mock.calls[0]![0]).toBe("srv-yf");
+
+    // The page moves on to another server while the sheet keeps its state.
+    view.rerender(<McpServerDialog {...props} open={false} />);
+    const stackoverflow = savedServer({
+      id: "srv-so",
+      name: "stackoverflow",
+      url: "https://agents.stackoverflow.com/mcp",
+    });
+    view.rerender(<McpServerDialog {...props} server={stackoverflow} />);
+
+    // Nothing is read until the step opens, and then only for that server.
+    expect(loadTools.mock.calls.every(([id]) => id === "srv-yf")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to Tools" }));
+    await waitFor(() => expect(loadTools).toHaveBeenLastCalledWith("srv-so"));
+    expect(onTest).toHaveBeenLastCalledWith("srv-so", {
+      transport: "http",
+      url: "https://agents.stackoverflow.com/mcp",
+    });
+  });
+
+  it("asks the server itself when the tool list is refreshed", async () => {
+    const loadTools = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { name: "mcp__linear__create_issue", label: "create_issue", description: null },
+      ])
+      .mockResolvedValueOnce([
+        { name: "mcp__linear__list_issues", label: "list_issues", description: null },
+      ]);
+    const onTest = vi.fn().mockResolvedValue({ success: true, tools: [] });
+
+    renderDialog({
+      server: savedServer({ name: "linear", url: "https://mcp.linear.app/mcp" }),
+      loadTools,
+      onTest,
+      onToolPolicyChange: vi.fn(),
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to Tools" }));
+    await screen.findByRole("combobox", { name: "Approval for create_issue" });
+    expect(onTest).not.toHaveBeenCalled();
+
+    // A kept catalogue is replaced by what the server answers with now.
+    fireEvent.click(screen.getByRole("button", { name: /refresh tools/i }));
+
+    expect(
+      await screen.findByRole("combobox", { name: "Approval for list_issues" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Approval for create_issue" })).toBeNull();
+  });
+
   it("reads the tools again when the dialog is reopened", async () => {
     const loadTools = vi
       .fn()

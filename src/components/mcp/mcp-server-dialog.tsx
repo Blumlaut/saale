@@ -422,59 +422,56 @@ export function McpServerDialog({
    * Ask the server for its tools and keep the names its policy rows use.
    *
    * A cached list costs nothing, so the step reads that first and only connects
-   * when the server has never answered.
+   * when the server has never answered; a refresh skips it.
    */
-  const probeTools = useCallback(async () => {
-    if (!serverId || !loadTools) return;
-    const startedAt = session.current;
-    setProbingTools(true);
-    setToolsState({ kind: "loading" });
-    try {
-      const cached = await loadTools(serverId);
-      if (!stillCurrent(startedAt)) return;
-      if (cached) {
-        setToolsState({ kind: "known", tools: cached });
-        return;
+  const probeTools = useCallback(
+    async (id: string, options: { refresh?: boolean } = {}) => {
+      if (!loadTools) return;
+      const startedAt = session.current;
+      setProbingTools(true);
+      setToolsState({ kind: "loading" });
+      try {
+        const cached = options.refresh ? null : await loadTools(id);
+        if (!stillCurrent(startedAt)) return;
+        if (cached) {
+          setToolsState({ kind: "known", tools: cached });
+          return;
+        }
+
+        const result = onTest
+          ? await onTest(
+              id,
+              transport === "stdio"
+                ? {
+                    transport,
+                    command: command.trim(),
+                    ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
+                  }
+                : { transport, url: url.trim() },
+            )
+          : null;
+        if (!stillCurrent(startedAt)) return;
+
+        const found = await loadTools(id);
+        if (!stillCurrent(startedAt)) return;
+        setToolsState(
+          found
+            ? { kind: "known", tools: found }
+            : {
+                kind: "unknown",
+                error: result && !result.success ? (result.error ?? null) : null,
+              },
+        );
+      } catch (err) {
+        if (!stillCurrent(startedAt)) return;
+        console.error("Failed to list the tools of the MCP server:", err);
+        setToolsState({ kind: "failed", error: (err as Error).message });
+      } finally {
+        setProbingTools(false);
       }
-
-      const result = onTest
-        ? await onTest(
-            serverId,
-            transport === "stdio"
-              ? {
-                  transport,
-                  command: command.trim(),
-                  ...(cwd.trim() ? { cwd: cwd.trim() } : {}),
-                }
-              : { transport, url: url.trim() },
-          )
-        : null;
-      if (!stillCurrent(startedAt)) return;
-
-      const found = await loadTools(serverId);
-      if (!stillCurrent(startedAt)) return;
-      setToolsState(
-        found
-          ? { kind: "known", tools: found }
-          : { kind: "unknown", error: result && !result.success ? (result.error ?? null) : null },
-      );
-    } catch (err) {
-      if (!stillCurrent(startedAt)) return;
-      console.error("Failed to list the tools of the MCP server:", err);
-      setToolsState({ kind: "failed", error: (err as Error).message });
-    } finally {
-      setProbingTools(false);
-    }
-  }, [command, cwd, loadTools, onTest, serverId, stillCurrent, transport, url]);
-
-  /** Read the tool list when the step is first shown in this visit. */
-  const toolsRead = useRef(0);
-  useEffect(() => {
-    if (currentKey !== "tools" || !serverId || !loadTools) return;
-    if (toolsRead.current === session.current) return;
-    toolsRead.current = session.current;
-    void probeTools();
-  }, [currentKey, loadTools, probeTools, serverId]);
+    },
+    [command, cwd, loadTools, onTest, stillCurrent, transport, url],
+  );
 
   const handleSignIn = useCallback(async () => {
     if (!serverId || !onStartOAuth) return;
@@ -644,6 +641,8 @@ export function McpServerDialog({
         if (canOfferTools || signingInNext) {
           setAutoSignIn(!canOfferTools && signingInNext);
           setStep(canOfferTools ? "tools" : "signin");
+          // The id is the save's, so the read cannot wait for the next render.
+          if (canOfferTools) void probeTools(createdId);
           return;
         }
       }
@@ -666,6 +665,7 @@ export function McpServerDialog({
     name,
     canOfferTools,
     onOpenChange,
+    probeTools,
     server,
     onSave,
     removedEnvNames,
@@ -692,6 +692,12 @@ export function McpServerDialog({
       setSaving(false);
     }
   }, [onSave, server, stillCurrent]);
+
+  /** Move to a step. The tools step asks for the catalogue as it opens. */
+  const showStep = (key: SetupStepKey) => {
+    setStep(key);
+    if (key === "tools" && serverId) void probeTools(serverId);
+  };
 
   /** Move to the next step, refusing while the server is not yet reachable. */
   const goToAccess = () => {
@@ -741,7 +747,7 @@ export function McpServerDialog({
         <SetupSteps
           steps={stepKeys.map((key) => STEP_LABELS[key])}
           current={current}
-          onSelect={(next) => setStep(stepKeys[next - 1] ?? "connect")}
+          onSelect={(next) => showStep(stepKeys[next - 1] ?? "connect")}
         />
 
         <div className="max-h-[55vh] space-y-4 overflow-x-hidden overflow-y-auto pr-1">
@@ -1081,7 +1087,11 @@ export function McpServerDialog({
                   state={toolsState ?? { kind: "loading" }}
                   toolPolicies={toolPolicies}
                   probing={probingTools}
-                  onProbe={() => void probeTools()}
+                  onProbe={() => {
+                    // A refresh asks the server itself, so a catalogue kept from
+                    // an earlier setup is replaced rather than shown again.
+                    if (serverId) void probeTools(serverId, { refresh: true });
+                  }}
                   onToolPolicyChange={(toolName, policy) => onToolPolicyChange?.(toolName, policy)}
                 />
               </div>

@@ -112,6 +112,7 @@ export function SharedMcpServersSection() {
       </GlassPanel>
 
       <McpServerDialog
+        key={editing?.id ?? "new"}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         server={editing}
