@@ -482,6 +482,7 @@ model EmailMessage {
   bodyText        String?      @db.Text
   isRead          Boolean      @default(false)
   isStarred       Boolean      @default(false)
+  isDraft         Boolean? // the server's \Draft flag, null until the flags are read
   folder          String       @default("INBOX")
   tags            String[]     @default([])
   aiSummary       String?      @db.Text

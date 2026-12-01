@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 /** Folder → the rows the database holds for it. */
 const stored = new Map<string, string[]>();
+/** Folder → UIDs whose stored draft flag is still unknown. */
+const unknownFlags = new Map<string, string[]>();
+/** Folder → messages the fake server holds that the store has not read yet. */
+const unread = new Map<string, Array<{ uid: number; flags: string[] }>>();
 /** Folder → what UIDVALIDITY the server reports when it is opened. */
 const uidValidity = new Map<string, number>();
 /** Folder → the path the server actually opens for it. */
@@ -35,14 +39,30 @@ vi.mock("imapflow", () => {
         requested: folder,
       };
     });
-    search = vi.fn(async (query: unknown) => {
+    search = vi.fn(async (query: unknown, options?: { uid?: boolean }) => {
+      const folder = openMailbox?.requested ?? "";
       const since = (query as { since?: unknown }).since;
-      searches.push({ folder: openMailbox?.requested ?? "", ...(since ? { since } : {}) });
-      return [];
+      searches.push({ folder, ...(since ? { since } : {}) });
+      // The incremental pass reports nothing new; the UID listing names what the
+      // store is missing.
+      return options?.uid ? (unread.get(folder) ?? []).map((message) => message.uid) : [];
     });
-    fetch() {
+    fetch(uids: number[]) {
+      const folder = openMailbox?.requested ?? "";
+      const held = (unread.get(folder) ?? []).filter((message) => uids.includes(message.uid));
       return (async function* () {
-        // Every message is already stored, so the pass has nothing to write.
+        for (const message of held) {
+          yield {
+            uid: message.uid,
+            envelope: {
+              from: [{ name: "Eric", address: "me@example.com" }],
+              to: [{ address: "someone@example.com" }],
+              subject: "AW: Bewerbung",
+              date: new Date("2026-12-01T07:59:22.000Z"),
+            },
+            flags: new Set(message.flags),
+          };
+        }
       })();
     }
   }
@@ -64,6 +84,10 @@ vi.mock("@/lib/db", () => ({
             typeof wanted === "string"
               ? [wanted]
               : [...stored.keys()].filter((folder) => !wanted.notIn.includes(folder));
+          if ("isDraft" in args.where && args.where.isDraft === null) {
+            const folder = typeof wanted === "string" ? wanted : "";
+            return (unknownFlags.get(folder) ?? []).map((uid) => ({ uid }));
+          }
           const rows = folders.flatMap((folder) =>
             (stored.get(folder) ?? []).map((uid) => ({ uid, folder })),
           );
@@ -71,6 +95,7 @@ vi.mock("@/lib/db", () => ({
         },
       ),
       createMany: vi.fn(async () => ({ count: 0 })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
       count: vi.fn(
         async (args: { where: { folder: string } }) => stored.get(args.where.folder)?.length ?? 0,
       ),
@@ -110,6 +135,8 @@ const account = {
 beforeEach(() => {
   vi.clearAllMocks();
   stored.clear();
+  unread.clear();
+  unknownFlags.clear();
   uidValidity.clear();
   opensAs.clear();
   searches.length = 0;
@@ -156,6 +183,38 @@ describe("syncEmailAccount reading the server as it is", () => {
     expect(searches.some((search) => search.folder === "Trash")).toBe(false);
     expect(deleteMessagesWithAttachments).not.toHaveBeenCalledWith({
       where: { accountId: account.id, folder: "Trash" },
+    });
+  });
+
+  it("stores the draft a message carries, wherever the server keeps it", async () => {
+    mailboxList.push({
+      path: "Gelöscht",
+      name: "Gelöscht",
+      flags: new Set(["\\Trash"]),
+      delimiter: "/",
+    });
+    unread.set("Gelöscht", [{ uid: 1, flags: ["\\Seen", "\\Draft"] }]);
+
+    await syncEmailAccount(account.id);
+
+    const rows = vi
+      .mocked(prisma.emailMessage.createMany)
+      .mock.calls.flatMap(
+        (call) => (call[0] as unknown as { data: Array<Record<string, unknown>> }).data,
+      );
+    expect(rows.map((row) => [row.folder, row.isDraft])).toEqual([["Gelöscht", true]]);
+  });
+
+  it("reads the flags of a row stored before the draft flag was kept", async () => {
+    stored.set("INBOX", ["5"]);
+    unknownFlags.set("INBOX", ["5"]);
+    unread.set("INBOX", [{ uid: 5, flags: ["\\Seen", "\\Draft"] }]);
+
+    await syncEmailAccount(account.id);
+
+    expect(prisma.emailMessage.updateMany).toHaveBeenCalledWith({
+      where: { accountId: account.id, folder: "INBOX", uid: "5" },
+      data: { isDraft: true },
     });
   });
 

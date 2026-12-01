@@ -50,6 +50,7 @@ function threadRow(overrides: Record<string, unknown> = {}) {
     hasAttachments: true,
     isStarred: false,
     isDraft: false,
+    lastIsDraft: false,
     snippet: "Anbei die Rechnung",
     lastMessageId: "msg-2",
     date: new Date("2026-02-03T10:00:00Z"),
@@ -93,6 +94,20 @@ describe("listMailThreads", () => {
       ],
       hasMore: false,
     });
+  });
+
+  it("shows a thread whose newest message is a draft as a draft, whatever folder holds it", async () => {
+    mockQueryRaw.mockResolvedValue([
+      threadRow({ folder: "Gelöscht", lastIsDraft: true, isDraft: false }),
+    ]);
+
+    const { threads } = await listMailThreads("user-1", {
+      folderPaths: [{ accountId: "acc-1", path: "Gelöscht" }],
+      limit: 20,
+      offset: 0,
+    });
+
+    expect(threads[0]?.isDraft).toBe(true);
   });
 
   it("answers hasMore from one row past the page", async () => {
@@ -226,6 +241,16 @@ describe("loadMailThread", () => {
     });
 
     expect(messages.map((message) => message.isDraft)).toEqual([true, false, false]);
+  });
+
+  it("marks a draft the server parked in another folder", async () => {
+    mockQueryRaw.mockResolvedValue([
+      { ...messageRow(), id: "msg-1", folder: "Gelöscht", isDraft: true },
+    ]);
+
+    const messages = await loadMailThread("user-1", { key: "root@example.com" });
+
+    expect(messages.map((message) => message.isDraft)).toEqual([true]);
   });
 
   it("answers nothing for a key that belongs to nobody", async () => {

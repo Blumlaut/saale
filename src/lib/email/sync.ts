@@ -35,6 +35,9 @@ const ENVELOPE_QUERY: FetchQueryObject = {
  */
 const RECONCILE_FETCH_CAP = 200;
 
+/** Rows per folder whose flags are read on one run, until every row has them. */
+const FLAG_BACKFILL_CAP = 500;
+
 /** An IMAP envelope, parsed once, ready to be written. */
 interface ParsedEmailRow {
   uid: string;
@@ -52,6 +55,7 @@ interface ParsedEmailRow {
     folder: string;
     isRead: boolean;
     isStarred: boolean;
+    isDraft: boolean;
   };
 }
 
@@ -93,6 +97,8 @@ function parseEmailRow(msg: FetchMessageObject, folder: string): ParsedEmailRow 
       folder,
       isRead: flagsArray.includes("\\Seen"),
       isStarred: flagsArray.includes("\\Flagged"),
+      // A discarded draft keeps its flag in the folder the server parks it in.
+      isDraft: flagsArray.includes("\\Draft"),
     },
   };
 }
@@ -205,6 +211,40 @@ async function upsertEmailMessages(
   }
 
   return { created, updated, errors, createdMessages };
+}
+
+/**
+ * Read the flags of rows stored before the draft flag was kept, a batch at a
+ * time. A message's \\Draft flag is the only way to tell a draft the server
+ * parked in another folder from received mail, so every row needs one.
+ */
+async function backfillDraftFlags(
+  mailbox: ImapFlow,
+  accountId: string,
+  folder: string,
+): Promise<number> {
+  const unknown = await prisma.emailMessage.findMany({
+    where: { accountId, folder, isDraft: null },
+    select: { uid: true },
+    take: FLAG_BACKFILL_CAP,
+  });
+  const uids = unknown.map((row) => Number(row.uid)).filter((uid) => Number.isFinite(uid));
+  if (uids.length === 0) return 0;
+
+  let read = 0;
+  for await (const message of mailbox.fetch(uids, { uid: true, flags: true }, { uid: true })) {
+    const isDraft = message.flags instanceof Set && message.flags.has("\\Draft");
+    try {
+      await prisma.emailMessage.updateMany({
+        where: { accountId, folder, uid: String(message.uid) },
+        data: { isDraft },
+      });
+      read++;
+    } catch (err) {
+      console.error(`[email-sync] Failed to store the draft flag of UID ${message.uid}:`, err);
+    }
+  }
+  return read;
 }
 
 /**
@@ -456,6 +496,12 @@ export async function syncEmailAccount(accountId: string): Promise<{
           if (isInbox(folder) && !isFirstSync) {
             newInboxCount += collectNewInbox(reconciled.createdMessages, newInbox);
           }
+        }
+
+        const flagsRead = await backfillDraftFlags(mailbox, accountId, folder);
+        if (flagsRead > 0) {
+          // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
+          console.log(`[email-sync] Folder ${folder}: read the flags of ${flagsRead} stored rows`);
         }
 
         // The server's own count is the truth this folder is meant to mirror. A

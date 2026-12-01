@@ -72,6 +72,8 @@ interface ThreadRow {
   hasAttachments: boolean;
   isStarred: boolean;
   isDraft: boolean;
+  /** The newest message carries the server's \Draft flag. */
+  lastIsDraft: boolean;
   snippet: string | null;
   lastMessageId: string;
   date: Date;
@@ -93,6 +95,7 @@ interface DetailRow {
   bodyText: string | null;
   isRead: boolean;
   isStarred: boolean;
+  isDraft: boolean;
   folder: string;
   tags: string[];
   attachments: unknown;
@@ -209,6 +212,7 @@ export async function listMailThreads(
         m.date,
         m."isRead",
         m."isStarred",
+        m."isDraft",
         m.attachments,
         m.tags,
         m."fromName",
@@ -254,6 +258,7 @@ export async function listMailThreads(
       n.tags,
       n.snippet,
       n.id AS "lastMessageId",
+      n."isDraft" AS "lastIsDraft",
       ${isDraftExpression(opts.draftsFolders)} AS "isDraft"
     FROM grouped g
     JOIN newest n ON n.thread_key = g.thread_key
@@ -278,7 +283,7 @@ function toThread(row: ThreadRow): MailThread {
     unreadCount: row.unreadCount,
     hasAttachments: row.hasAttachments,
     isStarred: row.isStarred,
-    isDraft: row.isDraft,
+    isDraft: Boolean(row.isDraft || row.lastIsDraft),
     snippet: row.snippet ?? "",
     lastMessageId: row.lastMessageId,
     lastDate: row.date.toISOString(),
@@ -316,6 +321,7 @@ export async function loadMailThread(
       m."bodyText",
       m."isRead",
       m."isStarred",
+      m."isDraft",
       m.folder,
       m.tags,
       m.attachments,
@@ -361,6 +367,6 @@ export async function loadMailThread(
     tags: row.tags,
     attachments: (row.attachments as MailAttachment[] | null) ?? null,
     accountId: row.accountId,
-    isDraft: drafts.has(`${row.accountId}\u0000${row.folder}`),
+    isDraft: Boolean(drafts.has(`${row.accountId}\u0000${row.folder}`) || row.isDraft),
   }));
 }

@@ -46,10 +46,11 @@ vi.mock("@/lib/db", () => ({
     emailAccount: { findUnique: vi.fn(), update: vi.fn() },
     emailMessage: {
       findUnique: vi.fn(),
-      findMany: vi.fn(),
+      findMany: vi.fn(async () => []),
       create: vi.fn(),
       createMany: vi.fn(),
       count: vi.fn(async () => 0),
+      updateMany: vi.fn(async () => ({ count: 0 })),
       update: vi.fn(),
     },
   },

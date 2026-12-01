@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "EmailMessage" ALTER COLUMN "isDraft" DROP DEFAULT,
+ALTER COLUMN "isDraft" DROP NOT NULL;

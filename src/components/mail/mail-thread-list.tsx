@@ -246,6 +246,11 @@ export function MailThreadList({
                           >
                             {thread.subject || "(no subject)"}
                           </span>
+                          {thread.isDraft && (
+                            <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+                              Draft
+                            </Badge>
+                          )}
                           {thread.messageCount > 1 && (
                             <Badge
                               variant="secondary"

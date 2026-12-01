@@ -100,9 +100,11 @@ vi.mock("@/lib/db", () => ({
     emailMessage: {
       findMany: vi.fn(
         async (args: {
-          where: { folder: string; uid?: { in: string[] } };
+          where: { folder: string; uid?: { in: string[] }; isDraft?: boolean | null };
           select?: Record<string, boolean>;
         }) => {
+          // The draft-flag backfill asks for rows it does not know yet.
+          if (args.where.isDraft === null) return [];
           const rows = [...(stored.get(args.where.folder)?.values() ?? [])];
           const wanted = args.where.uid?.in;
           const matched = wanted ? rows.filter((row) => wanted.includes(row.uid)) : rows;
@@ -127,6 +129,7 @@ vi.mock("@/lib/db", () => ({
       create: vi.fn(async (args: { data: Record<string, unknown> }) => args.data),
       count: vi.fn(async (args: { where: { folder: string } }) => stored.get(args.where.folder)?.size ?? 0),
       update: vi.fn(async () => ({})),
+      updateMany: vi.fn(async () => ({ count: 0 })),
     },
   },
 }));

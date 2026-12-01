@@ -197,6 +197,7 @@ export async function saveDraft({
     messageId: composed.messageId,
     references: thread?.references ?? null,
     isRead: true,
+    isDraft: true,
   };
   const draftMeta: Prisma.InputJsonValue = {
     bcc,
