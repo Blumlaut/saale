@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Download, FileText, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileView } from "@/components/files/file-view";
@@ -54,12 +54,15 @@ export function FileTabContent({
   target,
   entry,
   rootPath,
+  initialView,
   onDirtyChange,
 }: {
   target: string;
   entry: FileEntry;
   /** The directory the path is shown relative to, the checkout's root. */
   rootPath?: string;
+  /** Which tab the file opens on. */
+  initialView?: "code" | "preview";
   onDirtyChange: (dirty: boolean) => void;
 }) {
   return (
@@ -82,7 +85,12 @@ export function FileTabContent({
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-2">
-        <FileView target={target} entry={entry} onDirtyChange={onDirtyChange} />
+        <FileView
+          target={target}
+          entry={entry}
+          {...(initialView ? { initialView } : {})}
+          onDirtyChange={onDirtyChange}
+        />
       </div>
     </div>
   );
@@ -110,11 +118,17 @@ export interface FileTab {
 export function useFileTab({
   target,
   rootPath,
+  initialView,
   onClose,
 }: {
   /** The workspace handle the file endpoints resolve, `user`. */
   target: string;
   rootPath?: string;
+  /**
+   * Which tab a file opens on. A panel whose page is about reading documents
+   * asks for `preview`; an editor's panel keeps the code.
+   */
+  initialView?: "code" | "preview";
   /** Runs when the tab's own close control is used, after the file is dropped. */
   onClose?: () => void;
 }): FileTab {
@@ -123,10 +137,16 @@ export function useFileTab({
   const entry = shown?.entry ?? null;
   const shownRoot = shown?.root ?? rootPath;
 
-  const close = () => {
+  const close = useCallback(() => {
     setShown(null);
     setDirty(false);
-  };
+  }, []);
+
+  // Stable, so a caller can open a file from an effect without re-running it.
+  const open = useCallback((next: FileEntry, root?: string) => {
+    setShown({ entry: next, ...(root ? { root } : {}) });
+    setDirty(false);
+  }, []);
 
   const tab: SessionPanelTab | null = entry
     ? {
@@ -152,19 +172,12 @@ export function useFileTab({
             target={target}
             entry={entry}
             {...(shownRoot ? { rootPath: shownRoot } : {})}
+            {...(initialView ? { initialView } : {})}
             onDirtyChange={setDirty}
           />
         ),
       }
     : null;
 
-  return {
-    tab,
-    open: (next: FileEntry, root?: string) => {
-      setShown({ entry: next, ...(root ? { root } : {}) });
-      setDirty(false);
-    },
-    close,
-    dirty,
-  };
+  return { tab, open, close, dirty };
 }

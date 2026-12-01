@@ -28,7 +28,7 @@ export function ProjectDocsPanel({
   const [tab, setTab] = usePersistedState("docs:panelTab", "files", {
     validate: oneOf("files", "file"),
   });
-  const file = useFileTab({ target: "user", rootPath });
+  const file = useFileTab({ target: "user", rootPath, initialView: "preview" });
 
   const tabs: SessionPanelTab[] = [
     {
