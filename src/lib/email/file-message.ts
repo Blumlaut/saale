@@ -35,7 +35,7 @@ export async function fileMessage(params: {
 
   try {
     await prisma.emailMessage.update({
-      where: { id: message.id },
+      where: { id: message.id, accountId: message.accountId },
       data: { folder: destination, uid: outcome.uid },
     });
   } catch (err) {

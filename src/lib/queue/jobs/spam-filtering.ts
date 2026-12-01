@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/db";
 import { batchSizeField, emailAccountField, maxEmailAgeField, modelField } from "./_helpers";
 import type { FieldDef } from "@/lib/queue/job-schemas";
-import { moveMessage, deleteMessage } from "@/lib/email/imap";
+import { deleteMessage } from "@/lib/email/imap";
 import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
+import { fileMessage } from "@/lib/email/file-message";
+import { folderTargetFrom, specialFolder } from "@/lib/email/folders";
 import { runEmailAiJob, type PromptableEmail } from "./email-ai";
 
 export const metadata = {
@@ -62,6 +64,25 @@ export async function handler(params: {
   const spamAction = (config.spamAction as string) ?? "move_to_spam";
   const movedToSpam: string[] = [];
   const deleted: string[] = [];
+  /** The junk folder of each account, resolved once per run. */
+  const junkFolders = new Map<string, string | null>();
+
+  /**
+   * The folder this account junks mail into, or null when its server has none.
+   * "Spam" is only one of the names a server might use, and most use another.
+   */
+  const junkFolderOf = async (accountId: string): Promise<string | null> => {
+    const known = junkFolders.get(accountId);
+    if (known !== undefined) return known;
+
+    const account = await prisma.emailAccount.findFirst({
+      where: { id: accountId, userId: params.userId },
+      select: { specialFolders: true, cachedFolders: true },
+    });
+    const junk = specialFolder(folderTargetFrom(account ?? {}), "\\Junk");
+    junkFolders.set(accountId, junk);
+    return junk;
+  };
 
   const { batch, accountIds, results, applied } = await runEmailAiJob<
     ScannableEmail,
@@ -109,17 +130,31 @@ export async function handler(params: {
         where: { id: email.id },
         data: {
           spamScore: Math.min(Math.max(entry.spamScore, 0), 1),
-          ...(isSpam ? { folder: "Spam", tags: { push: "filtered" } } : {}),
+          ...(isSpam ? { tags: { push: "filtered" } } : {}),
         },
         select: { accountId: true, uid: true, folder: true },
       });
 
-      // Sync move to IMAP server (best-effort, fire-and-forget)
-      if (isSpam && updated.folder !== "Spam") {
+      if (!isSpam || spamAction !== "move_to_spam") return;
+
+      const junkFolder = await junkFolderOf(updated.accountId);
+      if (!junkFolder) {
+        console.warn(
+          `[spam-filtering] Account ${updated.accountId} has no junk folder, leaving message ${email.id} in ${updated.folder}`,
+        );
+        return;
+      }
+
+      const { moved } = await fileMessage({
+        message: { id: email.id, ...updated },
+        destination: junkFolder,
+      });
+      if (moved) {
         movedToSpam.push(email.id);
-        moveMessage(updated.accountId, updated.folder, updated.uid, "Spam").catch((err) => {
-          console.error(`Failed to move UID ${updated.uid} to Spam on IMAP:`, err);
-        });
+      } else {
+        console.warn(
+          `[spam-filtering] Server did not move message ${email.id} to ${junkFolder}, it stays in ${updated.folder}`,
+        );
       }
     },
   });

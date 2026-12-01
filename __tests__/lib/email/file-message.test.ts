@@ -39,7 +39,7 @@ describe("fileMessage", () => {
 
     expect(moveMessage).toHaveBeenCalledWith("acc-1", "INBOX", "42", "Archive");
     expect(prisma.emailMessage.update).toHaveBeenCalledWith({
-      where: { id: "msg-1" },
+      where: { id: "msg-1", accountId: "acc-1" },
       data: { folder: "Archive", uid: "77" },
     });
     expect(outcome).toEqual({ moved: true });
