@@ -11,6 +11,7 @@ import { ProjectsIndex } from "@/components/coder/projects-index";
 import { ProjectPage } from "@/components/coder/project-page";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
+import { ProjectDocsPanel } from "@/components/coder/project-docs-panel";
 import {
   usePullRequest,
   useSessionState,
@@ -55,6 +56,13 @@ const CHAT_SIDEBAR = {
   maxWidth: 400,
   handle: "right",
 } as const;
+
+/** The controls a folded panel needs. The sheet passes none of them. */
+interface DoorPanelFold {
+  collapsed?: boolean;
+  onExpand?: () => void;
+  onCollapse?: () => void;
+}
 
 export default function CoderLayout() {
   const pathname = usePathname();
@@ -146,9 +154,34 @@ export default function CoderLayout() {
     if (projectId) startChat(projectId);
   }, [projectId, startChat]);
 
-  if (!projectId) return <ProjectsIndex />;
+  // A documents chat has no checkout to report on, so its panel is the folder
+  // the chat writes into. The state the panel already reads carries the kind.
+  const docsProject = state?.project?.kind === "docs";
 
+  if (!projectId) return <ProjectsIndex />;
   if (!sessionId) return <ProjectPage projectId={projectId} onNewChat={newChat} />;
+
+  // The sheet on a phone and the rail on a desktop show the same panel; only the
+  // rail can be folded, so its controls are what a caller adds.
+  const projectPanel = (fold: DoorPanelFold = {}) =>
+    docsProject && state?.project ? (
+      <ProjectDocsPanel key={sessionId} rootPath={state.project.repoPath} {...fold} />
+    ) : (
+      <WorktreePanel
+        key={sessionId}
+        sessionId={sessionId}
+        state={state}
+        loading={loading}
+        error={error}
+        gone={gone}
+        onRefresh={reload}
+        refreshing={loading}
+        pullRequest={pullRequest}
+        onLoadMoreCommits={loadMoreCommits}
+        loadingMoreCommits={loadingMoreCommits}
+        {...fold}
+      />
+    );
 
   // A chat on its way out has no tabs to offer, so the panel says what is
   // happening instead of folding down to its rail.
@@ -205,9 +238,11 @@ export default function CoderLayout() {
                     size="icon"
                     className="relative h-8 w-8 md:h-9 md:w-9"
                     aria-label={
-                      setupFailure
-                        ? "Open worktree panel, the setup script failed"
-                        : "Open worktree panel"
+                      docsProject
+                        ? "Open documents panel"
+                        : setupFailure
+                          ? "Open worktree panel, the setup script failed"
+                          : "Open worktree panel"
                     }
                     onClick={() => setPanelSheetOpen(true)}
                   >
@@ -222,21 +257,9 @@ export default function CoderLayout() {
                 <SessionPanelSheet
                   open={panelSheetOpen}
                   onOpenChange={setPanelSheetOpen}
-                  title="Worktree"
+                  title={docsProject ? "Documents" : "Worktree"}
                 >
-                  <WorktreePanel
-                    key={sessionId}
-                    sessionId={sessionId}
-                    state={state}
-                    loading={loading}
-                    error={error}
-                    gone={gone}
-                    onRefresh={reload}
-                    refreshing={loading}
-                    pullRequest={pullRequest}
-                    onLoadMoreCommits={loadMoreCommits}
-                    loadingMoreCommits={loadingMoreCommits}
-                  />
+                  {projectPanel()}
                 </SessionPanelSheet>
               </>
             }
@@ -260,22 +283,11 @@ export default function CoderLayout() {
           className="hidden shrink-0 lg:block"
           style={{ width: panelUp ? panel.width : SESSION_RAIL_WIDTH }}
         >
-          <WorktreePanel
-            key={sessionId}
-            sessionId={sessionId}
-            state={state}
-            loading={loading}
-            error={error}
-            gone={gone}
-            onRefresh={reload}
-            refreshing={loading}
-            pullRequest={pullRequest}
-            onLoadMoreCommits={loadMoreCommits}
-            loadingMoreCommits={loadingMoreCommits}
-            collapsed={!panelUp}
-            onExpand={() => setPanelOpen(true)}
-            onCollapse={() => setPanelOpen(false)}
-          />
+          {projectPanel({
+            collapsed: !panelUp,
+            onExpand: () => setPanelOpen(true),
+            onCollapse: () => setPanelOpen(false),
+          })}
         </div>
       </div>
     </div>

@@ -118,7 +118,13 @@ export interface CoderProvisioning {
 /** `GET /api/coder/sessions/:id/status`. */
 export interface CoderSessionState {
   worktree: { path: string; branch: string; baseSha: string; mode: CoderChatMode } | null;
-  project: { id: string; name: string; slug: string } | null;
+  project: {
+    id: string;
+    name: string;
+    slug: string;
+    kind: ProjectKind;
+    repoPath: string;
+  } | null;
   branch: string;
   head: string;
   upstream: string;

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   ChevronLeft,
+  ChevronRight,
   File as FileIcon,
   FileText,
   Folder,
@@ -16,13 +17,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { FileView } from "@/components/files/file-view";
 import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { startChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
+import { NewDocumentDialog } from "./new-document-dialog";
 import type { ProjectHeaderInfo } from "./project-page";
 
 /**
@@ -33,7 +34,8 @@ import type { ProjectHeaderInfo } from "./project-page";
  */
 const DOC_PARAM = "doc";
 
-const GROUP_OF: { id: "docs" | "data" | "other"; label: string; pattern: RegExp }[] = [
+/** How a folder's contents are grouped, by extension. */
+const GROUPS: { id: "docs" | "data" | "other"; label: string; pattern: RegExp }[] = [
   { id: "docs", label: "Documents", pattern: /\.(md|mdx|markdown|txt|pdf)$/i },
   { id: "data", label: "Data", pattern: /\.(csv|tsv|json|ya?ml)$/i },
   { id: "other", label: "Files", pattern: /$^/ },
@@ -54,8 +56,8 @@ function parentOf(path: string): string {
 
 /** The group a file belongs in, by its extension. */
 function groupFor(entry: FileEntry): "docs" | "data" | "other" {
-  const first = GROUP_OF[0];
-  const second = GROUP_OF[1];
+  const first = GROUPS[0];
+  const second = GROUPS[1];
   if (first?.pattern.test(entry.name)) return "docs";
   if (second?.pattern.test(entry.name)) return "data";
   return "other";
@@ -78,7 +80,7 @@ function RailRow({
   href?: string;
 }) {
   const className = cn(
-    "group flex min-h-7 items-center gap-2 rounded-md px-2 py-1 text-xs transition-colors duration-150",
+    "group flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors duration-150",
     active ? "bg-accent text-foreground font-medium" : "hover:bg-accent/60",
   );
   const body = (
@@ -101,19 +103,51 @@ function RailRow({
     );
   }
   return (
-    <button type="button" onClick={onClick} className={cn(className, "w-full text-left")}>
+    <button type="button" onClick={onClick} className={className}>
       {body}
     </button>
   );
 }
 
+/** A group's heading, with the one action that belongs to that group. */
+function GroupHeading({
+  label,
+  count,
+  action,
+}: {
+  label: string;
+  count?: number;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="flex items-center gap-1.5 px-2 pt-3 pb-1">
+      <span className="console-label text-muted-foreground">{label}</span>
+      {count !== undefined ? (
+        <span className="text-muted-foreground text-[10px] tabular-nums">{count}</span>
+      ) : null}
+      <div className="flex-1" />
+      {action ? (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={action.label}
+          title={action.label}
+          onClick={action.onClick}
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
- * A documents project: its files on one side, the open one on the other.
+ * A documents project: its folder on one side, the open document on the other.
  *
- * The file that is open lives in the query string, so a document has a URL to
- * open, reload and share, and the browser's back button returns to the last
- * one. Everything a chat can do with the folder — read it, edit it, ask about
- * it — is the same folder.
+ * The open file lives in the query string, so a document has a URL to open,
+ * reload and share. Moving through folders is a breadcrumb rather than rows that
+ * replace the list under the pointer: what the user is looking at stays where
+ * they left it.
  */
 export function ProjectDocuments({
   project,
@@ -128,6 +162,8 @@ export function ProjectDocuments({
   const [dir, setDir] = useState(() => (doc ? parentOf(doc) : project.repoPath));
   const [listing, setListing] = useState<FileListing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [creating, setCreating] = useState(false);
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
 
@@ -151,17 +187,14 @@ export function ProjectDocuments({
     return () => {
       cancelled = true;
     };
-  }, [dir]);
+  }, [dir, reloadKey]);
 
   const entries = useMemo(
-    () =>
-      (listing?.entries ?? []).filter(
-        (entry) => !entry.name.startsWith(".") || entry.kind === "directory",
-      ),
+    () => (listing?.entries ?? []).filter((entry) => !entry.name.startsWith(".")),
     [listing],
   );
   const directories = entries.filter((entry) => entry.kind === "directory");
-  const groups = GROUP_OF.map((group) => ({
+  const groups = GROUPS.map((group) => ({
     ...group,
     entries: entries.filter((entry) => entry.kind === "file" && groupFor(entry) === group.id),
   })).filter((group) => group.entries.length > 0);
@@ -175,9 +208,13 @@ export function ProjectDocuments({
   const opened = doc ? (entries.find((entry) => entry.path === absolute(doc)) ?? null) : null;
   const missing = doc !== null && listing !== null && opened === null;
   const atRoot = dir === project.repoPath;
+  /** The folders between the project and here, for the breadcrumb. */
+  const crumbs = atRoot
+    ? []
+    : dir.slice(project.repoPath.length).replace(/^\//, "").split("/").filter(Boolean);
 
-  const open = (entry: FileEntry) => {
-    router.push(`?${DOC_PARAM}=${encodeURIComponent(workspaceRelative(entry.path))}`);
+  const open = (path: string) => {
+    router.push(`?${DOC_PARAM}=${encodeURIComponent(path)}`);
   };
 
   const send = async () => {
@@ -222,34 +259,70 @@ export function ProjectDocuments({
                 {project.repoPath}
               </p>
             </div>
-            <Button variant="ghost" size="icon-xs" aria-label="New chat" onClick={onNewChat}>
-              <Plus className="h-4 w-4" />
-            </Button>
           </div>
+
+          {/* Where in the folder tree the list is showing, and the way back up. */}
+          {!atRoot && (
+            <nav
+              aria-label="Folder"
+              className="border-border/30 flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5 text-[11px]"
+            >
+              <button
+                type="button"
+                onClick={() => setDir(project.repoPath)}
+                className="text-muted-foreground hover:text-foreground rounded px-1 transition-colors"
+              >
+                {project.name}
+              </button>
+              {crumbs.map((crumb, index) => {
+                const path = `${project.repoPath}/${crumbs.slice(0, index + 1).join("/")}`;
+                const last = index === crumbs.length - 1;
+                return (
+                  <span key={path} className="flex items-center gap-1">
+                    <ChevronRight className="text-muted-foreground/60 h-3 w-3" />
+                    <button
+                      type="button"
+                      onClick={() => setDir(path)}
+                      aria-current={last ? "page" : undefined}
+                      className={cn(
+                        "rounded px-1 transition-colors",
+                        last ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {crumb}
+                    </button>
+                  </span>
+                );
+              })}
+            </nav>
+          )}
 
           <div className="min-h-0 flex-1 overflow-y-auto p-1">
             {error && <p className="text-destructive px-2 py-2 text-xs break-words">{error}</p>}
 
-            {!atRoot && (
-              <RailRow
-                icon={<Folder className="h-3.5 w-3.5" />}
-                name=".."
-                onClick={() => setDir(parentOf(dir))}
-              />
+            {directories.length > 0 && (
+              <>
+                <GroupHeading label="Folders" count={directories.length} />
+                {directories.map((entry) => (
+                  <RailRow
+                    key={entry.path}
+                    icon={<Folder className="h-3.5 w-3.5" />}
+                    name={entry.name}
+                    onClick={() => setDir(workspaceRelative(entry.path))}
+                  />
+                ))}
+              </>
             )}
-
-            {directories.map((entry) => (
-              <RailRow
-                key={entry.path}
-                icon={<Folder className="h-3.5 w-3.5" />}
-                name={entry.name}
-                onClick={() => setDir(workspaceRelative(entry.path))}
-              />
-            ))}
 
             {groups.map((group) => (
               <div key={group.id}>
-                <p className="console-label text-muted-foreground px-2 pt-3 pb-1">{group.label}</p>
+                <GroupHeading
+                  label={group.label}
+                  count={group.entries.length}
+                  {...(group.id === "docs"
+                    ? { action: { label: "New document", onClick: () => setCreating(true) } }
+                    : {})}
+                />
                 {group.entries.map((entry) => (
                   <RailRow
                     key={entry.path}
@@ -263,7 +336,7 @@ export function ProjectDocuments({
                     name={entry.name}
                     note={formatRelativeDate(new Date(entry.modified))}
                     active={entry.path === absolute(doc ?? "")}
-                    onClick={() => open(entry)}
+                    onClick={() => open(workspaceRelative(entry.path))}
                   />
                 ))}
               </div>
@@ -271,23 +344,28 @@ export function ProjectDocuments({
 
             {!error && listing && entries.length === 0 && (
               <p className="text-muted-foreground px-2 py-3 text-xs">
-                This folder is empty. A chat can write files into it.
+                This folder is empty. A chat or the button above can write the first file.
               </p>
             )}
 
-            {project.chats.length > 0 && (
-              <>
-                <p className="console-label text-muted-foreground px-2 pt-3 pb-1">Chats</p>
-                {project.chats.map((chat) => (
-                  <RailRow
-                    key={chat.id}
-                    icon={<MessageSquare className="h-3.5 w-3.5" />}
-                    name={chat.title || "New chat"}
-                    note={formatRelativeDate(chat.lastActivityAt)}
-                    href={`/dashboard/coder/${project.id}/${chat.id}`}
-                  />
-                ))}
-              </>
+            <GroupHeading
+              label="Chats"
+              count={project.chats.length}
+              action={{ label: "New chat", onClick: onNewChat }}
+            />
+            {project.chats.map((chat) => (
+              <RailRow
+                key={chat.id}
+                icon={<MessageSquare className="h-3.5 w-3.5" />}
+                name={chat.title || "New chat"}
+                note={formatRelativeDate(chat.lastActivityAt)}
+                href={`/dashboard/coder/${project.id}/${chat.id}`}
+              />
+            ))}
+            {project.chats.length === 0 && (
+              <p className="text-muted-foreground px-2 py-2 text-xs">
+                No chats yet. One reads and writes this folder.
+              </p>
             )}
           </div>
         </GlassPanel>
@@ -299,11 +377,11 @@ export function ProjectDocuments({
             <>
               <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-[11px]">{doc}</p>
-                  <p className="text-muted-foreground text-[10.5px]">
+                  <p className="truncate text-xs font-medium">{opened?.name ?? doc}</p>
+                  <p className="text-muted-foreground truncate text-[10.5px]">
                     {opened
-                      ? `${formatRelativeDate(new Date(opened.modified))} · ${humanBytes(opened.size)}`
-                      : "reading…"}
+                      ? `${parentOf(doc)} · ${formatRelativeDate(new Date(opened.modified))} · ${humanBytes(opened.size)}`
+                      : parentOf(doc)}
                   </p>
                 </div>
                 <Button
@@ -311,7 +389,7 @@ export function ProjectDocuments({
                   size="icon-xs"
                   className="md:hidden"
                   aria-label="Back to the files"
-                  onClick={() => router.push("/dashboard/coder/" + project.id)}
+                  onClick={() => router.push(`/dashboard/coder/${project.id}`)}
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -356,12 +434,21 @@ export function ProjectDocuments({
                 Pick one on the left. Charts and tables render in place, and a chat can rewrite the
                 file while it is open.
               </p>
-              <Separator className="mx-auto my-1 max-w-16" />
-              <p className="text-muted-foreground font-mono text-[10px]">{project.repoPath}</p>
+              <p className="text-muted-foreground mt-2 font-mono text-[10px]">{project.repoPath}</p>
             </div>
           )}
         </GlassPanel>
       </div>
+
+      <NewDocumentDialog
+        open={creating}
+        onOpenChange={setCreating}
+        dir={dir}
+        onCreated={(path) => {
+          setReloadKey((key) => key + 1);
+          open(path);
+        }}
+      />
     </div>
   );
 }
