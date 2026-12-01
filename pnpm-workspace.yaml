@@ -1,6 +1,8 @@
 # pnpm reads settings from this file, not from package.json. An `overrides` block
 # next to the dependencies is npm's shape and pnpm ignores it without a word.
 overrides:
+  # GHSA-ghv9-86vm-4v8m / CVE-2026-137199 (cross-spawn < 7.1.0)
+  cross-spawn: ^7.1.2
   'monaco-editor>dompurify': ^3.4.17
   # Prisma pins 3.20.0, which a ReDoS in Schema.TemplateLiteral affects.
   '@prisma/config>effect': ^3.22.5
