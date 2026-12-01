@@ -149,13 +149,7 @@ function GroupHeading({
  * replace the list under the pointer: what the user is looking at stays where
  * they left it.
  */
-export function ProjectDocuments({
-  project,
-  onNewChat,
-}: {
-  project: ProjectHeaderInfo;
-  onNewChat: () => void;
-}) {
+export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   const router = useRouter();
   const params = useSearchParams();
   const doc = params.get(DOC_PARAM);
@@ -217,6 +211,20 @@ export function ProjectDocuments({
     router.push(`?${DOC_PARAM}=${encodeURIComponent(path)}`);
   };
 
+  /** A chat's page, with the document that is open going into its panel. */
+  const chatHref = (chatId: string) =>
+    `/dashboard/coder/${project.id}/${chatId}${doc ? `?${DOC_PARAM}=${encodeURIComponent(doc)}` : ""}`;
+
+  /** Start an empty chat, so the document in front of the user comes with it. */
+  const startChat = async () => {
+    try {
+      const chat = await startChatSession({ projectId: project.id, message: "" });
+      router.push(chatHref(chat.id));
+    } catch (err) {
+      console.error(`Failed to start a chat in ${project.name}:`, err);
+    }
+  };
+
   const send = async () => {
     const text = ask.trim();
     if (!text || asking) return;
@@ -227,7 +235,7 @@ export function ProjectDocuments({
         message: doc ? `About ${doc}: ${text}` : text,
       });
       setAsk("");
-      router.push(`/dashboard/coder/${project.id}/${chat.id}`);
+      router.push(chatHref(chat.id));
     } catch (err) {
       console.error(`Failed to ask about ${project.name}:`, err);
     } finally {
@@ -351,7 +359,7 @@ export function ProjectDocuments({
             <GroupHeading
               label="Chats"
               count={project.chats.length}
-              action={{ label: "New chat", onClick: onNewChat }}
+              action={{ label: "New chat", onClick: () => void startChat() }}
             />
             {project.chats.map((chat) => (
               <RailRow
@@ -359,7 +367,7 @@ export function ProjectDocuments({
                 icon={<MessageSquare className="h-3.5 w-3.5" />}
                 name={chat.title || "New chat"}
                 note={formatRelativeDate(chat.lastActivityAt)}
-                href={`/dashboard/coder/${project.id}/${chat.id}`}
+                href={chatHref(chat.id)}
               />
             ))}
             {project.chats.length === 0 && (

@@ -95,7 +95,7 @@ export function ProjectPage({
   }
 
   if (project.kind === "docs") {
-    return <ProjectDocuments project={project} onNewChat={onNewChat} />;
+    return <ProjectDocuments project={project} />;
   }
 
   return (
