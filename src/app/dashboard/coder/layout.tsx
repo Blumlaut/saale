@@ -6,7 +6,7 @@ import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatInterface } from "@/components/chat/chat-interface";
 import { MobileAreaGrid } from "@/components/layout/mobile-areas";
-import { SessionSidebar } from "@/components/chat/session-sidebar";
+import { SessionSidebar, projectUp } from "@/components/chat/session-sidebar";
 import { ProjectsIndex } from "@/components/coder/projects-index";
 import { ProjectPage } from "@/components/coder/project-page";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
@@ -195,7 +195,12 @@ export default function CoderLayout() {
           style={{ width: coderChatSidebar.width }}
         >
           <PanelResizeHandle handle={coderChatSidebar.handleProps} placement="edge" />
-          <SessionSidebar projectId={projectId} activeSessionId={sessionId} onNewChat={newChat} />
+          <SessionSidebar
+            projectId={projectId}
+            activeSessionId={sessionId}
+            onNewChat={newChat}
+            up={projectUp(projectId)}
+          />
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col md:ml-4">
@@ -224,6 +229,7 @@ export default function CoderLayout() {
                       projectId={projectId}
                       activeSessionId={sessionId}
                       onNewChat={newChat}
+                      up={projectUp(projectId)}
                     />
                   </div>
                   <MobileAreaGrid />

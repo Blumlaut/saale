@@ -717,6 +717,23 @@ describe("SessionSidebar for a coder project", () => {
     expect(routerMock.push).toHaveBeenCalledWith("/dashboard/coder");
   });
 
+  it("leads back to the project page from inside a chat", async () => {
+    mockSessions([coderChat("s-1", "Fix the sidebar")], undefined, PROJECT);
+    render(
+      <SessionSidebar
+        projectId={PROJECT.id}
+        activeSessionId="s-1"
+        onNewChat={vi.fn()}
+        up={{ href: `/dashboard/coder/${PROJECT.id}`, label: "Back to the project" }}
+      />,
+    );
+    await screen.findByText("Fix the sidebar");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to the project" }));
+
+    expect(routerMock.push).toHaveBeenCalledWith(`/dashboard/coder/${PROJECT.id}`);
+  });
+
   it("marks a chat a watcher opened", async () => {
     mockSessions(
       [coderChat("s-1", "Fix the sidebar", { origin: "watcher" }), coderChat("s-2", "Ship it")],

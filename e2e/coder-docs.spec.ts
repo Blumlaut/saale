@@ -219,4 +219,16 @@ test.describe("documents project", () => {
 
     await context.close();
   });
+
+  test("leads back to the project's files from a chat", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+
+    // One step up from a chat is the project, where the folder and the chats
+    // are; the projects index is one more.
+    await page.getByRole("button", { name: "Back to the project" }).click();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}$`));
+    await expect(page.getByRole("button", { name: "q3-review.md" })).toBeVisible();
+
+    await context.close();
+  });
 });
