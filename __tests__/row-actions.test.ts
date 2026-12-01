@@ -75,10 +75,29 @@ function localConstants(source: ts.SourceFile): Map<string, string> {
   return constants;
 }
 
+/** The class text a literal carries; a template's spans carry theirs. */
+function literalText(node: ts.Node): string | undefined {
+  if (
+    ts.isStringLiteral(node) ||
+    ts.isNoSubstitutionTemplateLiteral(node) ||
+    ts.isTemplateHead(node) ||
+    ts.isTemplateMiddle(node) ||
+    ts.isTemplateTail(node)
+  ) {
+    return node.text;
+  }
+  return undefined;
+}
+
+function addTokens(text: string, tokens: Set<string>): void {
+  for (const token of text.split(/\s+/)) if (token) tokens.add(token);
+}
+
 /** Every class token in a node's string literals, plus the identifiers it names. */
 function collect(node: ts.Node, tokens: Set<string>, refs: Set<string>): void {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    for (const token of node.text.split(/\s+/)) if (token) tokens.add(token);
+  const text = literalText(node);
+  if (text !== undefined) {
+    addTokens(text, tokens);
   } else if (ts.isIdentifier(node)) {
     refs.add(node.text);
   }
@@ -114,9 +133,12 @@ export function hoverClasses(repoPath: string, source: string): HoverClasses {
   };
 
   const visit = (node: ts.Node): void => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    const own = literalText(node);
+    if (own !== undefined) {
       // A row's class list may be built in a variable, e.g. `const className = cn(…)`.
-      for (const token of node.text.split(/\s+/)) {
+      const tokens = new Set<string>();
+      addTokens(own, tokens);
+      for (const token of tokens) {
         if (declaredGroup(token) !== undefined) result.declares = true;
       }
     }
