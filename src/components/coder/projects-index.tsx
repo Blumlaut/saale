@@ -28,7 +28,6 @@ import { deleteJson } from "@/lib/http";
 import { startChatSession } from "@/lib/chat-session";
 import { formatRelativeDate } from "@/lib/format";
 import { projectKindLabel } from "@/lib/coder/project-kind";
-import { cn, ROW_ACTION } from "@/lib/utils";
 import { ProjectCreateDialog } from "./project-create-dialog";
 import { ProjectSettingsSheet } from "./project-settings-sheet";
 import { useCoderChatStarter, useProjects, type CoderProjectSummary } from "./use-coder-data";
@@ -151,7 +150,7 @@ export function ProjectsIndex() {
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        className={cn("relative shrink-0", ROW_ACTION)}
+                        className="relative shrink-0"
                         aria-label={`Actions for ${project.name}`}
                         {...triggerProps}
                       >
