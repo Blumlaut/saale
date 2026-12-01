@@ -207,6 +207,14 @@ test.describe("documents project", () => {
     }
     await expect(panel.getByText("Reading the worktree")).toHaveCount(0);
 
+    // A file opens as its own tab, the same way the worktree panel's does.
+    await panel
+      .getByRole("button", { name: /q3-review\.md/ })
+      .first()
+      .click();
+    await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+
     await context.close();
   });
 });
