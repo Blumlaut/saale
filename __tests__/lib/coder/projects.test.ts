@@ -14,6 +14,9 @@ const {
   mockProjectFindMany,
   mockProjectFindFirst,
   mockProjectCreate,
+  mockProjectAggregate,
+  mockProjectUpdate,
+  mockTransaction,
   mockSessionFindMany,
   mockInitRepo,
   mockCloneRepo,
@@ -49,6 +52,9 @@ const {
     mockProjectFindMany: vi.fn(),
     mockProjectFindFirst: vi.fn(),
     mockProjectCreate: vi.fn(),
+    mockProjectAggregate: vi.fn(),
+    mockProjectUpdate: vi.fn(),
+    mockTransaction: vi.fn(),
     mockSessionFindMany: vi.fn(),
     mockInitRepo: vi.fn(),
     mockCloneRepo: vi.fn(),
@@ -63,11 +69,14 @@ const {
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $transaction: mockTransaction,
     user: { findUnique: mockUserFindUnique },
     coderProject: {
       findMany: mockProjectFindMany,
       findFirst: mockProjectFindFirst,
+      aggregate: mockProjectAggregate,
       create: mockProjectCreate,
+      update: mockProjectUpdate,
     },
     chatSession: { findMany: mockSessionFindMany },
   },
@@ -100,6 +109,7 @@ import {
   createProject,
   getProject,
   listProjects,
+  reorderProjects,
   serializeProjectList,
 } from "@/lib/coder/projects";
 
@@ -125,6 +135,11 @@ beforeEach(() => {
   mockProjectCreate.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
     Promise.resolve({ id: "project-1", createdAt: NOW, updatedAt: NOW, ...data }),
   );
+  mockProjectAggregate.mockResolvedValue({ _min: { order: null } });
+  mockProjectUpdate.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
+    Promise.resolve({ ...data }),
+  );
+  mockTransaction.mockImplementation((operations: Promise<unknown>[]) => Promise.all(operations));
 });
 
 describe("createProject: what the setup flow asks", () => {
@@ -273,6 +288,27 @@ describe("createProject: init", () => {
     expect(mockInitRepo).toHaveBeenCalledTimes(1);
   });
 
+  it("lands the new project above the ones already there", async () => {
+    mockProjectFindMany.mockResolvedValue([]);
+    mockProjectAggregate.mockResolvedValue({ _min: { order: 7 } });
+
+    const project = await createProject(USER, { name: "Saale Web" });
+
+    expect(project.order).toBe(6);
+    expect(mockProjectCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ order: 6 }) }),
+    );
+  });
+
+  it("takes the top position when there is nothing above it", async () => {
+    mockProjectFindMany.mockResolvedValue([]);
+    mockProjectAggregate.mockResolvedValue({ _min: { order: null } });
+
+    const project = await createProject(USER, { name: "Saale Web" });
+
+    expect(project.order).toBe(0);
+  });
+
   it("refuses a blank name before touching git", async () => {
     await expect(createProject(USER, { name: "   " })).rejects.toBeInstanceOf(CoderProjectError);
     expect(mockInitRepo).not.toHaveBeenCalled();
@@ -390,14 +426,14 @@ describe("listProjects", () => {
 
     const args = mockProjectFindMany.mock.calls[0]![0] as {
       where: { userId: string };
-      orderBy: { updatedAt: string };
+      orderBy: Array<{ order?: string; updatedAt?: string }>;
       select: {
         worktrees: { where: { status: string } };
         chats: { take: number; orderBy: Array<Record<string, string>> };
       };
     };
     expect(args.where).toEqual({ userId: USER });
-    expect(args.orderBy).toEqual({ updatedAt: "desc" });
+    expect(args.orderBy).toEqual([{ order: "asc" }, { updatedAt: "desc" }]);
     expect(args.select.worktrees.where).toEqual({ status: "active" });
     // The fold: a few, the pinned ones first, newest activity otherwise.
     expect(args.select.chats.take).toBe(CHATS_PER_PROJECT);
@@ -444,29 +480,76 @@ describe("listProjects", () => {
     ]);
   });
 
-  it("lists the projects without chats below the ones that have them", async () => {
-    const project = (id: string, chats: number) => ({
-      id,
-      name: id,
-      slug: id,
-      repoPath: `projects/${id}`,
-      defaultBranch: "main",
-      chatMode: "worktree",
-      worktrees: [],
-      _count: { chats },
-      chats: [],
-    });
-    // Newest first, as the query hands them over: an empty project on top.
+  it("leaves the projects where the query sorts them", async () => {
     mockProjectFindMany.mockResolvedValue([
-      project("fresh", 0),
-      project("busy", 2),
-      project("idle", 0),
-      project("working", 1),
+      {
+        id: "fresh",
+        name: "fresh",
+        slug: "fresh",
+        repoPath: "projects/fresh",
+        defaultBranch: "main",
+        chatMode: "worktree",
+        worktrees: [],
+        _count: { chats: 0 },
+        chats: [],
+      },
+      {
+        id: "busy",
+        name: "busy",
+        slug: "busy",
+        repoPath: "projects/busy",
+        defaultBranch: "main",
+        chatMode: "worktree",
+        worktrees: [],
+        _count: { chats: 2 },
+        chats: [],
+      },
     ]);
 
     const projects = await listProjects(USER);
 
-    expect(projects.map((entry) => entry.id)).toEqual(["busy", "working", "fresh", "idle"]);
+    // The order the query produced (manual, smallest first) is the order the
+    // row shows: no rule pushes an empty project below the rest.
+    expect(projects.map((entry) => entry.id)).toEqual(["fresh", "busy"]);
+  });
+});
+
+describe("reorderProjects", () => {
+  it("writes the positions the drag produced", async () => {
+    mockProjectFindMany.mockResolvedValue([{ id: "a" }, { id: "b" }, { id: "c" }]);
+
+    await reorderProjects(USER, ["c", "a", "b"]);
+
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+    expect(mockProjectUpdate).toHaveBeenCalledTimes(3);
+    expect(mockProjectUpdate).toHaveBeenCalledWith({
+      where: { id: "c" },
+      data: { order: 0 },
+    });
+    expect(mockProjectUpdate).toHaveBeenCalledWith({
+      where: { id: "a" },
+      data: { order: 1 },
+    });
+    expect(mockProjectUpdate).toHaveBeenCalledWith({
+      where: { id: "b" },
+      data: { order: 2 },
+    });
+  });
+
+  it("refuses a stale view: unknown ids, a missing id or a duplicate", async () => {
+    mockProjectFindMany.mockResolvedValue([{ id: "a" }, { id: "b" }, { id: "c" }]);
+
+    await expect(reorderProjects(USER, ["c", "a", "unknown"])).rejects.toThrow(/every project id/);
+    await expect(reorderProjects(USER, ["c", "a"])).rejects.toThrow(/every project id/);
+    await expect(reorderProjects(USER, ["c", "a", "a"])).rejects.toThrow(/every project id/);
+    expect(mockProjectUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the user has no projects", async () => {
+    mockProjectFindMany.mockResolvedValue([]);
+
+    await expect(reorderProjects(USER, [])).resolves.toBeUndefined();
+    expect(mockProjectUpdate).not.toHaveBeenCalled();
   });
 });
 

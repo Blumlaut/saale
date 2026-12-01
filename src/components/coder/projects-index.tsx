@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,12 +8,12 @@ import {
   FolderGit2,
   FolderOpen,
   FolderPlus,
+  GripVertical,
   MoreVertical,
   Plus,
   Settings,
   Trash2,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import {
@@ -24,10 +24,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Page, PageAction, PageActions, PageScroll } from "@/components/layout/page";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
-import { deleteJson } from "@/lib/http";
+import { cn } from "@/lib/utils";
+import { deleteJson, patchJson } from "@/lib/http";
 import { startChatSession } from "@/lib/chat-session";
 import { formatRelativeDate } from "@/lib/format";
-import { projectKindLabel } from "@/lib/coder/project-kind";
+import { PROJECT_KINDS, projectKindLabel } from "@/lib/coder/project-kind";
 import { ProjectCreateDialog } from "./project-create-dialog";
 import { ProjectSettingsSheet } from "./project-settings-sheet";
 import { useCoderChatStarter, useProjects, type CoderProjectSummary } from "./use-coder-data";
@@ -38,7 +39,8 @@ function projectHref(projectId: string): string {
 }
 
 /**
- * The projects index: every project, whatever it holds.
+ * The projects index: every project, grouped by kind, drag to reorder within
+ * a kind.
  *
  * A row is a project, not a piece of work. What is inside one — documents, a
  * checkout, its chats — is that project's own page, because the two kinds show
@@ -51,6 +53,93 @@ export function ProjectsIndex() {
   const [creating, setCreating] = useState(false);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CoderProjectSummary | null>(null);
+
+  // The drag's preview: a flat id order, from which the sections are cut. The
+  // server stays the source of truth; this is what the rows paint while the
+  // drag is in flight.
+  const [draft, setDraft] = useState<string[]>(() => projects.map((project) => project.id));
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [reorderError, setReorderError] = useState<string | null>(null);
+
+  const loadedIds = useMemo(() => projects.map((project) => project.id), [projects]);
+  const byId = useMemo(
+    () => new Map(projects.map((project) => [project.id, project] as const)),
+    [projects],
+  );
+  // The re-sync key is the order of the ids, not the projects themselves, so a
+  // harmless refetch (same rows, same order) does not drop a drag in flight.
+  const loadedIdsKey = loadedIds.join("|");
+
+  // The server answers (a refetch after a chat lands, a reload after a save
+  // failed), and the rows follow it.
+  useEffect(() => {
+    setDraft(loadedIds);
+  }, [loadedIdsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ordered = useMemo(
+    () =>
+      draft
+        .map((id) => byId.get(id))
+        .filter((project): project is CoderProjectSummary => project !== undefined),
+    [draft, byId],
+  );
+
+  const sections = useMemo(
+    () =>
+      PROJECT_KINDS.map((kind) => ({
+        kind,
+        projects: ordered.filter((project) => project.kind === kind),
+      })).filter((section) => section.projects.length > 0),
+    [ordered],
+  );
+
+  const finishDrag = useCallback(() => {
+    setDraggingId(null);
+    setReorderError(null);
+    const next = draft;
+    const changed = next.length === loadedIds.length && next.some((id, i) => id !== loadedIds[i]);
+    if (!changed) {
+      setDraft(loadedIds);
+      return;
+    }
+    setSaving(true);
+    patchJson("/api/coder/projects", { orderedIds: next })
+      .catch((err: unknown) => {
+        console.error("Failed to reorder projects:", err);
+        setReorderError(err instanceof Error ? err.message : "Could not reorder projects");
+        reload();
+      })
+      .finally(() => setSaving(false));
+  }, [draft, loadedIds, reload]);
+
+  const handleDragStart = useCallback((event: React.DragEvent, id: string) => {
+    event.dataTransfer.setData("text/plain", id);
+    event.dataTransfer.effectAllowed = "move";
+    setReorderError(null);
+    setDraggingId(id);
+  }, []);
+
+  const handleDragOver = useCallback(
+    (event: React.DragEvent, targetId: string) => {
+      event.preventDefault();
+      if (!draggingId || draggingId === targetId) return;
+      const dragging = byId.get(draggingId);
+      const target = byId.get(targetId);
+      // Only within the same kind: a row's kind is the section it belongs to.
+      if (!dragging || !target || dragging.kind !== target.kind) return;
+      setDraft((previous) => {
+        const from = previous.indexOf(draggingId);
+        const to = previous.indexOf(targetId);
+        if (from === -1 || to === -1 || from === to) return previous;
+        const next = [...previous];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved as string);
+        return next;
+      });
+    },
+    [draggingId, byId],
+  );
 
   const created = async (result: { project: { id: string }; prompt: string | null }) => {
     if (!result.prompt) {
@@ -95,6 +184,11 @@ export function ProjectsIndex() {
 
         <PageScroll>
           {error && <p className="text-destructive p-4 text-sm break-words">{error}</p>}
+          {reorderError && (
+            <p className="text-destructive border-border/40 border-b p-4 text-sm break-words">
+              {reorderError}
+            </p>
+          )}
 
           {!error && !loading && projects.length === 0 && (
             <div className="flex flex-col items-center gap-3 p-6 text-center md:p-10">
@@ -112,75 +206,93 @@ export function ProjectsIndex() {
             </div>
           )}
 
-          {projects.map((project) => {
-            const Icon = project.kind === "docs" ? FolderOpen : FolderGit2;
-            return (
-              <div
-                key={project.id}
-                data-slot="project-row"
-                className="group border-border/40 hover:bg-accent/40 relative flex items-center gap-3 border-b px-4 py-2.5 transition-colors duration-150 last:border-b-0"
-              >
-                <Link
-                  href={projectHref(project.id)}
-                  className="absolute inset-0"
-                  aria-label={project.name}
-                />
-                <Icon className="text-muted-foreground h-4 w-4 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium">{project.name}</span>
-                    <Badge variant="outline" className="shrink-0 text-[10px]">
-                      {projectKindLabel(project.kind)}
-                    </Badge>
-                  </div>
-                  <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
-                    {project.repoPath}
-                  </div>
-                </div>
-                <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums md:block">
-                  {project.chatCount === 1 ? "1 chat" : `${project.chatCount} chats`}
+          {sections.map((section) => (
+            <section key={section.kind}>
+              <h2 className="console-label border-border/40 bg-card sticky top-0 z-10 flex items-center gap-2 border-b px-4 py-1.5">
+                {projectKindLabel(section.kind)}
+                <span aria-hidden="true" className="text-muted-foreground/50">
+                  {section.projects.length}
                 </span>
-                <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
-                  {project.lastActivityAt ? formatRelativeDate(project.lastActivityAt) : ""}
-                </span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    render={(triggerProps) => (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="relative shrink-0"
-                        aria-label={`Actions for ${project.name}`}
-                        {...triggerProps}
-                      >
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
+              </h2>
+              {section.projects.map((project, index) => {
+                const Icon = project.kind === "docs" ? FolderOpen : FolderGit2;
+                const isLastInSection = index === section.projects.length - 1;
+                return (
+                  <div
+                    key={project.id}
+                    data-slot="project-row"
+                    draggable={!saving}
+                    onDragStart={(event) => handleDragStart(event, project.id)}
+                    onDragOver={(event) => handleDragOver(event, project.id)}
+                    onDragEnd={finishDrag}
+                    className={cn(
+                      "group border-border/40 hover:bg-accent/40 relative flex items-center gap-3 border-b px-4 py-2.5 transition-colors duration-150",
+                      isLastInSection && "border-b-0",
+                      draggingId === project.id && "bg-accent/40 opacity-60",
                     )}
-                  />
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => void startChat(project.id)}>
-                      <Plus className="mr-2 h-3.5 w-3.5" />
-                      New chat
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => router.push(projectHref(project.id))}>
-                      <FolderOpen className="mr-2 h-3.5 w-3.5" />
-                      Open project
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setSettingsFor(project.id)}>
-                      <Settings className="mr-2 h-3.5 w-3.5" />
-                      Project settings
-                    </DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" onClick={() => setDeleting(project)}>
-                      <Trash2 className="mr-2 h-3.5 w-3.5" />
-                      Delete project
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <ChevronRight className="text-muted-foreground/60 h-4 w-4 shrink-0" />
-              </div>
-            );
-          })}
+                  >
+                    <Link
+                      href={projectHref(project.id)}
+                      className="absolute inset-0 cursor-grab active:cursor-grabbing"
+                      aria-label={project.name}
+                    />
+                    <GripVertical className="text-muted-foreground/50 hidden h-4 w-4 shrink-0 cursor-grab md:block" />
+                    <Icon className="text-muted-foreground h-4 w-4 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">{project.name}</div>
+                      <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
+                        {project.repoPath}
+                      </div>
+                    </div>
+                    <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums md:block">
+                      {project.chatCount === 1 ? "1 chat" : `${project.chatCount} chats`}
+                    </span>
+                    <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
+                      {project.lastActivityAt ? formatRelativeDate(project.lastActivityAt) : ""}
+                    </span>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={(triggerProps) => (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="relative shrink-0"
+                            aria-label={`Actions for ${project.name}`}
+                            {...triggerProps}
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        )}
+                      />
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => void startChat(project.id)}>
+                          <Plus className="mr-2 h-3.5 w-3.5" />
+                          New chat
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => router.push(projectHref(project.id))}>
+                          <FolderOpen className="mr-2 h-3.5 w-3.5" />
+                          Open project
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setSettingsFor(project.id)}>
+                          <Settings className="mr-2 h-3.5 w-3.5" />
+                          Project settings
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => setDeleting(project)}
+                        >
+                          <Trash2 className="mr-2 h-3.5 w-3.5" />
+                          Delete project
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <ChevronRight className="text-muted-foreground/60 h-4 w-4 shrink-0" />
+                  </div>
+                );
+              })}
+            </section>
+          ))}
         </PageScroll>
       </GlassPanel>
 

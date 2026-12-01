@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 /**
  * The projects index.
@@ -23,6 +23,20 @@ vi.mock("@/lib/http", () => ({
   patchJson: mocks.patchJson,
   postJson: mocks.postJson,
 }));
+
+/**
+ * jsdom has no DragEvent, so the drag is dispatched as a plain event with a
+ * dataTransfer attached — the same way a browser emits it.
+ */
+function dispatchDrag(target: Element, type: string) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", {
+    value: { setData: vi.fn(), effectAllowed: "", effect: "" },
+  });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => routerMock }));
@@ -60,6 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.fetchJson.mockResolvedValue({ projects: PROJECTS });
   mocks.deleteJson.mockResolvedValue({ ok: true });
+  mocks.patchJson.mockResolvedValue({ ok: true, orderedIds: [] });
 });
 
 describe("ProjectsIndex", () => {
@@ -111,5 +126,74 @@ describe("ProjectsIndex", () => {
     render(<ProjectsIndex />);
 
     expect(await screen.findByText("2 projects · 6 chats")).toBeInTheDocument();
+  });
+});
+
+describe("ProjectsIndex drag to reorder", () => {
+  const CODE_PROJECTS = [
+    project("p-1", "Alpha", { kind: "code" }),
+    project("p-2", "Beta", { kind: "code" }),
+    project("p-3", "Gamma", { kind: "code" }),
+  ];
+
+  it("drags a project onto another of the same kind and persists the order", async () => {
+    mocks.fetchJson.mockResolvedValue({ projects: CODE_PROJECTS });
+    const { container } = render(<ProjectsIndex />);
+    await waitFor(() =>
+      expect(container.querySelectorAll('[data-slot="project-row"]')).toHaveLength(3),
+    );
+
+    const rows = Array.from(
+      container.querySelectorAll('[data-slot="project-row"]'),
+    ) as HTMLElement[];
+    const alpha = rows[0]!;
+    const gamma = rows[2]!;
+    dispatchDrag(alpha, "dragstart");
+    dispatchDrag(gamma, "dragover");
+    dispatchDrag(alpha, "dragend");
+
+    // Alpha moved past Gamma: Beta, Gamma, Alpha.
+    await waitFor(() =>
+      expect(mocks.patchJson).toHaveBeenCalledWith("/api/coder/projects", {
+        orderedIds: ["p-2", "p-3", "p-1"],
+      }),
+    );
+  });
+
+  it("refuses a move across kinds and persists nothing", async () => {
+    const { container } = render(<ProjectsIndex />);
+    await waitFor(() =>
+      expect(container.querySelectorAll('[data-slot="project-row"]')).toHaveLength(2),
+    );
+    // The fixture: p-1 (code) and p-2 (docs).
+    const rows = Array.from(
+      container.querySelectorAll('[data-slot="project-row"]'),
+    ) as HTMLElement[];
+    const code = rows[0]!;
+    const docs = rows[1]!;
+
+    dispatchDrag(code, "dragstart");
+    dispatchDrag(docs, "dragover");
+    dispatchDrag(code, "dragend");
+
+    expect(mocks.patchJson).not.toHaveBeenCalled();
+  });
+
+  it("persists nothing when the drag changed nothing", async () => {
+    mocks.fetchJson.mockResolvedValue({ projects: CODE_PROJECTS });
+    const { container } = render(<ProjectsIndex />);
+    await waitFor(() =>
+      expect(container.querySelectorAll('[data-slot="project-row"]')).toHaveLength(3),
+    );
+    const rows = Array.from(
+      container.querySelectorAll('[data-slot="project-row"]'),
+    ) as HTMLElement[];
+    const alpha = rows[0]!;
+
+    dispatchDrag(alpha, "dragstart");
+    dispatchDrag(alpha, "dragover");
+    dispatchDrag(alpha, "dragend");
+
+    expect(mocks.patchJson).not.toHaveBeenCalled();
   });
 });

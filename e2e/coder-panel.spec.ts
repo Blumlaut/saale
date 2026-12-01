@@ -26,6 +26,34 @@ const BRANCH = "wt/c-1a2b3c4d-with-a-name-long-enough-to-need-wrapping";
 
 const NOW = "2026-01-01T09:00:00.000Z";
 
+/** Two projects of the same kind, for the drag-to-reorder test. */
+const DRAG_PROJECT_A = {
+  id: "e2e-drag-project-a",
+  name: "Drag target A",
+  slug: "drag-target-a",
+  repoPath: "projects/drag-target-a",
+  defaultBranch: "main",
+  kind: "code",
+  chatMode: "worktree",
+  worktreeCount: 1,
+  chatCount: 0,
+  lastActivityAt: NOW,
+  chats: [],
+};
+const DRAG_PROJECT_B = {
+  id: "e2e-drag-project-b",
+  name: "Drag target B",
+  slug: "drag-target-b",
+  repoPath: "projects/drag-target-b",
+  defaultBranch: "main",
+  kind: "code",
+  chatMode: "worktree",
+  worktreeCount: 1,
+  chatCount: 1,
+  lastActivityAt: NOW,
+  chats: [],
+};
+
 /**
  * The copy of an element that is on screen.
  *
@@ -390,8 +418,40 @@ test.describe("coder panel", () => {
     await expect(row).toBeVisible();
     await expect(row).toContainText(PROJECT.name);
     await expect(row).toContainText(PROJECT.repoPath);
-    await expect(row).toContainText("Code");
     await expect(row).toContainText("2 chats");
+    // The project's kind is the section it sits in.
+    await expect(page.getByRole("heading", { name: "Code" })).toBeVisible();
+    await context.close();
+  });
+
+  test("drags a project onto another of the same kind and persists the order", async ({
+    browser,
+  }) => {
+    const { context, page } = await openCoder(browser, "/dashboard/coder");
+
+    // The shared mock lists one project; the drag test needs two. The route
+    // is registered here, after the load, so it wins over the shared handler.
+    let patched: { orderedIds?: string[] } | null = null;
+    await page.route(/\/api\/coder\/projects$/, (route) => {
+      if (route.request().method() === "PATCH") {
+        patched = JSON.parse(route.request().postData() ?? "{}") as { orderedIds?: string[] };
+        return route.fulfill({ status: 204, body: "" });
+      }
+      return route.fulfill({ json: { projects: [DRAG_PROJECT_A, DRAG_PROJECT_B] } });
+    });
+    await page.goto("/dashboard/coder");
+
+    const rows = page.locator('[data-slot="project-row"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText(DRAG_PROJECT_A.name);
+    await expect(rows.nth(1)).toContainText(DRAG_PROJECT_B.name);
+
+    await rows.nth(0).dragTo(rows.nth(1));
+
+    await expect(rows.first()).toContainText(DRAG_PROJECT_B.name);
+    await expect(rows.nth(1)).toContainText(DRAG_PROJECT_A.name);
+    await expect.poll(() => patched?.orderedIds).toEqual([DRAG_PROJECT_B.id, DRAG_PROJECT_A.id]);
+
     await context.close();
   });
 

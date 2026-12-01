@@ -9,6 +9,7 @@ import {
   CoderProjectError,
   createProject,
   listProjects,
+  reorderProjects,
   serializeCreatedProject,
   serializeProjectList,
 } from "@/lib/coder/projects";
@@ -63,6 +64,42 @@ export async function GET() {
   } catch (err) {
     console.error("Failed to list coder projects:", err);
     return NextResponse.json({ error: "Failed to list projects" }, { status: 500 });
+  }
+}
+
+/**
+ * PATCH /api/coder/projects: the index's order, as the drag produced it.
+ *
+ * `orderedIds` carries every project id the user owns, exactly once, in the
+ * display order. A stale view that is missing or duplicated ids is refused
+ * whole, so the client reloads and retries instead of half-applying it.
+ */
+const reorderSchema = z.object({
+  orderedIds: z.array(z.string().min(1).max(100)).max(1000),
+});
+
+export async function PATCH(request: NextRequest) {
+  const authResult = await requireSession();
+  if (!authResult.ok) return authResult.response;
+
+  const body = await request.json().catch((err: unknown) => {
+    console.error("Unreadable coder project reorder body:", err);
+    return null;
+  });
+  const parsed = reorderSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Expected { orderedIds: [id, ...] }" }, { status: 400 });
+  }
+
+  try {
+    await reorderProjects(authResult.user.id, parsed.data.orderedIds);
+    return new NextResponse(null, { status: 204 });
+  } catch (err) {
+    if (err instanceof CoderProjectError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
+    console.error("Failed to reorder coder projects:", err);
+    return NextResponse.json({ error: "Failed to reorder projects" }, { status: 500 });
   }
 }
 

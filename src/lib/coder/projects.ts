@@ -313,6 +313,12 @@ export async function createProject(
   await ensureGitconfig(userId, gitIdentityFor(user));
 
   const base = baseSlug(name, cloneUrl);
+  // A fresh project lands at the top of its kind, ahead of the rows already there.
+  const highest = await prisma.coderProject.aggregate({
+    where: { userId },
+    _min: { order: true },
+  });
+  const order = highest._min.order === null ? 0 : highest._min.order - 1;
   let repoPath = "";
   let defaultBranch = DEFAULT_BRANCH;
   let lastError: unknown = null;
@@ -355,6 +361,7 @@ export async function createProject(
           kind,
           chatMode,
           setupScript,
+          order,
         },
       });
     } catch (err) {
@@ -423,19 +430,16 @@ function mapChat(row: ChatRow): CoderProjectChat {
 }
 
 /**
- * The user's projects, most recently touched first, the empty ones last.
+ * The user's projects, in the manual order the index shows them.
  *
  * `chats` is the fold under each project: the latest few, so the usual way back
  * into work is one click. `_count` decides whether the project has more than
  * that, and the project row is the way to the rest.
- *
- * A project without chats is not in flight, so it waits below the ones that
- * are. It takes its place in the returned order as soon as a chat lands on it.
  */
 export async function listProjects(userId: string): Promise<CoderProjectSummary[]> {
   const projects = await prisma.coderProject.findMany({
     where: { userId },
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ order: "asc" }, { updatedAt: "desc" }],
     select: {
       id: true,
       name: true,
@@ -468,10 +472,37 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
     chats: project.chats.map(mapChat),
   }));
 
-  return [
-    ...summaries.filter((project) => project.chatCount > 0),
-    ...summaries.filter((project) => project.chatCount === 0),
-  ];
+  return summaries;
+}
+
+/**
+ * Persist the projects index's order.
+ *
+ * `orderedIds` is every project id the user owns, exactly once, in the display
+ * order the drag just produced. An id that is missing, unknown or duplicated
+ * is a stale view: refuse the whole write rather than half-apply an order the
+ * client no longer holds.
+ */
+export async function reorderProjects(userId: string, orderedIds: string[]): Promise<void> {
+  if (orderedIds.length === 0) return;
+  const projects = await prisma.coderProject.findMany({
+    where: { userId },
+    select: { id: true },
+  });
+  const ids = new Set(projects.map((project) => project.id));
+  const unique = new Set(orderedIds);
+  if (
+    unique.size !== orderedIds.length ||
+    unique.size !== ids.size ||
+    !orderedIds.every((id) => ids.has(id))
+  ) {
+    throw new CoderProjectError("Expected every project id, exactly once", 400);
+  }
+  await prisma.$transaction(
+    orderedIds.map((id, index) =>
+      prisma.coderProject.update({ where: { id }, data: { order: index } }),
+    ),
+  );
 }
 
 /** A project and its chats, or null when it is not this user's. */

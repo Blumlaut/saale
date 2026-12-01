@@ -268,6 +268,9 @@ model CoderProject {
   chatMode       String          @default("worktree")
   /// When the shared checkout last ran the setup script, null until it has.
   repoSetupAt    DateTime?
+  /// Manual order in the projects index (smaller = first). Set by the drag
+  /// reorder, not by activity; new rows take the smallest order available.
+  order          Int             @default(0)
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
