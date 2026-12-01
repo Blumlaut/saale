@@ -204,6 +204,7 @@ async function mockCoder(page: Page, options: CoderMockOptions = {}) {
             slug: PROJECT.slug,
             repoPath: PROJECT.repoPath,
             defaultBranch: "main",
+            kind: "code",
             worktreeCount: 1,
             chatCount: 2,
             lastActivityAt: NOW,
@@ -213,6 +214,47 @@ async function mockCoder(page: Page, options: CoderMockOptions = {}) {
       },
     });
   });
+
+  // The project page asks for the project itself, and for what it is doing.
+  await page.route(new RegExp(`/api/coder/projects/${PROJECT_ID}$`), (route) =>
+    route.fulfill({
+      json: {
+        project: {
+          id: PROJECT_ID,
+          name: PROJECT.name,
+          slug: PROJECT.slug,
+          repoPath: PROJECT.repoPath,
+          defaultBranch: "main",
+          originUrl: null,
+          envFiles: [],
+          setupScript: null,
+          kind: "code",
+          chatMode: "worktree",
+        },
+        chats: [FOLDED_CHAT],
+      },
+    }),
+  );
+
+  await page.route(new RegExp(`/api/coder/projects/${PROJECT_ID}/status$`), (route) =>
+    route.fulfill({
+      json: {
+        checkout: { branch: "main", upstream: "origin/main", ahead: 2, behind: 0, changes: 0 },
+        commits: [
+          {
+            sha: "a".repeat(40),
+            shortSha: "aaaaaaa1",
+            subject: "One commit",
+            author: "BL",
+            date: NOW,
+          },
+        ],
+        pullRequests: [],
+        ports: [],
+        setup: { script: null, ranAt: null },
+      },
+    }),
+  );
 
   await page.route(/\/api\/chat\/sessions(\?projectId=[^&]*)?$/, (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -342,111 +384,31 @@ async function openCoder(
 }
 
 test.describe("coder panel", () => {
-  test("lists projects and opens one", async ({ browser }) => {
+  test("names the kind and the folder of every project on the index", async ({ browser }) => {
     const { context, page } = await openCoder(browser, "/dashboard/coder");
-    const project = page.locator('[data-slot="project-row"]').first();
-    await expect(project).toBeVisible();
-
-    // A dev server can hand the page over before the row answers a click, and a
-    // retry has to start from the board: the click leaves it.
-    await expect(async () => {
-      if ((await page.locator('[data-slot="project-row"]').count()) === 0) {
-        await page.goto("/dashboard/coder");
-      }
-      await project.getByRole("button", { name: `Actions for ${PROJECT.name}` }).click();
-      await page.getByRole("menuitem", { name: "Open project" }).click();
-      // The project page compiles on first hit on the dev server; the retry
-      // starts from the board, where it is already warm.
-      await expect(
-        page.getByText("A coder chat with a long title", { exact: false }).first(),
-      ).toBeVisible({ timeout: 15_000 });
-    }).toPass();
-    await expect(page.getByText(BRANCH, { exact: false }).first()).toBeVisible();
-
+    const row = page.locator('[data-slot="project-row"]').first();
+    await expect(row).toBeVisible();
+    await expect(row).toContainText(PROJECT.name);
+    await expect(row).toContainText(PROJECT.repoPath);
+    await expect(row).toContainText("Code");
+    await expect(row).toContainText("2 chats");
     await context.close();
   });
 
-  test("the project row folds its chats", async ({ browser }) => {
+  test("opens a project from its row", async ({ browser }) => {
     const { context, page } = await openCoder(browser, "/dashboard/coder");
-    const fold = page.locator('[data-slot="project-row"] button[aria-expanded]').first();
-    const chat = shown(page, '[data-slot="session-row"]');
-    await expect(chat).toBeVisible();
-    await expect(fold).toHaveAttribute("aria-expanded", "true");
+    const row = page.locator('[data-slot="project-row"]').first();
+    await expect(row).toBeVisible();
 
-    await fold.click();
-    await expect(fold).toHaveAttribute("aria-expanded", "false");
-    await expect(chat).toBeHidden();
-
-    await fold.click();
-    await expect(fold).toHaveAttribute("aria-expanded", "true");
-    await expect(chat).toBeVisible();
-
+    // The row's own link covers it, so a tap anywhere on the line opens it.
+    await row.getByRole("link", { name: PROJECT.name }).click();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}$`));
+    // The project page: its chat list beside what the project is doing.
+    await expect(shown(page, '[data-slot="session-row"]')).toContainText(CHAT_SESSION.title);
     await context.close();
   });
 
-  test("keeps the landing page's rows on one rhythm", async ({ browser }) => {
-    const { context, page } = await openCoder(browser, "/dashboard/coder");
-    await expect(page.locator('[data-slot="session-row"]').first()).toBeVisible();
-
-    const rhythm = await page.evaluate(() => {
-      const project = document.querySelector('[data-slot="project-row"]') as HTMLElement;
-      const chat = document.querySelector('[data-slot="session-row"]') as HTMLElement;
-      const card = project.closest("[data-slot=project-group]") as HTMLElement;
-      const panel = card.closest(".glass-panel") as HTMLElement;
-      const box = (el: HTMLElement) => {
-        const rect = el.getBoundingClientRect();
-        return { height: Math.round(rect.height), left: Math.round(rect.left) };
-      };
-      const cell = (row: HTMLElement, slot: string) => {
-        const el = row.querySelector(`[data-slot="${slot}"]`) as HTMLElement | null;
-        if (!el) return null;
-        const rect = el.getBoundingClientRect();
-        return { left: Math.round(rect.left), right: Math.round(rect.right) };
-      };
-      return {
-        project: box(project),
-        chat: box(chat),
-        card: {
-          borderTop: getComputedStyle(card).borderTopWidth,
-          radius: getComputedStyle(card).borderTopLeftRadius,
-        },
-        chatBranch: cell(chat, "chat-branch"),
-        projectTime: cell(project, "row-time"),
-        chatTime: cell(chat, "row-time"),
-        projectActions: cell(project, "row-actions"),
-        chatActions: cell(chat, "row-actions"),
-        band: getComputedStyle(project).backgroundColor,
-        panel: getComputedStyle(panel).backgroundColor,
-        chatFill: getComputedStyle(chat).backgroundColor,
-      };
-    });
-
-    // One rhythm: a project line and its chats are the same dense row, and
-    // neither grows into the page-sized 48px list row. A pixel of rounding is
-    // the fold button's box settling inside the row.
-    expect(Math.abs(rhythm.project.height - rhythm.chat.height)).toBeLessThanOrEqual(1);
-    expect(rhythm.project.height).toBeGreaterThanOrEqual(36);
-    expect(rhythm.project.height).toBeLessThanOrEqual(48);
-
-    // The card is what says which chats belong to which project.
-    expect(rhythm.card.borderTop).toBe("1px");
-    expect(parseFloat(rhythm.card.radius)).toBeGreaterThan(8);
-
-    // Columns, not gaps: the times and the row menus share one edge whatever
-    // the row holds.
-    expect(rhythm.chatBranch).not.toBeNull();
-    expect(rhythm.chatTime).not.toBeNull();
-    expect(rhythm.chatTime!.right).toBe(rhythm.projectTime!.right);
-    expect(rhythm.chatActions!.left).toBe(rhythm.projectActions!.left);
-
-    // A project line is a band over the card; a chat row is the card itself.
-    expect(rhythm.band).not.toBe(rhythm.panel);
-    expect(rhythm.chatFill).toBe("rgba(0, 0, 0, 0)");
-
-    await context.close();
-  });
-
-  test("gives a phone the row's whole width and height to tap", async ({ browser }) => {
+  test("gives a phone the row's whole width to tap", async ({ browser }) => {
     const phone = VIEWPORTS[0]!;
     const { context, page } = await openCoder(
       browser,
@@ -454,52 +416,46 @@ test.describe("coder panel", () => {
       {},
       { viewport: { width: phone.width, height: phone.height }, hasTouch: true },
     );
-    const row = shown(page, '[data-slot="session-row"]');
+    const row = page.locator('[data-slot="project-row"]').first();
     await expect(row).toBeVisible();
 
     const geometry = (await row.evaluate((el) => {
       const rowBox = el.getBoundingClientRect();
-      const menuBox = el.querySelector('[data-slot="row-actions"] button')!.getBoundingClientRect();
+      const menuBox = el.querySelector("button")!.getBoundingClientRect();
       return {
         row: { right: rowBox.right, top: rowBox.top, bottom: rowBox.bottom },
         menu: { right: menuBox.right },
       };
     })) as { row: { right: number; top: number; bottom: number }; menu: { right: number } };
 
-    // The row's menu closes the row, it does not trail the title.
+    // The row's menu closes the line, it does not trail the title.
     expect(geometry.row.right - geometry.menu.right).toBeLessThanOrEqual(12);
 
-    // The strip beside the menu opens the chat, and so does the row's padding
-    // above the title. Only the menu itself belongs to the menu.
+    // A tap on the row's padding, away from the menu, opens the project.
     const middle = (geometry.row.top + geometry.row.bottom) / 2;
-    await page.touchscreen.tap((geometry.menu.right + geometry.row.right) / 2, middle);
-    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${FOLDED_CHAT.id}$`));
-
-    await page.goBack();
-    const edge = shown(page, '[data-slot="session-row"]');
-    await expect(edge).toBeVisible();
-    const top = await edge.evaluate((el) => el.getBoundingClientRect().top);
-    await page.touchscreen.tap(40, top + 3);
-    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${FOLDED_CHAT.id}$`));
+    await page.touchscreen.tap(40, middle);
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}$`));
 
     await context.close();
   });
 
-  test("opens a project's chat from the landing page in one click", async ({ browser }) => {
-    const { context, page } = await openCoder(browser, "/dashboard/coder");
+  test("says what the project is doing beside its chats", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}`);
+    await expect(page.getByText(/2 ahead · 0 behind/)).toBeVisible();
+    await expect(page.getByText("One commit")).toBeVisible();
+    await context.close();
+  });
+
+  test("opens a project's chat from its project page", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}`);
     const row = shown(page, '[data-slot="session-row"]');
-    await expect(row).toContainText(FOLDED_CHAT.title);
+    await expect(row).toContainText(CHAT_SESSION.title);
     // The branch is what tells two chats of one project apart.
     await expect(row).toContainText(BRANCH);
-    // The project has more chats than the fold shows, so the rest is one link.
-    await expect(page.getByRole("link", { name: "All 2 chats" })).toHaveAttribute(
-      "href",
-      `/dashboard/coder/${PROJECT_ID}`,
-    );
 
     await row.locator("a").first().click();
 
-    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${FOLDED_CHAT.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${CHAT_ID}$`));
     // The chat itself, not just its URL: its worktree panel is beside it.
     await expect(
       shown(page, '[role="separator"][aria-label="Resize the worktree panel"]'),

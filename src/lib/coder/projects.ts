@@ -738,6 +738,7 @@ export function serializeProjectDetail(
       originUrl: project.originUrl,
       envFiles: project.envFiles,
       setupScript: project.setupScript,
+      kind: project.kind,
       chatMode: project.chatMode,
     },
     chats: project.chats.map((chat) => serializeChat(chat, generating)),
