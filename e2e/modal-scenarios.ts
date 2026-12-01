@@ -2045,6 +2045,19 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     },
   },
   {
+    // A documents project skips the chat questions, so the second step is the
+    // first chat either way.
+    name: "coder · new project, documents",
+    path: "/dashboard/coder",
+    sources: [CODER_CREATE_DIALOG],
+    mock: mockCoderProjects,
+    open: async (page) => {
+      await click(page, 'button:has-text("New project")');
+      await click(page, 'button:has-text("Documents")');
+      await click(page, 'button:has-text("Next")');
+    },
+  },
+  {
     name: "coder · project settings",
     path: "/dashboard/coder",
     sources: [PROJECT_SETTINGS_SHEET],

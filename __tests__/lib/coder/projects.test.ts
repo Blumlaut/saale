@@ -139,6 +139,26 @@ describe("createProject: what the setup flow asks", () => {
     expect(project.setupScript).toBe("npm ci");
   });
 
+  it("records a documents project as one shared folder", async () => {
+    const project = await createProject(USER, {
+      name: "2026 reviews",
+      kind: "docs",
+      // A worktree per chat would hide the others' edits from a folder the
+      // project is meant to share.
+      chatMode: "worktree",
+    });
+
+    expect(project.kind).toBe("docs");
+    expect(project.chatMode).toBe("repo");
+  });
+
+  it("makes a project code when it says nothing about its kind", async () => {
+    const project = await createProject(USER, { name: "Saale Web" });
+
+    expect(project.kind).toBe("code");
+    expect(project.chatMode).toBe("worktree");
+  });
+
   it("keeps a default branch the repo really has", async () => {
     const project = await createProject(USER, { name: "Saale Web", defaultBranch: "develop" });
 
@@ -390,6 +410,7 @@ describe("listProjects", () => {
         slug: "one",
         repoPath: "projects/one",
         defaultBranch: "main",
+        kind: "code",
         chatMode: "worktree",
         worktreeCount: 2,
         chatCount: 3,
@@ -413,6 +434,7 @@ describe("listProjects", () => {
         slug: "two",
         repoPath: "projects/two",
         defaultBranch: "trunk",
+        kind: "code",
         chatMode: "repo",
         worktreeCount: 0,
         chatCount: 0,
@@ -583,6 +605,7 @@ describe("serializeProjectList", () => {
           slug: "one",
           repoPath: "projects/one",
           defaultBranch: "main",
+          kind: "code",
           chatMode: "worktree",
           worktreeCount: 1,
           chatCount: 4,

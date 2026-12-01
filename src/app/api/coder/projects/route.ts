@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { getActiveSessions } from "@/lib/redis";
 import { CHAT_MODES } from "@/lib/coder/checkout";
+import { PROJECT_KINDS } from "@/lib/coder/project-kind";
 import {
   CoderProjectError,
   createProject,
@@ -23,6 +24,7 @@ import { refreshStalePullRequests } from "@/lib/coder/pull-request";
  */
 const createProjectSchema = z.object({
   name: z.string().min(1).max(100),
+  kind: z.enum(PROJECT_KINDS).optional(),
   cloneUrl: z
     .string()
     .min(1)
@@ -76,7 +78,9 @@ export async function POST(request: NextRequest) {
   const parsed = createProjectSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Expected { name, cloneUrl?, chatMode?, defaultBranch?, setupScript? }" },
+      {
+        error: "Expected { name, kind?, cloneUrl?, chatMode?, defaultBranch?, setupScript? }",
+      },
       { status: 400 },
     );
   }

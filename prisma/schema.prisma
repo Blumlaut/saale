@@ -258,6 +258,9 @@ model CoderProject {
   /// Files every worktree gets: [{ path, content }]. Worktrees are separate
   /// checkouts, so an untracked .env in the repo never reaches them.
   envFiles       Json?
+  /// "code" works in a checkout with branches and pull requests; "docs" is a
+  /// folder of documents whose chats share it. A new project is code.
+  kind           String          @default("code") @db.VarChar(16)
   /// Command run in a worktree once it exists, e.g. "npm install".
   setupScript    String?
   /// "worktree" gives every chat a checkout of its own; "repo" runs them all

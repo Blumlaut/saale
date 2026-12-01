@@ -18,6 +18,7 @@ import { ensureWorkspaceDirectory, writeWorkspaceFile } from "@/lib/sandbox/work
 import { GitError, cloneRepo, initRepo, refSha, runGit } from "./git";
 import { ensureGitconfig, gitIdentityFor } from "./gitconfig";
 import { CHAT_MODES, normalizeChatMode, type ChatMode } from "./checkout";
+import { normalizeProjectKind, type ProjectKind } from "./project-kind";
 import { CoderProjectError } from "./project-error";
 import {
   excludeEnvFiles,
@@ -60,6 +61,7 @@ const SETTINGS_SELECT = {
   envFiles: true,
   setupScript: true,
   chatMode: true,
+  kind: true,
 } as const;
 
 /** The columns a chat row shows, wherever one is listed. */
@@ -100,6 +102,8 @@ export const DEFAULT_GITIGNORE = [
 export interface CreateProjectInput {
   name: string;
   cloneUrl?: string | null | undefined;
+  /** Documents projects share one folder, so they never take a chat mode. */
+  kind?: ProjectKind | undefined;
   chatMode?: ChatMode | undefined;
   /** The branch new chats start from. Unset keeps the repo's own. */
   defaultBranch?: string | null | undefined;
@@ -113,6 +117,7 @@ export interface CoderProjectSummary {
   slug: string;
   repoPath: string;
   defaultBranch: string;
+  kind: ProjectKind;
   chatMode: ChatMode;
   /** Worktrees still checked out, so removed ones do not inflate it. */
   worktreeCount: number;
@@ -168,6 +173,8 @@ export interface ProjectSettings {
   setupScript: string | null;
   /** Whether chats get a worktree of their own or share the checkout. */
   chatMode: ChatMode;
+  /** Code works in a checkout; documents shares one folder. */
+  kind: ProjectKind;
 }
 
 export interface CoderProjectDetail extends ProjectSettings {
@@ -290,7 +297,10 @@ export async function createProject(
 ): Promise<CoderProject> {
   const name = cleanName(input.name);
   const cloneUrl = cleanCloneUrl(input.cloneUrl);
-  const chatMode = parseChatMode(input.chatMode);
+  const kind = normalizeProjectKind(input.kind);
+  // A worktree would hide a sibling chat's edits, and a documents project is one
+  // folder its chats work on together.
+  const chatMode: ChatMode = kind === "docs" ? "repo" : parseChatMode(input.chatMode);
   const setupScript = parseSetupScript(input.setupScript);
   const branchOverride = input.defaultBranch ? cleanBranch(input.defaultBranch) : null;
 
@@ -342,6 +352,7 @@ export async function createProject(
           repoPath,
           originUrl: cloneUrl,
           defaultBranch,
+          kind,
           chatMode,
           setupScript,
         },
@@ -432,6 +443,7 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
       repoPath: true,
       defaultBranch: true,
       chatMode: true,
+      kind: true,
       worktrees: { where: { status: WORKTREE_STATUS_ACTIVE }, select: { id: true } },
       _count: { select: { chats: true } },
       chats: {
@@ -448,6 +460,7 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
     slug: project.slug,
     repoPath: project.repoPath,
     defaultBranch: project.defaultBranch,
+    kind: normalizeProjectKind(project.kind),
     chatMode: normalizeChatMode(project.chatMode),
     worktreeCount: project.worktrees.length,
     chatCount: project._count.chats,
@@ -485,6 +498,7 @@ export async function getProject(
     repoPath: project.repoPath,
     originUrl: project.originUrl,
     defaultBranch: project.defaultBranch,
+    kind: normalizeProjectKind(project.kind),
     chatMode: normalizeChatMode(project.chatMode),
     envFiles: storedEnvFiles(project.envFiles),
     setupScript: project.setupScript,
@@ -505,6 +519,7 @@ export async function getProjectSettings(
     ? {
         ...project,
         envFiles: storedEnvFiles(project.envFiles),
+        kind: normalizeProjectKind(project.kind),
         chatMode: normalizeChatMode(project.chatMode),
       }
     : null;
@@ -612,7 +627,14 @@ export async function updateProject(
   const setupScript =
     input.setupScript === undefined ? project.setupScript : parseSetupScript(input.setupScript);
   const previousMode = normalizeChatMode(project.chatMode);
-  const chatMode = input.chatMode === undefined ? previousMode : parseChatMode(input.chatMode);
+  // A documents project has one folder its chats share, so the mode is not a
+  // question its settings can answer.
+  const chatMode: ChatMode =
+    normalizeProjectKind(project.kind) === "docs"
+      ? "repo"
+      : input.chatMode === undefined
+        ? previousMode
+        : parseChatMode(input.chatMode);
 
   const updated = await prisma.coderProject.update({
     where: { id: project.id },
@@ -636,7 +658,12 @@ export async function updateProject(
     await applyEnvToWorktrees(userId, { ...updated, chatMode }, envFiles);
   }
 
-  return { ...updated, envFiles: storedEnvFiles(updated.envFiles), chatMode };
+  return {
+    ...updated,
+    envFiles: storedEnvFiles(updated.envFiles),
+    kind: normalizeProjectKind(updated.kind),
+    chatMode,
+  };
 }
 
 /** A summary row as JSON, dates as ISO strings. */
@@ -647,6 +674,7 @@ export function serializeProject(project: CoderProjectSummary, generating: Reado
     slug: project.slug,
     repoPath: project.repoPath,
     defaultBranch: project.defaultBranch,
+    kind: project.kind,
     chatMode: project.chatMode,
     worktreeCount: project.worktreeCount,
     chatCount: project.chatCount,
@@ -672,6 +700,7 @@ export function serializeCreatedProject(project: CoderProject) {
       slug: project.slug,
       repoPath: project.repoPath,
       defaultBranch: project.defaultBranch,
+      kind: normalizeProjectKind(project.kind),
       chatMode: project.chatMode,
     },
   };
