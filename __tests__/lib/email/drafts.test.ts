@@ -14,6 +14,17 @@ vi.mock("@/lib/email/threading", () => ({
   replyHeadersFor: (...args: unknown[]) => replyHeadersFor(...args),
 }));
 
+const sendMailForAccount = vi.fn();
+vi.mock("@/lib/email/send-mail", () => ({
+  sendMailForAccount: (...args: unknown[]) => sendMailForAccount(...args),
+}));
+
+vi.mock("@/lib/crypto", () => ({ decrypt: () => "the-password" }));
+
+vi.mock("@/lib/contacts/contacts", () => ({
+  learnContactsFromSend: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/db", () => ({
   prisma: {
     emailAccount: { findFirst: vi.fn() },
@@ -26,7 +37,13 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { prisma } from "@/lib/db";
-import { deleteDraft, readDraft, saveDraft } from "@/lib/email/drafts";
+import {
+  deleteDraft,
+  DraftNotSendableError,
+  readDraft,
+  saveDraft,
+  sendDraft,
+} from "@/lib/email/drafts";
 
 const DRAFTS = { folder: "Entwürfe", uid: "17" };
 
@@ -334,5 +351,80 @@ describe("deleteDraft", () => {
       deleted: false,
     });
     expect(prisma.emailMessage.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendDraft", () => {
+  /** The row a draft sits in, as the sender reads it. */
+  function draftRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "draft-1",
+      accountId: "acc-1",
+      to: "alice@example.com, bob@example.com",
+      cc: "carol@example.com",
+      subject: "Lunch?",
+      bodyText: "How about noon.",
+      bodyPreview: "How about noon.",
+      draftMeta: { bcc: ["secret@example.com"], inReplyTo: "msg-1" },
+      account: {
+        id: "acc-1",
+        email: "me@example.com",
+        smtpHost: "smtp.example.com",
+        smtpPort: 465,
+        smtpSecure: true,
+        encryptedPassword: "sealed",
+      },
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    sendMailForAccount.mockResolvedValue({ messageId: "<sent@example.com>", sentFolder: "Sent" });
+    replyHeadersFor.mockResolvedValue({
+      inReplyTo: "<original@example.com>",
+      references: "<original@example.com>",
+    });
+    vi.mocked(prisma.emailMessage.findFirst).mockResolvedValue(draftRow() as never);
+    vi.mocked(prisma.emailMessage.delete).mockResolvedValue({} as never);
+  });
+
+  it("sends the draft as it stands and clears it from Drafts", async () => {
+    const result = await sendDraft({ userId: "user-1", draftId: "draft-1" });
+
+    expect(sendMailForAccount).toHaveBeenCalledWith({
+      account: draftRow().account,
+      password: "the-password",
+      to: ["alice@example.com", "bob@example.com"],
+      cc: ["carol@example.com"],
+      bcc: ["secret@example.com"],
+      subject: "Lunch?",
+      body: "How about noon.",
+      inReplyTo: "<original@example.com>",
+      references: "<original@example.com>",
+    });
+    expect(prisma.emailMessage.delete).toHaveBeenCalledWith({
+      where: { id: "draft-1", accountId: "acc-1" },
+    });
+    expect(result).toEqual({ sent: true, sentFolder: "Sent" });
+  });
+
+  it("refuses a draft that names nobody", async () => {
+    vi.mocked(prisma.emailMessage.findFirst).mockResolvedValue(
+      draftRow({ to: "", cc: null, draftMeta: { bcc: [], inReplyTo: null } }) as never,
+    );
+
+    await expect(sendDraft({ userId: "user-1", draftId: "draft-1" })).rejects.toBeInstanceOf(
+      DraftNotSendableError,
+    );
+    expect(sendMailForAccount).not.toHaveBeenCalled();
+    // The draft is still there to fix.
+    expect(prisma.emailMessage.delete).not.toHaveBeenCalled();
+  });
+
+  it("answers null for a draft that is not the caller's", async () => {
+    vi.mocked(prisma.emailMessage.findFirst).mockResolvedValue(null as never);
+
+    expect(await sendDraft({ userId: "user-1", draftId: "draft-9" })).toBeNull();
+    expect(sendMailForAccount).not.toHaveBeenCalled();
   });
 });

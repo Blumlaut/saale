@@ -19,6 +19,8 @@ export function EmailDetailPanel({
   onRemoveTag,
   onRefresh,
   onEditDraft,
+  onSendDraft,
+  sendingDraft,
 }: EmailDetailPanelProps) {
   const hasThread = Boolean(messages && messages.length > 0);
 
@@ -33,6 +35,8 @@ export function EmailDetailPanel({
           onRemoveTag={onRemoveTag}
           onRefresh={onRefresh}
           onEditDraft={onEditDraft}
+          onSendDraft={onSendDraft}
+          sendingDraft={sendingDraft}
         />
       ) : (
         <div className="flex flex-1 items-center justify-center">

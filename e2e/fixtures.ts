@@ -98,6 +98,9 @@ export const SEEDED_BODY_KINDS = [
   "seeded nested table mail",
 ];
 
+/** A draft waiting in the account's Drafts folder, as the composer left it. */
+export const SEEDED_DRAFT_SUBJECT = "seeded draft";
+
 /** A mail whose whole body is one image, whose file lives in the message itself. */
 export const SEEDED_IMAGE_MAIL_SUBJECT = "seeded image mail";
 const SEEDED_INLINE_IMAGE = "seeded-hero.png";
@@ -138,9 +141,9 @@ export async function seedMailbox(count: number): Promise<string> {
         smtpHost: "smtp.invalid",
         smtpPort: 465,
         encryptedPassword: "e2e-not-a-real-credential",
-        cachedFolders: ["INBOX", "Sent"],
+        cachedFolders: ["INBOX", "Sent", "Drafts"],
       },
-      update: { cachedFolders: ["INBOX", "Sent"] },
+      update: { cachedFolders: ["INBOX", "Sent", "Drafts"] },
       select: { id: true },
     });
 
@@ -268,6 +271,24 @@ export async function seedMailbox(count: number): Promise<string> {
         tags: [],
         ...entry,
       })),
+    });
+
+    await db.emailMessage.create({
+      data: {
+        accountId: account.id,
+        uid: String(count + SEEDED_THREAD_SENDERS.length + 9),
+        fromName: null,
+        fromEmail: email,
+        to: JSON.stringify(["ada@example.com"]),
+        subject: SEEDED_DRAFT_SUBJECT,
+        date: new Date(Date.UTC(2026, 0, 7)),
+        folder: "Drafts",
+        isRead: true,
+        tags: [],
+        bodyText: "Der Text des Entwurfs.",
+        bodyPreview: "Der Text des Entwurfs.",
+        messageId: "<seeded-draft@example.com>",
+      },
     });
 
     return account.id;

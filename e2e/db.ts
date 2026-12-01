@@ -49,6 +49,7 @@ export interface Db {
       update: Record<string, unknown>;
       select: { id: true };
     }) => Promise<{ id: string }>;
+    update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
     deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
   };
   emailMessage: {

@@ -36,7 +36,7 @@ function message(overrides: Partial<EmailMessageDetail> = {}): EmailMessageDetai
 
 const noop = () => {};
 
-function renderView(messages: EmailMessageDetail[], onEditDraft = vi.fn()) {
+function renderView(messages: EmailMessageDetail[], onEditDraft = vi.fn(), onSendDraft = vi.fn()) {
   render(
     <MailThreadView
       messages={messages}
@@ -46,9 +46,11 @@ function renderView(messages: EmailMessageDetail[], onEditDraft = vi.fn()) {
       onRemoveTag={noop}
       onRefresh={noop}
       onEditDraft={onEditDraft}
+      onSendDraft={onSendDraft}
+      sendingDraft={null}
     />,
   );
-  return { onEditDraft };
+  return { onEditDraft, onSendDraft };
 }
 
 describe("MailThreadView", () => {
@@ -87,6 +89,23 @@ describe("MailThreadView", () => {
 
     expect(onEditDraft).toHaveBeenCalledTimes(1);
     expect(onEditDraft.mock.calls[0]?.[0]).toMatchObject({ id: "msg-1" });
+  });
+
+  it("sends a draft straight from the reader", () => {
+    const { onSendDraft } = renderView([
+      message({ folder: "INBOX/Drafts", isDraft: true, to: ["ada@example.com"] }),
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(onSendDraft).toHaveBeenCalledTimes(1);
+    expect(onSendDraft.mock.calls[0]?.[0]).toMatchObject({ id: "msg-1" });
+  });
+
+  it("offers no send for a message that was already sent", () => {
+    renderView([message({ folder: "INBOX/Sent" })]);
+
+    expect(screen.queryByRole("button", { name: /^send$/i })).not.toBeInTheDocument();
   });
 
   it("offers no edit action for a message that was already sent", () => {

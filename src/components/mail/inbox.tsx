@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { fetchJson, patchJson } from "@/lib/http";
+import { fetchJson, patchJson, postJson } from "@/lib/http";
 import { emailSyncEndpoint } from "@/lib/email/sync-target";
 import { MAIL_ROLES, flattenFolders, selectionLabel } from "@/lib/email/mailbox-tree";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -61,6 +61,8 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  /** The draft being sent from the reader, so its button says so. */
+  const [sendingDraft, setSendingDraft] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -396,6 +398,24 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
     setComposeOpen(true);
   }, []);
 
+  /** Send a draft as it stands, straight from the reader. */
+  const sendDraft = useCallback(
+    async (message: EmailMessageDetail) => {
+      setSendingDraft(message.id);
+      try {
+        await postJson(`/api/email/drafts/${message.id}/send`, {});
+        toast.success("Draft sent");
+        void refresh();
+      } catch (err) {
+        console.error("Failed to send the draft:", err);
+        toast.error(err instanceof Error ? err.message : "Failed to send the draft");
+      } finally {
+        setSendingDraft(null);
+      }
+    },
+    [refresh],
+  );
+
   /** Reopen a draft that sits in the account's Drafts folder in the composer. */
   const editDraft = useCallback(async (message: EmailMessageDetail) => {
     try {
@@ -513,6 +533,8 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
         onRemoveTag={handleRemoveTag}
         onRefresh={refresh}
         onEditDraft={editDraft}
+        onSendDraft={sendDraft}
+        sendingDraft={sendingDraft}
       />
 
       <Sheet open={foldersOpen} onOpenChange={setFoldersOpen}>
@@ -532,6 +554,8 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
         onRemoveTag={handleRemoveTag}
         onRefresh={refresh}
         onEditDraft={editDraft}
+        onSendDraft={sendDraft}
+        sendingDraft={sendingDraft}
       />
 
       <ComposeSheet

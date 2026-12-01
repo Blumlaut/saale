@@ -5,6 +5,7 @@ import {
   SEEDED_ATTACHMENTS,
   SEEDED_BODY,
   SEEDED_BODY_KINDS,
+  SEEDED_DRAFT_SUBJECT,
   SEEDED_IMAGE_MAIL_SUBJECT,
   SEEDED_THREAD_SUBJECT,
   seedMailbox,
@@ -203,6 +204,22 @@ test.describe("mail inbox", () => {
         )
         .toBeGreaterThan(0);
     }
+  });
+
+  test("sends a draft straight from the reader", async ({ page }) => {
+    let sent = false;
+    await page.route("**/api/email/drafts/*/send", async (route) => {
+      sent = true;
+      await route.fulfill({ json: { sent: true, sentFolder: "Sent" } });
+    });
+
+    await gotoAndSettle(page, `/dashboard/mail?accountId=${accountId}&mailbox=drafts`);
+    await row(page, SEEDED_DRAFT_SUBJECT).click();
+
+    await expect(page.getByRole("button", { name: /^send$/i })).toBeVisible();
+    await page.getByRole("button", { name: /^send$/i }).click();
+
+    await expect.poll(() => sent).toBe(true);
   });
 
   test("names the mailbox the list is showing", async ({ page }) => {

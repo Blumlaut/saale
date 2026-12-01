@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/http";
 import { formatMessageDate, parseAddresses } from "@/lib/email/utils";
 import { getTagColor } from "@/lib/email/tags";
-import { ChevronDown, ChevronRight, Loader2, Pencil, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Pencil, Plus, Send, X } from "lucide-react";
 import { MessageToolbar } from "./message-toolbar";
 import { EmailMessageBody } from "./email-message-body";
 import type { EmailMessageDetail } from "./types";
@@ -23,12 +23,22 @@ export interface MailThreadViewProps {
   onRemoveTag: (msgId: string, tag: string) => void;
   onRefresh: () => void;
   onEditDraft: (message: EmailMessageDetail) => void;
+  /** Sends a draft as it stands, without opening the composer. */
+  onSendDraft: (message: EmailMessageDetail) => void;
+  /** The draft whose send is under way, so its button can say so. */
+  sendingDraft: string | null;
 }
 
 /** What a reader hands its view, whatever shell the reader is drawn in. */
 export type MailReaderHandlers = Pick<
   MailThreadViewProps,
-  "allTags" | "onAddTag" | "onRemoveTag" | "onRefresh" | "onEditDraft"
+  | "allTags"
+  | "onAddTag"
+  | "onRemoveTag"
+  | "onRefresh"
+  | "onEditDraft"
+  | "onSendDraft"
+  | "sendingDraft"
 >;
 
 /** Who wrote a message, as the collapsed line names them. */
@@ -96,6 +106,8 @@ export function MailThreadView({
   onRemoveTag,
   onRefresh,
   onEditDraft,
+  onSendDraft,
+  sendingDraft,
 }: MailThreadViewProps) {
   /** Open messages, by id. The newest is open until the reader says otherwise. */
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -300,18 +312,33 @@ export function MailThreadView({
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <MessageToolbar message={content} onRefresh={onRefresh} />
                     {isDraft && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="h-8 gap-1.5 text-xs"
-                        onClick={() => onEditDraft(message)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Edit draft
-                      </Button>
+                      <>
+                        <Button
+                          size="sm"
+                          className="h-8 gap-1.5 text-xs"
+                          onClick={() => onSendDraft(message)}
+                          disabled={sendingDraft === message.id}
+                        >
+                          {sendingDraft === message.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          {sendingDraft === message.id ? "Sending..." : "Send"}
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="h-8 gap-1.5 text-xs"
+                          onClick={() => onEditDraft(message)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit draft
+                        </Button>
+                      </>
                     )}
+                    <MessageToolbar message={content} onRefresh={onRefresh} />
                   </div>
                 </div>
               )}

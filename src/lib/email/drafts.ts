@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { decrypt } from "@/lib/crypto";
 import { composeMessage } from "@/lib/email/compose";
+import { sendMailForAccount } from "@/lib/email/send-mail";
 import { appendToFolder, deleteMessage } from "@/lib/email/imap";
 import { replyHeadersFor } from "@/lib/email/threading";
+import { learnContactsFromSend } from "@/lib/contacts/contacts";
+
 import { sanitizePostgresString, splitEmailAddresses } from "@/lib/email/utils";
 import type { MailDraft, MailDraftInput } from "@/types/mail";
 
@@ -27,6 +31,14 @@ export class DraftAccountNotFoundError extends Error {
   constructor(accountId: string) {
     super(`Email account ${accountId} not found`);
     this.name = "DraftAccountNotFoundError";
+  }
+}
+
+/** A draft nobody can send: it names no recipient. */
+export class DraftNotSendableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DraftNotSendableError";
   }
 }
 
@@ -262,4 +274,72 @@ export async function deleteDraft({
 
   await prisma.emailMessage.delete({ where: { id: row.id, accountId: row.accountId } });
   return { deleted: true };
+}
+
+/**
+ * Send a saved draft as it stands, then clear it from Drafts.
+ *
+ * Opening the composer to send would be a second way to do the same thing, so
+ * the draft itself is what goes out: the recipients, subject and body the row
+ * holds, with the headers of the mail it answers. Returns null for a draft that
+ * is not the caller's.
+ */
+export async function sendDraft({
+  userId,
+  draftId,
+}: {
+  userId: string;
+  draftId: string;
+}): Promise<{ sent: true; sentFolder: string | null } | null> {
+  const row = await prisma.emailMessage.findFirst({
+    where: { id: draftId, account: { userId } },
+    select: {
+      id: true,
+      accountId: true,
+      to: true,
+      cc: true,
+      subject: true,
+      bodyText: true,
+      bodyPreview: true,
+      draftMeta: true,
+      account: {
+        select: {
+          id: true,
+          email: true,
+          smtpHost: true,
+          smtpPort: true,
+          smtpSecure: true,
+          encryptedPassword: true,
+        },
+      },
+    },
+  });
+  if (!row) return null;
+
+  const draft = draftFromRow(row);
+  if (draft.to.length === 0) {
+    throw new DraftNotSendableError("This draft names nobody to send it to");
+  }
+
+  const thread = draft.inReplyTo
+    ? await replyHeadersFor({ userId, messageId: draft.inReplyTo })
+    : null;
+
+  const result = await sendMailForAccount({
+    account: row.account,
+    password: decrypt(row.account.encryptedPassword),
+    to: draft.to,
+    subject: draft.subject,
+    body: draft.body,
+    ...(draft.cc.length > 0 ? { cc: draft.cc } : {}),
+    ...(draft.bcc.length > 0 ? { bcc: draft.bcc } : {}),
+    ...(thread ?? {}),
+  });
+
+  await deleteDraft({ userId, draftId });
+  // The book grows from what was sent, as it does for the composer.
+  learnContactsFromSend(userId, draft.to, draft.cc).catch((err: unknown) => {
+    console.error("[email-drafts] Failed to learn contacts from a sent draft:", err);
+  });
+  return { sent: true, sentFolder: result.sentFolder };
 }

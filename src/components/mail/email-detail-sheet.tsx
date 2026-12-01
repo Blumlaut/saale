@@ -22,6 +22,8 @@ export function EmailDetailSheet({
   onRemoveTag,
   onRefresh,
   onEditDraft,
+  onSendDraft,
+  sendingDraft,
 }: EmailDetailSheetProps) {
   return (
     <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
@@ -34,6 +36,8 @@ export function EmailDetailSheet({
           onRemoveTag={onRemoveTag}
           onRefresh={onRefresh}
           onEditDraft={onEditDraft}
+          onSendDraft={onSendDraft}
+          sendingDraft={sendingDraft}
         />
       </SheetContent>
     </Sheet>
