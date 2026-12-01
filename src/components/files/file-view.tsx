@@ -44,10 +44,16 @@ type LoadedFile = { text: string; modified: number };
 export function FileView({
   target,
   entry,
+  initialView = "code",
   onDirtyChange,
 }: {
   target: string;
   entry: FileEntry;
+  /**
+   * Which tab a file opens on. A caller whose page is about reading asks for
+   * `preview`; a file that has none still opens in the editor.
+   */
+  initialView?: "code" | "preview";
   /** Told when the editor starts or stops holding unsaved text. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -63,6 +69,8 @@ export function FileView({
   const hasCode = mimeKind === "text";
   const hasPreview = previewKind !== null;
   const tooLarge = entry.size > MAX_PREVIEW_BYTES;
+  // The editor needs the text, and so does a rendered markdown or HTML preview.
+  const needsText = view === "code" || previewKind === "markdown" || previewKind === "html";
   // Text only, and only once it has arrived: saving a half-loaded file would
   // overwrite the parts that have not come in yet.
   const editable = hasCode && entry.writable && !tooLarge && file !== null && !binaryDetected;
@@ -81,18 +89,27 @@ export function FileView({
   // view; text opens in code even when it can also render. Deps are the file
   // identity, not the entry object, or a list refresh would reset the view.
   useEffect(() => {
-    setView(hasCode ? "code" : hasPreview ? "preview" : "code");
+    setView(
+      initialView === "preview" && hasPreview
+        ? "preview"
+        : hasCode
+          ? "code"
+          : hasPreview
+            ? "preview"
+            : "code",
+    );
     setFile(null);
     setError("");
     setBinaryDetected(false);
-  }, [target, filePath, hasCode, hasPreview]);
+  }, [target, filePath, hasCode, hasPreview, initialView]);
 
   useEffect(() => {
     onDirtyChange?.(save.dirty);
   }, [save.dirty, onDirtyChange]);
 
   useEffect(() => {
-    if (!hasCode || tooLarge || view !== "code") return;
+    // A preview reads the text too: markdown and HTML are rendered from it.
+    if (!hasCode || tooLarge || !needsText) return;
     if (file !== null) return;
 
     const controller = new AbortController();
@@ -133,9 +150,8 @@ export function FileView({
     })();
 
     return () => controller.abort();
-  }, [target, filePath, entry.modified, hasCode, tooLarge, view, file]);
+  }, [target, filePath, entry.modified, hasCode, tooLarge, needsText, file]);
 
-  const needsText = view === "code" || previewKind === "markdown" || previewKind === "html";
   const showSpinner = needsText && !error && file === null && loading;
   const toolbar = (hasCode && hasPreview) || (editable && view === "code");
 
