@@ -7,8 +7,8 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/email/sanitize-html", () => ({
   // A body is shown as stored; the inline image rewrite is its own test.
   resolveInlineImages: vi.fn((html: string | null) => html),
-  // Nothing here carries an inline image, so no message asks for a read.
-  needsInlineImages: vi.fn(() => false),
+  // Nothing here needs another read from the mail server.
+  bodyNeedsRead: vi.fn(() => false),
 }));
 
 vi.mock("@/lib/email/imap", () => ({
@@ -17,7 +17,7 @@ vi.mock("@/lib/email/imap", () => ({
 
 import { prisma } from "@/lib/db";
 import { fetchMessageBody } from "@/lib/email/imap";
-import { needsInlineImages } from "@/lib/email/sanitize-html";
+import { bodyNeedsRead } from "@/lib/email/sanitize-html";
 import { loadMailThread, listMailThreads } from "@/lib/email/threads";
 
 const mockFetchMessageBody = vi.mocked(fetchMessageBody);
@@ -192,11 +192,11 @@ describe("loadMailThread", () => {
     expect(lastStatement().values).toContain("root@example.com");
   });
 
-  it("reads a message again when its inline images were never written", async () => {
+  it("reads a message again when its body was kept by an older build", async () => {
     mockQueryRaw.mockResolvedValue([
       messageRow({ bodyHtml: '<img src="cid:hero@example.com">', attachments: [] }),
     ]);
-    vi.mocked(needsInlineImages).mockReturnValueOnce(true);
+    vi.mocked(bodyNeedsRead).mockReturnValueOnce(true);
     mockFetchMessageBody.mockResolvedValue({
       bodyPreview: "Anbei",
       bodyHtml: '<img src="/api/files/raw?target=user&amp;path=hero.png">',

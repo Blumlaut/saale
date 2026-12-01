@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { mailAttachmentDir } from "@/lib/email/attachments";
+import { storedBodyHtml } from "@/lib/email/sanitize-html";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import { E2E_EMAIL } from "./utils";
 import { withDb, type Db } from "./db";
@@ -233,21 +234,27 @@ export async function seedMailbox(count: number): Promise<string> {
       data: [
         {
           subject: "seeded coloured mail",
-          bodyHtml:
+          bodyHtml: storedBodyHtml(
             '<div class="email-content"><table width="1200"><tr><td style="background:#f5f5f5;padding:12px"><font color="black"><b>Angebot</b></font><p style="color:#000000">Gültig bis Freitag.</p></td></tr></table></div>',
+          ),
         },
         { subject: "seeded plain mail", bodyText: "Nur Text.\nZweite Zeile." },
-        { subject: "seeded hollow mail", bodyHtml: '<div class="email-content"> </div>' },
+        {
+          subject: "seeded hollow mail",
+          bodyHtml: storedBodyHtml('<div class="email-content"> </div>'),
+        },
         { subject: "seeded whitespace mail", bodyText: "   \n\t  " },
         {
           subject: "seeded entity mail",
-          bodyHtml:
+          bodyHtml: storedBodyHtml(
             '<div class="email-content"><p>Gr&uuml;&szlig;e&nbsp;aus&nbsp;K&ouml;ln &amp; Berlin</p><p><a href="https://example.com">Zum Konto</a></p></div>',
+          ),
         },
         {
           subject: "seeded nested table mail",
-          bodyHtml:
+          bodyHtml: storedBodyHtml(
             '<div class="email-content"><table><tr><td><table><tr><td><table><tr><td style="font-size:11px;color:#777">Kleinste Schrift im Inneren</td></tr></table></td></tr></table></td></tr></table></div>',
+          ),
         },
       ].map((entry, index) => ({
         accountId: account.id,

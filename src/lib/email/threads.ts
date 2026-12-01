@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { fetchMessageBody } from "@/lib/email/imap";
-import { needsInlineImages, resolveInlineImages } from "@/lib/email/sanitize-html";
+import { bodyNeedsRead, resolveInlineImages } from "@/lib/email/sanitize-html";
 import { parseSearchTerms } from "@/lib/search/terms";
 import type { EmailMessageDetail, MailAttachment, MailThread } from "@/types/mail";
 
@@ -328,12 +328,12 @@ export async function loadMailThread(
     ORDER BY m.date ASC, m.id ASC
   `);
 
-  // A body stored before its inline images were kept names files nobody wrote.
-  // Reading it again writes them, once; a message nobody has opened stays
-  // without a body until the reader asks for that message alone.
+  // A body kept by an older build, or one whose inline images were never
+  // written, is read again once. A message nobody has opened stays without a
+  // body until the reader asks for that message alone.
   const complete = await Promise.all(
     rows.map(async (row) => {
-      if (!row.bodyHtml || !needsInlineImages(row.bodyHtml, row.attachments)) return row;
+      if (!row.bodyHtml || !bodyNeedsRead(row.bodyHtml, row.attachments)) return row;
       const body = await fetchMessageBody(row.id);
       return body ? { ...row, ...body } : row;
     }),

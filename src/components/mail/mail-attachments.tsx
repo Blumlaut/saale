@@ -11,7 +11,8 @@ import type { MailAttachment } from "./types";
  * The files a message carries.
  *
  * A message stores their names and sizes; the bytes are written the first time
- * one of them is opened.
+ * one of them is opened. Images the body draws itself are shown there, not
+ * listed here again.
  */
 export function MailAttachments({
   messageId,
@@ -20,7 +21,7 @@ export function MailAttachments({
   messageId: string;
   attachments: MailAttachment[];
 }) {
-  const [files, setFiles] = useState(attachments);
+  const [files, setFiles] = useState(attachments.filter((file) => !file.contentId));
   const [saving, setSaving] = useState<string | null>(null);
 
   if (files.length === 0) return null;

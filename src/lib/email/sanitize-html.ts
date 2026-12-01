@@ -58,6 +58,13 @@ function postProcess(html: string): string {
     }
   }
 
+  // A background is a picture or nothing: a url a browser cannot fetch is dropped.
+  const backgrounds = doc.querySelectorAll("[background]");
+  for (const el of Array.from(backgrounds) as Element[]) {
+    const value = (el.getAttribute("background") ?? "").trim();
+    if (!/^(https?:|data:image\/|cid:)/i.test(value)) el.removeAttribute("background");
+  }
+
   // Strip bgcolor attributes. they survive CSS overrides and cause
   // unreadable text in dark mode (e.g. white bg with light text)
   const allElements = doc.querySelectorAll("[bgcolor]");
@@ -135,6 +142,7 @@ export function sanitizeEmailHtml(html: string | null | undefined): string | nul
     // Allow safe attributes used in email formatting
     ADD_ATTR: [
       "border",
+      "background",
       "cellpadding",
       "cellspacing",
       "colspan",
@@ -201,6 +209,30 @@ export function sanitizeEmailHtml(html: string | null | undefined): string | nul
   return hardened || null;
 }
 
+/**
+ * The mark a stored body carries.
+ *
+ * A body written before inline images were kept lost the images a mail painted
+ * its cells with, and no header shows that; the mark does, so the body is read
+ * once more and kept again.
+ */
+const BODY_MARK = "<!--body:2-->";
+
+/** The html a message keeps: cleaned, and marked as one read by this build. */
+export function storedBodyHtml(html: string | null | undefined): string | null {
+  const clean = sanitizeEmailHtml(html);
+  return clean ? `${BODY_MARK}${clean}` : null;
+}
+
+/**
+ * Whether a stored body has to be read from the mail server again: it was kept
+ * by an older build, or it names inline images the message never stored.
+ */
+export function bodyNeedsRead(html: string | null | undefined, attachments: unknown): boolean {
+  if (!html) return false;
+  return !html.startsWith(BODY_MARK) || needsInlineImages(html, attachments);
+}
+
 /** The id an html source names a file by: no scheme, no angle brackets. */
 export function inlineImageId(source: string): string {
   const id = source.replace(/^cid:/i, "").replace(/^</, "").replace(/>$/, "").trim();
@@ -231,20 +263,24 @@ export function resolveInlineImages(
   attachments: unknown,
 ): string | null {
   if (!html) return null;
-  if (!/cid:/i.test(html)) return html;
+
+  const unmarked = html.startsWith(BODY_MARK) ? html.slice(BODY_MARK.length) : html;
+  if (!/cid:/i.test(unmarked)) return unmarked;
 
   const paths = new Map<string, string>();
   for (const file of mailAttachmentsFrom(attachments)) {
     if (file.contentId && file.path) paths.set(inlineImageId(file.contentId), file.path);
   }
-  if (paths.size === 0) return html;
+  if (paths.size === 0) return unmarked;
 
-  const doc = new jsdomWindow.DOMParser().parseFromString(html, "text/html");
-  for (const image of Array.from(doc.querySelectorAll("img[src]")) as Element[]) {
-    const source = image.getAttribute("src") ?? "";
+  const doc = new jsdomWindow.DOMParser().parseFromString(unmarked, "text/html");
+  // An image is an <img>, or the background a table cell is painted with.
+  for (const element of Array.from(doc.querySelectorAll("img[src], [background]")) as Element[]) {
+    const attribute = element.hasAttribute("src") ? "src" : "background";
+    const source = element.getAttribute(attribute) ?? "";
     if (!/^cid:/i.test(source)) continue;
     const path = paths.get(inlineImageId(source));
-    if (path) image.setAttribute("src", rawFileUrl(USER_FILE_TARGET, path));
+    if (path) element.setAttribute(attribute, rawFileUrl(USER_FILE_TARGET, path));
   }
 
   return doc.body.innerHTML || null;

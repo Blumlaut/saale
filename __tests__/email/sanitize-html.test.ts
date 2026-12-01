@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  bodyNeedsRead,
   inlineImageIds,
   needsInlineImages,
   resolveInlineImages,
   sanitizeEmailHtml,
+  storedBodyHtml,
 } from "@/lib/email/sanitize-html";
 
 describe("sanitizeEmailHtml", () => {
@@ -275,6 +277,26 @@ describe("inline images", () => {
     expect(resolveInlineImages(html, [])).toContain("cid:");
   });
 
+  it("points a painted cell background at the file too", () => {
+    const html = '<table><tr><td background="cid:hero-image@example.com">Text</td></tr></table>';
+    const resolved = resolveInlineImages(html, [hero]);
+
+    expect(resolved).toContain('background="/api/files/raw');
+    expect(resolved).not.toContain("cid:");
+  });
+
+  it("keeps a background a browser can fetch and drops any other", () => {
+    const kept = sanitizeEmailHtml(
+      '<table><tr><td background="https://example.com/bg.png">Text</td></tr></table>',
+    );
+    expect(kept).toContain("background");
+
+    const dropped = sanitizeEmailHtml(
+      '<table><tr><td background="javascript:alert(1)">Text</td></tr></table>',
+    );
+    expect(dropped).not.toContain("javascript");
+  });
+
   it("asks for a read when the body names an image the row never stored", () => {
     const html = '<img src="cid:hero-image@example.com">';
 
@@ -282,5 +304,43 @@ describe("inline images", () => {
     expect(needsInlineImages(html, [{ ...hero, path: null }])).toBe(false);
     expect(needsInlineImages(html, [hero])).toBe(false);
     expect(needsInlineImages("<p>no images here</p>", [])).toBe(false);
+  });
+});
+
+describe("storedBodyHtml", () => {
+  const hero = {
+    filename: "hero.png",
+    contentType: "image/png",
+    size: 3,
+    contentId: "hero-image@example.com",
+    path: "mail-attachments/msg-1/hero.png",
+  };
+
+  it("marks a body this build prepared", () => {
+    const stored = storedBodyHtml("<p>Anbei</p>");
+
+    expect(stored).toContain("email-content");
+    expect(bodyNeedsRead(stored, [])).toBe(false);
+  });
+
+  it("asks for a body an older build kept, whatever it holds", () => {
+    const older = '<div class="email-content"><p>Anbei</p></div>';
+
+    expect(bodyNeedsRead(older, [])).toBe(true);
+    expect(bodyNeedsRead(older, [hero])).toBe(true);
+  });
+
+  it("asks again for a body whose inline images never arrived", () => {
+    const stored = storedBodyHtml('<img src="cid:hero-image@example.com">');
+
+    expect(bodyNeedsRead(stored, [])).toBe(true);
+    expect(bodyNeedsRead(stored, [hero])).toBe(false);
+  });
+
+  it("keeps the mark out of what the reader gets", () => {
+    const stored = storedBodyHtml("<p>Anbei</p>") as string;
+
+    expect(resolveInlineImages(stored, [])).not.toContain("<!--body:");
+    expect(resolveInlineImages(stored, [])).toContain("<p>Anbei</p>");
   });
 });

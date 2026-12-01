@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { simpleParser, type ParsedMail } from "mailparser";
 import { discoverFolders, resolveSpecialFolder } from "@/lib/email/folders";
-import { sanitizeEmailHtml } from "@/lib/email/sanitize-html";
+import { storedBodyHtml } from "@/lib/email/sanitize-html";
 import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
 import { emailBodyText } from "@/lib/email/body-text";
 import {
@@ -628,7 +628,7 @@ export async function fetchMessageBody(messageId: string): Promise<{
 
   try {
     return await withParsedMessage(message, async (parsed) => {
-      const bodyHtml = sanitizeEmailHtml(sanitizePostgresString(parsed.html));
+      const bodyHtml = storedBodyHtml(sanitizePostgresString(parsed.html));
       const bodyText = emailBodyText({ text: parsed.text, html: parsed.html });
       const ccObjects = parsed.cc ? (Array.isArray(parsed.cc) ? parsed.cc : [parsed.cc]) : [];
       const cc = addressListToString(ccObjects.flatMap((object) => object.value));
