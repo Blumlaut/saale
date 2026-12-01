@@ -51,6 +51,12 @@ describe("EmailMessageBody", () => {
     expect(screen.getByText("This message has nothing to show.")).toBeInTheDocument();
   });
 
+  it("treats a body of spaces and newlines as no body", () => {
+    render(<EmailMessageBody message={message({ bodyText: "   \n\t " })} />);
+
+    expect(screen.getByText("This message has nothing to show.")).toBeInTheDocument();
+  });
+
   it("says so when the html draws nothing", async () => {
     render(
       <EmailMessageBody message={message({ bodyHtml: '<div class="email-content"> </div>' })} />,

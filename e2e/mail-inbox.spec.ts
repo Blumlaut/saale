@@ -2,8 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 
 import {
   clearMailbox,
-  SEEDED_BODY,
   SEEDED_ATTACHMENTS,
+  SEEDED_BODY,
+  SEEDED_BODY_KINDS,
   SEEDED_IMAGE_MAIL_SUBJECT,
   SEEDED_THREAD_SUBJECT,
   seedMailbox,
@@ -175,6 +176,33 @@ test.describe("mail inbox", () => {
       .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
       .toBeGreaterThan(0);
     await expect(page.getByText(/did not load/)).toHaveCount(0);
+  });
+
+  test("draws something for every kind of body a mail arrives in", async ({ page }) => {
+    await stubMessageBodies(page);
+    await gotoAndSettle(page, inbox);
+
+    for (const subject of [...SEEDED_BODY_KINDS, SEEDED_IMAGE_MAIL_SUBJECT]) {
+      await row(page, subject).click();
+
+      // Words, a picture, or the reader saying why there is neither. A blank
+      // pane is the bug this guards.
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const body = document.querySelector('[data-testid="mail-body"]');
+              if (!body) return 0;
+              const images = Array.from(body.querySelectorAll("img")).filter(
+                (image) => image.naturalWidth > 0,
+              ).length;
+              const note = body.querySelector('[data-testid="mail-body-note"]')?.textContent ?? "";
+              return (body.textContent ?? "").trim().length + images + note.length;
+            }),
+          { message: `${subject} drew nothing` },
+        )
+        .toBeGreaterThan(0);
+    }
   });
 
   test("names the mailbox the list is showing", async ({ page }) => {

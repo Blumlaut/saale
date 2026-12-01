@@ -59,36 +59,43 @@ function useHtmlBodyState(html: string | null | undefined) {
  */
 export function EmailMessageBody({ message }: { message: EmailMessageDetail }) {
   const { element, state } = useHtmlBodyState(message.bodyHtml);
-  const text = message.bodyText || message.bodyPreview;
+  // A body of spaces and newlines is no body at all.
+  const text = (message.bodyText || message.bodyPreview || "").trim()
+    ? (message.bodyText || message.bodyPreview)?.trim()
+    : null;
 
   return (
     <>
-      {message.bodyHtml ? (
-        <div
-          ref={element}
-          className="max-w-none break-words [&_img]:max-w-full [&_table]:max-w-full"
-          dangerouslySetInnerHTML={{ __html: message.bodyHtml }}
-        />
-      ) : text ? (
-        <pre className="text-sm break-words whitespace-pre-wrap">{text}</pre>
-      ) : (
-        <p className="text-muted-foreground text-xs">This message has nothing to show.</p>
-      )}
-
-      {message.bodyHtml && state === "images-failed" && (
-        <>
-          <p className="text-muted-foreground mt-2 text-xs">
-            The images in this message did not load.
-            {text ? " What it says in words follows." : ""}
+      <div data-testid="mail-body">
+        {message.bodyHtml ? (
+          <div
+            ref={element}
+            className="max-w-none break-words [&_img]:max-w-full [&_table]:max-w-full"
+            dangerouslySetInnerHTML={{ __html: message.bodyHtml }}
+          />
+        ) : text ? (
+          <pre className="text-sm break-words whitespace-pre-wrap">{text}</pre>
+        ) : (
+          <p data-testid="mail-body-note" className="text-muted-foreground text-xs">
+            This message has nothing to show.
           </p>
-          {text && <pre className="mt-2 text-sm break-words whitespace-pre-wrap">{text}</pre>}
-        </>
-      )}
-      {message.bodyHtml && state === "empty" && (
-        <p className="text-muted-foreground text-xs">
-          This message arrived with nothing in it to show.
-        </p>
-      )}
+        )}
+
+        {message.bodyHtml && state === "images-failed" && (
+          <>
+            <p data-testid="mail-body-note" className="text-muted-foreground mt-2 text-xs">
+              The images in this message did not load.
+              {text ? " What it says in words follows." : ""}
+            </p>
+            {text && <pre className="mt-2 text-sm break-words whitespace-pre-wrap">{text}</pre>}
+          </>
+        )}
+        {message.bodyHtml && state === "empty" && (
+          <p data-testid="mail-body-note" className="text-muted-foreground text-xs">
+            This message arrived with nothing in it to show.
+          </p>
+        )}
+      </div>
 
       <MailAttachments
         key={message.id}

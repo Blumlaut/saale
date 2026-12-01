@@ -83,6 +83,20 @@ export const SEEDED_THREAD_SUBJECT = "Quarterly numbers";
 const SEEDED_THREAD_ROOT = "seeded-thread@example.com";
 const SEEDED_THREAD_SENDERS = ["Ada Lovelace", "Grace Hopper", "Alan Turing"];
 
+/**
+ * The shapes a mail body arrives in, each of which once drew a blank pane: an
+ * html letter with colours of its own, a plain one, a shell with nothing in it,
+ * a body of spaces, entities, and a table inside a table.
+ */
+export const SEEDED_BODY_KINDS = [
+  "seeded coloured mail",
+  "seeded plain mail",
+  "seeded hollow mail",
+  "seeded whitespace mail",
+  "seeded entity mail",
+  "seeded nested table mail",
+];
+
 /** A mail whose whole body is one image, whose file lives in the message itself. */
 export const SEEDED_IMAGE_MAIL_SUBJECT = "seeded image mail";
 const SEEDED_INLINE_IMAGE = "seeded-hero.png";
@@ -213,6 +227,40 @@ export async function seedMailbox(count: number): Promise<string> {
           },
         ],
       },
+    });
+
+    await db.emailMessage.createMany({
+      data: [
+        {
+          subject: "seeded coloured mail",
+          bodyHtml:
+            '<div class="email-content"><table width="1200"><tr><td style="background:#f5f5f5;padding:12px"><font color="black"><b>Angebot</b></font><p style="color:#000000">Gültig bis Freitag.</p></td></tr></table></div>',
+        },
+        { subject: "seeded plain mail", bodyText: "Nur Text.\nZweite Zeile." },
+        { subject: "seeded hollow mail", bodyHtml: '<div class="email-content"> </div>' },
+        { subject: "seeded whitespace mail", bodyText: "   \n\t  " },
+        {
+          subject: "seeded entity mail",
+          bodyHtml:
+            '<div class="email-content"><p>Gr&uuml;&szlig;e&nbsp;aus&nbsp;K&ouml;ln &amp; Berlin</p><p><a href="https://example.com">Zum Konto</a></p></div>',
+        },
+        {
+          subject: "seeded nested table mail",
+          bodyHtml:
+            '<div class="email-content"><table><tr><td><table><tr><td><table><tr><td style="font-size:11px;color:#777">Kleinste Schrift im Inneren</td></tr></table></td></tr></table></td></tr></table></div>',
+        },
+      ].map((entry, index) => ({
+        accountId: account.id,
+        uid: String(count + SEEDED_THREAD_SENDERS.length + 2 + index),
+        fromName: "Shop",
+        fromEmail: "shop@example.com",
+        to: JSON.stringify([email]),
+        date: new Date(Date.UTC(2026, 0, 6, 0, 0, index)),
+        folder: "INBOX",
+        isRead: true,
+        tags: [],
+        ...entry,
+      })),
     });
 
     return account.id;
