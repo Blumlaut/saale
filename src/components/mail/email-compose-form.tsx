@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Send, ChevronDown, ChevronUp } from "lucide-react";
+import { Send, ChevronDown, ChevronUp, Save } from "lucide-react";
 import type { EmailAccount } from "@/types/shared";
 
 interface EmailComposeFormProps {
@@ -33,7 +33,10 @@ interface EmailComposeFormProps {
   onBodyChange: (value: string) => void;
   error: string;
   sending: boolean;
+  /** Shown as a busy state on the save button while the draft is being written. */
+  savingDraft?: boolean;
   onSend: () => void;
+  onSaveDraft?: () => void;
   onDiscard: () => void;
   bodyRef?: React.RefObject<HTMLTextAreaElement | null>;
   /** Extra content rendered above the body label (e.g. AI Draft button) */
@@ -60,7 +63,9 @@ export function EmailComposeForm({
   onBodyChange,
   error,
   sending,
+  savingDraft = false,
   onSend,
+  onSaveDraft,
   onDiscard,
   bodyRef,
   bodyHeader,
@@ -198,10 +203,21 @@ export function EmailComposeForm({
 
       {/* Footer */}
       <div className="border-border/30 border-t px-6 py-4">
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="secondary" className="h-9 text-xs font-medium" onClick={onDiscard}>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="ghost" className="h-9 text-xs font-medium" onClick={onDiscard}>
             Discard
           </Button>
+          {onSaveDraft && (
+            <Button
+              variant="secondary"
+              className="h-9 gap-2 text-xs font-medium"
+              onClick={onSaveDraft}
+              disabled={savingDraft || !accountId}
+            >
+              <Save className="h-3.5 w-3.5" />
+              {savingDraft ? "Saving..." : "Save draft"}
+            </Button>
+          )}
           <Button
             className="h-9 gap-2 text-xs font-medium"
             onClick={onSend}

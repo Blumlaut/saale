@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAccountOwner, sanitizeError } from "@/lib/auth";
 import { decrypt } from "@/lib/crypto";
 import { sendMailForAccount } from "@/lib/email/send-mail";
+import { replyHeadersFor } from "@/lib/email/threading";
 import { learnContactsFromSend } from "@/lib/contacts/contacts";
 
 /**
@@ -19,7 +20,7 @@ export async function POST(
   const { account } = authResult;
 
   const body = await request.json();
-  const { to, subject, body: emailBody, bodyHtml, replyTo, cc, bcc } = body;
+  const { to, subject, body: emailBody, bodyHtml, replyTo, cc, bcc, inReplyTo } = body;
 
   if (!to || !subject) {
     return NextResponse.json({ error: "To and subject are required" }, { status: 400 });
@@ -37,6 +38,13 @@ export async function POST(
   const ccArr = Array.isArray(cc) ? (cc as string[]) : cc ? [cc as string] : null;
 
   try {
+    // A reply names the message it answers, or the recipient's client files it
+    // as a conversation of its own.
+    const thread =
+      typeof inReplyTo === "string" && inReplyTo
+        ? await replyHeadersFor({ userId: account.userId, messageId: inReplyTo })
+        : null;
+
     const result = await sendMailForAccount({
       account,
       password,
@@ -47,6 +55,7 @@ export async function POST(
       replyTo,
       ...(ccArr ? { cc: ccArr } : {}),
       bcc,
+      ...(thread ? { inReplyTo: thread.inReplyTo, references: thread.references } : {}),
     });
 
     // Grow the contact book from this send. fire-and-forget; the book must

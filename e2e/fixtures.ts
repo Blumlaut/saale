@@ -71,6 +71,11 @@ export async function seedAttachmentMessage(sessionId: string, names: string[]):
 /** The body of the newest seeded message. */
 export const SEEDED_BODY = "Your invoice is attached.";
 
+/** A conversation in the seeded mailbox: three messages, one subject. */
+export const SEEDED_THREAD_SUBJECT = "Quarterly numbers";
+const SEEDED_THREAD_ROOT = "seeded-thread@example.com";
+const SEEDED_THREAD_SENDERS = ["Ada Lovelace", "Grace Hopper", "Alan Turing"];
+
 /** The file that message carries. The bytes stay on the (unreachable) server. */
 export const SEEDED_ATTACHMENTS = [
   {
@@ -132,6 +137,30 @@ export async function seedMailbox(count: number): Promise<string> {
               attachments: SEEDED_ATTACHMENTS,
             }
           : {}),
+      })),
+    });
+
+    // A conversation, so the list has one row for three messages and the reader
+    // has a thread to open. The headers are what group them.
+    await db.emailMessage.createMany({
+      data: SEEDED_THREAD_SENDERS.map((sender, index) => ({
+        accountId: account.id,
+        uid: String(count + index + 1),
+        fromName: sender,
+        fromEmail: `${sender.split(" ")[0]?.toLowerCase()}@example.com`,
+        to: JSON.stringify([email]),
+        subject: SEEDED_THREAD_SUBJECT,
+        date: new Date(Date.UTC(2026, 0, 2, 0, 0, index)),
+        bodyPreview: `Message ${index + 1} of the conversation`,
+        bodyText: `Body of message ${index + 1}`,
+        folder: "INBOX",
+        isRead: index < SEEDED_THREAD_SENDERS.length - 1,
+        tags: [],
+        messageId: `<seeded-${index}@example.com>`,
+        references:
+          index === 0
+            ? `<${SEEDED_THREAD_ROOT}>`
+            : `<${SEEDED_THREAD_ROOT}> <seeded-${index - 1}@example.com>`,
       })),
     });
 

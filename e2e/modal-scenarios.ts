@@ -55,6 +55,100 @@ const LATEST_RELEASE = {
   ],
 };
 
+/** One account, its inbox, and the conversation a phone opens from the list. */
+const MAIL_ACCOUNT = { id: "acc-1", email: "phone@saale.local" };
+
+const MAILBOXES_FIXTURE = {
+  accounts: [
+    {
+      id: MAIL_ACCOUNT.id,
+      email: MAIL_ACCOUNT.email,
+      lastSyncedAt: null,
+      lastSyncError: null,
+      special: {
+        inbox: "INBOX",
+        drafts: "Drafts",
+        sent: "Sent",
+        archive: null,
+        junk: null,
+        trash: null,
+      },
+      folders: [{ path: "INBOX", name: "Inbox", depth: 0, total: 1, unread: 1, children: [] }],
+      total: 1,
+      unread: 1,
+    },
+  ],
+  unified: [
+    {
+      role: "inbox",
+      total: 1,
+      unread: 1,
+      members: [{ accountId: MAIL_ACCOUNT.id, path: "INBOX" }],
+    },
+  ],
+  tags: [],
+};
+
+const MAIL_THREAD_FIXTURE = {
+  key: "phone-thread@example.com",
+  accountId: MAIL_ACCOUNT.id,
+  folder: "INBOX",
+  subject: "A conversation on a phone",
+  participants: [{ name: "Ada Lovelace", email: "ada@example.com" }],
+  messageCount: 1,
+  unreadCount: 1,
+  hasAttachments: false,
+  isStarred: false,
+  isDraft: false,
+  snippet: "The body the reader opens.",
+  lastMessageId: "msg-1",
+  lastDate: "2026-02-03T10:00:00.000Z",
+  tags: [],
+};
+
+const MAIL_MESSAGE_FIXTURE = {
+  id: "msg-1",
+  uid: "1",
+  fromName: "Ada Lovelace",
+  fromEmail: "ada@example.com",
+  to: '["phone@saale.local"]',
+  cc: null,
+  subject: "A conversation on a phone",
+  date: "2026-02-03T10:00:00.000Z",
+  bodyPreview: "The body the reader opens.",
+  bodyHtml: null,
+  bodyText: "The body the reader opens.",
+  isRead: false,
+  isStarred: false,
+  folder: "INBOX",
+  tags: [],
+  attachments: null,
+  accountId: MAIL_ACCOUNT.id,
+  isDraft: false,
+};
+
+/** A mailbox the reader can be drawn from without a mail server behind it. */
+async function mockMailbox(page: Page) {
+  await page.route(/\/api\/email\/mailboxes$/, (route) =>
+    route.fulfill({ json: MAILBOXES_FIXTURE }),
+  );
+  await page.route(/\/api\/email\/threads\?/, (route) =>
+    route.fulfill({ json: { threads: [MAIL_THREAD_FIXTURE], hasMore: false } }),
+  );
+  await page.route(/\/api\/email\/thread\?/, (route) =>
+    route.fulfill({ json: { messages: [MAIL_MESSAGE_FIXTURE] } }),
+  );
+  await page.route(/\/api\/email\/accounts$/, (route) =>
+    route.fulfill({ json: { accounts: [{ ...MAIL_ACCOUNT, enabled: true }] } }),
+  );
+  await page.route(/\/api\/contacts\/recent/, (route) =>
+    route.fulfill({ json: { recipients: [] } }),
+  );
+  await page.route(/\/api\/email\/messages\/[^/]+$/, (route) =>
+    route.fulfill({ json: { message: MAIL_MESSAGE_FIXTURE } }),
+  );
+}
+
 /**
  * The changelog the build ships, plus what the footer hears about a newer
  * release. Both are ours to stub: the real route asks GitHub.
@@ -2012,19 +2106,30 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     name: "mail · compose",
     path: "/dashboard/mail",
     sources: ["src/components/mail/compose-sheet.tsx"],
-    skip: "requires a connected IMAP/SMTP account",
+    open: (page) => click(page, 'button[aria-label="New message"]'),
   },
   {
     name: "mail · email detail",
     path: "/dashboard/mail",
     sources: ["src/components/mail/email-detail-sheet.tsx"],
-    skip: "requires a connected IMAP/SMTP account",
+    mock: mockMailbox,
+    open: (page) => click(page, '[data-testid="thread-row"]'),
   },
   {
     name: "mail · reply / forward",
     path: "/dashboard/mail",
     sources: ["src/components/mail/reply-forward-sheet.tsx"],
-    skip: "requires a connected IMAP/SMTP account",
+    mock: mockMailbox,
+    open: async (page) => {
+      await click(page, '[data-testid="thread-row"]');
+      await click(page, 'button[title="Reply"]');
+    },
+  },
+  {
+    name: "mail · folders",
+    path: "/dashboard/mail",
+    sources: ["src/components/mail/inbox.tsx"],
+    open: (page) => click(page, 'button[aria-label="Folders"]'),
   },
 
   // ── Contacts ────────────────────────────────────────────────────────────

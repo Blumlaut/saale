@@ -17,15 +17,16 @@ vi.mock("sonner", () => ({
 
 import { toast } from "sonner";
 import { ComposeSheet } from "@/components/mail/compose-sheet";
+import type { MailDraft } from "@/types/mail";
 
 const accounts = [
   { id: "acc-1", name: "Work", email: "work@example.com", enabled: true },
   { id: "acc-2", name: "Home", email: "home@example.com", enabled: true },
 ];
 
-function renderSheet() {
+function renderSheet(draft: MailDraft | null = null) {
   const onOpenChange = vi.fn();
-  render(<ComposeSheet open onOpenChange={onOpenChange} />);
+  render(<ComposeSheet open onOpenChange={onOpenChange} draft={draft} />);
   return { onOpenChange };
 }
 
@@ -77,6 +78,31 @@ describe("ComposeSheet", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("sends a reopened draft as the reply it was written as", async () => {
+    mockPostJson.mockResolvedValue({ sentFolder: "Sent" });
+    renderSheet({
+      id: "draft-1",
+      accountId: "acc-1",
+      to: ["ada@example.com"],
+      cc: [],
+      bcc: [],
+      subject: "Re: Hello",
+      body: "Answering your note",
+      inReplyTo: "msg-9",
+    });
+
+    await waitFor(() => expect(screen.getByPlaceholderText("Email subject")).toBeInTheDocument());
+    fillDraft();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /send/i }));
+    });
+
+    expect(mockPostJson).toHaveBeenCalledWith(
+      "/api/email/accounts/acc-1/send",
+      expect.objectContaining({ inReplyTo: "msg-9" }),
+    );
+  });
+
   it("warns when the sent copy could not be filed, and still closes", async () => {
     mockPostJson.mockResolvedValue({ sentFolder: null });
     const { onOpenChange } = renderSheet();
@@ -103,6 +129,58 @@ describe("ComposeSheet", () => {
 
     expect(screen.getByText("SMTP refused the connection")).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("stores a draft in the account's Drafts folder when asked to save", async () => {
+    mockPostJson.mockResolvedValue({ draft: { id: "draft-1", folder: "Drafts" } });
+    renderSheet();
+
+    await waitFor(() => expect(screen.getByPlaceholderText("Email subject")).toBeInTheDocument());
+    fillDraft();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /save draft/i }));
+    });
+
+    expect(mockPostJson).toHaveBeenCalledWith("/api/email/drafts", {
+      id: null,
+      accountId: "acc-1",
+      to: ["ada@example.com", "bob@example.com"],
+      cc: [],
+      bcc: [],
+      subject: "Hello",
+      body: "Body text",
+      inReplyTo: null,
+    });
+    expect(toast.success).toHaveBeenCalledWith("Draft saved");
+  });
+
+  it("stores nothing when the sheet is closed untouched", async () => {
+    const { onOpenChange } = renderSheet();
+
+    await waitFor(() => expect(screen.getByPlaceholderText("Email subject")).toBeInTheDocument());
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    });
+
+    expect(mockPostJson).not.toHaveBeenCalled();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps what was typed when the sheet is closed", async () => {
+    mockPostJson.mockResolvedValue({ draft: { id: "draft-1", folder: "Drafts" } });
+    const { onOpenChange } = renderSheet();
+
+    await waitFor(() => expect(screen.getByPlaceholderText("Email subject")).toBeInTheDocument());
+    fillDraft();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    });
+
+    expect(mockPostJson).toHaveBeenCalledWith(
+      "/api/email/drafts",
+      expect.objectContaining({ subject: "Hello", body: "Body text" }),
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("logs a failed account load instead of hiding it", async () => {

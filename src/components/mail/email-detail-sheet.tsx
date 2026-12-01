@@ -1,104 +1,40 @@
 "use client";
 
-import { cn } from "@/lib/utils";
-import { getTagColor } from "@/lib/email/tags";
-import { formatMessageDate, parseAddresses, senderLabel } from "@/lib/email/utils";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { ChevronLeft, Loader2 } from "lucide-react";
-import { MessageToolbar } from "./message-toolbar";
-import { EmailMessageBody } from "./email-message-body";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { MailThreadView, type MailReaderHandlers } from "./mail-thread-view";
 import type { EmailMessageDetail } from "./types";
 
-interface EmailDetailSheetProps {
+interface EmailDetailSheetProps extends MailReaderHandlers {
   open: boolean;
   onClose: () => void;
-  message: EmailMessageDetail | null;
-  loadingMessage: boolean;
-  onRemoveTag: (msgId: string, tag: string) => void;
-  onRefresh: () => void;
+  messages: EmailMessageDetail[] | null;
+  loading: boolean;
 }
 
+/** The reading pane on a phone: the same conversation, in a sheet. */
 export function EmailDetailSheet({
   open,
   onClose,
-  message,
-  loadingMessage,
+  messages,
+  loading,
+  allTags,
+  onAddTag,
   onRemoveTag,
   onRefresh,
+  onEditDraft,
 }: EmailDetailSheetProps) {
   return (
-    <Sheet open={open} onOpenChange={onClose}>
-      <SheetContent className="flex w-full flex-col overflow-hidden p-0">
-        <div className="flex h-full flex-col">
-          {/* Header */}
-          <SheetHeader className="border-border/30 flex items-center justify-between border-b px-4 pt-5 pb-3">
-            <Button variant="ghost" size="icon" className="-ml-2 h-7 w-7" onClick={onClose}>
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <SheetTitle className="truncate text-sm font-medium">
-              {message?.subject || "Email"}
-            </SheetTitle>
-            <div className="w-7" />
-          </SheetHeader>
-
-          {loadingMessage ? (
-            <div className="flex flex-1 items-center justify-center">
-              <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-            </div>
-          ) : (
-            message && (
-              <>
-                {/* Toolbar row */}
-                <div className="border-border/30 flex items-center gap-1 overflow-x-auto border-b px-4 py-2">
-                  <MessageToolbar message={message} onRefresh={onRefresh} />
-                </div>
-
-                <div className="flex-1 overflow-y-auto px-4">
-                  {/* Sender info */}
-                  <div className="py-3">
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className="font-medium">{senderLabel(message)}</span>
-                      <span className="text-muted-foreground text-xs">
-                        &lt;{message.fromEmail}&gt;
-                      </span>
-                    </div>
-                    <div className="text-muted-foreground mt-0.5 text-xs">
-                      To: {parseAddresses(message.to).join(", ")}
-                    </div>
-                    <p className="text-muted-foreground mt-1 text-xs">
-                      {formatMessageDate(message.date)}
-                    </p>
-                  </div>
-
-                  {/* Tags */}
-                  {message.tags.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 py-2">
-                      {message.tags.map((tag) => (
-                        <Badge
-                          key={tag}
-                          className={cn(
-                            "cursor-pointer rounded-full px-2 py-0.5 text-xs",
-                            getTagColor(tag),
-                          )}
-                          onClick={() => onRemoveTag(message.id, tag)}
-                        >
-                          {tag}
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Message body */}
-                  <div className="pb-4">
-                    <EmailMessageBody message={message} />
-                  </div>
-                </div>
-              </>
-            )
-          )}
-        </div>
+    <Sheet open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <SheetContent side="right" className="flex w-full flex-col overflow-hidden p-0 sm:max-w-md">
+        <MailThreadView
+          messages={messages ?? []}
+          loading={loading}
+          allTags={allTags}
+          onAddTag={onAddTag}
+          onRemoveTag={onRemoveTag}
+          onRefresh={onRefresh}
+          onEditDraft={onEditDraft}
+        />
       </SheetContent>
     </Sheet>
   );

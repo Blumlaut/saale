@@ -11,9 +11,14 @@ export function EmailMessageBody({ message }: { message: EmailMessageDetail }) {
   return (
     <>
       {message.bodyHtml ? (
-        <div className="max-w-none" dangerouslySetInnerHTML={{ __html: message.bodyHtml }} />
+        <div
+          className="max-w-none break-words [&_img]:max-w-full [&_table]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: message.bodyHtml }}
+        />
       ) : (
-        <pre className="text-sm whitespace-pre-wrap">{message.bodyText || message.bodyPreview}</pre>
+        <pre className="text-sm break-words whitespace-pre-wrap">
+          {message.bodyText || message.bodyPreview}
+        </pre>
       )}
       <MailAttachments
         key={message.id}

@@ -72,7 +72,7 @@ export function nestFolders(
     const segments = path.split(delimiter).filter(Boolean);
     const node: MailFolderNode = {
       path,
-      name: segments.at(-1) ?? path,
+      name: path.toUpperCase() === "INBOX" ? INBOX_LABEL : (segments.at(-1) ?? path),
       depth: Math.max(segments.length - 1, 0),
       total: counts.get(path)?.total ?? 0,
       unread: counts.get(path)?.unread ?? 0,

@@ -1,6 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 
-import { clearMailbox, SEEDED_BODY, SEEDED_ATTACHMENTS, seedMailbox } from "./fixtures";
+import {
+  clearMailbox,
+  SEEDED_BODY,
+  SEEDED_ATTACHMENTS,
+  SEEDED_THREAD_SUBJECT,
+  seedMailbox,
+} from "./fixtures";
 import { gotoAndSettle } from "./utils";
 
 /**
@@ -13,8 +19,8 @@ import { gotoAndSettle } from "./utils";
  * Seeded rows: what is under test is the query and the list, not IMAP.
  */
 
-/** More than the 25 the inbox asks for, so the list has a second page. */
-const SEEDED = 30;
+/** More than the 30 conversations the list asks for, so it has a second page. */
+const SEEDED = 35;
 
 let accountId = "";
 /** The inbox scoped to the seeded account, so the shared database cannot leak in. */
@@ -113,12 +119,47 @@ test.describe("mail inbox", () => {
     await expect.poll(() => handedOver).toBe(true);
   });
 
-  test("keeps the account's folders above the list", async ({ page }) => {
+  test("gathers a conversation into one row and opens all of it", async ({ page }) => {
     await gotoAndSettle(page, inbox);
 
-    // The inbox asks for the folder scan; the nav does not, and both render
-    // the same account.
-    await expect(page.getByRole("button", { name: "Inbox", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Sent", exact: true })).toBeVisible();
+    // Three messages, one conversation: the list shows the newest of them and
+    // how many others sit under it.
+    const conversation = page.getByTestId("thread-row").filter({ hasText: SEEDED_THREAD_SUBJECT });
+    await expect(conversation).toHaveCount(1);
+    await expect(conversation.getByText("3", { exact: true })).toBeVisible();
+
+    await conversation.click();
+
+    // The reader opens the whole conversation, newest message first.
+    await expect(page.getByRole("heading", { name: SEEDED_THREAD_SUBJECT })).toBeVisible();
+    await expect(page.getByText("3 messages")).toBeVisible();
+    await expect(page.getByText("Message 1 of the conversation")).toBeVisible();
+    await expect(page.getByText("Message 2 of the conversation")).toBeVisible();
+    await expect(page.getByText("Body of message 3")).toBeVisible();
+
+    // The To line reads the stored address list, brackets and all peeled off.
+    await expect(page.getByText("To: e2e-mailbox@saale.local")).toBeVisible();
+  });
+
+  test("names the mailbox the list is showing", async ({ page }) => {
+    await gotoAndSettle(page, inbox);
+
+    // The header says where the conversations below it come from, so a scoped
+    // list can be told apart from a unified one.
+    await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+    await expect(page.getByText(/^\d[\d,]* messages/)).toBeVisible();
+  });
+
+  test("shows the account and its folders in the folder pane", async ({ page }) => {
+    await gotoAndSettle(page, inbox);
+
+    const unified = page.getByRole("region", { name: "Unified folders" });
+    await expect(unified.getByRole("button", { name: /Inbox/ })).toBeVisible();
+    await expect(unified.getByRole("button", { name: /Sent/ })).toBeVisible();
+
+    // The account's own tree answers to the address it was added with.
+    const accountSection = page.getByRole("region", { name: "e2e-mailbox@saale.local" });
+    await expect(accountSection).toBeVisible();
+    await expect(accountSection.getByRole("button", { name: /Sent/ })).toBeVisible();
   });
 });

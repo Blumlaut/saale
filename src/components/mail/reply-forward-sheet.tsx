@@ -34,8 +34,20 @@ export function ReplyForwardSheet({
   originalMessage,
   onSuccess,
 }: ReplyForwardSheetProps) {
-  const { formProps, loadAccounts, reset, send, setTo, setSubject, setBody, setError } =
-    useEmailCompose({ preferredAccountId: originalMessage?.accountId });
+  const {
+    formProps,
+    loadAccounts,
+    reset,
+    send,
+    saveDraft,
+    dirty,
+    markSaved,
+    setInReplyTo,
+    setTo,
+    setSubject,
+    setBody,
+    setError,
+  } = useEmailCompose({ preferredAccountId: originalMessage?.accountId });
   const [generating, setGenerating] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
@@ -44,43 +56,55 @@ export function ReplyForwardSheet({
     if (!open || !originalMessage) return;
 
     const { fromName, fromEmail, to: toRaw, subject: origSubject } = originalMessage;
+    // A reply belongs in the thread it answers; a forward starts one of its own.
+    setInReplyTo(mode === "forward" ? null : originalMessage.id);
     const senderName = fromName || fromEmail;
     const senderEmail = fromEmail;
     const toAddresses = parseAddresses(toRaw);
 
-    if (mode === "reply") {
-      setTo(`${senderName} <${senderEmail}>`);
-      setSubject(origSubject.startsWith("Re: ") ? origSubject : `Re: ${origSubject}`);
-    } else if (mode === "reply_all") {
-      const allRecipients = [...new Set([`${senderName} <${senderEmail}>`, ...toAddresses])];
-      setTo(allRecipients.join(", "));
-      setSubject(origSubject.startsWith("Re: ") ? origSubject : `Re: ${origSubject}`);
-    } else if (mode === "forward") {
-      setTo("");
-      setSubject(origSubject.startsWith("Fwd: ") ? origSubject : `Fwd: ${origSubject}`);
-    }
-
+    const replySubject = origSubject.startsWith("Re: ") ? origSubject : `Re: ${origSubject}`;
+    const forwardSubject = origSubject.startsWith("Fwd: ") ? origSubject : `Fwd: ${origSubject}`;
     const originalBody = originalMessage.bodyText || originalMessage.bodyPreview || "";
-    if (mode === "forward") {
-      setBody(
-        `---------- Forwarded message ---------\nFrom: ${senderName} <${senderEmail}>\nSubject: ${origSubject}\n\n${originalBody}`,
-      );
-    } else {
-      const quotedLines = originalBody
-        .split("\n")
-        .map((line) => `> ${line}`)
-        .join("\n");
-      setBody(`\n\n${quotedLines}`);
-    }
+    const quotedLines = originalBody
+      .split("\n")
+      .map((line) => `> ${line}`)
+      .join("\n");
+
+    const to =
+      mode === "reply"
+        ? `${senderName} <${senderEmail}>`
+        : mode === "reply_all"
+          ? [...new Set([`${senderName} <${senderEmail}>`, ...toAddresses])].join(", ")
+          : "";
+    const subject = mode === "forward" ? forwardSubject : replySubject;
+    const body =
+      mode === "forward"
+        ? `---------- Forwarded message ---------\nFrom: ${senderName} <${senderEmail}>\nSubject: ${origSubject}\n\n${originalBody}`
+        : `\n\n${quotedLines}`;
+
+    setTo(to);
+    setSubject(subject);
+    setBody(body);
+    // The prefill is what a reopened reply looks like, so closing it untouched
+    // stores nothing.
+    markSaved({ to, subject, body });
 
     setTimeout(() => bodyRef.current?.focus(), 100);
-  }, [open, originalMessage, mode, setTo, setSubject, setBody]);
+  }, [open, originalMessage, mode, markSaved, setInReplyTo, setTo, setSubject, setBody]);
 
   useEffect(() => {
     if (open) void loadAccounts();
   }, [open, loadAccounts]);
 
-  const close = () => {
+  /** Closing keeps what was typed as a draft, the way the composer does. */
+  const close = async () => {
+    if (dirty && (await saveDraft())) onSuccess();
+    reset();
+    onOpenChange(false);
+  };
+
+  /** Discarding throws the reply away without storing it. */
+  const discard = () => {
     reset();
     onOpenChange(false);
   };
@@ -91,7 +115,7 @@ export function ReplyForwardSheet({
       if (outcome.error) toast.error(outcome.error);
       return;
     }
-    close();
+    discard();
     onSuccess();
   };
 
@@ -190,12 +214,15 @@ export function ReplyForwardSheet({
   );
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void close())}>
       <SheetContent className="flex w-full flex-col overflow-hidden p-0 sm:w-[560px] sm:max-w-none">
         <EmailComposeForm
           {...formProps}
           onSend={handleSend}
-          onDiscard={close}
+          onSaveDraft={async () => {
+            if (await saveDraft()) onSuccess();
+          }}
+          onDiscard={discard}
           bodyRef={bodyRef}
           bodyHeader={bodyHeader}
           bodyClassName="min-h-[250px] resize-y rounded-2xl border-0 bg-muted/50 text-sm shadow-none"

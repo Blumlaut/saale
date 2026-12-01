@@ -165,7 +165,7 @@ export function MessageToolbar({
 
   return (
     <>
-      <div className="flex items-center gap-1">{toolbarButtons}</div>
+      <div className="flex flex-wrap items-center gap-1">{toolbarButtons}</div>
       <ReplyForwardSheet
         open={replyOpen}
         onOpenChange={setReplyOpen}
