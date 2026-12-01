@@ -1,8 +1,9 @@
-import type { FetchMessageObject, MessageEnvelopeObject } from "imapflow";
+import type { FetchMessageObject, FetchQueryObject, MessageEnvelopeObject } from "imapflow";
 import { ImapFlow } from "imapflow";
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { discoverFolders } from "@/lib/email/folders";
+import { parseThreadHeaders } from "@/lib/email/header";
 import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { notifyNewMail, type NewMailSummary } from "@/lib/notifications/new-email";
@@ -17,6 +18,23 @@ const CREATE_BATCH_SIZE = 2000;
  */
 const MESSAGES_PER_BATCH = CREATE_BATCH_SIZE;
 
+/** The headers a conversation is grouped by; they are not in the envelope. */
+const THREAD_HEADER_KEYS = ["message-id", "references"];
+
+/** Everything the sync reads from a message: its envelope, its flags and its thread ids. */
+const ENVELOPE_QUERY: FetchQueryObject = {
+  uid: true,
+  envelope: true,
+  flags: true,
+  headers: THREAD_HEADER_KEYS,
+};
+
+/**
+ * Envelopes the reconcile pass reads for one folder per run. A folder that is
+ * new to us can hold thousands of messages; the rest arrive on later runs.
+ */
+const RECONCILE_FETCH_CAP = 200;
+
 /** An IMAP envelope, parsed once, ready to be written. */
 interface ParsedEmailRow {
   uid: string;
@@ -26,6 +44,8 @@ interface ParsedEmailRow {
     fromEmail: string;
     to: string;
     cc: string | null;
+    messageId: string | null;
+    references: string | null;
     subject: string;
     /** imapflow hands this over as `Date | string`; Postgres accepts both. */
     date: Date | string;
@@ -56,6 +76,7 @@ function parseEmailRow(msg: FetchMessageObject, folder: string): ParsedEmailRow 
   const ccList = addressListToString(envelope?.cc);
   const subject = envelope?.subject || "(no subject)";
   const date = envelope?.date || new Date();
+  const thread = parseThreadHeaders(msg.headers);
 
   return {
     uid,
@@ -65,6 +86,8 @@ function parseEmailRow(msg: FetchMessageObject, folder: string): ParsedEmailRow 
       fromEmail: sanitizePostgresString(fromEmail) ?? "",
       to: sanitizePostgresString(toList) ?? "",
       cc: sanitizePostgresString(ccList),
+      messageId: sanitizePostgresString(thread.messageId),
+      references: sanitizePostgresString(thread.references),
       subject: sanitizePostgresString(subject) ?? "(no subject)",
       date,
       folder,
@@ -97,21 +120,25 @@ async function upsertEmailMessages(
   const parsed = messages.map((msg) => parseEmailRow(msg, folder));
   const errors: string[] = [];
 
-  // Which UIDs already have a row in this account + folder.
-  const byUid = new Map<string, string>();
+  // Which UIDs already have a row in this account + folder, and what it read
+  // of the thread: an envelope can arrive without the ids a body fetch stored.
+  const existingByUid = new Map<
+    string,
+    { id: string; messageId: string | null; references: string | null }
+  >();
   for (const uidChunk of chunk(
     parsed.map((p) => p.uid),
     IN_LIST_CHUNK_SIZE,
   )) {
     const existing = await prisma.emailMessage.findMany({
       where: { accountId, folder, uid: { in: uidChunk } },
-      select: { uid: true, id: true },
+      select: { uid: true, id: true, messageId: true, references: true },
     });
-    for (const row of existing) byUid.set(row.uid, row.id);
+    for (const row of existing) existingByUid.set(row.uid, row);
   }
 
-  const toCreate = parsed.filter((p) => !byUid.has(p.uid));
-  const toUpdate = parsed.filter((p) => byUid.has(p.uid));
+  const toCreate = parsed.filter((p) => !existingByUid.has(p.uid));
+  const toUpdate = parsed.filter((p) => existingByUid.has(p.uid));
 
   let created = 0;
   const createdMessages: ParsedEmailRow["data"][] = [];
@@ -152,10 +179,17 @@ async function upsertEmailMessages(
 
   let updated = 0;
   for (const p of toUpdate) {
-    const id = byUid.get(p.uid);
-    if (!id) continue;
+    const existing = existingByUid.get(p.uid);
+    if (!existing) continue;
     try {
-      await prisma.emailMessage.update({ where: { id }, data: p.data });
+      await prisma.emailMessage.update({
+        where: { id: existing.id },
+        data: {
+          ...p.data,
+          messageId: existing.messageId ?? p.data.messageId,
+          references: existing.references ?? p.data.references,
+        },
+      });
       updated++;
     } catch (err) {
       const msgErr = err as Error;
@@ -171,6 +205,79 @@ async function upsertEmailMessages(
   }
 
   return { created, updated, errors, createdMessages };
+}
+
+/**
+ * Bring one folder in line with the UID list the server holds.
+ *
+ * `SINCE` only sees mail that arrived after the last run, so a message another
+ * client moved into this folder, or a draft a phone saved, never shows up here;
+ * and a message moved away leaves a row pointing at a mailbox that no longer
+ * holds it. The folder's UID list settles both. Returns null when the search
+ * brought no list, because an unreadable answer is not an empty mailbox and the
+ * rows are all we have.
+ */
+async function reconcileFolder(
+  mailbox: ImapFlow,
+  accountId: string,
+  folder: string,
+): Promise<{
+  created: number;
+  removed: number;
+  errors: string[];
+  createdMessages: ParsedEmailRow["data"][];
+} | null> {
+  const serverUids = await mailbox.search({ all: true }, { uid: true });
+  if (!Array.isArray(serverUids)) {
+    console.warn(`[email-sync] Folder ${folder}: UID search gave no list, keeping its rows`);
+    return null;
+  }
+
+  const onServer = new Set(serverUids.map(String));
+  const local = await prisma.emailMessage.findMany({
+    where: { accountId, folder },
+    select: { uid: true },
+  });
+  const known = new Set(local.map((row) => row.uid));
+
+  const missing = serverUids.filter((uid) => !known.has(String(uid)));
+  if (missing.length > RECONCILE_FETCH_CAP) {
+    // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
+    console.log(
+      `[email-sync] Folder ${folder}: ${missing.length} messages here are not stored yet, reading ${RECONCILE_FETCH_CAP} this run`,
+    );
+  }
+
+  let created = 0;
+  const createdMessages: ParsedEmailRow["data"][] = [];
+  const errors: string[] = [];
+  const wanted = missing.slice(0, RECONCILE_FETCH_CAP);
+  if (wanted.length > 0) {
+    const batch: FetchMessageObject[] = [];
+    for await (const msg of mailbox.fetch(wanted, ENVELOPE_QUERY, { uid: true })) {
+      batch.push(msg);
+    }
+    const outcome = await upsertEmailMessages(batch, accountId, folder);
+    created = outcome.created;
+    createdMessages.push(...outcome.createdMessages);
+    errors.push(...outcome.errors);
+  }
+
+  let removed = 0;
+  const vanished = local.map((row) => row.uid).filter((uid) => !onServer.has(uid));
+  for (const gone of chunk(vanished, IN_LIST_CHUNK_SIZE)) {
+    removed += await deleteMessagesWithAttachments({
+      where: { accountId, folder, uid: { in: gone } },
+    });
+  }
+
+  if (created > 0 || removed > 0) {
+    // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
+    console.log(
+      `[email-sync] Folder ${folder}: reconciled, ${created} added, ${removed} gone from the server`,
+    );
+  }
+  return { created, removed, errors, createdMessages };
 }
 
 /** Most new inbox messages one sync keeps to describe; the rest become a count. */
@@ -280,41 +387,46 @@ export async function syncEmailAccount(accountId: string): Promise<{
         const uidCount = Array.isArray(uids) ? uids.length : 0;
         // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
         console.log(`[email-sync] Folder ${folder}: ${uidCount} messages found`);
-        if (!uids || uids.length === 0) {
-          continue;
-        }
 
-        // Fetch only headers (envelope + flags). bodies are fetched on-demand
-        const fetchOpts: Record<string, unknown> = {
-          uid: true,
-          envelope: true,
-          flags: true,
-        };
+        // Fetch only headers (envelope, flags and the thread ids). bodies are
+        // fetched on-demand.
+        if (uids && uids.length > 0) {
+          // Upsert the folder's envelopes a batch at a time: the old per-message
+          // loop made one existence check plus one write per message, which
+          // dominated the run on a busy INBOX. The iterator is drained into a
+          // batch and flushed once it is full, so a folder with tens of thousands
+          // of messages neither holds every envelope in memory nor loses the
+          // batches already written if the fetch fails midway.
+          let batch: FetchMessageObject[] = [];
+          const flush = async () => {
+            if (batch.length === 0) return;
+            const outcome = await upsertEmailMessages(batch, accountId, folder);
+            newMessages += outcome.created;
+            updatedMessages += outcome.updated;
+            errors.push(...outcome.errors);
+            if (isInbox(folder) && !isFirstSync) {
+              newInboxCount += collectNewInbox(outcome.createdMessages, newInbox);
+            }
+            batch = [];
+          };
 
-        // Upsert the folder's envelopes a batch at a time: the old per-message
-        // loop made one existence check plus one write per message, which
-        // dominated the run on a busy INBOX. The iterator is drained into a
-        // batch and flushed once it is full, so a folder with tens of thousands
-        // of messages neither holds every envelope in memory nor loses the
-        // batches already written if the fetch fails midway.
-        let batch: FetchMessageObject[] = [];
-        const flush = async () => {
-          if (batch.length === 0) return;
-          const outcome = await upsertEmailMessages(batch, accountId, folder);
-          newMessages += outcome.created;
-          updatedMessages += outcome.updated;
-          errors.push(...outcome.errors);
-          if (isInbox(folder) && !isFirstSync) {
-            newInboxCount += collectNewInbox(outcome.createdMessages, newInbox);
+          for await (const msg of mailbox.fetch(uids, ENVELOPE_QUERY)) {
+            batch.push(msg);
+            if (batch.length >= MESSAGES_PER_BATCH) await flush();
           }
-          batch = [];
-        };
-
-        for await (const msg of mailbox.fetch(uids, fetchOpts)) {
-          batch.push(msg);
-          if (batch.length >= MESSAGES_PER_BATCH) await flush();
+          await flush();
         }
-        await flush();
+
+        // What `SINCE` cannot see: mail filed here by another client, and rows
+        // for mail that left this folder.
+        const reconciled = await reconcileFolder(mailbox, accountId, folder);
+        if (reconciled) {
+          newMessages += reconciled.created;
+          errors.push(...reconciled.errors);
+          if (isInbox(folder) && !isFirstSync) {
+            newInboxCount += collectNewInbox(reconciled.createdMessages, newInbox);
+          }
+        }
       } catch (err) {
         const folderErr = err as Error & {
           responseStatus?: string;

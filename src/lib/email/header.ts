@@ -7,3 +7,52 @@
 export function sanitizeHeader(value: string): string {
   return value.replace(/[\r\n]/g, "");
 }
+
+/** One `Name: value` line, with its folded continuations joined back onto it. */
+const HEADER_LINE = /^([^:\s]+):\s*([\s\S]*)$/;
+
+/** The ids a conversation is grouped by, as a message header carries them. */
+export interface ThreadHeaders {
+  messageId: string | null;
+  references: string | null;
+}
+
+/**
+ * Read the thread ids out of a message's raw header block.
+ *
+ * The block is what an IMAP FETCH returns for the requested header names, so it
+ * holds folded lines and whatever encoding the sender used; only the ids matter
+ * here. A header that is absent answers null, which leaves the row's value be.
+ */
+export function parseThreadHeaders(raw: Buffer | undefined): ThreadHeaders {
+  const headers = readHeaders(raw);
+  const messageId = headers.get("message-id")?.match(/<[^<>]+>/)?.[0] ?? null;
+  const references = headers.get("references")?.trim() || null;
+  return { messageId, references };
+}
+
+/** Every header in the block, lowercased name → unfolded value. The first one wins. */
+function readHeaders(raw: Buffer | undefined): Map<string, string> {
+  const headers = new Map<string, string>();
+  if (!raw || raw.length === 0) return headers;
+
+  const unfolded: string[] = [];
+  for (const line of raw.toString("utf8").split(/\r?\n/)) {
+    const last = unfolded.length - 1;
+    // A leading space or tab continues the header above it.
+    if (last >= 0 && (line.startsWith(" ") || line.startsWith("\t"))) {
+      unfolded[last] = `${unfolded[last]} ${line.trim()}`;
+      continue;
+    }
+    unfolded.push(line);
+  }
+
+  for (const line of unfolded) {
+    const match = line.match(HEADER_LINE);
+    if (!match) continue;
+    const name = (match[1] ?? "").toLowerCase();
+    if (!name || headers.has(name)) continue;
+    headers.set(name, (match[2] ?? "").replace(/\s+/g, " ").trim());
+  }
+  return headers;
+}

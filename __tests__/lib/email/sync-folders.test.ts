@@ -7,6 +7,8 @@ const serverMessages = new Map<string, Record<string, unknown>[]>();
 const folderErrors = new Map<string, Error>();
 /** Folder → how many messages `fetch` yields before it fails. */
 const fetchFailsAfter = new Map<string, number>();
+/** Folder → UIDs the sync has written, as the reconcile step reads them back. */
+const writtenUids = new Map<string, Set<string>>();
 const mailboxList: Array<{ path: string; name: string; flags: Set<string>; specialUse?: string }> =
   [];
 
@@ -88,18 +90,44 @@ function fetched(uid: number, subject: string, from: string) {
   return { uid, envelope: envelope(subject, from), flags: new Set<string>() };
 }
 
+/** The rows `createMany` was given, across every folder. */
+function createdRows(): Array<Record<string, unknown>> {
+  return vi
+    .mocked(prisma.emailMessage.createMany)
+    .mock.calls.flatMap(
+      (call) => (call[0] as unknown as { data: Array<Record<string, unknown>> }).data,
+    );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   serverMessages.clear();
   folderErrors.clear();
   fetchFailsAfter.clear();
+  writtenUids.clear();
   mailboxList.length = 0;
   vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue(account as never);
   vi.mocked(prisma.emailAccount.update).mockResolvedValue(account as never);
   vi.mocked(prisma.emailMessage.findUnique).mockResolvedValue(null as never);
-  vi.mocked(prisma.emailMessage.findMany).mockResolvedValue([] as never);
+  // The existence lookup finds nothing; the reconcile step's own listing reads
+  // back what this run wrote, so it leaves the folder in step.
+  vi.mocked(prisma.emailMessage.findMany).mockImplementation((async (args: {
+    where: { folder: string; uid?: { in: string[] } };
+  }) =>
+    args.where.uid
+      ? []
+      : [...(writtenUids.get(args.where.folder) ?? [])].map((uid) => ({ uid }))) as never);
   vi.mocked(prisma.emailMessage.create).mockResolvedValue({} as never);
-  vi.mocked(prisma.emailMessage.createMany).mockResolvedValue({ count: 0 } as never);
+  vi.mocked(prisma.emailMessage.createMany).mockImplementation((async (args: {
+    data: Array<{ folder: string; uid: string }>;
+  }) => {
+    for (const row of args.data) {
+      const uids = writtenUids.get(row.folder) ?? new Set<string>();
+      uids.add(row.uid);
+      writtenUids.set(row.folder, uids);
+    }
+    return { count: args.data.length };
+  }) as never);
   vi.mocked(prisma.emailMessage.update).mockResolvedValue({} as never);
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -124,18 +152,22 @@ describe("syncEmailAccount folder-scoped messages", () => {
     const result = await syncEmailAccount("acc-1");
 
     expect(result.errors).toEqual([]);
-    // One existence lookup per folder, keyed by the UIDs the server returned.
-    expect(vi.mocked(prisma.emailMessage.findMany).mock.calls).toEqual([
+    // One existence lookup per folder, keyed by the UIDs the server returned,
+    // then the reconcile step's listing of the folder's own rows.
+    const existenceLookups = vi
+      .mocked(prisma.emailMessage.findMany)
+      .mock.calls.filter((call) => (call[0] as { where: { uid?: unknown } }).where.uid);
+    expect(existenceLookups).toEqual([
       [
         {
           where: { accountId: "acc-1", folder: "INBOX", uid: { in: ["5"] } },
-          select: { uid: true, id: true },
+          select: { uid: true, id: true, messageId: true, references: true },
         },
       ],
       [
         {
           where: { accountId: "acc-1", folder: "Sent", uid: { in: ["5"] } },
-          select: { uid: true, id: true },
+          select: { uid: true, id: true, messageId: true, references: true },
         },
       ],
     ]);
@@ -217,6 +249,49 @@ describe("syncEmailAccount folder-scoped messages", () => {
       .mocked(prisma.emailMessage.createMany)
       .mock.calls.map((call) => (call[0]!.data as unknown[]).length);
     expect(sizes).toEqual([2000, 1]);
+  });
+
+  it("writes the thread headers the envelope fetch carried", async () => {
+    serverMessages.set("INBOX", [
+      {
+        ...fetched(5, "Re: Invoice", "alice@example.com"),
+        headers: Buffer.from(
+          "Message-ID: <reply@example.com>\r\nReferences: <root@example.com>\r\n <reply@example.com>\r\n",
+        ),
+      },
+    ]);
+
+    await syncEmailAccount("acc-1");
+
+    expect(createdRows()).toEqual([
+      expect.objectContaining({
+        uid: "5",
+        messageId: "<reply@example.com>",
+        references: "<root@example.com> <reply@example.com>",
+      }),
+    ]);
+  });
+
+  it("fills a row's missing thread ids and keeps the ones it has", async () => {
+    serverMessages.set("INBOX", [
+      {
+        ...fetched(5, "Re: Invoice", "alice@example.com"),
+        headers: Buffer.from("Message-ID: <reply@example.com>\r\n"),
+      },
+    ]);
+    vi.mocked(prisma.emailMessage.findMany).mockImplementation((async (args: {
+      where: { uid?: unknown };
+    }) =>
+      args.where.uid
+        ? [{ uid: "5", id: "msg-1", messageId: null, references: "<root@example.com>" }]
+        : [{ uid: "5" }]) as never);
+
+    await syncEmailAccount("acc-1");
+
+    expect(vi.mocked(prisma.emailMessage.update).mock.calls[0]![0].data).toMatchObject({
+      messageId: "<reply@example.com>",
+      references: "<root@example.com>",
+    });
   });
 
   it("keeps the batches already written when the fetch fails midway", async () => {
