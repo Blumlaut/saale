@@ -12,11 +12,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockFindUnique = vi.fn();
 const mockAdminSettingsFindUnique = vi.fn();
 const mockUserFindUnique = vi.fn();
+const mockCoderProjectFindFirst = vi.fn();
 vi.mock("@/lib/db", () => ({
   prisma: {
     appSettings: { findUnique: (...args: unknown[]) => mockFindUnique(...args) },
     adminSettings: { findUnique: (...args: unknown[]) => mockAdminSettingsFindUnique(...args) },
     user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },
+    coderProject: { findFirst: (...args: unknown[]) => mockCoderProjectFindFirst(...args) },
   },
 }));
 
@@ -60,6 +62,7 @@ describe("chat session factory", () => {
     mockResolveApprovalDecisionModel.mockResolvedValue(null);
     mockUserFindUnique.mockResolvedValue({ role: "user" });
     mockAdminSettingsFindUnique.mockResolvedValue(null);
+    mockCoderProjectFindFirst.mockResolvedValue({ kind: "code" });
     mockFindUnique.mockResolvedValue({
       agentCustomInstructions: "Be brief.",
       coderCustomInstructions: "Never add a dependency without asking.",
@@ -224,6 +227,40 @@ describe("chat session factory", () => {
       // resolved before they reach it: a heredoc does not expand them.
       expect(prompt).toContain("after a blank line: `Co-Authored-By: Saale (gpt-6)`");
       expect(prompt).not.toContain("$SAALE_MODEL");
+    });
+
+    it("gives a documents project its own prompt", async () => {
+      const create = (sessionId: string) =>
+        createChatAgentSession({
+          userId: "user-1",
+          sessionId,
+          chatSession: { ...CHAT, projectId: "project-1" },
+          customInstructions: null,
+          toolPolicies: null,
+          toolExposure: null,
+          emitApprovalRequest: vi.fn(),
+        });
+
+      mockCoderProjectFindFirst.mockResolvedValue({ kind: "docs" });
+      await create("chat-docs");
+      const docs = String(
+        (mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>).systemPrompt,
+      );
+      // The folder is not a checkout and holds no app, so the coding identity
+      // and the dev-server rules stay out of it.
+      expect(docs).toContain("Saale's writing agent");
+      expect(docs).toContain("Do not build an application around them");
+      expect(docs).not.toContain("Saale's coding agent");
+      expect(docs).not.toContain("Ports panel");
+
+      mockCoderProjectFindFirst.mockResolvedValue({ kind: "code" });
+      await create("chat-code");
+      const code = String(
+        (mockCreatePersistentSession.mock.calls[1]![0] as Record<string, unknown>).systemPrompt,
+      );
+      expect(code).toContain("Saale's coding agent");
+      expect(code).toContain("Ports panel");
+      expect(code).not.toContain("Do not build an application around them");
     });
 
     it("hands a coder chat the workspace scope and its own policies", async () => {

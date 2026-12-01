@@ -5,6 +5,10 @@
  * project's shared one, so it gets an identity that is about code, the git rules
  * the panel's bookkeeping assumes, and the same capability blocks a chat gets
  * for the tool categories it has enabled.
+ *
+ * A documents project gets the same rules over a folder of files instead, and
+ * an identity that says so: a model told it is a coding agent will scaffold an
+ * app around a folder that only ever holds notes.
  */
 
 import { capabilitySections } from "./processing-state";
@@ -19,10 +23,15 @@ const SHARED_CHECKOUT_IDENTITY_PROMPT = `You are Saale's coding agent. You work 
 
 The checkout is the whole of your filesystem authority. Every path outside it is out of bounds: the rest of the workspace and the host. Read and write files inside the checkout with the tools you have. Commands you run start in it.`;
 
-const GIT_PROMPT = `Git:
-- Commit as work lands, in small commits that each do one thing.
-- The subject line is imperative and shorter than 50 characters.
-- Run the project's own checks (tests, lint, typecheck) before you commit, and fix what they report.`;
+/** A documents project is a folder of files, and its chat writes them. */
+const DOCUMENTS_IDENTITY_PROMPT = `You are Saale's writing agent. You work in the folder of one documents project inside the user's workspace.
+
+The folder is the whole of your filesystem authority. Every path outside it is out of bounds: the rest of the workspace and the host. Read and write files inside the folder with the tools you have. Commands you run start in it.`;
+
+const DOCUMENTS_PROMPT = `The project:
+- It holds the user's documents: notes, reports, tables, specifications.
+- Write and edit those files. Do not build an application around them: no scaffolding, no dependencies, no dev server.
+- Extend the files that are already in the folder, so it reads as one collection.`;
 
 /** What a commit message does and does not say about who wrote it. */
 function attributionRule(line: string | null): string {
@@ -31,12 +40,37 @@ function attributionRule(line: string | null): string {
     : '- No attribution trailers and no "Generated with" footer.';
 }
 
-/** The git rules, with who owns the branch when the checkout is shared. */
-function gitPrompt(sharedCheckout: boolean, attribution: string | null): string {
-  const branchRule = sharedCheckout
-    ? "- The checkout is shared with every other chat of this project, so leave its branch alone."
-    : "- Only this worktree's branch is yours to change.";
-  return `${GIT_PROMPT}\n${attributionRule(attribution)}\n- Never pass \`--force\` to a git command.\n- Never push unless the user asks for it.\n- Never rewrite history that exists on a remote.\n${branchRule}`;
+/** Where the work sits: this worktree, the project's shared checkout, or a folder. */
+type GitScope = "worktree" | "repo" | "documents";
+
+/**
+ * The git rules, with who owns the branch and whether there are checks to run.
+ *
+ * A documents folder has no tests, lint or typecheck of its own, so the rule
+ * that sends the agent to them would only send it looking.
+ */
+function gitPrompt(scope: GitScope, attribution: string | null): string {
+  const branchRule =
+    scope === "worktree"
+      ? "- Only this worktree's branch is yours to change."
+      : scope === "repo"
+        ? "- The checkout is shared with every other chat of this project, so leave its branch alone."
+        : "- Every chat of this project writes in the same folder, so leave its branch alone.";
+  return [
+    "Git:",
+    "- Commit as work lands, in small commits that each do one thing.",
+    "- The subject line is imperative and shorter than 50 characters.",
+    scope === "documents"
+      ? null
+      : "- Run the project's own checks (tests, lint, typecheck) before you commit, and fix what they report.",
+    attributionRule(attribution),
+    "- Never pass `--force` to a git command.",
+    "- Never push unless the user asks for it.",
+    "- Never rewrite history that exists on a remote.",
+    branchRule,
+  ]
+    .filter((rule): rule is string => rule !== null)
+    .join("\n");
 }
 
 /**
@@ -66,6 +100,9 @@ End a turn by saying what you changed, what you committed and what is still unco
 
 const SHARED_CHECKOUT_REPORTING_PROMPT = `Reporting:
 End a turn by saying what you changed, what you committed and what is still uncommitted in the checkout.`;
+
+const DOCUMENTS_REPORTING_PROMPT = `Reporting:
+End a turn by naming the files you wrote or changed, what you committed and what is still uncommitted in the folder.`;
 
 /** Added only when the user has a token configured. a name, never a value. */
 const GH_TOKEN_PROMPT = `\`GH_TOKEN\` is set in your environment, so \`gh\` and \`git\` can reach private repositories without asking for credentials.`;
@@ -107,6 +144,8 @@ export function buildCoderSystemPrompt(options: {
   visualsSkill?: boolean | undefined;
   /** The checkout the chat runs in: its own worktree, or the project's one. */
   checkout?: "worktree" | "repo" | undefined;
+  /** Whether the project holds documents, which its chats write in place. */
+  documents?: boolean | undefined;
   /** The trailer every commit ends with, or null when the instance has none. */
   attribution?: string | null | undefined;
   /** Whether the workspace's GitHub credential is this instance's app. */
@@ -115,17 +154,28 @@ export function buildCoderSystemPrompt(options: {
   const toolConfig = (options.toolConfig ?? {}) as Record<string, boolean | undefined>;
   const envNames = options.sandboxEnvNames ?? [];
   const customInstructions = options.customInstructions?.trim();
+  const documents = options.documents === true;
   const shared = options.checkout === "repo";
+  const scope: GitScope = documents ? "documents" : shared ? "repo" : "worktree";
 
   const sections = [
-    shared ? SHARED_CHECKOUT_IDENTITY_PROMPT : CODER_IDENTITY_PROMPT,
+    documents
+      ? DOCUMENTS_IDENTITY_PROMPT
+      : shared
+        ? SHARED_CHECKOUT_IDENTITY_PROMPT
+        : CODER_IDENTITY_PROMPT,
+    documents ? DOCUMENTS_PROMPT : null,
     customInstructions ? `Custom instructions:\n${customInstructions}` : null,
-    gitPrompt(shared, options.attribution ?? null),
-    devServerPrompt(options.previewDomain),
+    gitPrompt(scope, options.attribution ?? null),
+    documents ? null : devServerPrompt(options.previewDomain),
     // The app's token is Saale's, so it is described by the app block; the
     // generic sentence is about a token the user put in their sandbox variables.
     options.githubApp ? GITHUB_APP_PROMPT : envNames.includes("GH_TOKEN") ? GH_TOKEN_PROMPT : null,
-    shared ? SHARED_CHECKOUT_REPORTING_PROMPT : REPORTING_PROMPT,
+    documents
+      ? DOCUMENTS_REPORTING_PROMPT
+      : shared
+        ? SHARED_CHECKOUT_REPORTING_PROMPT
+        : REPORTING_PROMPT,
     ...capabilitySections(
       toolConfig,
       envNames,

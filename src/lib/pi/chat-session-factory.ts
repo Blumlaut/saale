@@ -26,6 +26,7 @@ import type { ChatMode } from "@/lib/coder/checkout";
 import { promptSearchSources } from "@/lib/web/prompt";
 import { readStoredGithubSource } from "@/lib/integrations/github-credentials";
 import { isBuiltinSkillName, VISUALS_SKILL } from "@/lib/skills/builtin";
+import { normalizeProjectKind } from "@/lib/coder/project-kind";
 
 /**
  * The single place a chat session's Pi agent is created.
@@ -152,6 +153,15 @@ async function readCommitAttributionLine(
   return line === null ? null : resolveAttributionLine(line, values);
 }
 
+/** Whether a project holds documents, for the prompt its chats start with. */
+async function documentsProject(userId: string, projectId: string): Promise<boolean> {
+  const project = await prisma.coderProject.findFirst({
+    where: { id: projectId, userId },
+    select: { kind: true },
+  });
+  return project ? normalizeProjectKind(project.kind) === "docs" : false;
+}
+
 /** The prompt a session starts with: the coder one for a project chat. */
 async function buildSessionPrompt(options: {
   userId: string;
@@ -208,6 +218,7 @@ async function buildSessionPrompt(options: {
       ? buildCoderSystemPrompt({
           ...shared,
           checkout: options.checkoutMode,
+          documents: await documentsProject(options.userId, options.projectId),
           attribution: await readCommitAttributionLine(options.sessionEnv),
           githubApp: githubSource === "app",
         })

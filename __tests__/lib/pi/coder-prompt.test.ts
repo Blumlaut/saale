@@ -88,6 +88,40 @@ describe("buildCoderSystemPrompt for a shared checkout", () => {
   });
 });
 
+describe("buildCoderSystemPrompt for a documents project", () => {
+  const prompt = buildCoderSystemPrompt({ toolConfig: { terminal: true }, documents: true });
+
+  it("describes a folder of files instead of a checkout", () => {
+    expect(prompt).toContain("Saale's writing agent");
+    expect(prompt).toContain("folder of one documents project");
+    expect(prompt).not.toContain("Saale's coding agent");
+  });
+
+  it("keeps the agent from building an app around the documents", () => {
+    expect(prompt).toContain("Do not build an application around them");
+    expect(prompt).toContain("no dev server");
+    expect(prompt).not.toContain("Ports panel");
+    expect(prompt).not.toContain("Bind the server to `0.0.0.0`");
+  });
+
+  it("sends it to no checks a documents folder does not have", () => {
+    expect(prompt).toContain("Commit as work lands");
+    expect(prompt).not.toContain("Run the project's own checks");
+    expect(prompt).toContain("Never pass `--force`");
+  });
+
+  it("leaves the folder's branch alone, since every chat writes in it", () => {
+    expect(prompt).toContain("Every chat of this project writes in the same folder");
+    expect(prompt).not.toContain("Only this worktree's branch");
+  });
+
+  it("reports the files it touched", () => {
+    expect(prompt).toContain("naming the files you wrote or changed");
+    expect(prompt).toContain("what is still uncommitted in the folder");
+    expect(prompt).not.toContain("in the worktree.");
+  });
+});
+
 describe("buildCoderSystemPrompt capability sections", () => {
   it("describes the terminal contract only while that category is on", () => {
     const on = buildCoderSystemPrompt({ toolConfig: { terminal: true } });
