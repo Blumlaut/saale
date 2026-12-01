@@ -68,8 +68,8 @@ export async function handler(params: {
   const junkFolders = new Map<string, string | null>();
 
   /**
-   * The folder this account junks mail into, or null when its server has none.
-   * "Spam" is only one of the names a server might use, and most use another.
+   * The folder this account junks mail into, or null when its server flags
+   * none. The server's own `\Junk` attribute decides it.
    */
   const junkFolderOf = async (accountId: string): Promise<string | null> => {
     const known = junkFolders.get(accountId);

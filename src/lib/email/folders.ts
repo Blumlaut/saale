@@ -1,24 +1,35 @@
 import type { ImapFlow, ListResponse } from "imapflow";
 
-/**
- * Special-use folder attribute → fallback names to try if SPECIAL-USE discovery fails.
- * Order matters: the first name a server actually has is the one used.
- */
-export const SPECIAL_USE_FALLBACKS: Record<string, string[]> = {
-  "\\Inbox": ["INBOX", "Inbox"],
-  "\\Sent": ["Sent", "Sent Messages", "Sent Items", "Gesendet"],
-  "\\Drafts": ["Drafts", "Drafts Messages", "Entwurf", "Entwürfe"],
-  "\\Trash": ["Trash", "Deleted Messages", "Deleted Items", "Gelöscht", "Papierkorb"],
-  "\\Junk": ["Junk", "Spam", "Junk E-mail", "Spamverdacht"],
-  "\\Archive": ["Archive", "Archiv"],
-  "\\All": ["All Mail", "All", "Alle Nachrichten"],
-};
-
 /** Special-use attribute → resolved mailbox path on this account. */
 export type SpecialFolders = Record<string, string | null>;
 
-/** Attributes this module resolves. */
+/** The attributes this module resolves, as RFC 6154 names them. */
 const SPECIAL_ATTRS = ["\\Sent", "\\Drafts", "\\Trash", "\\Junk", "\\Archive", "\\All"] as const;
+
+/**
+ * What a caller may say instead of an attribute. A role name resolves through
+ * the server's own flag, so a folder is never a role because of its name.
+ */
+const ROLE_ALIASES: Record<string, string> = {
+  sent: "\\Sent",
+  drafts: "\\Drafts",
+  trash: "\\Trash",
+  junk: "\\Junk",
+  spam: "\\Junk",
+  archive: "\\Archive",
+  archives: "\\Archive",
+  all: "\\All",
+};
+
+/** What a LIST answered: every folder, and the roles the server gave them. */
+export interface DiscoveredFolders {
+  /** Every selectable folder path the server listed, INBOX aside. */
+  allFolders: string[];
+  /** Attribute → path, for the attributes the server flagged. */
+  special: SpecialFolders;
+  /** Whether the LIST itself succeeded, so the folder list can be trusted. */
+  listed: boolean;
+}
 
 /** A folder an APPEND can go into. */
 function isAppendable(mb: ListResponse): boolean {
@@ -27,25 +38,14 @@ function isAppendable(mb: ListResponse): boolean {
   return !attrs.has("\\Noselect") && !attrs.has("\\NonExistent");
 }
 
-/** The first folder named, or pathed, like one of the known names, in the order given. */
-function byKnownName(mailboxes: ListResponse[], names: string[]): ListResponse | undefined {
-  for (const name of names) {
-    const wanted = name.toLowerCase();
-    const match = mailboxes.find(
-      (mb) => mb.name.toLowerCase() === wanted || mb.path.toLowerCase() === wanted,
-    );
-    if (match) return match;
-  }
-  return undefined;
-}
-
 /**
- * Discover mailbox folders using IMAP LIST.
- * Returns all folders plus special-use matched folders.
+ * Read the folder list and the special-use flags from the server.
+ *
+ * A role comes from the flag the server sets on the folder, and from nothing
+ * else. A mailbox that is merely called "Trash" is a folder of its own; the
+ * folder cannot become a role because of its name.
  */
-export async function discoverFolders(
-  mailbox: ImapFlow,
-): Promise<{ allFolders: string[]; special: SpecialFolders }> {
+export async function discoverFolders(mailbox: ImapFlow): Promise<DiscoveredFolders> {
   const special: SpecialFolders = {
     "\\Sent": null,
     "\\Drafts": null,
@@ -56,43 +56,31 @@ export async function discoverFolders(
   };
   const allFolders: string[] = [];
 
+  let mailboxes: ListResponse[];
   try {
-    const mailboxes: ListResponse[] = await mailbox.list();
-    const appendable = mailboxes.filter(isAppendable);
-
-    // Collect all folder paths (skip INBOX and \Noselect parent folders).
-    // Use mb.path (full selectable path like "INBOX/Zapx") instead of mb.name
-    // (last segment only like "Zapx"). mailboxOpen() needs the full path.
-    for (const mb of appendable) {
-      if (mb.name.toUpperCase() === "INBOX") continue;
-      allFolders.push(mb.path);
-    }
-
-    for (const attr of SPECIAL_ATTRS) {
-      const flagged = appendable.find((mb) => (mb.flags ?? new Set<string>()).has(attr));
-      // imapflow also guesses an attribute from the folder name and ranks the
-      // guesses alphabetically, so an account holding both "Sent" and "Gesendet"
-      // gets "Gesendet" even when its sent mail is in "Sent". The known names,
-      // in their own order, settle a server that flags neither.
-      const named = byKnownName(appendable, SPECIAL_USE_FALLBACKS[attr] ?? []);
-      const guessed = appendable.find((mb) => mb.specialUse === attr);
-
-      special[attr] = flagged?.path ?? named?.path ?? guessed?.path ?? null;
-    }
+    mailboxes = await mailbox.list();
+    if (!Array.isArray(mailboxes)) throw new Error("LIST answered nothing");
   } catch (err) {
-    console.error("[email-folders] Folder list failed, falling back to default names:", err);
-    for (const attr of Object.keys(special)) {
-      // Nothing to go on here, so only the everyday folders keep a default name.
-      if (attr === "\\All" || attr === "\\Junk") continue;
-      const fallbacks = SPECIAL_USE_FALLBACKS[attr];
-      const firstFallback = fallbacks?.[0];
-      if (firstFallback) {
-        special[attr] = firstFallback;
-      }
-    }
+    console.error("[email-folders] Folder list failed, so this account has no folder roles:", err);
+    return { allFolders, special, listed: false };
   }
 
-  return { allFolders, special };
+  const appendable = mailboxes.filter(isAppendable);
+
+  // Collect all folder paths (skip INBOX and \Noselect parent folders).
+  // Use mb.path (full selectable path like "INBOX/Zapx") instead of mb.name
+  // (last segment only like "Zapx"). mailboxOpen() needs the full path.
+  for (const mb of appendable) {
+    if (mb.name.toUpperCase() === "INBOX") continue;
+    allFolders.push(mb.path);
+  }
+
+  for (const attr of SPECIAL_ATTRS) {
+    const flagged = appendable.find((mb) => (mb.flags ?? new Set<string>()).has(attr));
+    special[attr] = flagged?.path ?? null;
+  }
+
+  return { allFolders, special, listed: true };
 }
 
 /** What an account's own rows say about its mailboxes. */
@@ -115,40 +103,19 @@ export function folderTargetFrom(account: {
 }
 
 /**
- * Whether a path carries a name, whatever delimiter the server joins with, so
- * "INBOX/Sent" and "INBOX.Sent" both answer to "Sent" while "MySent" does not.
- */
-function pathCarriesName(path: string, name: string): boolean {
-  if (path.toLowerCase() === name.toLowerCase()) return true;
-  return new RegExp(`[^\\p{L}\\p{N}]${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "iu").test(
-    path,
-  );
-}
-
-/**
- * A special-use folder's path on this account.
- *
- * The mapping the last sync resolved answers when it can. An account whose
- * server was never asked falls back to the well-known names, in their order.
+ * A special-use folder's path on this account, from the flags the last sync
+ * read. An attribute the server does not flag has no folder.
  */
 export function specialFolder(target: FolderTarget, attr: string): string | null {
   if (attr === "\\Inbox") return "INBOX";
-
-  const mapped = target.special[attr];
-  if (mapped) return mapped;
-
-  for (const name of SPECIAL_USE_FALLBACKS[attr] ?? []) {
-    const path = target.folders.find((folder) => pathCarriesName(folder, name));
-    if (path) return path;
-  }
-  return null;
+  return target.special[attr] ?? null;
 }
 
 /**
  * The folder a caller's reference points at on this account.
  *
- * Accepts a special-use attribute (`\Sent`), a path the server listed, or one
- * of the well-known names, so "Sent" finds "Gesendet" on a German server.
+ * Accepts a special-use attribute (`\Sent`), a path the server listed, or a
+ * role name ("Sent"), which resolves through the server's flag for that role.
  */
 export function resolveFolderRef(target: FolderTarget, ref: string): string | null {
   const wanted = ref.trim();
@@ -159,12 +126,8 @@ export function resolveFolderRef(target: FolderTarget, ref: string): string | nu
   const exact = target.folders.find((folder) => folder.toLowerCase() === wanted.toLowerCase());
   if (exact) return exact;
 
-  for (const [attr, names] of Object.entries(SPECIAL_USE_FALLBACKS)) {
-    if (attr === "\\Inbox") continue;
-    if (!names.some((name) => name.toLowerCase() === wanted.toLowerCase())) continue;
-    return specialFolder(target, attr);
-  }
-  return null;
+  const attr = ROLE_ALIASES[wanted.toLowerCase()];
+  return attr ? specialFolder(target, attr) : null;
 }
 
 /** `\sent` and `\Sent` name the same attribute. */
@@ -180,7 +143,7 @@ export function archiveFolder(target: FolderTarget): string | null {
   return specialFolder(target, "\\Archive") ?? specialFolder(target, "\\All");
 }
 
-/** Every name this account's trash folder can carry. */
+/** The trash folders of these accounts, as their servers flagged them. */
 export function trashFolderNames(
   accounts: Array<{
     specialFolders?: unknown;
@@ -190,8 +153,7 @@ export function trashFolderNames(
   const names = new Set<string>();
   for (const account of accounts) {
     const trash = specialFolder(folderTargetFrom(account), "\\Trash");
-    // A never-synced account has no mapping to ask, so the known names stand in.
-    for (const name of trash ? [trash] : (SPECIAL_USE_FALLBACKS["\\Trash"] ?? [])) names.add(name);
+    if (trash) names.add(trash);
   }
   return [...names];
 }

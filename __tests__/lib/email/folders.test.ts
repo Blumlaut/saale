@@ -57,7 +57,7 @@ describe("discoverFolders", () => {
     expect(special["\\Trash"]).toBe("INBOX/Trash");
   });
 
-  it("falls back to a known folder name when the server advertises no special-use", async () => {
+  it("leaves a role empty when the server flags no folder for it", async () => {
     const { mailbox: imap } = fakeMailbox([
       mailbox("INBOX", []),
       mailbox("Gesendet", ["\\HasNoChildren"]),
@@ -66,8 +66,20 @@ describe("discoverFolders", () => {
 
     const { special } = await discoverFolders(imap);
 
-    expect(special["\\Sent"]).toBe("Gesendet");
-    expect(special["\\Trash"]).toBe("Papierkorb");
+    expect(special["\\Sent"]).toBeNull();
+    expect(special["\\Trash"]).toBeNull();
+  });
+
+  it("never takes a folder for the trash because of its name", async () => {
+    const { mailbox: imap } = fakeMailbox([
+      mailbox("INBOX", []),
+      mailbox("Trash"),
+      mailbox("Gelöscht", ["\\Trash"]),
+    ]);
+
+    const { special } = await discoverFolders(imap);
+
+    expect(special["\\Trash"]).toBe("Gelöscht");
   });
 
   it("prefers a folder the server flags over a same-named folder it does not", async () => {
@@ -92,8 +104,8 @@ describe("discoverFolders", () => {
     expect(special["\\Sent"]).toBe("Gesendet");
   });
 
-  it("files into the standard name when the server flags no sent folder", async () => {
-    // imapflow guesses \Sent from the name and ranks guesses alphabetically.
+  it("ignores the guess imapflow derives from a folder name", async () => {
+    // imapflow guesses \Sent from the name; only the server's flag counts.
     const { mailbox: imap } = fakeMailbox([
       mailbox("Gesendet", ["\\HasNoChildren"], "\\Sent"),
       mailbox("Sent", ["\\HasNoChildren"]),
@@ -101,7 +113,7 @@ describe("discoverFolders", () => {
 
     const { special } = await discoverFolders(imap);
 
-    expect(special["\\Sent"]).toBe("Sent");
+    expect(special["\\Sent"]).toBeNull();
   });
 
   it("skips a folder the server cannot append into", async () => {
@@ -137,16 +149,17 @@ describe("discoverFolders", () => {
     expect(special["\\Sent"]).toBeNull();
   });
 
-  it("falls back to default names and reports the failure when LIST fails", async () => {
+  it("reports the failure and leaves every role empty when LIST fails", async () => {
     const { mailbox: imap } = fakeMailbox(new Error("NO Connection dropped"));
 
-    const { allFolders, special } = await discoverFolders(imap);
+    const { allFolders, special, listed } = await discoverFolders(imap);
 
+    expect(listed).toBe(false);
     expect(allFolders).toEqual([]);
-    expect(special["\\Sent"]).toBe("Sent");
+    expect(special["\\Sent"]).toBeNull();
     expect(special["\\All"]).toBeNull();
     expect(console.error).toHaveBeenCalledWith(
-      "[email-folders] Folder list failed, falling back to default names:",
+      "[email-folders] Folder list failed, so this account has no folder roles:",
       expect.any(Error),
     );
   });
@@ -209,16 +222,19 @@ describe("specialFolder", () => {
     expect(specialFolder(target, "\\Trash")).toBe("Papierkorb");
   });
 
-  it("falls back to the known names in their order", () => {
+  it("has no folder for a role the last sync found no flag for", () => {
     const target = folderTargetFrom({ cachedFolders: ["Gesendet", "Sent"] });
 
-    expect(specialFolder(target, "\\Sent")).toBe("Sent");
+    expect(specialFolder(target, "\\Sent")).toBeNull();
   });
 
-  it("matches a nested path whatever the delimiter", () => {
-    const target = folderTargetFrom({ cachedFolders: ["INBOX.Gesendet"] });
+  it("keeps a user folder that shares a role's name out of it", () => {
+    const target = folderTargetFrom({
+      specialFolders: { "\\Trash": "Gelöscht" },
+      cachedFolders: ["Trash", "Gelöscht"],
+    });
 
-    expect(specialFolder(target, "\\Sent")).toBe("INBOX.Gesendet");
+    expect(specialFolder(target, "\\Trash")).toBe("Gelöscht");
   });
 
   it("does not mistake a user folder for a special one", () => {
@@ -289,10 +305,9 @@ describe("trashFolderNames", () => {
     expect(names).toEqual(["Gelöscht", "Trash"]);
   });
 
-  it("stands in the known names for an account that never synced", () => {
+  it("leaves out an account that never synced, which has no trash to name", () => {
     const names = trashFolderNames([{ specialFolders: null }]);
 
-    expect(names).toContain("Trash");
-    expect(names).toContain("Papierkorb");
+    expect(names).toEqual([]);
   });
 });
