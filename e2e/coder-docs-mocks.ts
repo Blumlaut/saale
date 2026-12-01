@@ -36,9 +36,11 @@ export const DOCS_PROJECT = {
 
 const CHAT = { id: CHAT_ID, title: "Q3 numbers check", lastActivityAt: NOW };
 
-const MARKDOWN = ["# Q3 2026 review", "", "Headcount closed Q3 at **418**, up 24 on Q2."].join(
-  "\n",
-);
+export const DOCS_MARKDOWN = [
+  "# Q3 2026 review",
+  "",
+  "Headcount closed Q3 at **418**, up 24 on Q2.",
+].join("\n");
 
 /** The stubbed endpoints a documents project reads. */
 export async function mockDocsProject(page: Page): Promise<void> {
@@ -165,7 +167,7 @@ export async function mockDocsProject(page: Page): Promise<void> {
   );
 
   await page.route(/\/api\/files\/raw\?/, (route) =>
-    route.fulfill({ status: 200, contentType: "text/markdown", body: MARKDOWN }),
+    route.fulfill({ status: 200, contentType: "text/markdown", body: DOCS_MARKDOWN }),
   );
 
   await page.route(/\/api\/chat\/sessions$/, (route) => {

@@ -4,10 +4,21 @@
  * system path the client invents.
  */
 
-/** Raw bytes of one file, inline or as a download. */
-export function rawFileUrl(target: string, path: string, download = false): string {
+/**
+ * Raw bytes of one file, inline or as a download.
+ *
+ * `version` keys the URL to a read of the file: a picture or a PDF the browser
+ * already drew stays old under the same URL, whatever the response headers say.
+ */
+export function rawFileUrl(
+  target: string,
+  path: string,
+  download = false,
+  version?: number,
+): string {
   const query = new URLSearchParams({ target, path });
   if (download) query.set("download", "1");
+  if (version) query.set("v", String(version));
   return `/api/files/raw?${query.toString()}`;
 }
 

@@ -40,6 +40,7 @@ import { FileDeleteDialog } from "./file-delete-dialog";
 import { FileRowMenuItems, type FileRowActions } from "./file-row-menu";
 import { FilePromptSheet } from "./file-prompt-sheet";
 import { useFileBrowser } from "./use-file-browser";
+import { useFilesChanged } from "@/hooks/use-files-changed";
 import { downloadFile } from "@/lib/download";
 import { relativeToRoot } from "@/lib/files/paths";
 import { FULL_CAPABILITIES, type FileEntry } from "@/lib/files/types";
@@ -130,6 +131,9 @@ export function FileBrowser({
   onOpenFile,
 }: FileBrowserProps) {
   const browser = useFileBrowser({ target, ...(rootPath ? { startPath: rootPath } : {}) });
+  // A file an agent wrote — or one another surface created — shows up without
+  // the user refreshing the folder.
+  useFilesChanged(browser.refresh, { poll: false });
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [deleting, setDeleting] = useState<FileEntry[]>([]);
   const [dragging, setDragging] = useState(false);

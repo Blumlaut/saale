@@ -22,9 +22,11 @@ export interface FilePreviewProps {
   kind: "image" | "video" | "markdown" | "html" | "pdf";
   /** markdown | html — the text the viewer already fetched. */
   content?: string | undefined;
+  /** Bumped when the file may have changed, so media is fetched again. */
+  version?: number | undefined;
 }
 
-export function FilePreview({ target, entry, kind, content }: FilePreviewProps) {
+export function FilePreview({ target, entry, kind, content, version }: FilePreviewProps) {
   if (kind === "image" || kind === "video") {
     // Its own scroller: a wide media file pans instead of stretching the
     // sheet.
@@ -33,19 +35,23 @@ export function FilePreview({ target, entry, kind, content }: FilePreviewProps) 
         {kind === "image" ? (
           // eslint-disable-next-line @next/next/no-img-element -- raw endpoint URL, sized by the container
           <img
-            src={rawFileUrl(target, entry.path)}
+            src={rawFileUrl(target, entry.path, false, version)}
             alt={entry.name}
             className="max-h-full max-w-full object-contain"
           />
         ) : (
-          <video src={rawFileUrl(target, entry.path)} controls className="max-h-full max-w-full" />
+          <video
+            src={rawFileUrl(target, entry.path, false, version)}
+            controls
+            className="max-h-full max-w-full"
+          />
         )}
       </div>
     );
   }
   if (kind === "markdown")
     return <MarkdownPreview target={target} entry={entry} content={content} />;
-  if (kind === "pdf") return <PdfPreview target={target} entry={entry} />;
+  if (kind === "pdf") return <PdfPreview target={target} entry={entry} version={version} />;
   // html — sandboxed without scripts, so a page can only show itself
   return (
     <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
@@ -70,7 +76,15 @@ export function FilePreview({ target, entry, kind, content }: FilePreviewProps) 
  * preview") lands in the panel as a sentence; a frame pointed straight at the
  * endpoint would render whatever the refusal body happens to be.
  */
-function PdfPreview({ target, entry }: { target: string; entry: FileEntry }) {
+function PdfPreview({
+  target,
+  entry,
+  version,
+}: {
+  target: string;
+  entry: FileEntry;
+  version?: number | undefined;
+}) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -84,7 +98,7 @@ function PdfPreview({ target, entry }: { target: string; entry: FileEntry }) {
       try {
         // `no-store`, like the editor's read: a revalidated response is a 304
         // with no bytes on it.
-        const response = await fetch(rawFileUrl(target, entry.path), {
+        const response = await fetch(rawFileUrl(target, entry.path, false, version), {
           signal: controller.signal,
           cache: "no-store",
         });
@@ -105,7 +119,7 @@ function PdfPreview({ target, entry }: { target: string; entry: FileEntry }) {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [target, entry.path]);
+  }, [target, entry.path, version]);
 
   if (error) return <p className="text-destructive text-sm break-words">{error}</p>;
   return (

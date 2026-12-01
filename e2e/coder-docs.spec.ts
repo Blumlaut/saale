@@ -6,21 +6,39 @@
  * worktree.
  */
 
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { gotoAndSettle, sessionContext } from "./utils";
-import { DOCS_CHAT_ID, DOCS_PROJECT, DOCS_PROJECT_ID, mockDocsProject } from "./coder-docs-mocks";
+import {
+  DOCS_CHAT_ID,
+  DOCS_MARKDOWN,
+  DOCS_PROJECT,
+  DOCS_PROJECT_ID,
+  mockDocsProject,
+} from "./coder-docs-mocks";
 
 const PROJECT_ID = DOCS_PROJECT_ID;
 const CHAT_ID = DOCS_CHAT_ID;
 const NEW_CHAT_ID = "e2e-docs-new-chat";
-async function open(browser: Browser, path: string) {
+async function open(
+  browser: Browser,
+  path: string,
+  prepare?: (page: Page) => Promise<void> | void,
+) {
   const context = await sessionContext(browser);
   const page = await context.newPage();
   await mockDocsProject(page);
+  await prepare?.(page);
   await gotoAndSettle(page, path);
   return { context, page };
 }
+
+/** The document as the chat left it. */
+const REWRITTEN = [
+  "# Q3 2026 review, revised",
+  "",
+  "Headcount closed Q3 at 429, up 35 on Q2.",
+].join("\n");
 
 test.describe("documents project", () => {
   test("opens on its folder, with an action for each thing in it", async ({ browser }) => {
@@ -124,6 +142,80 @@ test.describe("documents project", () => {
     await page.getByRole("button", { name: "Open documents panel" }).click();
     await expect(page.getByRole("tab", { name: "Files" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Terminal" })).toHaveCount(0);
+
+    await context.close();
+  });
+
+  test("reads the document again when a chat rewrites it", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
+    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+
+    // What the agent wrote lands on disk, and the turn that wrote it ends.
+    await page.route(/\/api\/files\/raw\?/, (route) =>
+      route.fulfill({ status: 200, contentType: "text/markdown", body: REWRITTEN }),
+    );
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("files-changed")));
+
+    await expect(page.getByRole("heading", { name: "Q3 2026 review, revised" })).toBeVisible();
+
+    await context.close();
+  });
+
+  test("keeps text the user typed when the file changes underneath", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
+    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("tab", { name: "Code" }).click();
+
+    const editor = page.locator(".monaco-editor");
+    await expect(editor).toBeVisible({ timeout: 30_000 });
+    await editor.locator(".view-lines").click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type(" typed by the user");
+
+    await page.route(/\/api\/files\/raw\?/, (route) =>
+      route.fulfill({ status: 200, contentType: "text/markdown", body: REWRITTEN }),
+    );
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("files-changed")));
+
+    // The buffer is the user's until they save it.
+    await expect(editor).toContainText("typed by the user");
+    await expect(page.getByText("Unsaved")).toBeVisible();
+
+    await context.close();
+  });
+
+  test("reads a chat's open document again when its turn ends", async ({ browser }) => {
+    let reads = 0;
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}?doc=projects/e2e-docs/q3-review.md`,
+      async (target) => {
+        // The first read is the document as it was; the turn end finds it
+        // rewritten.
+        await target.route(/\/api\/files\/raw\?/, (route) => {
+          reads += 1;
+          return route.fulfill({
+            status: 200,
+            contentType: "text/markdown",
+            body: reads === 1 ? DOCS_MARKDOWN : REWRITTEN,
+          });
+        });
+        await target.route(/\/api\/chat\/sessions\/[^/]+\/stream/, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: "text/event-stream",
+            body: 'event: turn_end\ndata: {"turnId":"e2e-turn"}\n\n',
+          }),
+        );
+      },
+    );
+
+    const panel = page.locator("[data-slot=session-panel]:visible").first();
+    await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Q3 2026 review, revised" })).toBeVisible({
+      timeout: 20_000,
+    });
 
     await context.close();
   });

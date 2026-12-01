@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { postJson, type FetchError } from "@/lib/http";
 import { writeFileUrl } from "@/lib/files/urls";
+import { broadcastFilesChanged } from "@/lib/files/events";
 
 /** What the write endpoint reports back. */
 export interface FileWriteResult {
@@ -110,6 +111,9 @@ export function useFileSave({
       draftRef.current = null;
       setDirty(false);
       onSaved(content, result.modified);
+      // A list beside the editor shows the new mtime, and a view of the same
+      // file in another surface reads it.
+      broadcastFilesChanged();
     } catch (err) {
       // Only a mtime mismatch is offered an overwrite; any other 409 (an
       // unreachable workspace) is a failure to read out.
