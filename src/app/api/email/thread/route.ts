@@ -6,7 +6,7 @@ import { loadMailThread } from "@/lib/email/threads";
 
 /**
  * GET /api/email/thread. Every message of one conversation, oldest first.
- * Query params: key, accountId
+ * Query params: key, accountId, folder
  */
 export async function GET(request: NextRequest) {
   const authResult = await requireSession();
@@ -18,6 +18,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "A thread key is required" }, { status: 400 });
   }
   const accountId = url.searchParams.get("accountId") ?? undefined;
+  const folder = url.searchParams.get("folder");
+  if (folder && !accountId) {
+    return NextResponse.json({ error: "A folder needs its accountId" }, { status: 400 });
+  }
 
   try {
     const draftsFolders = await resolveRolePaths(authResult.user.id, {
@@ -28,6 +32,7 @@ export async function GET(request: NextRequest) {
       key,
       draftsFolders,
       ...(accountId ? { accountId } : {}),
+      ...(folder && accountId ? { folderPaths: [{ accountId, path: folder }] } : {}),
     });
     if (messages.length === 0) {
       return NextResponse.json({ error: "Thread not found" }, { status: 404 });

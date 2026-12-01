@@ -210,7 +210,7 @@ describe("Inbox shell", () => {
 
     await waitFor(() => {
       expect(mockFetchJson).toHaveBeenCalledWith(
-        `/api/email/thread?key=${encodeURIComponent(thread.key)}&accountId=acc-1`,
+        `/api/email/thread?key=${encodeURIComponent(thread.key)}&accountId=acc-1&folder=${encodeURIComponent(thread.folder)}`,
       );
       expect(mockPatchJson).toHaveBeenCalledWith("/api/email/messages/msg-1", { isRead: true });
     });

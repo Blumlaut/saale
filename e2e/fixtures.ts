@@ -141,9 +141,28 @@ export async function seedMailbox(count: number): Promise<string> {
         smtpHost: "smtp.invalid",
         smtpPort: 465,
         encryptedPassword: "e2e-not-a-real-credential",
-        cachedFolders: ["INBOX", "Sent", "Drafts"],
+        cachedFolders: ["INBOX", "Sent", "Drafts", "Gelöscht", "Junk", "Archive"],
+        // The flags a real server sets, which is what the pane resolves roles from.
+        specialFolders: {
+          "\\Sent": "Sent",
+          "\\Drafts": "Drafts",
+          "\\Trash": "Gelöscht",
+          "\\Junk": "Junk",
+          "\\Archive": "Archive",
+          "\\All": null,
+        },
       },
-      update: { cachedFolders: ["INBOX", "Sent", "Drafts"] },
+      update: {
+        cachedFolders: ["INBOX", "Sent", "Drafts", "Gelöscht", "Junk", "Archive"],
+        specialFolders: {
+          "\\Sent": "Sent",
+          "\\Drafts": "Drafts",
+          "\\Trash": "Gelöscht",
+          "\\Junk": "Junk",
+          "\\Archive": "Archive",
+          "\\All": null,
+        },
+      },
       select: { id: true },
     });
 

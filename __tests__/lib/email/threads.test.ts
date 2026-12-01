@@ -253,6 +253,18 @@ describe("loadMailThread", () => {
     expect(messages.map((message) => message.isDraft)).toEqual([true]);
   });
 
+  it("shows only the messages the folder it was opened from holds", async () => {
+    mockQueryRaw.mockResolvedValue([]);
+
+    await loadMailThread("user-1", {
+      key: "root@example.com",
+      folderPaths: [{ accountId: "acc-1", path: "Gelöscht" }],
+    });
+
+    const statement = lastStatement() as unknown as { values: unknown[]; sql?: string };
+    expect(JSON.stringify(statement)).toContain("Gelöscht");
+  });
+
   it("answers nothing for a key that belongs to nobody", async () => {
     mockQueryRaw.mockResolvedValue([]);
 

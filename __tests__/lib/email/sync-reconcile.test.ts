@@ -127,7 +127,9 @@ vi.mock("@/lib/db", () => ({
         return { count: args.data.length };
       }),
       create: vi.fn(async (args: { data: Record<string, unknown> }) => args.data),
-      count: vi.fn(async (args: { where: { folder: string } }) => stored.get(args.where.folder)?.size ?? 0),
+      count: vi.fn(
+        async (args: { where: { folder: string } }) => stored.get(args.where.folder)?.size ?? 0,
+      ),
       update: vi.fn(async () => ({})),
       updateMany: vi.fn(async () => ({ count: 0 })),
     },

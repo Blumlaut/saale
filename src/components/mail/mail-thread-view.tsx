@@ -122,6 +122,8 @@ export function MailThreadView({
   }, [newestId]);
 
   const subject = messages.at(-1)?.subject || "(no subject)";
+  // A conversation is opened from one mailbox, so its messages share a folder.
+  const folder = messages[0]?.folder ?? null;
   const tagSuggestions = useMemo(() => allTags.map((tag) => tag.name).filter(Boolean), [allTags]);
 
   const toggle = (messageId: string) => {
@@ -149,6 +151,7 @@ export function MailThreadView({
       <div className="border-border/30 shrink-0 border-b px-4 py-3 md:px-6">
         <h2 className="truncate text-base font-semibold">{subject}</h2>
         <p className="text-muted-foreground text-[11px]">
+          {folder ? `${folder} · ` : ""}
           {messages.length} {messages.length === 1 ? "message" : "messages"}
         </p>
       </div>

@@ -229,7 +229,7 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
 
       try {
         const data = await fetchJson<{ messages: EmailMessageDetail[] }>(
-          `/api/email/thread?key=${encodeURIComponent(thread.key)}&accountId=${thread.accountId}`,
+          `/api/email/thread?key=${encodeURIComponent(thread.key)}&accountId=${thread.accountId}&folder=${encodeURIComponent(thread.folder)}`,
         );
         setThreadMessages(data.messages);
         void markThreadRead(thread.key, data.messages);

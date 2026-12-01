@@ -304,6 +304,11 @@ export async function loadMailThread(
     accountId?: string | undefined;
     /** Folders whose messages are saved drafts, so the reader can offer to edit them. */
     draftsFolders?: MailFolderTarget[] | undefined;
+    /**
+     * The folder the conversation is opened from. A mailbox shows its own mail,
+     * so a conversation opened from the trash holds the trash's messages only.
+     */
+    folderPaths?: MailFolderTarget[] | undefined;
   },
 ): Promise<EmailMessageDetail[]> {
   const rows = await prisma.$queryRaw<DetailRow[]>(Prisma.sql`
@@ -330,6 +335,11 @@ export async function loadMailThread(
     JOIN "EmailAccount" a ON a.id = m."accountId"
     WHERE a."userId" = ${userId}
       AND (${params.accountId ? Prisma.sql`m."accountId" = ${params.accountId}` : Prisma.sql`true`})
+      AND ${
+        params.folderPaths && params.folderPaths.length > 0
+          ? inFolders(Prisma.sql`m."accountId"`, Prisma.sql`m.folder`, params.folderPaths)
+          : Prisma.sql`true`
+      }
       AND ${MAIL_THREAD_KEY} = ${params.key}
     ORDER BY m.date ASC, m.id ASC
   `);
