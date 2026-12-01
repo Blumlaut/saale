@@ -6,6 +6,13 @@ vi.mock("@/lib/db", () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    // The folder reconcile compares the server's UID list with the stored rows.
+    emailMessage: {
+      findMany: vi.fn(async () => []),
+      createMany: vi.fn(async () => ({ count: 0 })),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      update: vi.fn(),
+    },
   },
 }));
 

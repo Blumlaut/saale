@@ -538,10 +538,7 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
         open={composeOpen}
         onOpenChange={setComposeOpen}
         draft={composeDraft}
-        onChanged={() => {
-          setComposeOpen(false);
-          void refresh();
-        }}
+        onChanged={() => void refresh()}
       />
     </div>
   );
