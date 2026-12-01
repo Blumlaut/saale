@@ -18,7 +18,7 @@ import {
  *
  * Drives the real settings editor against the real API: reordering and hiding
  * must be visible in the top bar immediately *and* survive a reload, and the
- * layout must be shared by the desktop bar and the mobile bottom bar.
+ * layout must be shared by the desktop bar and the phone's drawer.
  *
  * The layout lives on the shared e2e user, so the file runs serially and resets
  * to the default before every test  otherwise one test's layout leaks into the
@@ -59,10 +59,10 @@ test.afterAll(async ({ request }) => {
   await resetLayout(request);
 });
 
-/** The desktop bar's item labels, left to right. */
+/** The bar's item labels, left to right. The drawer trigger is not an item. */
 async function barOrder(page: Page): Promise<string[]> {
-  return page.locator("nav[data-slot=top-bar]").evaluate((nav, labels) => {
-    return [...nav.querySelectorAll("a, button")]
+  return page.locator("nav[data-slot=top-bar] .no-scrollbar").evaluate((row, labels) => {
+    return [...row.querySelectorAll("a, button")]
       .map((element) => (element.textContent ?? "").trim())
       .filter((text) => labels.includes(text));
   }, NAV_LABELS_ANY);
@@ -83,14 +83,13 @@ function barItem(page: Page, label: string) {
     .or(bar.getByRole("button", { name: label, exact: true }));
 }
 
-/** Labels of the items in the mobile bottom bar, left to right. */
-async function mobileNavLabels(page: Page): Promise<string[]> {
-  const bar = page.locator("nav.md\\:hidden");
-  await expect(bar).toBeVisible();
-  // The bar is icons only: the name lives in the link's label.
-  return await bar
+/** The phone drawer's area labels, left to right, in the order it lists them. */
+async function drawerLabels(page: Page): Promise<string[]> {
+  const areas = page.getByRole("navigation", { name: "Areas" });
+  await areas.waitFor({ state: "visible", timeout: 10_000 });
+  return areas
     .locator("a")
-    .evaluateAll((links) => links.map((link) => (link.getAttribute("aria-label") ?? "").trim()));
+    .evaluateAll((links) => links.map((link) => (link.textContent ?? "").trim()));
 }
 
 /** The visible item ids as the server stores them  proves a save landed. */
@@ -188,20 +187,21 @@ test.describe("sidebar customization", () => {
     await expect(barItem(page, "Mail")).toHaveCount(0);
     await ctx.close();
 
-    // Same layout on a phone: the bottom bar drops the item and keeps the order.
+    // Same layout on a phone: the drawer drops the item and keeps the order.
     const mobile = await sessionContext(browser, { viewport: MOBILE });
     const mobilePage = await mobile.newPage();
     await mobilePage.goto("/dashboard/chat", { waitUntil: "domcontentloaded" });
+    await mobilePage.getByRole("button", { name: "Open navigation" }).click();
 
-    // Admins get the Admin item appended to the bar  it's not part of the layout.
+    // Admins get the Admin item appended to the drawer  it's not part of the layout.
     const me = (await (await mobile.request.get("/api/auth/get-session")).json()) as {
       user?: { role?: string };
     };
     const expectedLabels = ["Chat", "Contacts", "Calendar", "Tasks", "Jobs", "Servers", "Settings"];
     if (me.user?.role === "admin") expectedLabels.push("Admin");
 
-    // The bar renders the default layout until the stored one arrives  poll.
-    await expect.poll(() => mobileNavLabels(mobilePage)).toEqual(expectedLabels);
+    // The drawer renders the default layout until the stored one arrives  poll.
+    await expect.poll(() => drawerLabels(mobilePage), { timeout: 15_000 }).toEqual(expectedLabels);
     await mobile.close();
   });
 

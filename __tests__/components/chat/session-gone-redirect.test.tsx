@@ -15,6 +15,8 @@ const { routerMock } = vi.hoisted(() => ({ routerMock: { push: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => routerMock,
+  // The chat header's drawer reads the route.
+  usePathname: () => "/dashboard/chat/s-1",
 }));
 
 vi.mock("sonner", () => ({

@@ -167,14 +167,6 @@
 
 /* ===== Responsive scale ===== */
 
-/* Mobile adjustments */
-@media (max-width: 767px) {
-  /* Bottom nav safe area */
-  .h-safe-area-inset-bottom {
-    height: env(safe-area-inset-bottom, 0px);
-  }
-}
-
 /* ===== Installed-app safe areas =====
 
 The root layout requests `viewport-fit=cover`, so an installed app paints under
@@ -182,16 +174,17 @@ notches, the status bar and the home indicator. These paddings add the device
 insets on top of the shell's own spacing. `env()` resolves to 0 in a normal
 browser tab, so the values below degrade to exactly the previous padding. */
 
-/* The shell frame holds the page once and reshapes itself: a column over the
-phone bottom bar, a top bar above the page on desktop. */
+/* The shell frame holds the page once and reshapes itself: a column, with the
+navigation bar above the page at every width. */
 .shell-frame {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  /* Phone gutter, with bottom clearance for the fixed bottom nav. */
+  /* The bar is the first row, so the page needs room under it, not below it. */
+  gap: 0.5rem;
   padding: calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
-    calc(4.25rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+    calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
 }
 
 .shell-main {
@@ -226,10 +219,10 @@ phone bottom bar, a top bar above the page on desktop. */
 
 A view that *is* the window (chat) marks its layout root with `.full-bleed`.
 On phones the gutter around the page is dropped so the view runs to the window
-edges instead of floating as a card inside it. the bottom nav keeps its
-clearance (2.75rem = its height) so the view never hides behind it, and device
-insets are preserved (an installed app still clears the notch, the status bar
-and the home indicator).
+edges instead of floating as a card inside it, and device insets are preserved
+(an installed app still clears the notch, the status bar and the home indicator).
+The bottom belongs to the composer, so the only clearance there is the home
+indicator itself.
 
 Desktop keeps the console gutter: the wider window has room for the floating
 navigation *and* the view, so the chat is a card there, not a viewport. */
@@ -237,30 +230,8 @@ navigation *and* the view, so the chat is a card there, not a viewport. */
   .shell-frame:has(.full-bleed) {
     padding-top: env(safe-area-inset-top);
     padding-right: env(safe-area-inset-right);
-    padding-bottom: calc(2.75rem + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
     padding-left: env(safe-area-inset-left);
-  }
-
-  /* Keyboard up: the bar covers the view the user is typing into, so it steps
-     aside and the shell stops reserving its height. */
-  .dashboard-layout[data-text-field-focus="true"] .mobile-nav {
-    display: none;
-  }
-
-  .dashboard-layout[data-text-field-focus="true"] .shell-frame {
-    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
-  }
-
-  .dashboard-layout[data-text-field-focus="true"] .shell-frame:has(.full-bleed) {
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
-  /* A composer owns the bottom edge (an open chat): the bar would sit one tap
-     away from send, attach and the microphone, so it is not rendered and the
-     composer takes its room. */
-  .dashboard-layout[data-mobile-nav="aside"] .shell-frame,
-  .dashboard-layout[data-mobile-nav="aside"] .shell-frame:has(.full-bleed) {
-    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 

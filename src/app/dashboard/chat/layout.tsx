@@ -106,9 +106,9 @@ export default function ChatLayout({ children: _children }: { children: React.Re
   }, [router, temporaryMode]);
 
   return (
-    <div className="full-bleed flex min-h-0 flex-1 flex-col">
-      {/* Content: sidebar + main. edge to edge on phones, console gutter on
-          desktop (see `.full-bleed` in globals.css) */}
+    <div className={cn("flex min-h-0 flex-1 flex-col", sessionId && "full-bleed")}>
+      {/* Content: sidebar + main. edge to edge on phones once a chat is open,
+          console gutter on desktop (see `.full-bleed` in globals.css) */}
       <div ref={measureRow} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
         {/* The chat list is the phone's landing view, so an existing chat is one
             tap away; opening one hands the screen to it. Desktop keeps the list

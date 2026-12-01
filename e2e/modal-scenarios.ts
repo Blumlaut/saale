@@ -1336,14 +1336,10 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
 
   // ── Chat ──────────────────────────────────────────────────────────────────
   {
-    name: "chat · session list sheet",
+    name: "navigation · the drawer",
     path: "/dashboard/chat",
-    sources: ["src/components/chat/mobile-session-sheet.tsx"],
-    open: async (page) => {
-      // The sheet is the in-chat list; the landing page shows the list itself.
-      await gotoChatSession(page, await ensureChatSession(page));
-      await click(page, '[data-slot="sheet-trigger"]');
-    },
+    sources: ["src/components/layout/mobile-nav-sheet.tsx"],
+    open: (page) => click(page, 'button[aria-label="Open navigation"]'),
   },
   {
     name: "chat · delete selected chats",

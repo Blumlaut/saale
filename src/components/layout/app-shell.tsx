@@ -1,4 +1,3 @@
-import { MobileNav } from "@/components/layout/mobile-nav";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { CommandPaletteProvider } from "@/components/providers/command-palette-provider";
 import { KeyboardShortcutsProvider } from "@/components/providers/keyboard-shortcuts-provider";
@@ -18,14 +17,14 @@ interface AppShellProps {
  * all scrolling internal to panels (see AGENTS.md "No External Scroll").
  *
  * The page is rendered once. The frame reshapes itself (`.shell-frame` in
- * globals.css): a column with the bottom bar on phones, a top bar over the page
- * on desktop. Rendering the page per breakpoint used to mount every view twice:
- * two composers, two SSE streams, two sets of form state.
+ * globals.css): the navigation is the bar handed in as `nav`, which opens the
+ * phone's drawer when the window is narrow. Rendering the page per breakpoint
+ * used to mount every view twice: two composers, two SSE streams, two sets of
+ * form state.
  *
- * The providers the navs read from live here too, so a layout cannot render the
- * navigation (desktop or bottom bar) without them. Rendering `MobileNav` outside
- * a `SidebarNavProvider` used to crash every admin page with "useSidebarNav must
- * be used within a SidebarNavProvider".
+ * The providers the navs read from live here too, so a layout cannot render a
+ * nav without them. Rendering one outside a `SidebarNavProvider` used to crash
+ * every admin page with "useSidebarNav must be used within a SidebarNavProvider".
  */
 export function AppShell({ nav, children, banner }: AppShellProps) {
   return (
@@ -35,7 +34,7 @@ export function AppShell({ nav, children, banner }: AppShellProps) {
           <PushSeenReporter />
           <DashboardLayout>
             <div className="shell-frame">
-              {/* Desktop navigation. on phones the bottom bar is the navigation */}
+              {/* The one navigation. on a phone it is the drawer the bar opens */}
               {nav}
               <main className="shell-main">
                 {banner}
@@ -48,7 +47,6 @@ export function AppShell({ nav, children, banner }: AppShellProps) {
                 </div>
               </main>
             </div>
-            <MobileNav />
           </DashboardLayout>
         </SidebarNavProvider>
       </KeyboardShortcutsProvider>
