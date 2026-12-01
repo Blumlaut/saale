@@ -8,13 +8,13 @@
 
 ## Scale
 
-| Element            | Size | Weight         | Line Height     | Tailwind Classes                       |
-| ------------------ | ---- | -------------- | --------------- | -------------------------------------- |
-| Page heading       | 24px | 600 (semibold) | tight (1.25)    | `text-2xl font-semibold leading-tight` |
-| Section heading    | 18px | 600 (semibold) | snug (1.375)    | `text-lg font-semibold leading-snug`   |
-| Card title         | 16px | 500 (medium)   | snug (1.375)    | `text-base font-medium leading-snug`   |
-| Body text          | 14px | 400 (normal)   | relaxed (1.625) | `text-sm leading-relaxed`              |
-| Metadata / labels  | 12px | 400 (normal)   | normal (1.5)    | `text-xs leading-normal`               |
+| Element             | Size | Weight         | Line Height     | Tailwind Classes                                           |
+| ------------------- | ---- | -------------- | --------------- | ---------------------------------------------------------- |
+| Page heading        | 24px | 600 (semibold) | tight (1.25)    | `text-2xl font-semibold leading-tight`                     |
+| Section heading     | 18px | 600 (semibold) | snug (1.375)    | `text-lg font-semibold leading-snug`                       |
+| Card title          | 16px | 500 (medium)   | snug (1.375)    | `text-base font-medium leading-snug`                       |
+| Body text           | 14px | 400 (normal)   | relaxed (1.625) | `text-sm leading-relaxed`                                  |
+| Metadata / labels   | 12px | 400 (normal)   | normal (1.5)    | `text-xs leading-normal`                                   |
 | Console micro-label | 10px | 600 (semibold) | normal          | `.console-label` (10px, 0.18em tracking, uppercase, muted) |
 
 The base font scales with the viewport: `font-size: clamp(14px, 1.15vw + 0.25rem, 17px)` on `html` — don't override it.
@@ -42,43 +42,43 @@ The `.console-label` class is the signature of the console language:
 
 ## Text Case
 
-| Context | Style | Example |
-|---------|-------|---------|
-| Headings | Sentence case | "Chat" |
-| Body text | Sentence case | "You have 3 unread messages" |
-| Labels / buttons | Sentence case | "Search emails", "New Task" |
-| Console micro-labels | UPPERCASE (via `.console-label`) | "MODELS", "Saale 2026.10.0" |
-| Abbreviations in body | UPPERCASE | "API", "URL", "ID" |
-| **Never** | ALL CAPS on headings/buttons/body |
+| Context               | Style                             | Example                      |
+| --------------------- | --------------------------------- | ---------------------------- |
+| Headings              | Sentence case                     | "Chat"                       |
+| Body text             | Sentence case                     | "You have 3 unread messages" |
+| Labels / buttons      | Sentence case                     | "Search emails", "New Task"  |
+| Console micro-labels  | UPPERCASE (via `.console-label`)  | "MODELS", "Saale 2026.10.0"  |
+| Abbreviations in body | UPPERCASE                         | "API", "URL", "ID"           |
+| **Never**             | ALL CAPS on headings/buttons/body |
 
 ## Text Truncation
 
 Long text must never break layout:
 
-| Context | Method | Classes |
-|---------|--------|---------|
-| Single line (names, subjects) | Truncate | `truncate` |
-| Two lines (preview text) | Line clamp | `line-clamp-2` |
-| Three lines (descriptions) | Line clamp | `line-clamp-3` |
-| Code / monospace | Scroll | `overflow-x-auto` |
+| Context                       | Method     | Classes           |
+| ----------------------------- | ---------- | ----------------- |
+| Single line (names, subjects) | Truncate   | `truncate`        |
+| Two lines (preview text)      | Line clamp | `line-clamp-2`    |
+| Three lines (descriptions)    | Line clamp | `line-clamp-3`    |
+| Code / monospace              | Scroll     | `overflow-x-auto` |
 
 ## Font Weights
 
-| Weight | Usage |
-|--------|-------|
-| 400 | Body text, labels, descriptions |
-| 500 | Card titles, button text, active nav items |
-| 600 | Page headings, section headings, console micro-labels |
-| 700+ | Never (except inline emphasis) |
+| Weight | Usage                                                 |
+| ------ | ----------------------------------------------------- |
+| 400    | Body text, labels, descriptions                       |
+| 500    | Card titles, button text, active nav items            |
+| 600    | Page headings, section headings, console micro-labels |
+| 700+   | Never (except inline emphasis)                        |
 
 ## Text Colors
 
-| Hierarchy | Token | Usage |
-|-----------|-------|-------|
-| Primary | `text-foreground` | Headings, body, button labels |
-| Secondary | `text-muted-foreground` | Labels, timestamps, metadata |
-| Tertiary | `text-muted-foreground/70` | Placeholders, disabled, hints |
-| Action | `text-primary` | Interactive links (orange) |
+| Hierarchy | Token                      | Usage                         |
+| --------- | -------------------------- | ----------------------------- |
+| Primary   | `text-foreground`          | Headings, body, button labels |
+| Secondary | `text-muted-foreground`    | Labels, timestamps, metadata  |
+| Tertiary  | `text-muted-foreground/70` | Placeholders, disabled, hints |
+| Action    | `text-primary`             | Interactive links (orange)    |
 
 ## Code Text (Geist Mono)
 
@@ -93,12 +93,12 @@ Code text is always ≤ `text-xs` and muted unless it is the thing being read.
 
 ## Common Mistakes
 
-| Mistake | Fix |
-|---------|-----|
-| `font-bold` on headings | Use `font-semibold` |
-| `text-base` for body | Use `text-sm` |
+| Mistake                                   | Fix                                         |
+| ----------------------------------------- | ------------------------------------------- |
+| `font-bold` on headings                   | Use `font-semibold`                         |
+| `text-base` for body                      | Use `text-sm`                               |
 | Uppercase labels without `.console-label` | Use sentence case, or the micro-label class |
-| Monospace for sentences/buttons | Inter (`font-sans`) for words |
-| Mono for an ID, timestamp or count | Inter, like any other word |
-| No truncation on long text | `truncate` or `line-clamp-*` |
-| Hardcoded font sizes | Tailwind scale |
+| Monospace for sentences/buttons           | Inter (`font-sans`) for words               |
+| Mono for an ID, timestamp or count        | Inter, like any other word                  |
+| No truncation on long text                | `truncate` or `line-clamp-*`                |
+| Hardcoded font sizes                      | Tailwind scale                              |

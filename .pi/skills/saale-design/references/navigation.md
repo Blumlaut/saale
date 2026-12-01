@@ -205,4 +205,4 @@ For nested views within a section:
 | `bg-white/N` nav fills                  | `bg-accent` / `hover:bg-accent/60`                |
 | Icon without a name below `xl`          | `aria-label` + `title` on the item                |
 | A second nav column for an area's pages | A DropdownMenu on the area's item                 |
-| Version text in body font               | `console-label` + normal-case version             |
+| Version text in body font               | The wordmark's 9.5px label, `0.14em` tracking     |
