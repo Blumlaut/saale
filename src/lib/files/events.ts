@@ -1,0 +1,19 @@
+/**
+ * The one signal that a file may have changed on disk.
+ *
+ * A chat writes the documents beside it, and a view that reads a file only when
+ * it opens goes stale while the agent works. Anything that knows a write
+ * happened ends in one place, `broadcastFilesChanged`, and every open view reads
+ * again through `useFilesChanged`.
+ *
+ * No React and no fetch call: the chat stream dispatches it, plain modules and
+ * components both listen.
+ */
+
+/** Broadcast once a turn or a write has landed. */
+export const FILES_CHANGED_EVENT = "files-changed";
+
+/** Tell every open view that a file may have changed underneath it. */
+export function broadcastFilesChanged(): void {
+  window.dispatchEvent(new CustomEvent(FILES_CHANGED_EVENT));
+}

@@ -8,6 +8,7 @@ import type {
   PluginWidgetData,
   TokenUsage,
 } from "./types";
+import { broadcastFilesChanged } from "@/lib/files/events";
 import { streamReducer, type StreamAction } from "@/lib/chat/stream-reducer";
 import type { TurnStats } from "@/lib/pi/turn-stats";
 import { withDialog, withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
@@ -486,6 +487,9 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
 
   eventSource.addEventListener("turn_end", (event: MessageEvent) => {
     markLoading();
+    // The turn is over, so whatever it wrote is on disk: a document open beside
+    // the chat reads itself again.
+    broadcastFilesChanged();
     const parsed = parseEvent<{
       turnId: string;
       text?: string;

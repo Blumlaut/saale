@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loader2, Save } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useColorMode } from "@/hooks/use-color-mode";
+import { useFilesChanged } from "@/hooks/use-files-changed";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { FILE_MODIFIED_HEADER, MAX_PREVIEW_BYTES } from "@/lib/files/config";
@@ -38,6 +39,11 @@ type LoadedFile = { text: string; modified: number };
  * back, with the mtime it was read at so a file an agent rewrote underneath is a
  * conflict rather than a silent overwrite.
  *
+ * The view reads itself again whenever a file may have changed, so a document
+ * the chat beside it rewrote shows the new text without the user reloading.
+ * Text is replaced only when the editor holds nothing unsaved; typed text is the
+ * user's until they save or discard it.
+ *
  * The chrome belongs to the host: a sheet in the files page, a tab in the coder
  * panel.
  */
@@ -63,6 +69,8 @@ export function FileView({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [binaryDetected, setBinaryDetected] = useState(false);
+  /** Bumped to fetch media again: a picture redrawn at the same URL stays old. */
+  const [revision, setRevision] = useState(0);
 
   const mimeKind = previewKindFor(entry.name, mimeTypeForName(entry.name));
   const previewKind = previewKindFromPath(entry.path);
@@ -106,6 +114,36 @@ export function FileView({
   useEffect(() => {
     onDirtyChange?.(save.dirty);
   }, [save.dirty, onDirtyChange]);
+
+  // A quiet read, so the text swaps in place instead of the view blanking.
+  const reread = useCallback(() => {
+    if (save.dirty) return;
+    if (!needsText) {
+      setRevision((current) => current + 1);
+      return;
+    }
+    if (file === null || tooLarge) return;
+
+    void (async () => {
+      try {
+        const response = await fetch(rawFileUrl(target, filePath), { cache: "no-store" });
+        if (!response.ok) return;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (looksBinary(bytes)) return;
+        const text = new TextDecoder().decode(bytes);
+        const modified = modifiedOf(response, entry.modified);
+        setFile((current) =>
+          current && current.text === text && current.modified === modified
+            ? current
+            : { text, modified },
+        );
+      } catch (err) {
+        console.error("[file-view] failed to re-read the file:", err);
+      }
+    })();
+  }, [save.dirty, needsText, file, tooLarge, target, filePath, entry.modified]);
+
+  useFilesChanged(reread);
 
   useEffect(() => {
     // A preview reads the text too: markdown and HTML are rendered from it.
@@ -220,6 +258,7 @@ export function FileView({
             entry={entry}
             kind={previewKind as PreviewKind}
             content={file?.text ?? undefined}
+            version={revision}
           />
         )
       ) : view === "code" && hasCode ? (

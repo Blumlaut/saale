@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -19,6 +19,7 @@ import { GlassPanel } from "@/components/ui/glass-panel";
 import { Input } from "@/components/ui/input";
 import { FileView } from "@/components/files/file-view";
 import { fetchJson } from "@/lib/http";
+import { useFilesChanged } from "@/hooks/use-files-changed";
 import { formatRelativeDate } from "@/lib/format";
 import { dirName, relativeToRoot } from "@/lib/files/paths";
 import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
@@ -163,6 +164,11 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
       cancelled = true;
     };
   }, [dir, reloadKey]);
+
+  // The folder the project shares is the one its chats write, so the rail reads
+  // again once a turn ends.
+  const reread = useCallback(() => setReloadKey((key) => key + 1), []);
+  useFilesChanged(reread, { poll: false });
 
   const entries = useMemo(
     () => (listing?.entries ?? []).filter((entry) => !entry.name.startsWith(".")),
@@ -382,7 +388,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
                   </p>
                 </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-hidden p-3">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
                 {opened ? (
                   <FileView target="user" entry={opened} initialView="preview" />
                 ) : missing ? (
