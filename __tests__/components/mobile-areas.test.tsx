@@ -69,6 +69,7 @@ describe("MobileAreaGrid", () => {
     await waitFor(() =>
       expect(labels()).toEqual([
         "Chat",
+        "Projects",
         "Mail",
         "Contacts",
         "Calendar",
@@ -85,7 +86,7 @@ describe("MobileAreaGrid", () => {
     mockSession("user");
     renderGrid();
 
-    await waitFor(() => expect(labels()).toHaveLength(8));
+    await waitFor(() => expect(labels()).toHaveLength(9));
     expect(labels()).not.toContain("Admin");
   });
 
@@ -119,7 +120,7 @@ describe("MobileAreaGrid", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     renderGrid();
 
-    await waitFor(() => expect(labels()).toHaveLength(8));
+    await waitFor(() => expect(labels()).toHaveLength(9));
     expect(consoleError).toHaveBeenCalledWith(
       "Failed to load session permissions:",
       expect.anything(),

@@ -40,7 +40,17 @@ const OPT_IN_LABELS = new Set(
   SIDEBAR_NAV_ITEMS.filter((item) => item.defaultHidden === true).map((item) => item.label),
 );
 
-const NAV_LABELS = ["Chat", "Mail", "Contacts", "Calendar", "Tasks", "Jobs", "Servers", "Settings"];
+const NAV_LABELS = [
+  "Chat",
+  "Projects",
+  "Mail",
+  "Contacts",
+  "Calendar",
+  "Tasks",
+  "Jobs",
+  "Servers",
+  "Settings",
+];
 const NAV_LABELS_ANY = [...NAV_LABELS, ...OPT_IN_LABELS];
 
 test.describe.configure({ mode: "serial" });
@@ -131,11 +141,22 @@ test.describe("sidebar customization", () => {
     await expect(page.getByRole("button", { name: "Move Settings up" })).toBeDisabled();
     await expect
       .poll(() => persistedIds(ctx))
-      .toEqual(["settings", "chat", "mail", "contacts", "calendar", "tasks", "jobs", "infra"]);
+      .toEqual([
+        "settings",
+        "chat",
+        "coder",
+        "mail",
+        "contacts",
+        "calendar",
+        "tasks",
+        "jobs",
+        "infra",
+      ]);
 
     const reordered = [
       "Settings",
       "Chat",
+      "Projects",
       "Mail",
       "Contacts",
       "Calendar",
@@ -164,7 +185,17 @@ test.describe("sidebar customization", () => {
     await expect(page.getByRole("button", { name: "Move Tasks up" })).toBeDisabled();
     await expect
       .poll(() => barOrder(page))
-      .toEqual(["Tasks", "Chat", "Mail", "Contacts", "Calendar", "Jobs", "Servers", "Settings"]);
+      .toEqual([
+        "Tasks",
+        "Chat",
+        "Projects",
+        "Mail",
+        "Contacts",
+        "Calendar",
+        "Jobs",
+        "Servers",
+        "Settings",
+      ]);
 
     await ctx.close();
   });
@@ -179,11 +210,20 @@ test.describe("sidebar customization", () => {
     // Stored before the phone opens it  the desktop bar applies edits optimistically.
     await expect
       .poll(() => persistedIds(ctx))
-      .toEqual(["chat", "contacts", "calendar", "tasks", "jobs", "infra", "settings"]);
+      .toEqual(["chat", "coder", "contacts", "calendar", "tasks", "jobs", "infra", "settings"]);
 
     await expect
       .poll(() => barOrder(page))
-      .toEqual(["Chat", "Contacts", "Calendar", "Tasks", "Jobs", "Servers", "Settings"]);
+      .toEqual([
+        "Chat",
+        "Projects",
+        "Contacts",
+        "Calendar",
+        "Tasks",
+        "Jobs",
+        "Servers",
+        "Settings",
+      ]);
     await expect(barItem(page, "Mail")).toHaveCount(0);
     await ctx.close();
 
@@ -197,7 +237,16 @@ test.describe("sidebar customization", () => {
     const me = (await (await mobile.request.get("/api/auth/get-session")).json()) as {
       user?: { role?: string };
     };
-    const expectedLabels = ["Chat", "Contacts", "Calendar", "Tasks", "Jobs", "Servers", "Settings"];
+    const expectedLabels = [
+      "Chat",
+      "Projects",
+      "Contacts",
+      "Calendar",
+      "Tasks",
+      "Jobs",
+      "Servers",
+      "Settings",
+    ];
     if (me.user?.role === "admin") expectedLabels.push("Admin");
 
     // The drawer renders the default layout until the stored one arrives  poll.
@@ -220,7 +269,7 @@ test.describe("sidebar customization", () => {
       // The bar renders the default layout until the stored one arrives.
       await expect
         .poll(() => page.locator("nav[data-slot=top-bar]").innerText())
-        .toContain("Coder");
+        .toContain("Projects");
 
       const bar = await page.locator("nav[data-slot=top-bar]").evaluate((nav) => {
         const items = nav.querySelector<HTMLElement>(".no-scrollbar");

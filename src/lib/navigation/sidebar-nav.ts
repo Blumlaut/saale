@@ -70,9 +70,7 @@ export interface SidebarNavEntry {
 /** Route and labels per id. Exhaustive: a new id must be described here. */
 const SIDEBAR_NAV_DEFINITIONS: Record<SidebarNavItemId, Omit<SidebarNavItem, "id">> = {
   chat: { href: "/dashboard/chat", label: "Chat" },
-  // Off until the user turns it on: coding is a project workflow, and someone
-  // without a project should not be offered an empty one.
-  coder: { href: "/dashboard/coder", label: "Coder", defaultHidden: true },
+  coder: { href: "/dashboard/coder", label: "Projects" },
   // Off until the user turns it on: the workspace is where an agent's files
   // land, and browsing it is a workflow of its own rather than a daily stop.
   files: { href: "/dashboard/files", label: "Files", defaultHidden: true },
