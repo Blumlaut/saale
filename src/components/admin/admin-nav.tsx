@@ -85,7 +85,7 @@ export function AdminNav({ workspaceName }: { workspaceName: string }) {
   });
 
   return (
-    <TopBar>
+    <TopBar brand={<TopBarBrand name={workspaceName} badge="Admin" inDrawer />}>
       <TopBarBrand name={workspaceName} badge="Admin" />
       <TopBarNav entries={entries} />
       <TopBarActions>

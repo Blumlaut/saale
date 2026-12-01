@@ -101,56 +101,30 @@ test.describe("chat full-bleed layout", () => {
     });
   }
 
-  test("the bar steps aside for a composer, and comes back on a list", async ({ browser }) => {
+  test("the phone has one navigation, and an open chat keeps it out of the way", async ({
+    browser,
+  }) => {
     const ctx = await sessionContext(browser, { viewport: { width: 375, height: 812 } });
     const page = await ctx.newPage();
 
     try {
-      const bar = page.locator(".mobile-nav");
+      const bar = page.locator("nav[data-slot=top-bar]");
 
-      // The chat list has no composer at the bottom, so the bar is there.
+      // The chat list is an ordinary page: the bar is the way around on a phone.
       await page.goto("/dashboard/chat", { waitUntil: "domcontentloaded" });
       await settle(page);
       await expect(bar).toBeVisible();
+      await page.getByRole("button", { name: "Open navigation" }).click();
+      await expect(page.getByRole("navigation", { name: "Areas" })).toBeVisible();
+      await page.keyboard.press("Escape");
 
-      // An open chat has one, so the bar is gone and its room is the composer's.
+      // An open chat brings its own header, so the bar steps out and the drawer
+      // opens from the chat instead.
       await page.goto(`/dashboard/chat/${sessionId}`, { waitUntil: "domcontentloaded" });
       await settle(page);
-      await expect(bar).toHaveCount(0);
-
-      // The areas the bar used to carry are one tap away in the chat's sheet.
-      await page.getByRole("button", { name: "Open session list" }).click();
-      await expect(page.getByRole("navigation", { name: "Areas" })).toBeVisible();
-    } finally {
-      await ctx.close();
-    }
-  });
-
-  test("the bottom bar steps aside while typing on a page with inputs", async ({ browser }) => {
-    const ctx = await sessionContext(browser, { viewport: { width: 375, height: 812 } });
-    const page = await ctx.newPage();
-
-    try {
-      await page.goto("/dashboard/contacts", { waitUntil: "domcontentloaded" });
-      await settle(page);
-
-      const bar = page.locator(".mobile-nav");
-      await expect(bar).toBeVisible();
-      const clearance = () =>
-        page.evaluate(
-          () => window.innerHeight - document.querySelector("main")!.getBoundingClientRect().bottom,
-        );
-
-      const idle = await clearance();
-      await page.getByRole("textbox", { name: "Search contacts" }).focus();
-
-      // Focus is what raises the phone keyboard, and the bar hides for it.
       await expect(bar).toBeHidden();
-      // With the bar gone the page takes its room back, which shows as less
-      // clearance under the shell.
-      await expect
-        .poll(clearance, { message: "the shell still reserves the bar's height" })
-        .toBeLessThan(idle - 20);
+      await page.getByRole("button", { name: "Open navigation" }).click();
+      await expect(page.getByRole("navigation", { name: "Areas" })).toBeVisible();
     } finally {
       await ctx.close();
     }

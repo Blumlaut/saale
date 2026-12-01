@@ -54,14 +54,15 @@ A view that _is_ the window — currently only **chat** — opts out of the page
 margin **on phones**: its layout root carries `.full-bleed` and the shell drops
 the gutter (see `globals.css`). The panels inside lose their radius
 (`rounded-none md:rounded-2xl`) so the surface runs edge to edge instead of
-sitting in a window of dead space, and the composer ends exactly at the bottom
-nav instead of leaving a band above it.
+sitting in a window of dead space, and the composer ends at the window's own
+bottom edge, where the home indicator lives.
 
 **Desktop keeps the console gutter and the rounded panels.** A wide window has
 room for the floating nav _and_ the view, and a rounded card that touches the
 window edge shows the page background in its corner nooks — so the view is a
-card on desktop and a viewport on a phone. The nav never bleeds either way; on
-phones the bottom nav keeps its clearance (`3.5rem`).
+card on desktop and a viewport on a phone. The nav never bleeds either way: the
+bar keeps its gutter on phones and steps out of the way of a view with its own
+header.
 
 Full-bleed is for phone viewport views (streams, conversations, canvases) —
 list, form and settings pages keep the standard page margins everywhere.
@@ -131,13 +132,13 @@ All spacing follows the 4px rhythm (Tailwind default scale):
 
 ## Responsive Behavior
 
-| Element       | Desktop (≥768px) | Mobile (<768px)   |
-| ------------- | ---------------- | ----------------- |
-| Panel layout  | 2-col if needed  | Single column     |
-| Navigation    | Floating top bar | Flat bottom bar   |
-| Page margins  | 20–24px          | 16px + bottom nav |
-| Panel padding | 24px             | 16px              |
-| Font sizes    | Scaled (clamp)   | Scaled (clamp)    |
+| Element       | Desktop (≥768px) | Mobile (<768px)  |
+| ------------- | ---------------- | ---------------- |
+| Panel layout  | 2-col if needed  | Single column    |
+| Navigation    | Floating top bar | Top bar + drawer |
+| Page margins  | 20–24px          | 16px             |
+| Panel padding | 24px             | 16px             |
+| Font sizes    | Scaled (clamp)   | Scaled (clamp)   |
 
 ### Responsive Pattern
 

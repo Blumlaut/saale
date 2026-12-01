@@ -158,7 +158,7 @@ export function DashboardNav({ workspaceName }: { workspaceName: string }) {
   });
 
   return (
-    <TopBar>
+    <TopBar brand={<TopBarBrand name={workspaceName} inDrawer />}>
       <TopBarBrand name={workspaceName} />
       <TopBarNav entries={entries} />
       <TopBarActions>

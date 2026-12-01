@@ -5,19 +5,20 @@ import { describe, expect, it } from "vitest";
 /**
  * Provider wiring constraint.
  *
- * `MobileNav` and `DashboardNav` read `SidebarNavContext` and throw without a
- * provider, so rendering them anywhere but the shell (`AppShell`) takes a whole
- * route down. That is exactly how every `/admin/*` page shipped broken
- * ("useSidebarNav must be used within a SidebarNavProvider"), with lint,
- * typecheck and the unit suite all green  none of them look at React context
- * wiring. This test does, statically, so the wiring cannot regress silently.
+ * `TopBar` (through its drawer) and `DashboardNav` read `SidebarNavContext` and
+ * throw without a provider, so rendering them anywhere but the shell
+ * (`AppShell`) takes a whole route down. That is exactly how every `/admin/*`
+ * page shipped broken ("useSidebarNav must be used within a SidebarNavProvider"),
+ * with lint, typecheck and the unit suite all green  none of them look at React
+ * context wiring. This test does, statically, so the wiring cannot regress
+ * silently.
  */
 
 const REPO_ROOT = join(__dirname, "..");
 const SHELL = "src/components/layout/app-shell.tsx";
 
 /** Components that require `SidebarNavProvider`  only the shell may render them. */
-const PROVIDER_BOUND_NAVS = ["<MobileNav", "<DashboardNav"];
+const PROVIDER_BOUND_NAVS = ["<DashboardNav", "<AdminNav"];
 
 function walk(dir: string, files: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -54,9 +55,8 @@ describe("app shell providers", () => {
     ).toEqual([]);
   });
 
-  it("keeps the bottom bar in the shell", () => {
+  it("keeps the providers in the shell", () => {
     const shell = readFileSync(join(REPO_ROOT, SHELL), "utf-8");
-    expect(shell).toContain("<MobileNav");
     expect(shell).toContain("<SidebarNavProvider>");
   });
 });

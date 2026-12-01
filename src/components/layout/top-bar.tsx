@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useTheme } from "next-themes";
 import { useColorMode } from "@/hooks/use-color-mode";
@@ -10,6 +11,8 @@ import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useCommandPalette } from "@/components/providers/command-palette-provider";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { ChangelogSheet } from "@/components/layout/changelog-sheet";
+import { MobileNavSheet, MobileNavTrigger } from "@/components/layout/mobile-nav-sheet";
+import { hasOwnHeader } from "@/lib/navigation/full-bleed-views";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -83,14 +86,31 @@ export interface TopBarMenu {
 
 export type TopBarEntry = TopBarLink | TopBarMenu;
 
-/** The bar itself, pinned above the page content. */
-export function TopBar({ children }: { children: React.ReactNode }) {
+/**
+ * The bar itself, pinned above the page content. On phones it keeps the actions
+ * and opens navigation as a drawer: the rows are the desktop's, and a phone has
+ * no bottom bar to reserve.
+ */
+export function TopBar({
+  children,
+  brand,
+}: {
+  children: React.ReactNode;
+  /** What the drawer header shows on a phone. */
+  brand?: React.ReactNode;
+}) {
+  const ownHeader = hasOwnHeader(usePathname());
+
   return (
     <nav
       data-slot="top-bar"
       aria-label="Main"
-      className="top-bar border-border bg-card hidden h-12 shrink-0 items-center gap-1 rounded-2xl border px-2 md:flex"
+      className={cn(
+        "top-bar border-border bg-card flex h-12 shrink-0 items-center gap-1 rounded-2xl border px-2",
+        ownHeader && "hidden md:flex",
+      )}
     >
+      <MobileNavSheet {...(brand ? { brand } : {})} trigger={<MobileNavTrigger />} />
       {children}
     </nav>
   );
@@ -100,14 +120,25 @@ export function TopBar({ children }: { children: React.ReactNode }) {
  * Wordmark with the build under it, and the way back to the app. The version
  * opens the changelog, and carries a mark when a newer release exists.
  */
-export function TopBarBrand({ name, badge }: { name: string; badge?: string }) {
+export function TopBarBrand({
+  name,
+  badge,
+  inDrawer,
+}: {
+  name: string;
+  badge?: string;
+  /** The drawer's header: it shows at every width, the bar's copy only from `md`. */
+  inDrawer?: boolean;
+}) {
   const isAdmin = useIsAdmin();
   const update = useAppUpdate(isAdmin);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const newer = update?.updateAvailable ? update.latest : null;
 
   return (
-    <div className="flex shrink-0 items-center gap-2 pr-1 pl-2">
+    <div
+      className={cn("shrink-0 items-center gap-2 pr-1 pl-2", inDrawer ? "flex" : "hidden md:flex")}
+    >
       <ChevronRight className="text-primary h-4 w-4 shrink-0" />
       <div className="flex min-w-0 flex-col items-start">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -180,7 +211,7 @@ export function TopBarNav({ entries }: { entries: readonly TopBarEntry[] }) {
   return (
     <div
       ref={row}
-      className="no-scrollbar relative flex min-w-0 items-center gap-0.5 overflow-x-auto"
+      className="no-scrollbar relative hidden min-w-0 items-center gap-0.5 overflow-x-auto md:flex"
     >
       <Separator orientation="vertical" className="mx-1.5 h-5" />
       {mark ? (
@@ -292,6 +323,7 @@ export function TopBarActions({ children }: { children?: React.ReactNode }) {
         onClick={() => setTheme(mode === "dark" ? "light" : "dark")}
         aria-label="Toggle theme"
         title="Toggle theme"
+        className="hidden md:inline-flex"
       >
         <Sun className="h-3.5 w-3.5 dark:hidden" />
         <Moon className="hidden h-3.5 w-3.5 dark:block" />

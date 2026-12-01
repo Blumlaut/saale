@@ -6,7 +6,7 @@ import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { ChatInterface } from "@/components/chat/chat-interface";
-import { MobileAreas } from "@/components/layout/mobile-areas";
+import { MobileAreaGrid } from "@/components/layout/mobile-areas";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { ProjectList } from "@/components/coder/project-list";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
@@ -216,7 +216,7 @@ export default function CoderLayout() {
                       onNewChat={newChat}
                     />
                   </div>
-                  <MobileAreas />
+                  <MobileAreaGrid />
                 </SheetContent>
               </Sheet>
             }

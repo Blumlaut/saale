@@ -114,17 +114,15 @@ test.describe("mobile content fit", () => {
     await ctx.close();
   });
 
-  test("mobile session sheet offers a New Chat action that opens a fresh chat", async ({
-    browser,
-  }) => {
+  test("the chat drawer offers a New Chat action that opens a fresh chat", async ({ browser }) => {
     const ctx = await sessionContext(browser, { viewport: MOBILE });
     const page = await ctx.newPage();
 
-    // Open an existing session so the header (and its sheet trigger) renders.
+    // Open an existing session so the header (and its drawer trigger) renders.
     const activeId = await createChatSession(page.request, "E2E content-fit session");
 
     await gotoAndSettle(page, `/dashboard/chat/${activeId}`);
-    await page.getByRole("button", { name: "Open session list" }).first().click();
+    await page.getByRole("button", { name: "Open navigation" }).first().click();
 
     const sheet = page.locator('[data-slot="sheet-content"]');
     await expect(sheet.getByRole("heading", { name: "Conversations" })).toBeVisible();
@@ -174,48 +172,56 @@ test.describe("mobile content fit", () => {
     }
   });
 
-  test("the icon bar keeps every item inside its cell on a 320px phone", async ({ browser }) => {
+  test("the drawer keeps every area inside the sheet on a 320px phone", async ({ browser }) => {
     const ctx = await sessionContext(browser, { viewport: SMALL_PHONE });
     const page = await ctx.newPage();
 
-    // Default 7-item layout is the one that used to squeeze "Calendar".
-    await page.request.patch("/api/settings/sidebar-nav", { data: { items: null } });
+    try {
+      // A fresh install's layout: every area the drawer has to place.
+      await page.request.patch("/api/settings/sidebar-nav", { data: { items: null } });
+      await gotoAndSettle(page, "/dashboard/calendar");
+      await page.getByRole("button", { name: "Open navigation" }).click();
 
-    await gotoAndSettle(page, "/dashboard/calendar");
+      const areas = await page.getByRole("navigation", { name: "Areas" }).evaluate((nav) => {
+        const box = nav.getBoundingClientRect();
+        return {
+          items: [...nav.querySelectorAll("a")].map((link) => {
+            const cell = link.getBoundingClientRect();
+            return {
+              name: (link.textContent ?? "").trim(),
+              outside: cell.left < box.left - 0.5 || cell.right > box.right + 0.5,
+            };
+          }),
+        };
+      });
 
-    const bar = await page.evaluate(() => {
-      const nav = document.querySelector(".mobile-nav");
-      if (!nav) return null;
-      return {
-        height: nav.getBoundingClientRect().height,
-        items: [...nav.querySelectorAll("a")].map((link) => {
-          const cell = link.getBoundingClientRect();
-          const icon = link.querySelector("svg")?.getBoundingClientRect();
-          return {
-            // The label is gone, so the icon carries the name for a screen reader.
-            name: link.getAttribute("aria-label") ?? "",
-            squeezed: !icon || icon.width > cell.width || icon.right > cell.right + 0.5,
-          };
-        }),
-      };
-    });
-
-    expect(bar, "no bottom bar rendered").not.toBeNull();
-    expect(bar!.height, "the bar grew past its 44px row").toBeLessThanOrEqual(45);
-    expect(bar!.items.length).toBeGreaterThan(0);
-    for (const item of bar!.items) {
-      expect(item.name, "a nav item without an accessible name").not.toBe("");
-      expect(item.squeezed, `the icon of "${item.name}" does not fit its cell`).toBe(false);
+      expect(areas.items.length).toBeGreaterThan(0);
+      for (const item of areas.items) {
+        expect(item.name, "an area without a label").not.toBe("");
+        expect(item.outside, `"${item.name}" does not fit the drawer`).toBe(false);
+      }
+    } finally {
+      await ctx.close();
     }
+  });
 
-    const calendarTitle = await visibleLabelOverflow(page, "h2");
-    const truncatedTitle = calendarTitle.find((l) => /\d{4}/.test(l.text));
-    expect(
-      truncatedTitle,
-      `calendar title truncated: ${JSON.stringify(truncatedTitle)}`,
-    ).toBeUndefined();
+  test("a long page title truncates instead of overflowing a 320px phone", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: SMALL_PHONE });
+    const page = await ctx.newPage();
 
-    await ctx.close();
+    try {
+      await page.request.patch("/api/settings/sidebar-nav", { data: { items: null } });
+      await gotoAndSettle(page, "/dashboard/calendar");
+
+      const calendarTitle = await visibleLabelOverflow(page, "h2");
+      const truncatedTitle = calendarTitle.find((l) => /\d{4}/.test(l.text));
+      expect(
+        truncatedTitle,
+        `calendar title truncated: ${JSON.stringify(truncatedTitle)}`,
+      ).toBeUndefined();
+    } finally {
+      await ctx.close();
+    }
   });
 });
 

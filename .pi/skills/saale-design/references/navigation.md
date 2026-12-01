@@ -36,8 +36,8 @@ nav[data-slot=top-bar] (hidden md:flex h-12 rounded-2xl border bg-card px-2)
 ### Nav Items Come From the Registry
 
 `src/lib/navigation/sidebar-nav.ts` is the single source of truth for ids, routes,
-labels, and the default order. The desktop bar, the mobile bottom bar, and the
-settings editor all resolve items through it:
+labels, and the default order. The bar, the phone's drawer, and the settings
+editor all resolve items through it:
 
 - `SIDEBAR_NAV_ITEMS` — registry in default order (id, href, label, `mobileLabel`).
 - `useSidebarNav()` (`src/components/providers/sidebar-nav-provider.tsx`) — the
@@ -51,7 +51,7 @@ settings editor all resolve items through it:
   registry** (unknown ids dropped, ids added later appended visible, an all-hidden
   layout falls back to the default), so nav items can change without a migration.
 - **Never hardcode a nav list in a component.** Add the item to the registry, give
-  it an icon, and it shows up in the bar, the bottom bar, and the settings
+  it an icon, and it shows up in the bar, the phone's drawer and the settings
   editor automatically.
 - Users reorder (drag, or ↑/↓ on touch) and hide items in **Settings → Appearance
   → Navigation** (`src/app/dashboard/settings/components/sidebar-nav-editor.tsx`); at
@@ -118,42 +118,53 @@ Reproduce this pattern for other "console identity" moments: `console-label` + s
   behind one row of filter chips. It is a Dialog on purpose: the box needs the
   whole width for one input, and no sheet has that shape. `CommandPalette` is
   rendered once by `CommandPaletteProvider` in the app shell, so the bar's
-  search button, the phone bar's button and the shortcut all open the same box.
+  search button, the phone's bar button and the shortcut all open the same box.
 - **Admin item:** only rendered for admin users, same styling, after the user's
   items — it is not part of the user's layout and can't be reordered or hidden
-  (the bottom bar appends it the same way)
+  (the phone's drawer appends it the same way)
 - **Admin area:** the same bar renders `ADMIN_NAV_ITEMS`, the "Admin" badge on
   the wordmark, and a Back to app item at the end
 
 ## Mobile Navigation
 
-On < 768px the bar is replaced by a **flat fixed bottom bar** (`src/components/layout/mobile-nav.tsx`) — not a sheet. It steps aside (`barStepsAside()`) on any view whose own composer owns the bottom edge, so send, attach and the microphone never sit one tap from an area:
+On < 768px there is **no second navigation**: the bar stays, showing only the
+drawer trigger (the current area's name next to a menu icon) and the actions
+that fit — search and the bell. Every area lives in a left drawer
+(`src/components/layout/mobile-nav-sheet.tsx`) that the bar opens.
 
 ```tsx
-<nav className="border-border bg-card fixed inset-x-0 bottom-0 z-40 border-t md:hidden">
-  <div className="flex h-14 items-center px-1">
-    {navItems.map((item) => (
-      <Link className="flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-lg px-0.5 py-1.5">
-        <Icon
-          className={cn("h-5 w-5", isActive ? "text-primary stroke-[2.5px]" : "stroke-[1.5px]")}
-        />
-        <span className="max-w-full truncate text-[10px] font-medium">{item.label}</span>
-      </Link>
-    ))}
-  </div>
-</nav>
+<Sheet>
+  <SheetTrigger aria-label="Open navigation">
+    <span className="hover:bg-accent/60 -ml-1 inline-flex h-9 items-center gap-2 rounded-lg px-2">
+      <Menu className="h-4.5 w-4.5" />
+      <span className="text-[13.5px] font-semibold">{area}</span>
+    </span>
+  </SheetTrigger>
+  <SheetContent side="left" className="w-[300px] max-w-[85vw] gap-0 p-0 pt-11">
+    {brand}
+    <MobileAreaGrid /> {/* areas, 2 columns, the user's order */}
+    <SessionSidebar /> {/* the conversations, scrolls on its own */}
+  </SheetContent>
+</Sheet>
 ```
 
-- **Flat `bg-card` + `border-t`** — no blur, no frosted glass
-- **6 equal-width items** (`flex-1 min-w-0`) that fit 320px screens (8 still fit —
-  verified at 320px in `e2e/mobile-content-fit.spec.ts`)
-- **Route-aware:** on app pages it shows the user's visible layout, with an extra
-  **Admin** item appended for admins (`useIsAdmin` from `@/hooks/use-is-admin`);
-  inside `/admin/*` it mirrors `ADMIN_NAV_ITEMS` (from `@/components/admin/admin-nav`)
-  plus a **Dashboard** item as the way back to the app
-- **Active:** orange icon (`text-primary` + heavier stroke)
-- **Labels:** 10px (9px below 360px), truncated as a safety net
-- Pages must leave bottom padding for the bar (`pb-14 md:pb-0` pattern / the app shell handles it)
+- **Areas are a two-column grid** (`MobileAreaGrid`, `src/components/layout/mobile-areas.tsx`):
+  icon + `mobileLabel ?? label`, active one on `bg-accent` with the icon in
+  `text-primary` and `aria-current="page"`
+- **Conversations under them** (`SessionSidebar`), in a `min-h-0 flex-1` box so
+  the grid keeps its height and only the list scrolls
+- **Route-aware:** app pages list the user's visible layout with an extra
+  **Admin** item for admins; inside `/admin/*` it lists `ADMIN_NAV_ITEMS`
+  (filtered by permission) plus a **Dashboard** item as the way back
+- **One drawer, two triggers:** the bar's, and the chat header's `PanelLeft`
+  (`MobileSessionSheet`), so the chat and the rest of the app open the same
+  surface
+- **A view with its own header keeps the bar out** on a phone
+  (`hasOwnHeader()` in `src/lib/navigation/full-bleed-views.ts`): an open chat
+  and a coder chat bring their own header and the composer owns the bottom edge,
+  so send, attach and the microphone never sit one tap from an area
+- **Titles are real text.** The drawer's links carry their names, so
+  `e2e/sidebar-nav.spec.ts` reads the order from the labels rather than icons.
 
 ## Breadcrumbs
 
@@ -178,18 +189,18 @@ For nested views within a section:
 
 ## Rules
 
-- **The nav is a floating bar** one gutter from the window edge — the only exception is the phone's bottom bar.
+- **The nav is a floating bar** one gutter from the window edge, at every width.
 - **Active state = accent fill + orange line.** Never a `bg-white/N` tint.
 - **An icon never stands alone without a name.** `aria-label` and `title` carry it below `xl`.
 - **An area with pages opens a menu.** Never a second navigation column.
-- **Mobile uses the bottom bar.** Not a sheet, not a hamburger.
-- **A composer owns the bottom edge.** Inside an open chat the bar is not rendered at all, and the chat's own sheet carries the areas (`mobile-areas.tsx`), so nothing is one mistap from send.
+- **Mobile has no bottom bar.** The bar plus one drawer, opened from the bar and from a chat's header.
+- **A composer owns the bottom edge.** An open chat hides the bar on a phone, so nothing is one mistap from send.
 
 ## Common Mistakes
 
 | Mistake                                 | Fix                                               |
 | --------------------------------------- | ------------------------------------------------- |
-| Frosted-glass mobile nav                | Flat `bg-card border-t` bottom bar                |
+| A bottom nav bar on a phone             | The bar's drawer (`mobile-nav-sheet.tsx`)         |
 | Active item without orange bar          | `before:` pseudo-element tick (3px, `bg-primary`) |
 | `bg-white/N` nav fills                  | `bg-accent` / `hover:bg-accent/60`                |
 | Icon without a name below `xl`          | `aria-label` + `title` on the item                |
