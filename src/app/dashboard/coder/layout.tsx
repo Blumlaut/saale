@@ -203,7 +203,7 @@ export default function CoderLayout() {
           />
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col md:ml-4">
+        <div className="flex min-w-0 flex-1 flex-col md:ml-3">
           <ChatInterface
             key={sessionId}
             sessionId={sessionId}

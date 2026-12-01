@@ -230,7 +230,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
+    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
       <div
         className={cn(
           "min-h-0 md:w-[268px] md:shrink-0",

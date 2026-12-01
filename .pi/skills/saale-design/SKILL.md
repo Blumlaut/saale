@@ -257,6 +257,12 @@ Rules:
   however many groups of settings it holds (`PageSection`). Its action row is that
   panel's first row. A page of two panels puts the action in the first panel's
   header.
+- **Panes of one view are one row** — a master-detail view is
+  `flex min-h-0 flex-1 gap-3 overflow-hidden`, each pane a full-height panel that
+  scrolls inside itself. Panes of one view are 12px apart (`gap-3`); 24px
+  (`gap-6`) stays the gap for panels stacked in a column and for independent cards
+  in a grid. The chat view is the reference, and mail, the coder project view and
+  the documents view read the same way. See [references/layout.md](references/layout.md).
 - **Actions pinned** — the toolbar row is `shrink-0`; actions never scroll away.
 - **Content scrolls inside its panel** (`min-h-0 flex-1 overflow-y-auto`) or inside
   `PageScroll` for form pages — the only scrollable region on the page.

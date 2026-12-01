@@ -80,6 +80,20 @@ import { Button } from "@/components/ui/button";
 </GlassPanel>
 ```
 
+### A Pane in a Multi-Pane View
+
+Panels that sit beside each other are panes: each one fills the row's height, owns
+its scroll region, and drops its border so the row's 12px gap shows the page
+between them (`flex min-h-0 flex-1 gap-3 overflow-hidden` — see
+[layout.md](layout.md)).
+
+```tsx
+<GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-0">
+  <div className="border-border/30 shrink-0 border-b px-4 py-3">{/* header row */}</div>
+  <div className="min-h-0 flex-1 overflow-y-auto">{/* the pane's only scroll region */}</div>
+</GlassPanel>
+```
+
 ## Overlay Surfaces (Dialogs, Sheets, Popovers, Dropdowns)
 
 Every overlay is the flat popover surface: solid `bg-popover`, a 1px `border-border` and an elevation shadow. It is baked into the primitive:
@@ -141,7 +155,8 @@ Actions are `<Button>` variants, never painted by hand:
 - **Headers always have `border-b`.** This separates the title from content.
 - **Footers always have `border-t` and a subtle background.** This separates actions from content.
 - **Max one header action.** If you need multiple actions, use a dropdown or toolbar.
-- **Use `border-0` on GlassPanel when the border should be hidden** (e.g., inside a sheet or when adjacent panels share edges).
+- **Use `border-0` on GlassPanel when the border should be hidden** (e.g., inside a sheet, or a pane in a row of panes whose gap separates them).
+- **A pane scrolls inside itself.** Its header and footer are `shrink-0`; only the middle region is `min-h-0 flex-1 overflow-y-auto`.
 
 ## Extending with shadcn Card
 

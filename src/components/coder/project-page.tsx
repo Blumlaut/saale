@@ -99,7 +99,7 @@ export function ProjectPage({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 gap-4 overflow-hidden">
+    <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
       {/* Phones show only the chat list; the header button starts a new chat,
           so the empty state only earns its half at md and up. */}
       <div className="min-w-0 flex-1 md:w-64 md:flex-none">

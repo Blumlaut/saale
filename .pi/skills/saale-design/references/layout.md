@@ -24,7 +24,7 @@ Pages never render a page title (no title text, no subtitle, no title+action row
 │  │  Floating Nav / Sidebar             │    │  ← margin from edge
 │  │                                     │    │
 │  │  ┌─────────────────────────────┐    │    │
-│  │  │  Content Panel 1            │    │    │  ← gap-6 between
+│  │  │  Content Panel 1            │    │    │  ← gap-6 stacked
 │  │  │                             │    │    │
 │  │  └─────────────────────────────┘    │    │
 │  │  ┌─────────────────────────────┐    │    │
@@ -85,7 +85,8 @@ Most views are a single column of stacked panels:
 
 ### Two Columns
 
-Only when it adds clarity (comparison, master-detail):
+Only when it adds clarity (comparison, master-detail). Independent cards keep the
+24px gap in two columns as well — a grid of tiles reads as a set:
 
 ```tsx
 <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -94,16 +95,38 @@ Only when it adds clarity (comparison, master-detail):
 </div>
 ```
 
-### Master-Detail
+### Master-Detail (side by side)
 
-A list on the left, detail on the right:
+A list on the left, detail on the right, both filling the height: these are panes
+of one view, so they sit **12px** apart (`gap-3`) instead of the 24px a stack of
+panels gets. The chat view (`src/app/dashboard/chat/layout.tsx`) is the reference:
+the panes are siblings in one `gap-3` row, each a full-height `GlassPanel` that
+scrolls inside itself, and nothing else separates them.
 
 ```tsx
-<div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_1fr]">
-  <GlassPanel>{/* list of items */}</GlassPanel>
-  <GlassPanel>{/* detail view */}</GlassPanel>
+<div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+  <div className="min-h-0 shrink-0 md:w-96">
+    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-0">
+      {/* list, its own scroll region */}
+    </GlassPanel>
+  </div>
+  <div className="min-w-0 flex-1">
+    <GlassPanel className="flex h-full min-h-0 flex-col overflow-hidden border-0">
+      {/* detail, its own scroll region */}
+    </GlassPanel>
+  </div>
 </div>
 ```
+
+A resizable pane keeps that 12px as a margin beside the drag handle
+(`md:ml-3`). A third pane joins the same row rather than starting a second one —
+mail, the coder project view and the documents view all read this way — and it
+appears at `lg`, where the row has room for three. Below that the first two panes
+leave the third too narrow to read.
+
+A pane that hides on a narrow window leaves a trigger on the pane that replaced
+it (mail's list header opens its folder pane as a sheet), so nothing is reachable
+only on a wide screen.
 
 ## Max Widths
 
@@ -120,25 +143,27 @@ Content panels should never stretch full width on large screens:
 
 All spacing follows the 4px rhythm (Tailwind default scale):
 
-| Context               | Spacing | Classes |
-| --------------------- | ------- | ------- |
-| Between panels        | 24px    | `gap-6` |
-| Inside panels         | 24px    | `p-6`   |
-| Inside dense lists    | 16px    | `p-4`   |
-| Between form fields   | 16px    | `gap-4` |
-| Between related items | 8px     | `gap-2` |
-| Icon to text          | 8px     | `gap-2` |
-| Tight grouping        | 4px     | `gap-1` |
+| Context                   | Spacing | Classes |
+| ------------------------- | ------- | ------- |
+| Between stacked panels    | 24px    | `gap-6` |
+| Between panes of one view | 12px    | `gap-3` |
+| Inside panels             | 24px    | `p-6`   |
+| Inside dense lists        | 16px    | `p-4`   |
+| Between form fields       | 16px    | `gap-4` |
+| Between related items     | 8px     | `gap-2` |
+| Icon to text              | 8px     | `gap-2` |
+| Tight grouping            | 4px     | `gap-1` |
 
 ## Responsive Behavior
 
-| Element       | Desktop (≥768px) | Mobile (<768px)  |
-| ------------- | ---------------- | ---------------- |
-| Panel layout  | 2-col if needed  | Single column    |
-| Navigation    | Floating top bar | Top bar + drawer |
-| Page margins  | 20–24px          | 16px             |
-| Panel padding | 24px             | 16px             |
-| Font sizes    | Scaled (clamp)   | Scaled (clamp)   |
+| Element            | Desktop (≥768px)                             | Mobile (<768px)                    |
+| ------------------ | -------------------------------------------- | ---------------------------------- |
+| Panel layout       | 2-col if needed                              | Single column                      |
+| Side-by-side panes | a second pane from `md:`, a third from `lg:` | one pane, the rest behind triggers |
+| Navigation         | Floating top bar                             | Top bar + drawer                   |
+| Page margins       | 20–24px                                      | 16px                               |
+| Panel padding      | 24px                                         | 16px                               |
+| Font sizes         | Scaled (clamp)                               | Scaled (clamp)                     |
 
 ### Responsive Pattern
 
@@ -156,14 +181,15 @@ All spacing follows the 4px rhythm (Tailwind default scale):
 
 ## Common Mistakes
 
-| Mistake                       | Fix                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| `h-dvh`/`h-screen` in a page  | The shell owns viewport height — use `h-full`                             |
-| Page title / title+action row | Content owns the toolbar — no title text at all                           |
-| Page-level `overflow-y-auto`  | Use `<PageScroll>` — the only scroll region                               |
-| Edge-to-edge panels           | Add page margins (`p-6`) — unless the view is full-bleed on phones (chat) |
-| 3+ column grid                | Reduce to 1 or 2 columns                                                  |
-| `w-full` on content panels    | Use `max-w-3xl` or similar                                                |
-| Inconsistent gaps             | Use `gap-6` between panels always                                         |
-| Centered body text            | Left-align everything                                                     |
-| No responsive breakpoint      | Add `lg:` prefix for desktop-only layouts                                 |
+| Mistake                        | Fix                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| `h-dvh`/`h-screen` in a page   | The shell owns viewport height — use `h-full`                             |
+| Page title / title+action row  | Content owns the toolbar — no title text at all                           |
+| Page-level `overflow-y-auto`   | Use `<PageScroll>` — the only scroll region                               |
+| Edge-to-edge panels            | Add page margins (`p-6`) — unless the view is full-bleed on phones (chat) |
+| 3+ column grid                 | Reduce to 1 or 2 columns                                                  |
+| `w-full` on content panels     | Use `max-w-3xl` or similar                                                |
+| Inconsistent gaps              | Stacked panels: `gap-6`. Panes side by side: `gap-3`                      |
+| Three columns squeezed at `md` | Show the third pane at `lg`; below that it is a sheet behind a trigger    |
+| Centered body text             | Left-align everything                                                     |
+| No responsive breakpoint       | Add `lg:` prefix for desktop-only layouts                                 |
