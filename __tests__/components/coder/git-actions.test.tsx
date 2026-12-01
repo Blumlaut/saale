@@ -21,7 +21,13 @@ import type { CoderChange, CoderSessionState } from "@/components/coder/use-code
 
 const STATE: CoderSessionState = {
   worktree: { path: "worktrees/saale/c-1", branch: "wt/c-1", baseSha: "sha", mode: "worktree" },
-  project: { id: "project-1", name: "Saale", slug: "saale", kind: "code", repoPath: "projects/saale" },
+  project: {
+    id: "project-1",
+    name: "Saale",
+    slug: "saale",
+    kind: "code",
+    repoPath: "projects/saale",
+  },
   branch: "wt/c-1",
   head: "sha",
   upstream: "origin/main",
