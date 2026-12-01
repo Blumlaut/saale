@@ -6,6 +6,7 @@ import {
   SEEDED_ATTACHMENTS,
   SEEDED_THREAD_SUBJECT,
   seedMailbox,
+  stubMessageBodies,
 } from "./fixtures";
 import { gotoAndSettle } from "./utils";
 
@@ -16,7 +17,9 @@ import { gotoAndSettle } from "./utils";
  * `hasMore` (which a count used to answer by scanning the whole mailbox), and
  * the search box has to name the filter the route reads.
  *
- * Seeded rows: what is under test is the query and the list, not IMAP.
+ * Seeded rows: what is under test is the query, the list and the reader, not
+ * IMAP. A row carries the headers a sync stores, so every message a test opens
+ * is one the reader has to fetch from the server behind `stubMessageBodies`.
  */
 
 /** More than the 30 conversations the list asks for, so it has a second page. */
@@ -71,6 +74,7 @@ test.describe("mail inbox", () => {
   });
 
   test("shows who a message was copied to", async ({ page }) => {
+    await stubMessageBodies(page);
     await gotoAndSettle(page, inbox);
     await row(page, `seeded mail ${SEEDED}`).click();
 
@@ -94,6 +98,7 @@ test.describe("mail inbox", () => {
         },
       });
     });
+    await stubMessageBodies(page, { attachments: SEEDED_ATTACHMENTS });
     // The click ends in a download, which the browser would otherwise carry
     // out of the test.
     let handedOver = false;
@@ -120,6 +125,7 @@ test.describe("mail inbox", () => {
   });
 
   test("gathers a conversation into one row and opens all of it", async ({ page }) => {
+    await stubMessageBodies(page);
     await gotoAndSettle(page, inbox);
 
     // Three messages, one conversation: the list shows the newest of them and
@@ -135,34 +141,25 @@ test.describe("mail inbox", () => {
     await expect(page.getByText("3 messages")).toBeVisible();
     await expect(page.getByText("Message 1 of the conversation")).toBeVisible();
     await expect(page.getByText("Message 2 of the conversation")).toBeVisible();
-    await expect(page.getByText("Body of message 3")).toBeVisible();
+    // The newest is the one the reader opened, so its body came from the server.
+    await expect(page.getByText(SEEDED_BODY)).toBeVisible();
 
     // The To line reads the stored address list, brackets and all peeled off.
     await expect(page.getByText("To: e2e-mailbox@saale.local")).toBeVisible();
   });
 
   test("reads a body from the mail server when the sync stored only headers", async ({ page }) => {
-    // The seeded mailbox is synced headers-only, the way IMAP delivers a folder.
-    await page.route("**/api/email/messages/*", async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          message: {
-            bodyHtml: null,
-            bodyText: "Body read on demand",
-            bodyPreview: "Body read on demand",
-            attachments: null,
-          },
-        }),
-      });
+    const asked: string[] = [];
+    page.on("request", (request) => {
+      if (/\/api\/email\/messages\/[^/]+$/.test(request.url())) asked.push(request.url());
     });
+    await stubMessageBodies(page, { text: "Body read on demand" });
 
     await gotoAndSettle(page, inbox);
     await row(page, "seeded mail 34").click();
 
     await expect(page.getByText("Body read on demand")).toBeVisible();
+    expect(asked).toHaveLength(1);
   });
 
   test("names the mailbox the list is showing", async ({ page }) => {

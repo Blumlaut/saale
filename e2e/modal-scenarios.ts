@@ -115,9 +115,10 @@ const MAIL_MESSAGE_FIXTURE = {
   cc: null,
   subject: "A conversation on a phone",
   date: "2026-02-03T10:00:00.000Z",
-  bodyPreview: "The body the reader opens.",
+  // The headers, as a sync leaves them: the body arrives when the reader asks.
+  bodyPreview: null,
   bodyHtml: null,
-  bodyText: "The body the reader opens.",
+  bodyText: null,
   isRead: false,
   isStarred: false,
   folder: "INBOX",
@@ -144,8 +145,12 @@ async function mockMailbox(page: Page) {
   await page.route(/\/api\/contacts\/recent/, (route) =>
     route.fulfill({ json: { recipients: [] } }),
   );
+  // The mail server's answer when the reader opens the message: the body, which
+  // the row itself does not carry.
   await page.route(/\/api\/email\/messages\/[^/]+$/, (route) =>
-    route.fulfill({ json: { message: MAIL_MESSAGE_FIXTURE } }),
+    route.fulfill({
+      json: { message: { ...MAIL_MESSAGE_FIXTURE, bodyText: "The body the reader opens." } },
+    }),
   );
 }
 

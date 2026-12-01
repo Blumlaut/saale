@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 import { E2E_EMAIL } from "./utils";
 import { withDb, type Db } from "./db";
 
@@ -68,7 +70,7 @@ export async function seedAttachmentMessage(sessionId: string, names: string[]):
   );
 }
 
-/** The body of the newest seeded message. */
+/** The body the mail server hands over when a seeded message is opened. */
 export const SEEDED_BODY = "Your invoice is attached.";
 
 /** A conversation in the seeded mailbox: three messages, one subject. */
@@ -87,6 +89,10 @@ export const SEEDED_ATTACHMENTS = [
 
 /**
  * A mailbox the inbox can list without an IMAP server.
+ *
+ * The rows hold what a sync leaves behind: the headers, and no bodies. A message
+ * is read from the server when someone opens it, and `stubMessageBodies` is what
+ * stands in for that server.
  *
  * The account is never synced, so its password is a placeholder that no code
  * path under test ever decrypts.
@@ -128,14 +134,10 @@ export async function seedMailbox(count: number): Promise<string> {
         // Older rows read, so the unread count in the composer is predictable.
         isRead: index !== count - 1,
         tags: [],
-        // The newest row is the one a spec opens: a body keeps the detail
-        // route off IMAP, and the rest is what the reader sees.
+        // The newest row is the one a spec opens, so it carries the headers a
+        // reader shows next to the body.
         ...(index === count - 1
-          ? {
-              bodyText: SEEDED_BODY,
-              cc: "watching@example.com",
-              attachments: SEEDED_ATTACHMENTS,
-            }
+          ? { cc: "watching@example.com", attachments: SEEDED_ATTACHMENTS }
           : {}),
       })),
     });
@@ -152,7 +154,6 @@ export async function seedMailbox(count: number): Promise<string> {
         subject: SEEDED_THREAD_SUBJECT,
         date: new Date(Date.UTC(2026, 0, 2, 0, 0, index)),
         bodyPreview: `Message ${index + 1} of the conversation`,
-        bodyText: `Body of message ${index + 1}`,
         folder: "INBOX",
         isRead: index < SEEDED_THREAD_SENDERS.length - 1,
         tags: [],
@@ -165,6 +166,32 @@ export async function seedMailbox(count: number): Promise<string> {
     });
 
     return account.id;
+  });
+}
+
+/**
+ * The mail server behind `seedMailbox`, for the message a reader opens.
+ *
+ * Holding the body back is what a mailbox that was only synced does, and it is
+ * the reader's job to ask for it.
+ */
+export async function stubMessageBodies(
+  page: Page,
+  options: { text?: string; attachments?: unknown[] } = {},
+): Promise<void> {
+  const text = options.text ?? SEEDED_BODY;
+  await page.route(/\/api\/email\/messages\/[^/]+$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await route.fulfill({
+      json: {
+        message: {
+          bodyHtml: null,
+          bodyText: text,
+          bodyPreview: text,
+          attachments: options.attachments ?? [],
+        },
+      },
+    });
   });
 }
 
