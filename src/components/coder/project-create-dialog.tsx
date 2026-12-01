@@ -1,7 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Loader2, Rocket, Sparkles } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileText,
+  GitBranch,
+  Loader2,
+  Rocket,
+  Sparkles,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { postJson } from "@/lib/http";
+import type { ProjectKind } from "@/lib/coder/project-kind";
 import { cn } from "@/lib/utils";
 
 /** The name a clone URL suggests, so the field is not empty when it can be filled. */
@@ -35,15 +44,39 @@ interface CreatedProject {
   name: string;
 }
 
-/** The three questions the flow asks before the first chat exists. */
-const STEPS = ["Repo", "Chats", "Start"] as const;
+/**
+ * The questions the flow asks, in order.
+ *
+ * A documents project has no checkout to configure, so it skips the chat
+ * questions and the setup script: the folder is the project.
+ */
+const STAGES = { details: "Project", chats: "Chats", start: "Start" } as const;
+type Stage = keyof typeof STAGES;
+
+function stagesFor(kind: ProjectKind): Stage[] {
+  return kind === "docs" ? ["details", "start"] : ["details", "chats", "start"];
+}
+
+/** The two kinds, as the first question offers them. */
+const KINDS: { value: ProjectKind; label: string; description: string }[] = [
+  {
+    value: "docs",
+    label: "Documents",
+    description: "A folder of notes, tables and reports your chats work on together.",
+  },
+  {
+    value: "code",
+    label: "Code",
+    description: "A checkout with branches, pull requests and a terminal.",
+  },
+];
 
 /**
- * Set a project up: what the repo is, where its chats run, and what the first
- * chat should do.
+ * Set a project up: what it is, what the repo is, where its chats run, and what
+ * the first chat should do.
  *
  * Every answer lands on the project row in one create, so a flow abandoned
- * halfway leaves nothing behind. An empty coder module opens this by itself,
+ * halfway leaves nothing behind. An empty projects module opens this by itself,
  * which is the whole onboarding: no project, no chat, and the questions are
  * the only thing between the two.
  */
@@ -58,6 +91,7 @@ export function ProjectCreateDialog({
   onCreated: (result: { project: CreatedProject; prompt: string | null }) => void;
 }) {
   const [step, setStep] = useState(0);
+  const [kind, setKind] = useState<ProjectKind>("code");
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
   const [ownWorktree, setOwnWorktree] = useState(true);
@@ -70,8 +104,12 @@ export function ProjectCreateDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const stages = stagesFor(kind);
+  const stage = stages[Math.min(step, stages.length - 1)] ?? "details";
+
   const reset = () => {
     setStep(0);
+    setKind("code");
     setName("");
     setCloneUrl("");
     setOwnWorktree(true);
@@ -83,12 +121,13 @@ export function ProjectCreateDialog({
   };
 
   const projectName = name.trim() || suggestedName(cloneUrl);
-  const canLeaveRepoStep = Boolean(projectName || cloneUrl.trim());
+  const canLeaveDetails = Boolean(projectName || cloneUrl.trim());
   const cloneSource = cloneUrl.trim();
+  const code = kind === "code";
 
   useEffect(() => {
     setDetectedBranch(null);
-    if (step !== 1 || !cloneSource) return;
+    if (stage !== "chats" || !cloneSource) return;
 
     let cancelled = false;
     setProbing(true);
@@ -108,15 +147,15 @@ export function ProjectCreateDialog({
     return () => {
       cancelled = true;
     };
-  }, [step, cloneSource]);
+  }, [stage, cloneSource]);
 
   const next = () => {
-    if (step === 0 && !canLeaveRepoStep) {
+    if (stage === "details" && !canLeaveDetails) {
       setError("Give the project a name.");
       return;
     }
     setError(null);
-    setStep((current) => Math.min(current + 1, STEPS.length - 1));
+    setStep((current) => Math.min(current + 1, stages.length - 1));
   };
 
   const submit = async () => {
@@ -133,10 +172,17 @@ export function ProjectCreateDialog({
         "/api/coder/projects",
         {
           name: projectName,
-          chatMode: ownWorktree ? "worktree" : "repo",
+          kind,
           ...(cloneUrl.trim() ? { cloneUrl: cloneUrl.trim() } : {}),
-          ...(branch.trim() ? { defaultBranch: branch.trim() } : {}),
-          ...(script.trim() ? { setupScript: script } : {}),
+          // A documents project shares its folder, so the checkout questions
+          // never reach the row.
+          ...(code
+            ? {
+                chatMode: ownWorktree ? "worktree" : "repo",
+                ...(branch.trim() ? { defaultBranch: branch.trim() } : {}),
+                ...(script.trim() ? { setupScript: script } : {}),
+              }
+            : {}),
         },
       );
       const first = prompt.trim();
@@ -144,14 +190,14 @@ export function ProjectCreateDialog({
       onOpenChange(false);
       onCreated({ project: body.project, prompt: first || null });
     } catch (err) {
-      console.error("Failed to create a coder project:", err);
+      console.error("Failed to create a project:", err);
       setError(err instanceof Error ? err.message : "Could not create the project.");
     } finally {
       setBusy(false);
     }
   };
 
-  const last = step === STEPS.length - 1;
+  const last = stage === "start";
 
   return (
     <Dialog
@@ -174,20 +220,22 @@ export function ProjectCreateDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {step === 0 ? "Set up a project" : projectName || "New project"}
+            {stage === "details" ? "Set up a project" : projectName || "New project"}
           </DialogTitle>
           <DialogDescription>
-            {step === 0
-              ? "A project is a git repo in your workspace. Clone one, or start from nothing."
-              : step === 1
+            {stage === "details"
+              ? "A project is a folder in your workspace. Pick what it holds; every chat of it works there."
+              : stage === "chats"
                 ? "Decide where the chats of this project work."
-                : "Prepare the checkout, and give the first chat something to do."}
+                : code
+                  ? "Prepare the checkout, and give the first chat something to do."
+                  : "Give the first chat something to do."}
           </DialogDescription>
         </DialogHeader>
 
         {/* The step count, so the flow never feels longer than it is. */}
         <div className="flex items-center gap-2">
-          {STEPS.map((label, index) => (
+          {stages.map((label, index) => (
             <span key={label} className="flex flex-1 items-center gap-2">
               <span
                 className={cn(
@@ -195,31 +243,62 @@ export function ProjectCreateDialog({
                   index === step ? "text-foreground" : "text-muted-foreground/60",
                 )}
               >
-                {index + 1}. {label}
+                {index + 1}. {STAGES[label]}
               </span>
-              {index < STEPS.length - 1 && <span className="bg-border h-px flex-1" />}
+              {index < stages.length - 1 && <span className="bg-border h-px flex-1" />}
             </span>
           ))}
         </div>
 
         <div className="grid grid-cols-1 gap-4">
-          {step === 0 && (
+          {stage === "details" && (
             <>
               <div className="grid grid-cols-1 gap-2">
-                <Label htmlFor="coder-project-name">Name</Label>
+                <Label>Type</Label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {KINDS.map((option) => {
+                    const selected = option.value === kind;
+                    const Icon = option.value === "docs" ? FileText : GitBranch;
+                    return (
+                      <Button
+                        key={option.value}
+                        type="button"
+                        variant={selected ? "secondary" : "outline"}
+                        aria-pressed={selected}
+                        onClick={() => setKind(option.value)}
+                        className={cn(
+                          "h-auto flex-col items-start gap-1.5 px-3 py-2.5 text-left whitespace-normal",
+                          selected && "border-primary/60 ring-primary/20 ring-1",
+                        )}
+                      >
+                        <span className="flex items-center gap-2 text-sm font-medium">
+                          <Icon className="h-4 w-4" />
+                          {option.label}
+                        </span>
+                        <span className="text-muted-foreground text-xs leading-snug font-normal">
+                          {option.description}
+                        </span>
+                      </Button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2">
+                <Label htmlFor="project-name">Name</Label>
                 <Input
-                  id="coder-project-name"
+                  id="project-name"
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="saale-web"
+                  placeholder={code ? "saale-web" : "2026 quarterly reviews"}
                   autoComplete="off"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-2">
-                <Label htmlFor="coder-project-clone">Clone URL</Label>
+                <Label htmlFor="project-clone">Clone URL</Label>
                 <Input
-                  id="coder-project-clone"
+                  id="project-clone"
                   value={cloneUrl}
                   onChange={(event) => setCloneUrl(event.target.value)}
                   placeholder="https://github.com/owner/repo.git"
@@ -227,25 +306,25 @@ export function ProjectCreateDialog({
                   spellCheck={false}
                 />
                 <p className="text-muted-foreground text-xs break-all">
-                  Leave it empty to start with an empty repo. For a private repo, set GH_TOKEN under
-                  Settings → Integrations.
+                  Optional. Leave it empty to start a folder with its own git history. For a private
+                  repo, set GH_TOKEN under Settings → Integrations.
                 </p>
               </div>
             </>
           )}
 
-          {step === 1 && (
+          {stage === "chats" && (
             <>
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <Label htmlFor="coder-project-worktree">Own worktree per chat</Label>
+                  <Label htmlFor="project-worktree">Own worktree per chat</Label>
                   <p className="text-muted-foreground mt-1 text-xs">
                     Every chat gets a branch and a directory of its own, so two chats never edit the
                     same files. Turn it off and the chats share the project&apos;s checkout.
                   </p>
                 </div>
                 <Switch
-                  id="coder-project-worktree"
+                  id="project-worktree"
                   className="mt-1"
                   checked={ownWorktree}
                   onCheckedChange={setOwnWorktree}
@@ -253,9 +332,9 @@ export function ProjectCreateDialog({
               </div>
 
               <div className="grid grid-cols-1 gap-2">
-                <Label htmlFor="coder-project-branch">Default branch</Label>
+                <Label htmlFor="project-branch">Default branch</Label>
                 <Input
-                  id="coder-project-branch"
+                  id="project-branch"
                   value={branch}
                   onChange={(event) => setBranch(event.target.value)}
                   placeholder={detectedBranch ?? "main"}
@@ -277,32 +356,38 @@ export function ProjectCreateDialog({
             </>
           )}
 
-          {step === 2 && (
+          {stage === "start" && (
             <>
-              <div className="grid grid-cols-1 gap-2">
-                <Label htmlFor="coder-project-script">Setup script</Label>
-                <Textarea
-                  id="coder-project-script"
-                  value={script}
-                  onChange={(event) => setScript(event.target.value)}
-                  placeholder="pnpm install"
-                  rows={2}
-                  className="font-mono text-xs"
-                  spellCheck={false}
-                />
-                <p className="text-muted-foreground text-xs">
-                  Runs once in the checkout before a chat&apos;s first command. You can add the env
-                  files a checkout needs under the project settings.
-                </p>
-              </div>
+              {code && (
+                <div className="grid grid-cols-1 gap-2">
+                  <Label htmlFor="project-script">Setup script</Label>
+                  <Textarea
+                    id="project-script"
+                    value={script}
+                    onChange={(event) => setScript(event.target.value)}
+                    placeholder="pnpm install"
+                    rows={2}
+                    className="font-mono text-xs"
+                    spellCheck={false}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    Runs once in the checkout before a chat&apos;s first command. You can add the
+                    env files a checkout needs under the project settings.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-2">
-                <Label htmlFor="coder-project-prompt">First prompt</Label>
+                <Label htmlFor="project-prompt">First prompt</Label>
                 <Textarea
-                  id="coder-project-prompt"
+                  id="project-prompt"
                   value={prompt}
                   onChange={(event) => setPrompt(event.target.value)}
-                  placeholder="Read the repo and tell me what it does."
+                  placeholder={
+                    code
+                      ? "Read the repo and tell me what it does."
+                      : "Read the folder and tell me what is in it."
+                  }
                   rows={3}
                 />
                 <p className="text-muted-foreground flex items-center gap-1.5 text-xs">

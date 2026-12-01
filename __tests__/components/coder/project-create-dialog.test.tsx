@@ -6,9 +6,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 /**
  * The setup flow, which is also the coder module's onboarding.
  *
- * What it has to get right: every answer from the three steps reaches the
- * create call in one request, and a first prompt comes back to the caller to
- * start a chat with.
+ * What it has to get right: every answer from the steps reaches the create call
+ * in one request, a documents project is never asked about a checkout, and a
+ * first prompt comes back to the caller to start a chat with.
  */
 
 const mocks = vi.hoisted(() => ({ postJson: vi.fn() }));
@@ -51,6 +51,7 @@ describe("ProjectCreateDialog", () => {
     await waitFor(() =>
       expect(mocks.postJson).toHaveBeenCalledWith("/api/coder/projects", {
         name: "Saale Web",
+        kind: "code",
         cloneUrl: "https://github.com/owner/repo.git",
         chatMode: "repo",
         defaultBranch: "develop",
@@ -58,6 +59,31 @@ describe("ProjectCreateDialog", () => {
       }),
     );
     expect(onCreated).toHaveBeenCalledWith({ project: PROJECT, prompt: null });
+  });
+
+  it("skips the checkout questions for a documents project", async () => {
+    setup();
+
+    fireEvent.click(screen.getByRole("button", { name: /Documents/ }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "2026 quarterly reviews" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    // One step left, and nothing about worktrees, branches or a setup script.
+    expect(await screen.findByLabelText("First prompt")).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Own worktree per chat" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Default branch")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Setup script")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+
+    await waitFor(() =>
+      expect(mocks.postJson).toHaveBeenCalledWith("/api/coder/projects", {
+        name: "2026 quarterly reviews",
+        kind: "docs",
+      }),
+    );
   });
 
   it("names the remote's default branch before the project exists", async () => {

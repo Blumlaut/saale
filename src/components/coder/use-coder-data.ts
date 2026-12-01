@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchJson, isNotFound } from "@/lib/http";
+import type { ProjectKind } from "@/lib/coder/project-kind";
 import { createChatSession } from "@/lib/chat-session";
 import { useDeletingPoll } from "@/hooks/use-deleting-poll";
 import { useChatsChanged } from "@/hooks/use-chats-changed";
@@ -17,6 +18,8 @@ export interface CoderProjectSummary {
   slug: string;
   repoPath: string;
   defaultBranch: string;
+  /** Code works in a checkout; documents shares one folder. */
+  kind: ProjectKind;
   chatMode: CoderChatMode;
   worktreeCount: number;
   chatCount: number;

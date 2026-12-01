@@ -8,7 +8,7 @@ import { GlassPanel } from "@/components/ui/glass-panel";
 import { ChatInterface } from "@/components/chat/chat-interface";
 import { MobileAreaGrid } from "@/components/layout/mobile-areas";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
-import { ProjectList } from "@/components/coder/project-list";
+import { ProjectsIndex } from "@/components/coder/projects-index";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
 import {
@@ -146,7 +146,7 @@ export default function CoderLayout() {
     if (projectId) startChat(projectId);
   }, [projectId, startChat]);
 
-  if (!projectId) return <ProjectList />;
+  if (!projectId) return <ProjectsIndex />;
 
   if (!sessionId) {
     return (
