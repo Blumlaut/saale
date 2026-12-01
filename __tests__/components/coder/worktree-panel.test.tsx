@@ -59,7 +59,7 @@ import type { FileEntry } from "@/lib/files/types";
 
 const STATE: CoderSessionState = {
   worktree: { path: "worktrees/saale/c-1", branch: "wt/c-1", baseSha: "sha", mode: "worktree" },
-  project: { id: "project-1", name: "Saale", slug: "saale" },
+  project: { id: "project-1", name: "Saale", slug: "saale", kind: "code", repoPath: "projects/saale" },
   branch: "wt/c-1",
   head: "sha",
   upstream: "",

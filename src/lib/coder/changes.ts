@@ -9,6 +9,7 @@
 
 import { prisma } from "@/lib/db";
 import { checkoutOf, checkoutOwnerId, type ChatMode } from "./checkout";
+import { normalizeProjectKind, type ProjectKind } from "./project-kind";
 import { workspaceDirectoryExists } from "./paths";
 import {
   readFileDiff,
@@ -58,7 +59,13 @@ export interface CoderScript {
 /** A chat's checkout and everything git says about it. */
 export interface CoderSessionState {
   worktree: { path: string; branch: string; baseSha: string; mode: ChatMode } | null;
-  project: { id: string; name: string; slug: string } | null;
+  project: {
+    id: string;
+    name: string;
+    slug: string;
+    kind: ProjectKind;
+    repoPath: string;
+  } | null;
   branch: string;
   head: string;
   upstream: string;
@@ -120,6 +127,7 @@ export async function loadCoderSession(userId: string, sessionId: string) {
           name: true,
           slug: true,
           repoPath: true,
+          kind: true,
           chatMode: true,
           originUrl: true,
         },
@@ -145,6 +153,16 @@ export function assertRepoRelativePath(path: string): string {
   return cleaned;
 }
 
+/** The project row as the session state carries it. */
+type SessionProject = NonNullable<CoderSessionState["project"]>;
+
+/** The kind is a column, so every read narrows it before the client sees it. */
+function sessionProject(
+  project: { id: string; name: string; slug: string; kind: string; repoPath: string } | null,
+): SessionProject | null {
+  return project ? { ...project, kind: normalizeProjectKind(project.kind) } : null;
+}
+
 /**
  * The checkout's state, or an empty state when it does not exist yet.
  *
@@ -162,15 +180,16 @@ export async function loadSessionState(
 
   // A delete takes the checkout away while the row is still here to be read, so
   // git has nothing to answer for a chat that is on its way out.
-  if (session.deletingAt) return { ...NOT_READY, project: session.project, deleting: true };
+  if (session.deletingAt)
+    return { ...NOT_READY, project: sessionProject(session.project), deleting: true };
 
   const checkout = checkoutOf(session);
-  if (!checkout) return { ...NOT_READY, project: session.project };
+  if (!checkout) return { ...NOT_READY, project: sessionProject(session.project) };
 
   // A checkout removed by hand or by a sweep this panel has not seen yet is an
   // empty panel: the next message builds the worktree again.
   if (!(await workspaceDirectoryExists(userId, checkout.path))) {
-    return { ...NOT_READY, project: session.project };
+    return { ...NOT_READY, project: sessionProject(session.project) };
   }
 
   const dir = checkout.path;
@@ -206,7 +225,8 @@ export async function loadSessionState(
     // The branch git reports is the live one: a shared checkout can have been
     // switched by hand since the chat opened.
     worktree: { ...checkout, branch: status.branch || checkout.branch },
-    project: session.project,
+    // `kind` and `repoPath` are what the chat page picks its panel by.
+    project: sessionProject(session.project),
     branch: status.branch || checkout.branch,
     head: status.head,
     upstream: status.upstream,
