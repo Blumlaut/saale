@@ -337,9 +337,13 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
             ))}
 
             {!error && listing && entries.length === 0 && (
-              <p className="text-muted-foreground px-2 py-3 text-xs">
-                This folder is empty. A chat or the button above can write the first file.
-              </p>
+              <div className="flex flex-col items-start gap-2 px-2 py-3">
+                <p className="text-muted-foreground text-xs">This folder is empty.</p>
+                <Button variant="outline" size="xs" onClick={() => setCreating(true)}>
+                  <Plus className="h-3 w-3" />
+                  New document
+                </Button>
+              </div>
             )}
 
             <GroupHeading

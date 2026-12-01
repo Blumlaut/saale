@@ -56,6 +56,40 @@ test.describe("documents project", () => {
     await context.close();
   });
 
+  test("offers a new document when the folder is empty", async ({ browser }) => {
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (page) => {
+        // Added after the project's own routes, so it is the one that answers.
+        await page.route(/\/api\/files\/list\?/, (route) =>
+          route.fulfill({
+            json: {
+              target: {
+                id: "user",
+                label: "files",
+                root: "/w/e2e-user",
+                capabilities: { upload: true, createFile: true, createDirectory: true },
+              },
+              path: DOCS_PROJECT.repoPath,
+              entries: [],
+              truncated: false,
+            },
+          }),
+        );
+      },
+    );
+
+    // Nothing in the folder means no group to carry the action, so the empty
+    // state has one of its own.
+    await expect(page.getByText("This folder is empty.")).toBeVisible();
+    await page.getByRole("button", { name: "New document" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "New document" })).toBeVisible();
+
+    await context.close();
+  });
+
   test("opens a document in the pane, rendered", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
     await page.getByRole("button", { name: "q3-review.md" }).click();
