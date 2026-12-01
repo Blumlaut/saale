@@ -30,7 +30,7 @@ The folder is the whole of your filesystem authority. Every path outside it is o
 
 const DOCUMENTS_PROMPT = `The project:
 - It holds the user's documents: notes, reports, tables, specifications.
-- Write and edit those files. Do not build an application around them: no scaffolding, no dependencies, no dev server.
+- Write and edit those files. Do not build an application around them unless asked: no scaffolding, no dependencies, no dev server.
 - Extend the files that are already in the folder, so it reads as one collection.`;
 
 /** What a commit message does and does not say about who wrote it. */
