@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { patchJson } from "@/lib/http";
-import { ReplyForwardSheet } from "./reply-forward-sheet";
+import { ReplyForwardDialog } from "./reply-forward-dialog";
 import { toast } from "sonner";
 import {
   Reply,
@@ -166,7 +166,7 @@ export function MessageToolbar({
   return (
     <>
       <div className="flex flex-wrap items-center gap-1">{toolbarButtons}</div>
-      <ReplyForwardSheet
+      <ReplyForwardDialog
         open={replyOpen}
         onOpenChange={setReplyOpen}
         mode={replyMode}

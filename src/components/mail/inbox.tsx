@@ -12,7 +12,7 @@ import { MailFolderPane } from "./mail-folder-pane";
 import { MailThreadList } from "./mail-thread-list";
 import { EmailDetailPanel } from "./email-detail-panel";
 import { EmailDetailSheet } from "./email-detail-sheet";
-import { ComposeSheet } from "./compose-sheet";
+import { ComposeDialog } from "./compose-dialog";
 import type {
   EmailMessageDetail,
   MailDraft,
@@ -558,7 +558,7 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
         sendingDraft={sendingDraft}
       />
 
-      <ComposeSheet
+      <ComposeDialog
         open={composeOpen}
         onOpenChange={setComposeOpen}
         draft={composeDraft}

@@ -15,7 +15,7 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
-import { ReplyForwardSheet } from "@/components/mail/reply-forward-sheet";
+import { ReplyForwardDialog } from "@/components/mail/reply-forward-dialog";
 
 const accounts = [{ id: "acc-1", name: "Work", email: "work@example.com", enabled: true }];
 
@@ -36,7 +36,7 @@ function renderReply() {
   const onOpenChange = vi.fn();
   const onSuccess = vi.fn();
   render(
-    <ReplyForwardSheet
+    <ReplyForwardDialog
       open
       onOpenChange={onOpenChange}
       mode="reply"
@@ -63,7 +63,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ReplyForwardSheet", () => {
+describe("ReplyForwardDialog", () => {
   it("closes a reply nobody touched without storing a draft", async () => {
     const { onOpenChange } = renderReply();
 

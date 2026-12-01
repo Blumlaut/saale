@@ -149,6 +149,50 @@ describe("POST /api/email/draft", () => {
     return { events: readSse(response) };
   }
 
+  it("writes a new mail from what the composer holds", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/email/draft", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "compose",
+          subject: "Termin",
+          to: "ada@example.com",
+          intent: "Sag, dass es Dienstag passt.",
+        }),
+      }) as never,
+    );
+    await vi.waitFor(() => expect(fake.session.prompt).toHaveBeenCalled());
+
+    // A new mail answers nobody, so no message is looked up at all.
+    expect(mockFindFirst).not.toHaveBeenCalled();
+    expect(fake.session.prompt).toHaveBeenCalledWith(
+      expect.stringContaining("Sag, dass es Dienstag passt."),
+      { expandPromptTemplates: false },
+    );
+    expect(fake.session.prompt).toHaveBeenCalledWith(expect.stringContaining("Subject: Termin"), {
+      expandPromptTemplates: false,
+    });
+
+    const events = readSse(response);
+    fake.emit({ type: "message_update", message: ASSISTANT_TEXT("Dienstag passt gut.") });
+    fake.emit({ type: "agent_end", messages: [ASSISTANT_TEXT("Dienstag passt gut.")] });
+    fake.emit({ type: "agent_settled" });
+
+    expect((await events).at(-1)?.data).toEqual({ text: "Dienstag passt gut." });
+  });
+
+  it("still needs a mail to answer when the mode is a reply", async () => {
+    const response = await POST(
+      new Request("http://localhost/api/email/draft", {
+        method: "POST",
+        body: JSON.stringify({ mode: "reply" }),
+      }) as never,
+    );
+
+    expect(response.status).toBe(400);
+    expect(fake.session.prompt).not.toHaveBeenCalled();
+  });
+
   it("streams tokens and a done event with the finished draft", async () => {
     const { events } = await start();
 

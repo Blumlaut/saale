@@ -2110,7 +2110,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "mail · compose",
     path: "/dashboard/mail",
-    sources: ["src/components/mail/compose-sheet.tsx"],
+    sources: ["src/components/mail/mail-composer-modal.tsx"],
     open: (page) => click(page, 'button[aria-label="New message"]'),
   },
   {
@@ -2123,7 +2123,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "mail · reply / forward",
     path: "/dashboard/mail",
-    sources: ["src/components/mail/reply-forward-sheet.tsx"],
+    sources: ["src/components/mail/mail-composer-modal.tsx"],
     mock: mockMailbox,
     open: async (page) => {
       await click(page, '[data-testid="thread-row"]');

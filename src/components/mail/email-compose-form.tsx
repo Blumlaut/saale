@@ -17,7 +17,7 @@ import {
 import { Send, ChevronDown, ChevronUp, Save } from "lucide-react";
 import type { EmailAccount } from "@/types/shared";
 
-interface EmailComposeFormProps {
+export interface EmailComposeFormProps {
   accounts: EmailAccount[];
   accountId: string;
   onAccountIdChange: (id: string) => void;
@@ -39,8 +39,8 @@ interface EmailComposeFormProps {
   onSaveDraft?: () => void;
   onDiscard: () => void;
   bodyRef?: React.RefObject<HTMLTextAreaElement | null>;
-  /** Extra content rendered above the body label (e.g. AI Draft button) */
-  bodyHeader?: React.ReactNode;
+  /** An action that writes the letter, shown opposite the send buttons. */
+  footerLeading?: React.ReactNode;
   /** Override body textarea className */
   bodyClassName?: string;
   /** Custom header content (default: "Compose" with Send icon) */
@@ -68,7 +68,7 @@ export function EmailComposeForm({
   onSaveDraft,
   onDiscard,
   bodyRef,
-  bodyHeader,
+  footerLeading,
   bodyClassName = "min-h-[200px] resize-y rounded-2xl border-0 bg-muted/50 shadow-none",
   headerContent = (
     <>
@@ -80,22 +80,22 @@ export function EmailComposeForm({
   const [showOptions, setShowOptions] = useState(false);
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full min-h-0 flex-col">
       {/* Header */}
-      <div className="border-border/30 flex items-center justify-between border-b px-6 pt-6 pb-4">
+      <div className="border-border/30 flex shrink-0 items-center justify-between border-b px-6 pt-6 pb-4">
         <h2 className="flex items-center gap-2 text-xl leading-tight font-semibold tracking-tight">
           {headerContent}
         </h2>
       </div>
 
       {/* Form */}
-      <div className="flex-1 overflow-y-auto px-6 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
         <div className="flex flex-col gap-3">
           {/* From */}
           <div className="space-y-1.5">
             <Label className="text-xs">From</Label>
             <Select value={accountId} onValueChange={(v) => v && onAccountIdChange(v)}>
-              <SelectTrigger className="h-9 rounded-full border-0 bg-transparent shadow-none">
+              <SelectTrigger className="bg-muted/50 h-9 rounded-xl border-0 shadow-none">
                 {accounts.find((a) => a.id === accountId)?.email ?? (
                   <SelectValue placeholder="Select account" />
                 )}
@@ -120,24 +120,9 @@ export function EmailComposeForm({
               onChange={onToChange}
               label="To"
               placeholder="Name or email"
-              className="h-9 rounded-full border-0 bg-transparent shadow-none"
+              className="bg-muted/50 h-9 rounded-xl border-0 shadow-none"
             />
           </div>
-
-          {/* CC / BCC toggle */}
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-muted-foreground h-6 px-2 text-xs"
-            onClick={() => setShowOptions(!showOptions)}
-          >
-            {showOptions ? (
-              <ChevronUp className="mr-1 h-3 w-3" />
-            ) : (
-              <ChevronDown className="mr-1 h-3 w-3" />
-            )}
-            {showOptions ? "Hide" : "Show"} Cc/Bcc
-          </Button>
 
           {showOptions && (
             <>
@@ -149,7 +134,7 @@ export function EmailComposeForm({
                   onChange={onCcChange}
                   label="Cc"
                   placeholder="Name or email"
-                  className="h-9 rounded-full border-0 bg-transparent shadow-none"
+                  className="bg-muted/50 h-9 rounded-xl border-0 shadow-none"
                 />
               </div>
 
@@ -161,7 +146,7 @@ export function EmailComposeForm({
                   onChange={onBccChange}
                   label="Bcc"
                   placeholder="Name or email"
-                  className="h-9 rounded-full border-0 bg-transparent shadow-none"
+                  className="bg-muted/50 h-9 rounded-xl border-0 shadow-none"
                 />
               </div>
               <Separator className="border-border/30" />
@@ -175,14 +160,13 @@ export function EmailComposeForm({
               value={subject}
               onChange={(e) => onSubjectChange(e.target.value)}
               placeholder="Email subject"
-              className="h-9 rounded-full border-0 bg-transparent shadow-none"
+              className="bg-muted/50 h-9 rounded-xl border-0 shadow-none"
             />
           </div>
 
           {/* Body */}
           <div className="space-y-1.5">
-            {bodyHeader && <div className="flex items-center justify-between">{bodyHeader}</div>}
-            {!bodyHeader && <Label className="text-xs">Body</Label>}
+            <Label className="text-xs">Body</Label>
             <Textarea
               ref={bodyRef}
               value={body}
@@ -202,8 +186,24 @@ export function EmailComposeForm({
       </div>
 
       {/* Footer */}
-      <div className="border-border/30 border-t px-6 py-4">
+      <div className="border-border/30 shrink-0 border-t px-6 py-4">
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="mr-auto flex flex-wrap items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground h-6 px-2 text-xs"
+              onClick={() => setShowOptions(!showOptions)}
+            >
+              {showOptions ? (
+                <ChevronUp className="mr-1 h-3 w-3" />
+              ) : (
+                <ChevronDown className="mr-1 h-3 w-3" />
+              )}
+              {showOptions ? "Hide" : "Show"} Cc/Bcc
+            </Button>
+            {footerLeading}
+          </div>
           <Button variant="ghost" className="h-9 text-xs font-medium" onClick={onDiscard}>
             Discard
           </Button>

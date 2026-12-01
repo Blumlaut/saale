@@ -12,7 +12,7 @@ import type { MailDraft } from "@/types/mail";
 /** The draft fields and their handlers, ready to spread into `EmailComposeForm`. */
 type DraftFormProps = Omit<
   Parameters<typeof EmailComposeForm>[0],
-  "onSend" | "onDiscard" | "bodyRef" | "bodyHeader" | "bodyClassName" | "headerContent"
+  "onSend" | "onDiscard" | "bodyRef" | "footerLeading" | "bodyClassName" | "headerContent"
 >;
 
 /** What a send did, or why it did nothing. */

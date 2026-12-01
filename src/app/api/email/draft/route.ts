@@ -13,14 +13,17 @@ import { extractProviderError, type ProviderErrorSource } from "@/lib/pi/provide
 import { isClosedControllerError } from "@/lib/pi/sse-controller";
 
 /**
- * POST /api/email/draft. Generate an AI email draft reply
+ * POST /api/email/draft. Write a mail with the user's model.
  *
  * Uses a dedicated system prompt (no Pi agent noise) for clean email drafting.
  * Streams the response via SSE: token (cumulative text), done
  *
  * Body: {
- *   messageId: string,    // original email to reply to
- *   mode: "reply" | "reply_all" | "forward",
+ *   messageId?: string,   // the mail being answered, for reply and forward
+ *   mode: "reply" | "reply_all" | "forward" | "compose",
+ *   intent?: string,      // what the user wants said, when composing
+ *   subject?: string,     // the composer's subject, when composing
+ *   to?: string,          // the composer's recipients, when composing
  * }
  */
 export async function POST(request: NextRequest) {
@@ -28,36 +31,51 @@ export async function POST(request: NextRequest) {
   if (!authResult.ok) return authResult.response;
 
   const body = await request.json();
-  const { messageId, mode = "reply" } = body as {
-    messageId: string;
-    mode?: "reply" | "reply_all" | "forward";
+  const {
+    messageId,
+    mode = "reply",
+    intent = "",
+    subject = "",
+    to = "",
+  } = body as {
+    messageId?: string;
+    mode?: "reply" | "reply_all" | "forward" | "compose";
+    intent?: string;
+    subject?: string;
+    to?: string;
   };
 
-  if (!messageId) {
+  const composing = mode === "compose";
+  if (!messageId && !composing) {
     return NextResponse.json({ error: "messageId is required" }, { status: 400 });
   }
 
-  const message = await prisma.emailMessage.findFirst({
-    where: {
-      id: messageId,
-      account: { userId: authResult.user.id },
-    },
-    select: {
-      id: true,
-      fromName: true,
-      fromEmail: true,
-      to: true,
-      subject: true,
-      bodyText: true,
-      bodyHtml: true,
-      bodyPreview: true,
-      date: true,
-    },
-  });
+  const message = composing
+    ? null
+    : await prisma.emailMessage.findFirst({
+        where: {
+          id: messageId as string,
+          account: { userId: authResult.user.id },
+        },
+        select: {
+          id: true,
+          fromName: true,
+          fromEmail: true,
+          to: true,
+          subject: true,
+          bodyText: true,
+          bodyHtml: true,
+          bodyPreview: true,
+          date: true,
+        },
+      });
 
-  if (!message) {
+  if (!composing && !message) {
     return NextResponse.json({ error: "Message not found" }, { status: 404 });
   }
+
+  // The usage record and the log lines name what was written.
+  const draftRef = message?.id ?? "compose";
 
   // Build model runtime with user's providers
   const { modelRuntime } = await buildModelRuntime(authResult.user.id);
@@ -86,9 +104,11 @@ export async function POST(request: NextRequest) {
   // Custom system prompt. focused purely on email drafting, no Pi agent noise
   // Incorporate user's custom writing style if defined
   const modeInstruction =
-    mode === "forward"
-      ? `You are forwarding this email to someone else. Write a brief introductory note before the forwarded content. Do NOT include the original message body. only the intro note.`
-      : `You are replying to this email. Write a natural response addressing the content of the original message.`;
+    mode === "compose"
+      ? `You are writing a new email. Write the body of it.`
+      : mode === "forward"
+        ? `You are forwarding this email to someone else. Write a brief introductory note before the forwarded content. Do NOT include the original message body. only the intro note.`
+        : `You are replying to this email. Write a natural response addressing the content of the original message.`;
 
   const userStyleInstructions =
     emailSettings?.emailWritingStyle && emailSettings.emailWritingStyle.trim()
@@ -123,15 +143,31 @@ Rules:
 
   const { session: piSession } = result;
 
-  // Build the user prompt from the original email
-  const originalBody = message.bodyText || message.bodyPreview || "";
-  const fromName = message.fromName || message.fromEmail;
-  const toField = typeof message.to === "string" ? message.to : JSON.stringify(message.to || "");
+  // Build the user prompt from the original email, or from what the composer holds
+  const originalBody = message ? message.bodyText || message.bodyPreview || "" : "";
+  const fromName = message ? message.fromName || message.fromEmail : "";
+  const toField = message
+    ? typeof message.to === "string"
+      ? message.to
+      : JSON.stringify(message.to || "")
+    : "";
 
-  const userPrompt =
-    mode === "forward"
-      ? `Forward this email:\n\nFrom: ${fromName} <${message.fromEmail}>\nSubject: ${message.subject}\n\n${originalBody}`
-      : `Reply to this email:\n\nFrom: ${fromName} <${message.fromEmail}>\nTo: ${toField}\nSubject: ${message.subject}\n\n${originalBody}`;
+  const composePrompt = [
+    "Write a new email.",
+    to ? `To: ${to}` : "",
+    subject ? `Subject: ${subject}` : "",
+    intent.trim()
+      ? `\nWhat the user wants to say:\n${intent.trim()}`
+      : "\nThe user described nothing, so write a short, friendly message that fits the subject.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const userPrompt = composing
+    ? composePrompt
+    : mode === "forward"
+      ? `Forward this email:\n\nFrom: ${fromName} <${message?.fromEmail}>\nSubject: ${message?.subject}\n\n${originalBody}`
+      : `Reply to this email:\n\nFrom: ${fromName} <${message?.fromEmail}>\nTo: ${toField}\nSubject: ${message?.subject}\n\n${originalBody}`;
 
   // Create SSE stream
   const encoder = new TextEncoder();
@@ -151,7 +187,7 @@ Rules:
     } catch (err) {
       // A closed controller means the client left.
       if (!isClosedControllerError(err)) {
-        console.error(`[email:${messageId}] Failed to send ${event} event:`, err);
+        console.error(`[email:${draftRef}] Failed to send ${event} event:`, err);
       }
       return false;
     }
@@ -186,11 +222,11 @@ Rules:
               kind: "email_draft",
               provider: modelInfo?.provider ?? "",
               model: modelInfo?.name ?? "",
-              refId: messageId,
+              refId: draftRef,
             }),
           );
         } catch (err) {
-          console.error(`[email:${messageId}] Failed to read the draft's usage:`, err);
+          console.error(`[email:${draftRef}] Failed to read the draft's usage:`, err);
         }
       };
 
@@ -212,17 +248,17 @@ Rules:
       };
 
       const fail = (message: string) => {
-        console.error(`[email:${messageId}] Draft generation failed:`, message);
+        console.error(`[email:${draftRef}] Draft generation failed:`, message);
         close("error", { error: message });
       };
 
       const idleTimeout = createAgentIdleTimeout({
         session: piSession,
         timeoutMs: IDLE_TIMEOUT_MS,
-        label: `email-draft:${messageId}`,
+        label: `email-draft:${draftRef}`,
         onTimeout: () => {
           piSession.abort().catch((err) => {
-            console.error(`[email:${messageId}] Failed to abort stalled draft:`, err);
+            console.error(`[email:${draftRef}] Failed to abort stalled draft:`, err);
           });
           fail("Draft generation stalled (no activity for 10min)");
         },
@@ -295,7 +331,7 @@ Rules:
         idleTimeout.clear();
         unsubscribe();
         piSession.abort().catch((err) => {
-          console.error(`[email:${messageId}] Failed to abort draft on disconnect:`, err);
+          console.error(`[email:${draftRef}] Failed to abort draft on disconnect:`, err);
         });
         billDraft();
         piSession.dispose();
@@ -303,7 +339,7 @@ Rules:
           controller.close();
         } catch (err) {
           if (!isClosedControllerError(err)) {
-            console.error(`[email:${messageId}] Failed to close the stream:`, err);
+            console.error(`[email:${draftRef}] Failed to close the stream:`, err);
           }
         }
       };
