@@ -200,8 +200,8 @@ model ChatSession {
   /// The chat that started this one. A subagent is a chat of its own, works in
   /// its parent's checkout, and goes when the parent does.
   parentSessionId     String?
-  parent              ChatSession?  @relation("ChatSubagents", fields: [parentSessionId], references: [id], onDelete: Cascade)
-  subagents           ChatSession[] @relation("ChatSubagents")
+  parent              ChatSession?    @relation("ChatSubagents", fields: [parentSessionId], references: [id], onDelete: Cascade)
+  subagents           ChatSession[]   @relation("ChatSubagents")
   /// The role a subagent was started as ("scout", "worker"). null for a chat
   /// the user started.
   agentRole           String?
@@ -448,6 +448,7 @@ model EmailAccount {
   lastSyncErrorAt   DateTime?
   cachedFolders     Json? // Array of folder names discovered from IMAP
   specialFolders    Json? // { "\\Trash": "Trash", "\\Sent": "Sent", ... }
+  folderUidValidity Json? // { folder path: UIDVALIDITY the stored rows were read under }
   messages          EmailMessage[]
   user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt         DateTime       @default(now())

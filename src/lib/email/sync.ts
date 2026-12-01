@@ -348,7 +348,7 @@ export async function syncEmailAccount(accountId: string): Promise<{
     await mailbox.connect();
 
     // Discover actual folder names from the server
-    const { allFolders, special } = await discoverFolders(mailbox);
+    const { allFolders, special, listed } = await discoverFolders(mailbox);
     // Sync all folders, not just special-use ones
     const folders: string[] = ["INBOX", ...allFolders];
     // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
@@ -371,15 +371,45 @@ export async function syncEmailAccount(accountId: string): Promise<{
     // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
     console.log(`[email-sync] lastSyncedAt: ${lastSyncedAt ?? "null (full sync)"}`);
 
+    // The UIDVALIDITY each folder had when its rows were written. UIDs only mean
+    // anything within one of them, so a change renumbers the whole mailbox.
+    const folderUidValidity = (account.folderUidValidity as Record<string, string> | null) ?? {};
+
     for (const folder of folders) {
       try {
         await mailbox.mailboxOpen(folder);
+        // The folder the server opened is the folder we record. A server that
+        // resolves the name to another mailbox would file its mail under ours.
+        const opened = mailbox.mailbox || null;
+        const openedPath = opened?.path ?? null;
+        if (openedPath && openedPath !== folder) {
+          const message = `The server opened ${openedPath} for ${folder}`;
+          console.error(`[email-sync] ${message}, leaving it alone`);
+          errors.push(message);
+          continue;
+        }
         // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
         console.log(`[email-sync] Folder ${folder}: opened`);
 
+        const uidValidity = opened?.uidValidity ? String(opened.uidValidity) : null;
+        const knownUidValidity = folderUidValidity[folder];
+        const renumbered = Boolean(
+          uidValidity && knownUidValidity && knownUidValidity !== uidValidity,
+        );
+        if (renumbered) {
+          // Every message here got a new UID, so the rows we hold name other
+          // mail now. Drop them and read the folder from the start again.
+          const dropped = await deleteMessagesWithAttachments({ where: { accountId, folder } });
+          // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
+          console.log(
+            `[email-sync] Folder ${folder}: UIDVALIDITY ${knownUidValidity} became ${uidValidity}, dropped ${dropped} rows and re-reading it`,
+          );
+        }
+        if (uidValidity) folderUidValidity[folder] = uidValidity;
+
         // Build search criteria
         const searchOpts: Record<string, unknown> = {};
-        if (lastSyncedAt) {
+        if (lastSyncedAt && !renumbered) {
           searchOpts.since = lastSyncedAt;
         }
 
@@ -427,6 +457,19 @@ export async function syncEmailAccount(accountId: string): Promise<{
             newInboxCount += collectNewInbox(reconciled.createdMessages, newInbox);
           }
         }
+
+        // The server's own count is the truth this folder is meant to mirror. A
+        // difference is either the per-run read cap or drift worth reading about.
+        const onServer = opened?.exists ?? null;
+        if (typeof onServer === "number") {
+          const held = await prisma.emailMessage.count({ where: { accountId, folder } });
+          if (held !== onServer) {
+            // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
+            console.log(
+              `[email-sync] Folder ${folder}: the server holds ${onServer} messages and ${held} are stored`,
+            );
+          }
+        }
       } catch (err) {
         const folderErr = err as Error & {
           responseStatus?: string;
@@ -468,10 +511,31 @@ export async function syncEmailAccount(accountId: string): Promise<{
       }
     }
 
+    // Mail in a folder the server no longer lists moved somewhere else, or the
+    // folder is gone. Keeping its rows would show mail that is not there.
+    if (listed) {
+      const orphaned = await prisma.emailMessage.findMany({
+        where: { accountId, folder: { notIn: folders } },
+        select: { folder: true },
+        distinct: ["folder"],
+      });
+      for (const { folder } of orphaned) {
+        const removed = await deleteMessagesWithAttachments({ where: { accountId, folder } });
+        // eslint-disable-next-line no-console -- debug logging for sync troubleshooting
+        console.log(
+          `[email-sync] Folder ${folder} is not on the server any more, dropped ${removed} rows`,
+        );
+      }
+    }
+
     // Update last synced timestamp
     await prisma.emailAccount.update({
       where: { id: accountId },
-      data: { lastSyncedAt: new Date() },
+      data: {
+        lastSyncedAt: new Date(),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Prisma Json type
+        folderUidValidity: folderUidValidity as any,
+      },
     });
   } catch (err) {
     errors.push(`Connection error: ${(err as Error).message}`);

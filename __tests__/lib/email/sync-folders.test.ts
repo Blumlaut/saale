@@ -49,6 +49,7 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(),
       create: vi.fn(),
       createMany: vi.fn(),
+      count: vi.fn(async () => 0),
       update: vi.fn(),
     },
   },
