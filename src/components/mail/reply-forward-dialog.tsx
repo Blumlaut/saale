@@ -159,7 +159,7 @@ export function ReplyForwardDialog({
       }}
       onDiscard={discard}
       bodyRef={bodyRef}
-      bodyClassName="min-h-[250px] resize-y rounded-2xl border-0 bg-muted/50 text-sm shadow-none"
+      bodyClassName="min-h-[160px] resize-y rounded-2xl border-0 bg-muted/50 text-sm shadow-none"
       footerLeading={
         <AiDraftControl
           label="Draft with AI"

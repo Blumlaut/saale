@@ -80,7 +80,7 @@ export function EmailComposeForm({
   const [showOptions, setShowOptions] = useState(false);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex max-h-full min-h-0 flex-col">
       {/* Header */}
       <div className="border-border/30 flex shrink-0 items-center justify-between border-b px-6 pt-6 pb-4">
         <h2 className="flex items-center gap-2 text-xl leading-tight font-semibold tracking-tight">

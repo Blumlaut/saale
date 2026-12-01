@@ -31,7 +31,7 @@ export function MailComposerModal({
           {...form}
           bodyClassName={
             form.bodyClassName ??
-            "min-h-[45dvh] resize-y rounded-2xl border-0 bg-muted/50 shadow-none"
+            "min-h-[160px] resize-y rounded-2xl border-0 bg-muted/50 shadow-none"
           }
           headerContent={
             <>
