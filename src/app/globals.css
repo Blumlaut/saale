@@ -463,14 +463,12 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
   color: #1a1a1a !important;
 }
 
-.email-content p,
-.email-content span,
-.email-content div,
-.email-content li,
-.email-content td,
-.email-content th,
-.email-content blockquote,
-.email-content caption {
+/*
+ * Whatever a mail painted its text with (a style, a <font> color, a colour a
+ * stripped stylesheet would have set), it reads in one colour here: the
+ * container's. Only links keep a colour of their own, for being links.
+ */
+.email-content * {
   color: inherit !important;
 }
 
@@ -492,14 +490,13 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
 /* --- Dark mode. override hardcoded email colors --- */
 
 /*
- * Nuke ALL backgrounds inside emails in dark mode.
- * Emails use inline styles, bgcolor attributes, nested tables, etc.
- * The universal selector catches everything.
+ * Emails come with a background of their own, styled inline, on every table
+ * cell. A dark theme drops those fills so the mail sits on the panel. An image
+ * stays: a mail made of pictures has nothing else to draw.
  */
 .dark .email-content,
 .dark .email-content * {
   background-color: transparent !important;
-  background-image: none !important;
 }
 
 /* Text color. force light text on everything */
@@ -507,22 +504,9 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
   color: #f0f0f0 !important;
 }
 
-.dark .email-content p,
-.dark .email-content span,
-.dark .email-content div,
-.dark .email-content li,
-.dark .email-content td,
-.dark .email-content th,
-.dark .email-content blockquote,
-.dark .email-content caption,
-.dark .email-content h1,
-.dark .email-content h2,
-.dark .email-content h3,
-.dark .email-content h4,
-.dark .email-content h5,
-.dark .email-content h6,
-.dark .email-content body {
-  color: #f0f0f0 !important;
+/* Every element, not a list of them: a mail may colour any tag it likes. */
+.dark .email-content * {
+  color: inherit !important;
 }
 
 /* Links. use a visible blue */

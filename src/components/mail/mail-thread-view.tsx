@@ -51,6 +51,7 @@ type MessageBody = Pick<
 function useOpenBodies(expanded: string[], messages: EmailMessageDetail[]) {
   const [bodies, setBodies] = useState<Record<string, MessageBody>>({});
   const [failed, setFailed] = useState<Record<string, true>>({});
+  const [attempt, setAttempt] = useState(0);
   const asked = useRef(new Set<string>());
 
   useEffect(() => {
@@ -65,9 +66,19 @@ function useOpenBodies(expanded: string[], messages: EmailMessageDetail[]) {
           setFailed((prev) => ({ ...prev, [id]: true }));
         });
     }
-  }, [expanded, messages]);
+  }, [expanded, messages, attempt]);
 
-  return { bodies, failed };
+  const retry = (id: string) => {
+    asked.current.delete(id);
+    setFailed((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setAttempt((count) => count + 1);
+  };
+
+  return { bodies, failed, retry };
 }
 
 /** The addresses a message went to, as one line each. */
@@ -92,7 +103,7 @@ export function MailThreadView({
   const [newTag, setNewTag] = useState("");
 
   const newestId = messages.at(-1)?.id ?? null;
-  const { bodies, failed } = useOpenBodies(expanded, messages);
+  const { bodies, failed, retry } = useOpenBodies(expanded, messages);
 
   useEffect(() => {
     setExpanded(newestId ? [newestId] : []);
@@ -270,9 +281,19 @@ export function MailThreadView({
                         Reading this message from the mail server
                       </p>
                     ) : failed[message.id] ? (
-                      <p className="text-muted-foreground text-xs">
-                        The mail server did not send this message.
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-muted-foreground text-xs">
+                          The mail server did not send this message.
+                        </p>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => retry(message.id)}
+                        >
+                          Try again
+                        </Button>
+                      </div>
                     ) : (
                       <EmailMessageBody message={content} />
                     )}
