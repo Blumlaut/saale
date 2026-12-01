@@ -163,7 +163,8 @@ export function TopBarBrand({
               ? `${name} ${APP_VERSION}, release ${newer.version} available, changelog`
               : `${name} ${APP_VERSION}, changelog`
           }
-          className="console-label hover:text-foreground h-4 gap-1 px-0 leading-none font-semibold"
+          // the console label's tracking at a size that stays under the wordmark
+          className="hover:text-foreground h-4 gap-1 px-0 text-[9.5px] leading-none font-semibold tracking-[0.14em]"
         >
           {APP_VERSION}
           {newer && <ArrowUp className="glow-primary text-primary size-3 shrink-0" aria-hidden />}
