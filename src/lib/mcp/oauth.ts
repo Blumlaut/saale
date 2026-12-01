@@ -9,9 +9,12 @@
  *   Pi's own store is a host-wide `mcp-auth.json`, which belongs to the machine's
  *   Pi install and every tenant at once, so Saale supplies its own store instead.
  * - **The session** authenticates through Pi's `AuthProvider`, which sends the
- *   stored token and refreshes it on a 401. When it cannot (no refresh token, or
- *   a rotated-away grant) it throws `McpOAuthAuthorizationRequiredError`, which
- *   the MCP extension reports as `needs-auth`.
+ *   stored token and refreshes it on a 401. Refresh tokens rotate, so the store
+ *   hands out a Redis lock and one process refreshes at a time; a refresh never
+ *   registers a client or prepares a browser step, which would spend the grant
+ *   on a sign-in nobody opens. When the grant is gone (no refresh token, or a
+ *   rotated-away one) the provider throws `McpOAuthAuthorizationRequiredError`,
+ *   which the MCP extension reports as `needs-auth`.
  * - **The sign-in** runs here, driven by the settings page: Pi performs discovery
  *   and dynamic client registration, and the browser is sent to the authorization
  *   endpoint. The provider redirects back to *Saale's public URL*
@@ -26,14 +29,17 @@ import { randomUUID } from "node:crypto";
 import { McpAuthRequiredError, type AuthProvider, type McpFetch } from "@earendil-works/pi-mcp";
 import {
   authorizeMcp,
+  discoverOAuthServerInfo,
   McpOAuthAuthorizationRequiredError,
   McpOAuthProvider,
+  McpRefreshLockBusyError,
   parseWwwAuthenticate,
   responseFromRedirectUrl,
   type AuthorizationServerMetadata,
+  type McpOAuthServerStore,
   type McpOAuthState,
-  type McpOAuthStateStore,
   type OAuthChallenge,
+  type OAuthDiscoveryState,
 } from "@earendil-works/pi-mcp/oauth";
 import { OAuthError, OAuthRegistrationError } from "@earendil-works/pi-mcp/oauth";
 import { registrationErrorCode } from "./oauth-errors";
@@ -52,9 +58,22 @@ const CHALLENGE_TTL_SECONDS = 60 * 60;
 /** Access tokens this close to expiry are refreshed before they are sent. */
 const REFRESH_SKEW_MS = 30_000;
 
-/** Bound on the refresh lock wait, so a stuck refresher cannot hang a request. */
-const LOCK_TTL_MS = 30_000;
+/**
+ * How long a refresh lock lives. Every authorization-server request is bounded
+ * well below it, so a refresh finishes before its lock expires; a killed holder
+ * leaves the lock behind for one TTL at most.
+ */
+const LOCK_TTL_MS = 45_000;
+
+/**
+ * How long to wait for another process's refresh. It is waited for twice: to
+ * take the lock, and, when the holder kept it, for the token it stores.
+ */
+const LOCK_WAIT_MS = 15_000;
 const LOCK_RETRY_MS = 100;
+
+/** Bound on one authorization-server request, so a refresh cannot outlive its lock. */
+const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
 
 /** The database fields OAuth needs of a server. */
 export interface McpOAuthServer {
@@ -87,6 +106,8 @@ interface StoredMcpOAuthFlow extends McpOAuthFlow {
   resourceMetadataUrl: string | null;
   /** Where the authorization request asked the browser to come back. */
   redirectUrl: string;
+  /** The `redirect_uri` the authorization request carried, which the exchange must repeat. */
+  requestRedirectUrl?: string;
   /** The `state` the authorization response must carry. */
   state: string;
   updatedAt: string;
@@ -176,8 +197,10 @@ function clientMetadataDocumentFor(
  *
  * Pi calls `save` for every change (discovery, PKCE verifier, tokens), so the
  * write path is a plain upsert; Pi serialises its own updates per provider.
+ * `withRefreshLock` is what keeps two processes from refreshing the same grant
+ * at once, which is how a rotating refresh token gets lost.
  */
-function createOAuthStateStore(server: McpOAuthServer): McpOAuthStateStore {
+function createOAuthStateStore(server: McpOAuthServer): McpOAuthServerStore {
   return {
     async load() {
       const row = await prisma.mcpOAuthCredential.findUnique({
@@ -207,6 +230,7 @@ function createOAuthStateStore(server: McpOAuthServer): McpOAuthStateStore {
         update: { userId: server.userId, serverUrl: server.url, encryptedState },
       });
     },
+    withRefreshLock: (fn) => withRefreshLock(server.id, fn),
   };
 }
 
@@ -245,20 +269,43 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
+ * Refreshes already running in this process, by server.
+ *
+ * Redis is the lock across instances. When it cannot be reached, this one still
+ * keeps one process from refreshing the same grant twice, which is the case a
+ * single Saale instance hits most.
+ */
+const localRefreshes = new Map<string, Promise<unknown>>();
+
+function withLocalLock<T>(serverId: string, fn: () => Promise<T>): Promise<T> {
+  const previous = localRefreshes.get(serverId) ?? Promise.resolve();
+  const run = previous.then(fn);
+  const queued = run.catch(() => undefined);
+  localRefreshes.set(serverId, queued);
+  return run.finally(() => {
+    // A later waiter replaces the entry; the last one takes it out.
+    if (localRefreshes.get(serverId) === queued) localRefreshes.delete(serverId);
+  });
+}
+
+/**
  * Run `fn` while no other process refreshes this server's tokens.
  *
- * Refresh tokens often rotate: two refreshes that both send the old token lose
- * the grant. The lock is best-effort. a refusal only lets two refreshes
- * overlap, which the store's own "token changed meanwhile" check usually saves.
+ * Refresh tokens rotate: two refreshes that both send the old token lose the
+ * grant, and the server answers the loser with `invalid_grant`, after which the
+ * stored tokens are gone and only a new sign-in restores them. So a caller that
+ * cannot take the lock within the wait throws `McpRefreshLockBusyError` and
+ * leaves the refresh to the holder instead of racing it.
  */
 async function withRefreshLock<T>(serverId: string, fn: () => Promise<T>): Promise<T> {
-  const redis = getRedis();
   const key = `mcp-oauth-refresh:${serverId}`;
   const token = randomUUID();
-  const deadline = Date.now() + LOCK_TTL_MS;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  let redis: ReturnType<typeof getRedis>;
   let held = false;
 
   try {
+    redis = getRedis();
     while (Date.now() < deadline) {
       if ((await redis.set(key, token, "PX", LOCK_TTL_MS, "NX")) === "OK") {
         held = true;
@@ -268,26 +315,24 @@ async function withRefreshLock<T>(serverId: string, fn: () => Promise<T>): Promi
     }
   } catch (err) {
     console.error(`Failed to take the MCP OAuth refresh lock for server ${serverId}:`, err);
+    return withLocalLock(serverId, fn);
   }
+
+  if (!held) throw new McpRefreshLockBusyError();
 
   try {
     return await fn();
   } finally {
-    if (held) {
-      await redis
-        .eval(
-          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-          1,
-          key,
-          token,
-        )
-        .catch((err) =>
-          console.error(
-            `Failed to release the MCP OAuth refresh lock for server ${serverId}:`,
-            err,
-          ),
-        );
-    }
+    await redis
+      .eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        1,
+        key,
+        token,
+      )
+      .catch((err) =>
+        console.error(`Failed to release the MCP OAuth refresh lock for server ${serverId}:`, err),
+      );
   }
 }
 
@@ -352,6 +397,40 @@ export async function cacheMcpOAuthChallenge(serverId: string, err: unknown): Pr
 }
 
 /**
+ * `fetch` with a deadline per request.
+ *
+ * A refresh holds the store's lock until its token request comes back, so an
+ * authorization server that never answers would let the lock expire and a
+ * second process refresh with the token this one is still spending.
+ */
+function boundedFetch(fetch: McpFetch = globalThis.fetch): McpFetch {
+  return (input, init) => {
+    const timeout = AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    return fetch(input, { ...init, signal });
+  };
+}
+
+/**
+ * Wait for the refresh another process is running to store its token.
+ *
+ * Returns whether the stored access token left `staleToken`, which it does as
+ * soon as the holder saves. The grant is untouched either way: reporting a
+ * sign-in is cheaper than racing the holder for the same refresh token.
+ */
+async function waitForNewToken(
+  store: McpOAuthServerStore,
+  staleToken: string | undefined,
+): Promise<boolean> {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  while (Date.now() < deadline) {
+    await delay(LOCK_RETRY_MS);
+    if ((await store.load())?.tokens?.access_token !== staleToken) return true;
+  }
+  return false;
+}
+
+/**
  * The bearer token to send, refreshed when it is about to expire and the
  * server gave us a refresh token. Report an interactive sign-in as
  * `McpOAuthAuthorizationRequiredError`, which the MCP extension turns into
@@ -366,30 +445,50 @@ export function createMcpAuthProvider(server: McpOAuthServer): AuthProvider {
     fetch?: McpFetch,
     challenge?: OAuthChallenge,
   ): Promise<void> => {
-    refreshing ??= withRefreshLock(server.id, async () => {
-      const state = await store.load();
+    refreshing ??= (async () => {
+      try {
+        await store.withRefreshLock(async () => {
+          const state = await store.load();
 
-      // Another process (or a fresh sign-in) already replaced the token.
-      if (state?.tokens?.access_token !== staleToken) return;
-      if (!state?.tokens?.refresh_token) throw new McpOAuthAuthorizationRequiredError();
+          // Another process (or a fresh sign-in) already replaced the token.
+          if (state?.tokens?.access_token !== staleToken) return;
+          if (!state?.tokens?.refresh_token) throw new McpOAuthAuthorizationRequiredError();
 
-      const cached = await readMcpOAuthChallenge(server.id);
-      const resourceMetadataUrl = challenge?.resourceMetadataUrl ?? cached?.resourceMetadataUrl;
-      const scope = challenge?.scope;
+          const cached = challenge?.resourceMetadataUrl
+            ? undefined
+            : await readMcpOAuthChallenge(server.id);
+          const resourceMetadataUrl =
+            challenge?.resourceMetadataUrl ??
+            (cached?.resourceMetadataUrl ? new URL(cached.resourceMetadataUrl) : undefined);
 
-      const provider = await createOAuthClientProvider(
-        server,
-        () => {},
-        attemptFromFlow(await readStoredFlow(server.id)),
-      );
-      const result = await authorizeMcp(provider, {
-        serverUrl: server.url,
-        ...(resourceMetadataUrl ? { resourceMetadataUrl: new URL(resourceMetadataUrl) } : {}),
-        ...(scope ? { scope } : {}),
-        ...(fetch ? { fetch } : {}),
-      });
-      if (result === "REDIRECT") throw new McpOAuthAuthorizationRequiredError();
-    }).finally(() => {
+          const provider = await createOAuthClientProvider(
+            server,
+            () => {},
+            attemptFromFlow(await readStoredFlow(server.id)),
+          );
+          // Refresh only: a failure here means a sign-in, never a new
+          // registration or an authorization request nobody will open
+          // (which would also replace a sign-in the user has pending).
+          const result = await authorizeMcp(provider, {
+            serverUrl: server.url,
+            refreshOnly: true,
+            ...(resourceMetadataUrl ? { resourceMetadataUrl } : {}),
+            ...(challenge?.scope ? { scope: challenge.scope } : {}),
+            fetch: boundedFetch(fetch),
+          });
+          if (result === "REDIRECT") throw new McpOAuthAuthorizationRequiredError();
+        });
+      } catch (err) {
+        if (!(err instanceof McpRefreshLockBusyError)) throw err;
+        // Someone else is refreshing this grant. Its tokens land in the store
+        // when it is done, so there is nothing to do but wait for them.
+        if (await waitForNewToken(store, staleToken)) return;
+        console.error(
+          `Gave up waiting for another MCP OAuth refresh of "${server.name}" to store its token`,
+        );
+        throw new McpOAuthAuthorizationRequiredError();
+      }
+    })().finally(() => {
       refreshing = undefined;
     });
 
@@ -581,13 +680,67 @@ interface StartedSignIn {
   state: string;
 }
 
+/**
+ * What a sign-in should ask for, from the server's own answer.
+ *
+ * `offline_access` is added when the authorization server offers it: an OpenID
+ * Connect server issues no refresh token without it, so the grant would expire
+ * with the access token and the next chat would need a browser. Pi adds the
+ * `prompt=consent` the scope requires.
+ */
+function scopeForSignIn(
+  challenged: string | null,
+  discovered: OAuthDiscoveryState | undefined,
+): string | null {
+  const advertised = discovered?.authorizationServerMetadata?.scopes_supported;
+  const base = challenged ?? discovered?.resourceMetadata?.scopes_supported?.join(" ") ?? null;
+  if (!base || !advertised?.includes("offline_access")) return base;
+
+  const scopes = base.split(/\s+/).filter(Boolean);
+  if (!scopes.includes("offline_access")) scopes.push("offline_access");
+  return scopes.join(" ");
+}
+
+/**
+ * The discovery a sign-in starts from: the stored one, or a fresh one saved for
+ * the flow to reuse. Best effort, since the flow discovers for itself too.
+ */
+async function discoveryForSignIn(
+  provider: McpOAuthProvider,
+  server: McpOAuthServer,
+  challenge: McpOAuthChallengeInfo | null,
+): Promise<OAuthDiscoveryState | undefined> {
+  const cached = await provider.discoveryState();
+  if (cached?.authorizationServerUrl) return cached;
+
+  try {
+    const discovered = await discoverOAuthServerInfo(server.url, {
+      ...(challenge?.resourceMetadataUrl
+        ? { resourceMetadataUrl: new URL(challenge.resourceMetadataUrl) }
+        : {}),
+      fetch: boundedFetch(),
+      signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS),
+    });
+    const state: OAuthDiscoveryState = {
+      ...discovered,
+      ...(challenge?.resourceMetadataUrl
+        ? { resourceMetadataUrl: challenge.resourceMetadataUrl }
+        : {}),
+    };
+    await provider.saveDiscoveryState(state);
+    return state;
+  } catch (err) {
+    console.error(`Failed to discover the OAuth server of MCP server "${server.name}":`, err);
+    return undefined;
+  }
+}
+
 /** Ask the server for a sign-in URL over one redirect URI. */
 async function startAttempt(
   server: McpOAuthServer,
   attempt: SignInAttempt,
   challenge: McpOAuthChallengeInfo | null,
 ): Promise<StartedSignIn> {
-  const scope = challenge?.scope ?? null;
   let authorizationUrl: string | null = null;
   const provider = await createOAuthClientProvider(
     server,
@@ -596,6 +749,21 @@ async function startAttempt(
     },
     attempt,
   );
+  const scope = scopeForSignIn(
+    challenge?.scope ?? null,
+    await discoveryForSignIn(provider, server, challenge),
+  );
+
+  // A `state` is one-shot, so a sign-in never reuses the last one (RFC 6749
+  // 10.12). Pi keeps it in the store to survive a restart; dropping it here is
+  // what makes the next one fresh.
+  const store = createOAuthStateStore(server);
+  const stored = await store.load();
+  if (stored?.oauthState) {
+    const next = { ...stored };
+    delete next.oauthState;
+    await store.save(next);
+  }
 
   // Persist the CSRF state before the browser leaves, so the sign-in can be
   // finished in another request or after a reload.
@@ -614,7 +782,13 @@ async function startAttempt(
         ? { resourceMetadataUrl: new URL(challenge.resourceMetadataUrl) }
         : {}),
       ...(scope ? { scope } : {}),
+      fetch: boundedFetch(),
     });
+
+    // The URI the authorization request carried, which the exchange repeats.
+    const requestRedirectUrl =
+      (authorizationUrl ? new URL(authorizationUrl).searchParams.get("redirect_uri") : null) ??
+      attempt.redirectUrl;
 
     if (result === "AUTHORIZED") {
       await writeFlow({
@@ -625,6 +799,7 @@ async function startAttempt(
         authorizationUrl: null,
         manual: attempt.manual,
         redirectUrl: attempt.redirectUrl,
+        requestRedirectUrl,
         state,
         scope,
         resourceMetadataUrl: challenge?.resourceMetadataUrl ?? null,
@@ -648,6 +823,7 @@ async function startAttempt(
       authorizationUrl,
       manual: attempt.manual,
       redirectUrl: attempt.redirectUrl,
+      requestRedirectUrl,
       state,
       scope,
       resourceMetadataUrl: challenge?.resourceMetadataUrl ?? null,
@@ -733,7 +909,7 @@ export async function completeMcpOAuthSignIn(
     serverUrl: server.url,
     authorizationCode: params.code,
     // The exchange must use the URI the authorization request used.
-    authorizationRedirectUrl: attempt.redirectUrl,
+    authorizationRedirectUrl: started?.requestRedirectUrl ?? attempt.redirectUrl,
     ...(params.iss ? { iss: params.iss } : {}),
     ...(started?.scope ? { scope: started.scope } : {}),
     ...(started?.resourceMetadataUrl

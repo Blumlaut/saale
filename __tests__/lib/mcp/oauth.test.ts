@@ -4,6 +4,7 @@ process.env.BETTER_AUTH_URL = "https://saale.example";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
+import { decrypt, encrypt } from "@/lib/crypto";
 import { startFakeMcpServer, type FakeMcpServer } from "../../helpers/fake-mcp-server";
 import { startFakeOAuthServer, type FakeOAuthServer } from "../../helpers/fake-oauth-server";
 
@@ -11,6 +12,7 @@ import { startFakeOAuthServer, type FakeOAuthServer } from "../../helpers/fake-o
 const store = vi.hoisted(() => ({
   credentials: new Map<string, Record<string, unknown>>(),
   redis: new Map<string, string>(),
+  expiry: new Map<string, number>(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -70,15 +72,34 @@ vi.mock("@/lib/branding/workspace", () => ({
 
 vi.mock("@/lib/redis", () => ({
   getRedis: () => ({
-    set: vi.fn(async (key: string, value: string) => {
+    // `PX` and `NX` as the refresh lock uses them: a held key is not taken.
+    set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
+      const expiresIn = args[0] === "PX" || args[0] === "EX" ? Number(args[1]) : undefined;
+      const onlyIfAbsent = args.includes("NX");
+      const deadline = store.expiry.get(key);
+      const held = store.redis.has(key) && (deadline === undefined || deadline > Date.now());
+      if (onlyIfAbsent && held) return null;
       store.redis.set(key, value);
+      if (expiresIn !== undefined) store.expiry.set(key, Date.now() + expiresIn);
+      else store.expiry.delete(key);
       return "OK";
     }),
-    get: vi.fn(async (key: string) => store.redis.get(key) ?? null),
+    get: vi.fn(async (key: string) => {
+      const deadline = store.expiry.get(key);
+      if (deadline !== undefined && deadline <= Date.now()) {
+        store.redis.delete(key);
+        store.expiry.delete(key);
+      }
+      return store.redis.get(key) ?? null;
+    }),
     del: vi.fn(async (...keys: string[]) =>
       keys.reduce((count, key) => count + (store.redis.delete(key) ? 1 : 0), 0),
     ),
-    eval: vi.fn(async () => 1),
+    eval: vi.fn(async (_script: string, _keys: number, key: string, token: string) => {
+      if (store.redis.get(key) !== token) return 0;
+      store.redis.delete(key);
+      return 1;
+    }),
   }),
 }));
 
@@ -109,6 +130,7 @@ describe("MCP OAuth", () => {
   beforeEach(async () => {
     store.credentials.clear();
     store.redis.clear();
+    store.expiry.clear();
 
     as = await startFakeOAuthServer();
     mcp = await startFakeMcpServer({
@@ -368,6 +390,166 @@ describe("MCP OAuth", () => {
       "refresh_token",
     );
     expect(await provider.token()).toBe(as.accessToken);
+  });
+
+  it("asks for offline_access so the server issues a refresh token", async () => {
+    const offline = await startFakeOAuthServer({ offlineAccess: true });
+    const offlineServer = await startFakeMcpServer({
+      requireToken: offline.accessToken,
+      challenge: `Bearer resource_metadata="${offline.url}/.well-known/oauth-protected-resource"`,
+    });
+    offline.setResourceUrl(offlineServer.url);
+    const target = { id: "srv-5", userId: USER_ID, name: "offline", url: offlineServer.url };
+
+    try {
+      await probeMcpServer({ url: target.url, authProvider: createMcpAuthProvider(target) }).catch(
+        (err) => {
+          if (!(err instanceof McpOAuthAuthorizationRequiredError)) throw err;
+        },
+      );
+
+      const start = await startMcpOAuthSignIn(target);
+      const authorizationUrl = new URL(start.authorizationUrl!);
+
+      expect(authorizationUrl.searchParams.get("scope")).toBe("mcp:tools offline_access");
+      // OIDC servers ask for consent before granting a refresh token.
+      expect(authorizationUrl.searchParams.get("prompt")).toBe("consent");
+    } finally {
+      await offlineServer.close();
+      await offline.close();
+    }
+  });
+
+  it("keeps a rotating refresh token working across refreshes", async () => {
+    const rotating = await startFakeOAuthServer({ rotateRefreshTokens: true });
+    const rotatingServer = await startFakeMcpServer({
+      acceptToken: () => rotating.currentAccessToken(),
+      challenge: `Bearer resource_metadata="${rotating.url}/.well-known/oauth-protected-resource"`,
+    });
+    rotating.setResourceUrl(rotatingServer.url);
+    const target = { id: "srv-6", userId: USER_ID, name: "rotating", url: rotatingServer.url };
+
+    try {
+      await probeMcpServer({ url: target.url, authProvider: createMcpAuthProvider(target) }).catch(
+        (err) => {
+          if (!(err instanceof McpOAuthAuthorizationRequiredError)) throw err;
+        },
+      );
+      const start = await startMcpOAuthSignIn(target);
+      const redirect = await fetch(start.authorizationUrl!, { redirect: "manual" });
+      const callback = new URL(redirect.headers.get("location")!);
+      await completeMcpOAuthSignIn(target, { code: callback.searchParams.get("code")! });
+
+      // Each round is one expired access token and one refresh, and every
+      // refresh token is spent exactly once.
+      for (let round = 1; round <= 3; round++) {
+        rotating.expireAccessToken();
+        const result = await probeMcpServer({
+          url: target.url,
+          authProvider: createMcpAuthProvider(target),
+        });
+        expect(result.tools.map((tool) => tool.name)).toEqual(["HassTurnOn"]);
+        expect(rotating.revoked).toBe(false);
+      }
+
+      const refreshes = rotating.tokenRequests.filter(
+        (request) => request.grant_type === "refresh_token",
+      );
+      expect(refreshes).toHaveLength(3);
+      expect(new Set(refreshes.map((request) => request.refresh_token)).size).toBe(3);
+    } finally {
+      await rotatingServer.close();
+      await rotating.close();
+    }
+  });
+
+  it("uses the token another process refreshed instead of refreshing again", async () => {
+    await signIn();
+    const before = as.tokenRequests.length;
+
+    // Another instance holds the refresh lock while it refreshes this grant.
+    const lockKey = `mcp-oauth-refresh:${SERVER_ID}`;
+    store.redis.set(lockKey, "other-process");
+    store.expiry.set(lockKey, Date.now() + 5_000);
+
+    const provider = createMcpAuthProvider(server());
+    const onUnauthorized = provider.onUnauthorized;
+    if (!onUnauthorized) throw new Error("the OAuth provider must handle 401s");
+
+    const refreshing = onUnauthorized({
+      response: new Response(null, { status: 401 }),
+      serverUrl: new URL(mcp.url),
+      fetch: globalThis.fetch,
+      token: as.accessToken,
+    });
+
+    // It is waiting for the lock. Then the holder stores its tokens and lets go.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const row = store.credentials.get(SERVER_ID)!;
+    const state = JSON.parse(decrypt(row.encryptedState as string)) as {
+      tokens?: Record<string, unknown>;
+    };
+    state.tokens = { ...state.tokens, access_token: "token-from-the-other-process" };
+    row.encryptedState = encrypt(JSON.stringify(state));
+    store.redis.delete(lockKey);
+    store.expiry.delete(lockKey);
+
+    await refreshing;
+
+    // The grant was spent once: nothing refreshed here, the holder's token is used.
+    expect(as.tokenRequests.slice(before)).toHaveLength(0);
+    expect(await provider.token()).toBe("token-from-the-other-process");
+  });
+
+  it("refreshes once when two sessions ask at the same time", async () => {
+    const rotating = await startFakeOAuthServer({ rotateRefreshTokens: true });
+    const rotatingServer = await startFakeMcpServer({
+      acceptToken: () => rotating.currentAccessToken(),
+      challenge: `Bearer resource_metadata="${rotating.url}/.well-known/oauth-protected-resource"`,
+    });
+    rotating.setResourceUrl(rotatingServer.url);
+    const target = { id: "srv-7", userId: USER_ID, name: "rotating", url: rotatingServer.url };
+
+    try {
+      await probeMcpServer({ url: target.url, authProvider: createMcpAuthProvider(target) }).catch(
+        (err) => {
+          if (!(err instanceof McpOAuthAuthorizationRequiredError)) throw err;
+        },
+      );
+      const start = await startMcpOAuthSignIn(target);
+      const redirect = await fetch(start.authorizationUrl!, { redirect: "manual" });
+      const callback = new URL(redirect.headers.get("location")!);
+      await completeMcpOAuthSignIn(target, { code: callback.searchParams.get("code")! });
+
+      rotating.expireAccessToken();
+      const stale = rotating.accessToken;
+      const before = rotating.tokenRequests.length;
+
+      const providers = [createMcpAuthProvider(target), createMcpAuthProvider(target)];
+      await Promise.all(
+        providers.map((provider) =>
+          provider.onUnauthorized!({
+            response: new Response(null, { status: 401 }),
+            serverUrl: new URL(target.url),
+            fetch: globalThis.fetch,
+            token: stale,
+          }),
+        ),
+      );
+
+      // One refresh token, one grant: the second session waited for the first
+      // instead of spending the same token again, which would kill the grant.
+      const refreshes = rotating.tokenRequests
+        .slice(before)
+        .filter((request) => request.grant_type === "refresh_token");
+      expect(refreshes).toHaveLength(1);
+      expect(rotating.revoked).toBe(false);
+      expect(await providers[0]!.token()).toBe(rotating.currentAccessToken());
+      expect(await providers[1]!.token()).toBe(rotating.currentAccessToken());
+    } finally {
+      await rotatingServer.close();
+      await rotating.close();
+    }
   });
 
   it("scopes credentials to their owner and clears them on sign out", async () => {

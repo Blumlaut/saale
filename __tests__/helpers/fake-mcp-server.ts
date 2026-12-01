@@ -25,6 +25,8 @@ export interface FakeMcpServer {
 export interface FakeMcpServerOptions {
   /** When set, requests without this bearer token get a 401. */
   requireToken?: string;
+  /** The bearer token to accept, read per request, for a server whose tokens rotate. */
+  acceptToken?: () => string | null;
   /** `WWW-Authenticate` sent with a 401, for servers that advertise OAuth. */
   challenge?: string;
   tools?: FakeMcpTool[];
@@ -46,7 +48,15 @@ export async function startFakeMcpServer(
     requests.push({ method: req.method ?? "", authorization });
     if (req.method === "GET") streamRequests++;
 
-    if (options.requireToken && authorization !== `Bearer ${options.requireToken}`) {
+    // A server whose tokens rotate accepts only the current one: a null
+    // `acceptToken()` means "nothing right now", so every request fails.
+    const expected = options.acceptToken
+      ? `Bearer ${options.acceptToken() ?? ""}`
+      : options.requireToken !== undefined
+        ? `Bearer ${options.requireToken}`
+        : null;
+
+    if (expected !== null && authorization !== expected) {
       res.writeHead(401, {
         "content-type": "application/json",
         ...(options.challenge ? { "www-authenticate": options.challenge } : {}),

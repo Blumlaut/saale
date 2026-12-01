@@ -14,12 +14,18 @@ export interface FakeOAuthServer {
   accessToken: string;
   /** The refresh token the code exchange returns. */
   refreshToken: string;
+  /** The access token the latest grant issued, for a server that accepts only it. */
+  currentAccessToken(): string | null;
   /** Authorization requests the server received, in order. */
   authorizationRequests: URL[];
   /** Token requests, as parsed form bodies. */
   tokenRequests: Record<string, string>[];
   /** Client metadata registrations the server received. */
   registrationRequests: Record<string, unknown>[];
+  /** Whether a refresh token came back after it was spent, which revoked the grant. */
+  revoked: boolean;
+  /** Stop accepting the current access token, as an expired one would be rejected. */
+  expireAccessToken(): void;
   /** The protected resource the metadata advertises; set once the MCP server exists. */
   setResourceUrl(url: string): void;
   close(): Promise<void>;
@@ -54,6 +60,10 @@ export async function startFakeOAuthServer(
     loopbackOnly?: boolean;
     /** Answer the authorization request with `invalid_client`, as a broken document server does. */
     refuseAuthorize?: boolean;
+    /** Advertise the OpenID Connect `offline_access` scope, as servers that issue refresh tokens do. */
+    offlineAccess?: boolean;
+    /** Rotate the refresh token on every use, and revoke the grant when an old one comes back. */
+    rotateRefreshTokens?: boolean;
   } = {},
 ): Promise<FakeOAuthServer> {
   const accessToken = options.accessToken ?? "access-token-1";
@@ -61,10 +71,28 @@ export async function startFakeOAuthServer(
 
   let resourceUrl = "";
   let codeCounter = 0;
+  let grantCounter = 0;
+  let revoked = false;
+  /** The access token the server still accepts; a refresh issues the next one. */
+  let acceptedAccessToken: string | null = accessToken;
+  /** The refresh token the grant currently answers to. */
+  let currentRefreshToken = refreshToken;
   const issuedCodes = new Set<string>();
   const authorizationRequests: URL[] = [];
   const tokenRequests: Record<string, string>[] = [];
   const registrationRequests: Record<string, unknown>[] = [];
+
+  /** The tokens of the next grant: rotated with `rotateRefreshTokens`, fixed otherwise. */
+  function issueTokens(): { access_token: string; refresh_token: string } {
+    if (!options.rotateRefreshTokens) {
+      acceptedAccessToken = accessToken;
+      return { access_token: accessToken, refresh_token: refreshToken };
+    }
+    grantCounter += 1;
+    acceptedAccessToken = `access-token-${grantCounter}`;
+    currentRefreshToken = `refresh-token-${grantCounter}`;
+    return { access_token: acceptedAccessToken, refresh_token: currentRefreshToken };
+  }
 
   const server = http.createServer((req, res) => {
     void (async () => {
@@ -73,7 +101,11 @@ export async function startFakeOAuthServer(
 
       switch (requestUrl.pathname) {
         case "/.well-known/oauth-protected-resource":
-          json(res, 200, { resource: resourceUrl, authorization_servers: [origin] });
+          json(res, 200, {
+            resource: resourceUrl,
+            authorization_servers: [origin],
+            scopes_supported: ["mcp:tools"],
+          });
           return;
 
         case "/.well-known/oauth-authorization-server":
@@ -86,6 +118,7 @@ export async function startFakeOAuthServer(
             grant_types_supported: ["authorization_code", "refresh_token"],
             code_challenge_methods_supported: ["S256"],
             token_endpoint_auth_methods_supported: ["none"],
+            ...(options.offlineAccess ? { scopes_supported: ["mcp:tools", "offline_access"] } : {}),
             ...(options.clientMetadataDocument
               ? {
                   client_id_metadata_document_supported: true,
@@ -146,11 +179,18 @@ export async function startFakeOAuthServer(
           }
           issuedCodes.delete(body.code ?? "");
 
+          // A rotated-away refresh token is a dead grant: the server revokes the
+          // family, which is what forces a sign-in in the real world.
+          if (body.grant_type === "refresh_token" && body.refresh_token !== currentRefreshToken) {
+            revoked = true;
+            json(res, 400, { error: "invalid_grant" });
+            return;
+          }
+
           json(res, 200, {
-            access_token: accessToken,
+            ...issueTokens(),
             token_type: "Bearer",
             expires_in: 3_600,
-            refresh_token: refreshToken,
           });
           return;
         }
@@ -170,9 +210,16 @@ export async function startFakeOAuthServer(
     url: `http://127.0.0.1:${address.port}`,
     accessToken,
     refreshToken,
+    currentAccessToken: () => acceptedAccessToken,
     authorizationRequests,
     tokenRequests,
     registrationRequests,
+    get revoked() {
+      return revoked;
+    },
+    expireAccessToken: () => {
+      acceptedAccessToken = null;
+    },
     setResourceUrl: (url) => {
       resourceUrl = url;
     },
