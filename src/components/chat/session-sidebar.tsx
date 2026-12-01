@@ -385,6 +385,10 @@ export function SessionSidebar({
             <span className="shrink-0">
               {formatDate(session.lastActivityAt ?? session.updatedAt)}
             </span>
+            {/* A branch tells two chats of one project apart. */}
+            {session.worktree && (
+              <span className="min-w-0 truncate">{session.worktree.branch}</span>
+            )}
             {session.forkedFromSessionId && <span className="shrink-0">fork</span>}
             {session.temporary && <span className="shrink-0">auto-delete</span>}
           </>
