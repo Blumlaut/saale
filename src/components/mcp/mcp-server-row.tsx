@@ -9,7 +9,7 @@ import { MCP_POLICY_LABELS } from "./mcp-policy";
 function scopeLabel(server: McpServer): string | null {
   if (server.chatEnabled && server.coderEnabled) return null;
   if (server.chatEnabled) return "Chat only";
-  if (server.coderEnabled) return "Coder only";
+  if (server.coderEnabled) return "Projects only";
   return "Nowhere";
 }
 

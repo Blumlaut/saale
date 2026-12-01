@@ -118,7 +118,7 @@ export function PromptsSection() {
               </Button>
             </div>
             <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-              Prompts you send as <span className="font-mono">/name</span> in a chat. A coder chat
+              Prompts you send as <span className="font-mono">/name</span> in a chat. A project chat
               also offers the templates in its checkout&apos;s{" "}
               <span className="font-mono">.pi/prompts</span>. The shared ones come from your
               workspace and are read-only here.

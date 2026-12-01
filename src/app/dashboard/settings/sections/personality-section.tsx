@@ -299,10 +299,10 @@ export function PersonalitySection() {
           <Separator />
 
           <PromptSection
-            title="Coder instructions"
-            description="Used by coder chats only, in place of the custom chat instructions above. Coder chats also read each project's AGENTS.md and skills from the repo."
+            title="Project instructions"
+            description="Used by project chats only, in place of the custom chat instructions above. Project chats also read their project's AGENTS.md and skills from the folder."
             icon={Terminal}
-            label="Coder Instructions"
+            label="Project Instructions"
             placeholder="e.g. Never add a dependency without asking. / One commit per behaviour change. / Match the surrounding code style..."
             value={draft?.coderCustomInstructions ?? ""}
             onChange={(value) => change({ coderCustomInstructions: value })}

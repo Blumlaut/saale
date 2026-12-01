@@ -15,8 +15,8 @@ export const NOTIFICATION_CATEGORIES = [
   },
   {
     key: "coderDone",
-    label: "Coder finished",
-    description: "A coder chat finished its turn in one of your projects.",
+    label: "Project chat finished",
+    description: "A project chat finished its turn.",
   },
   {
     key: "calendar",

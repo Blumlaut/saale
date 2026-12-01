@@ -15,7 +15,7 @@ export type PromptScope = (typeof PROMPT_SCOPES)[number];
 export const PROMPT_SCOPE_LABELS: Record<PromptScope, string> = {
   any: "Any chat",
   chat: "Chats",
-  coder: "Coder chats",
+  coder: "Project chats",
 };
 
 export const PROMPT_NAME_MAX = 40;

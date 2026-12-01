@@ -163,8 +163,8 @@ export const TOOL_CATEGORIES: ToolCategory[] = [
   },
   {
     key: "coder",
-    label: "Coder projects",
-    description: "List coder projects and hand work to a coding chat",
+    label: "Projects",
+    description: "List the user's projects and hand work to a project chat",
     icon: FolderGit2,
     defaultEnabled: true,
     defaultExposure: "codemode",

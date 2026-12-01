@@ -41,8 +41,8 @@ export const MODEL_PURPOSES: Record<string, ModelPurpose> = {
   },
   coder: {
     id: "coder",
-    label: "Coder",
-    description: "Code work in a project worktree",
+    label: "Projects",
+    description: "Work in a project chat",
     icon: GitBranch,
   },
 };

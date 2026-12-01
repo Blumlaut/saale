@@ -150,7 +150,7 @@ export function ToolsSection() {
             <div className="bg-muted mt-3 flex items-start gap-2 rounded-xl border-0 px-4 py-3">
               <Info className="text-muted-foreground mt-0.5 h-4 w-4 shrink-0" />
               <p className="text-muted-foreground text-xs">
-                Chat is what a new conversation starts with, Coder what a new coding chat starts
+                Chat is what a new conversation starts with, Projects what a new project chat starts
                 with. Expand a category to set how its tools reach the model and to approve each
                 tool. Always available means the model sees the tools on every message. Via codemode
                 hides them; the model writes a short script to call them. Search only hides them

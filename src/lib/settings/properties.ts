@@ -399,9 +399,9 @@ const SCALAR_PROPERTIES: UserProperty[] = [
   {
     key: "prompt.coderInstructions",
     group: GROUP.agent,
-    label: "Coder instructions",
+    label: "Project instructions",
     description:
-      "Extra instructions for coder chats. They replace the custom chat instructions there and are appended to the coder system prompt, applied to new and rebuilt coder sessions. Set to null to remove them.",
+      "Extra instructions for project chats. They replace the custom chat instructions there and are appended to the project system prompt, applied to new and rebuilt project sessions. Set to null to remove them.",
     columns: ["coderCustomInstructions"],
     apply: "sessions",
     scope: "user",
@@ -600,7 +600,7 @@ const IMAGE_MODEL_PROPERTY: UserProperty = {
 };
 
 /**
- * `coder.tools.category.<key>.enabled`. whether a category is on for new coder
+ * `coder.tools.category.<key>.enabled`. whether a category is on for new project
  * chats, where the default set is the worktree tools and little else.
  */
 function coderCategoryProperties(): UserProperty[] {
@@ -609,8 +609,8 @@ function coderCategoryProperties(): UserProperty[] {
     return {
       key: `coder.tools.category.${category.key}.enabled`,
       group: GROUP.coder,
-      label: `${category.label} in coder chats`,
-      description: `${category.description}. Enabled by default for new coder chats: ${fallback}. Set to true/false, or null to restore the default.`,
+      label: `${category.label} in project chats`,
+      description: `${category.description}. Enabled by default for new project chats: ${fallback}. Set to true/false, or null to restore the default.`,
       columns: ["coderToolConfig"],
       apply: "sessions" as const,
       scope: "user" as const,
@@ -742,7 +742,7 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     key: "admin.commitAttributionEnabled",
     group: GROUP.coder,
     label: "Commit attribution",
-    description: "Adds the attribution line to every commit a coder chat writes.",
+    description: "Adds the attribution line to every commit a project chat writes.",
     columns: ["commitAttributionEnabled"],
     apply: "allSessions",
     scope: "admin",
@@ -754,7 +754,7 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     key: "admin.commitAttributionText",
     group: GROUP.coder,
     label: "Attribution line",
-    description: `The trailer every commit a coder chat writes ends with. A variable such as $SAALE_MODEL is filled in before the chat starts. Empty writes "${DEFAULT_ATTRIBUTION_LINE}". Up to ${MAX_ATTRIBUTION_LENGTH} characters, on one line.`,
+    description: `The trailer every commit a project chat writes ends with. A variable such as $SAALE_MODEL is filled in before the chat starts. Empty writes "${DEFAULT_ATTRIBUTION_LINE}". Up to ${MAX_ATTRIBUTION_LENGTH} characters, on one line.`,
     columns: ["commitAttributionText"],
     apply: "allSessions",
     scope: "admin",

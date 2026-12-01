@@ -43,8 +43,9 @@ export type FeatureKey = (typeof FEATURES)[number];
 
 export const FEATURE_DEFINITIONS: Record<FeatureKey, FeatureDefinition> = {
   coder: {
-    label: "Coder",
-    description: "Project worktrees and coding chats, with the terminal and file tools.",
+    label: "Projects",
+    description:
+      "Project worktrees, documents and the chats that work in them, with the terminal and file tools.",
     toolCategories: ["terminal", "coder"],
     navId: "coder",
     defaultOn: true,

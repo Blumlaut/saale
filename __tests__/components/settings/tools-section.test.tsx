@@ -167,7 +167,7 @@ describe("Tools coder defaults", () => {
   function coderSwitches(): HTMLElement[] {
     return screen
       .getAllByRole("switch")
-      .filter((element) => (element.getAttribute("aria-label") ?? "").endsWith("coder chats"));
+      .filter((element) => (element.getAttribute("aria-label") ?? "").endsWith("project chats"));
   }
 
   it("renders one toggle per category and starts from the coder defaults", () => {
@@ -176,7 +176,7 @@ describe("Tools coder defaults", () => {
 
     expect(switches).toHaveLength(TOOL_CATEGORIES.length);
     const byLabel = (label: string) =>
-      screen.getByRole("switch", { name: `${label} in coder chats` });
+      screen.getByRole("switch", { name: `${label} in project chats` });
     expect(byLabel("Terminal")).toBeChecked();
     expect(byLabel("Web")).toBeChecked();
     expect(byLabel("Memory")).toBeChecked();
@@ -187,7 +187,7 @@ describe("Tools coder defaults", () => {
   it("writes a flipped category as a full coderToolConfig column", () => {
     const { update } = renderTab({ ...baseSettings });
 
-    fireEvent.click(screen.getByRole("switch", { name: "Email in coder chats" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Email in project chats" }));
 
     const change = update.mock.calls[0]![0] as Partial<UserSettings>;
     expect(change.coderToolConfig).toMatchObject({ email: true, terminal: true, memory: true });
@@ -290,7 +290,7 @@ describe("Tools scopes", () => {
         category.key,
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("switch", { name: `${category.label} in coder chats` }),
+        screen.getByRole("switch", { name: `${category.label} in project chats` }),
         category.key,
       ).toBeInTheDocument();
     }
@@ -304,9 +304,9 @@ describe("Tools scopes", () => {
     });
 
     expect(screen.getByRole("switch", { name: "Email in chat" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Email in coder chats" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Email in project chats" })).not.toBeChecked();
 
-    fireEvent.click(screen.getByRole("switch", { name: "Email in coder chats" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Email in project chats" }));
 
     const change = update.mock.calls[0]![0] as Partial<UserSettings>;
     expect(change.coderToolConfig).toMatchObject({ email: true });
@@ -347,7 +347,7 @@ describe("Tools MCP servers", () => {
 
     expect(screen.getByText("homeassistant")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "homeassistant in chat" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "homeassistant in coder chats" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "homeassistant in project chats" })).toBeChecked();
   });
 
   it("writes a server's scope to its own row", () => {
@@ -356,7 +356,7 @@ describe("Tools MCP servers", () => {
     renderTab({ ...baseSettings });
 
     expandMcp();
-    fireEvent.click(screen.getByRole("switch", { name: "homeassistant in coder chats" }));
+    fireEvent.click(screen.getByRole("switch", { name: "homeassistant in project chats" }));
 
     expect(updateMcpServer).toHaveBeenCalledWith("srv-1", { coderEnabled: false });
     // The page's own autosave holds categories, not servers.

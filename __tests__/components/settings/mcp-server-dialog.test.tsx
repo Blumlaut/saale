@@ -555,7 +555,7 @@ describe("McpServerDialog scopes", () => {
     goToAccess();
 
     expect(screen.getByRole("switch", { name: "Connect in chat" })).not.toBeChecked();
-    expect(screen.getByRole("switch", { name: "Connect in coder chats" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Connect in project chats" })).toBeChecked();
   });
 
   it("says so when the server is switched off everywhere", () => {

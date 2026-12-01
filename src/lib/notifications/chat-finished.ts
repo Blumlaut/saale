@@ -86,7 +86,7 @@ export async function notifyChatFinished(params: {
       await notifyUser({
         userId,
         category: "coderDone",
-        title: `${chat.project?.name ?? "Coder"} finished`,
+        title: `${chat.project?.name ?? "Project chat"} finished`,
         body,
         url: `/dashboard/coder/${chat.projectId}/${sessionId}`,
         tag: `chat-${sessionId}`,

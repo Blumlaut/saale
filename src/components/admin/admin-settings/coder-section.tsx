@@ -13,7 +13,7 @@ import { SettingsRow } from "./settings-rows";
 import { AdminSettingsFrame } from "./settings-frame";
 import { useAdminSettings } from "./use-admin-settings";
 
-/** What every commit a coder chat writes says about who wrote it. */
+/** What every commit a project chat writes says about who wrote it. */
 export function CoderSection() {
   const { settings, loading, saving, saveStatus, save } = useAdminSettings();
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -34,7 +34,7 @@ export function CoderSection() {
         <SettingsRow
           htmlFor="commit-attribution"
           label="Attribution trailer"
-          description="Adds the line below to every commit a coder chat writes."
+          description="Adds the line below to every commit a project chat writes."
         >
           <Switch
             id="commit-attribution"

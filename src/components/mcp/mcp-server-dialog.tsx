@@ -1004,18 +1004,18 @@ export function McpServerDialog({
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
-                    <p className="text-sm">Coder</p>
-                    <p className="text-muted-foreground text-xs">Coding chats, in a worktree.</p>
+                    <p className="text-sm">Projects</p>
+                    <p className="text-muted-foreground text-xs">Chats in one of your projects.</p>
                   </div>
                   <Switch
                     checked={coderEnabled}
                     onCheckedChange={setCoderEnabled}
-                    aria-label="Connect in coder chats"
+                    aria-label="Connect in project chats"
                   />
                 </div>
                 {!chatEnabled && !coderEnabled && (
                   <p className="text-muted-foreground text-xs">
-                    This server connects nowhere. Turn on Chat or Coder.
+                    This server connects nowhere. Turn on Chat or Projects.
                   </p>
                 )}
               </div>

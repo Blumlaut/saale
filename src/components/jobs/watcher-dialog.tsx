@@ -58,7 +58,7 @@ const DELIVERY_OPTIONS = [
   { value: "chat", label: "A conversation" },
   { value: "none", label: "A run of its own" },
   { value: "silent", label: "The script sends it" },
-  { value: "coder", label: "A project's coder chat" },
+  { value: "coder", label: "A project chat" },
 ];
 
 const WORKTREE_MODE_OPTIONS = [
@@ -631,7 +631,7 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                 <>
                   <Field
                     label="Project"
-                    hint="Each fire opens a coder chat in the project and works in its own worktree."
+                    hint="Each fire opens a chat in the project and works in its own worktree."
                   >
                     <Select
                       items={projectItems}

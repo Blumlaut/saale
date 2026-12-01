@@ -101,8 +101,8 @@ export const ADMIN_SECTIONS: Readonly<Record<string, readonly AdminSection[]>> =
     {
       id: "coder",
       href: "/admin/settings/coder",
-      label: "Coder",
-      description: "The trailer every coder commit ends with",
+      label: "Projects",
+      description: "The trailer every commit a project chat writes",
       action: "settings",
     },
     {

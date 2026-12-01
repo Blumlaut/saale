@@ -3,8 +3,8 @@
 import { Switch } from "@/components/ui/switch";
 
 /**
- * The Chat and Coder switches of one row, in fixed columns so the page's header
- * labels line up over them.
+ * The Chat and Projects switches of one row, in fixed columns so the page's
+ * header labels line up over them.
  *
  * The column width lives here, not at the call sites: a row that added its own
  * wrapper would drift from the labels above it.
@@ -13,7 +13,7 @@ export function ToolScopeHeader() {
   return (
     <div className="flex items-center justify-end gap-3 pb-1">
       <span className="console-label w-12 text-center">Chat</span>
-      <span className="console-label w-12 text-center">Coder</span>
+      <span className="console-label w-12 text-center">Projects</span>
       <span className="w-6" aria-hidden />
     </div>
   );
@@ -53,7 +53,7 @@ export function ScopeSwitches({
         <Switch
           checked={coder}
           onCheckedChange={onCoderChange}
-          aria-label={`${label} in coder chats`}
+          aria-label={`${label} in project chats`}
           disabled={disabled}
         />
       </span>
