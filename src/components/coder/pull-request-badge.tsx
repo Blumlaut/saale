@@ -45,6 +45,11 @@ export function pullRequestStateTone(
   }
 }
 
+/** Whether the forge has merged the request. */
+export function pullRequestMerged(pullRequest: Pick<PullRequestBadgeData, "state">): boolean {
+  return pullRequest.state.toUpperCase() === "MERGED";
+}
+
 /** The word the badge says after the number. */
 export function pullRequestStateLabel(
   pullRequest: Pick<PullRequestBadgeData, "state" | "draft">,
@@ -80,7 +85,7 @@ export function PullRequestBadge({
     <>
       {pullRequest.draft ? (
         <GitPullRequestDraft className="h-3 w-3" />
-      ) : pullRequest.state.toUpperCase() === "MERGED" ? (
+      ) : pullRequestMerged(pullRequest) ? (
         <GitMerge className="h-3 w-3" />
       ) : (
         <GitPullRequest className="h-3 w-3" />

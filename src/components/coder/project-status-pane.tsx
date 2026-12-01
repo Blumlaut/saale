@@ -1,20 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  ExternalLink,
-  GitBranch,
-  GitMerge,
-  GitPullRequest,
-  RefreshCw,
-} from "lucide-react";
+import { ExternalLink, GitBranch, GitMerge, GitPullRequest, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
-import { pullRequestStateLabel, pullRequestStateTone } from "@/components/coder/pull-request-badge";
+import {
+  pullRequestMerged,
+  pullRequestStateLabel,
+  pullRequestStateTone,
+} from "@/components/coder/pull-request-badge";
+import { cn } from "@/lib/utils";
 import type { ProjectState } from "@/lib/coder/project-state";
 import type { ProjectHeaderInfo } from "./project-page";
 
@@ -95,7 +92,11 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         {error && <p className="text-destructive px-4 py-3 text-xs break-words">{error}</p>}
 
-        {!error && !checkout && (
+        {!error && !state && (
+          <p className="text-muted-foreground px-4 py-3 text-xs">Reading the project…</p>
+        )}
+
+        {!error && state && !checkout && (
           <p className="text-muted-foreground px-4 py-3 text-xs">
             No checkout on disk yet. The first chat writes one.
           </p>
@@ -110,14 +111,6 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
               {checkout.upstream ? ` ${checkout.upstream}` : ""}
               {checkout.changes > 0 ? ` · ${checkout.changes} changed` : ""}
             </span>
-            <div className="ml-auto flex items-center gap-1">
-              <Button variant="ghost" size="icon-xs" aria-label="Fetch" title="Fetch">
-                <ArrowDownToLine className="h-3.5 w-3.5" />
-              </Button>
-              <Button variant="ghost" size="icon-xs" aria-label="Push" title="Push">
-                <ArrowUpFromLine className="h-3.5 w-3.5" />
-              </Button>
-            </div>
           </div>
         )}
 
@@ -132,19 +125,19 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
                 rel="noreferrer"
                 className="hover:bg-accent/60 flex items-center gap-2 px-4 py-1.5 transition-colors duration-150"
               >
-                {pullRequest.state.toUpperCase() === "MERGED" ? (
+                {pullRequestMerged(pullRequest) ? (
                   <GitMerge
-                    className={`h-3.5 w-3.5 shrink-0 ${pullRequestStateTone(pullRequest)}`}
+                    className={cn("h-3.5 w-3.5 shrink-0", pullRequestStateTone(pullRequest))}
                   />
                 ) : (
                   <GitPullRequest
-                    className={`h-3.5 w-3.5 shrink-0 ${pullRequestStateTone(pullRequest)}`}
+                    className={cn("h-3.5 w-3.5 shrink-0", pullRequestStateTone(pullRequest))}
                   />
                 )}
                 <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
                   #{pullRequest.number}
                 </span>
-                <span className={`shrink-0 text-[11px] ${pullRequestStateTone(pullRequest)}`}>
+                <span className={cn("shrink-0 text-[11px]", pullRequestStateTone(pullRequest))}>
                   {pullRequestStateLabel(pullRequest)}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-xs">{pullRequest.title}</span>
@@ -205,7 +198,7 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
         <span className="text-muted-foreground truncate text-[10px] tabular-nums">
           {[
             `${project.chats.length} ${project.chats.length === 1 ? "chat" : "chats"}`,
-            checkout?.changes ? `${checkout.changes} changed` : "tree clean",
+            checkout ? (checkout.changes ? `${checkout.changes} changed` : "tree clean") : null,
             state?.setup.script
               ? state.setup.ranAt
                 ? `setup ran ${formatRelativeDate(new Date(state.setup.ranAt))}`
