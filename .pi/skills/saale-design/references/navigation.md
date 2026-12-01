@@ -14,7 +14,8 @@ nav[data-slot=top-bar] (hidden md:flex h-12 rounded-2xl border bg-card px-2)
 ├─ Separator (vertical)
 ├─ Items: the user's visible items, in the user's order (+ Admin for admins)
 │  ├─ Link: icon + label
-│  └─ Menu (DropdownMenu): the area's pages, grouped, with the current one marked
+│  └─ Menu (DropdownMenu): icon + label + a chevron, the area's pages grouped,
+│     with the current one marked
 └─ Actions: search (⌘K), notification bell, theme toggle, then the area's last item
 ```
 
@@ -27,6 +28,9 @@ nav[data-slot=top-bar] (hidden md:flex h-12 rounded-2xl border bg-card px-2)
   through `src/lib/navigation/settings-nav.ts`, Mail lists the user's accounts
   under "All mail", Jobs and the admin items list theirs from their registries.
   Never build a second column for them.
+- **A menu says so with a chevron** (`data-slot="nav-menu-chevron"`) after the
+  label. It is the only thing telling the two kinds apart before a click, so it
+  turns over while the menu is open and a plain link never gets one.
 - **The build number lives under the wordmark**, as the brand's second line, and
   opens the changelog. It is a console label, so it sits where the identity is
   rather than taking room from the items.

@@ -24,7 +24,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { APP_VERSION } from "@/lib/version";
-import { ArrowUp, ChevronRight, Moon, Search, Sun, type LucideIcon } from "lucide-react";
+import {
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  Moon,
+  Search,
+  Sun,
+  type LucideIcon,
+} from "lucide-react";
 
 /**
  * The one navigation bar. The dashboard and the admin panel render their items
@@ -33,7 +41,8 @@ import { ArrowUp, ChevronRight, Moon, Search, Sun, type LucideIcon } from "lucid
  *
  * Labels appear from `xl`; below it an item is its icon, with the label as the
  * accessible name and the tooltip. An area that has pages of its own is a menu:
- * its sections open under the item instead of a second navigation column.
+ * its sections open under the item instead of a second navigation column, and a
+ * chevron says so.
  */
 
 /** A nav row. Active gets the accent fill and the orange line under it. */
@@ -261,9 +270,14 @@ export function TopBarNav({ entries }: { entries: readonly TopBarEntry[] }) {
                   title={entry.label}
                   aria-label={entry.label}
                   aria-current={entry.active ? "page" : undefined}
-                  className={topBarItemClass(entry.active, markClass)}
+                  className={topBarItemClass(entry.active, `group ${markClass ?? ""}`)}
                 >
                   {face}
+                  <ChevronDown
+                    aria-hidden
+                    data-slot="nav-menu-chevron"
+                    className="size-2.5 shrink-0 opacity-70 transition-transform duration-150 group-data-[popup-open]:rotate-180 motion-reduce:transition-none xl:size-3"
+                  />
                 </Button>
               }
             />
