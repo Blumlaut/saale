@@ -15,11 +15,14 @@ import { getRedis } from "@/lib/redis";
 /** How long a catalogue is worth showing before it is looked up again. */
 const TOOLS_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+/** Bump it whenever a kept list can no longer be trusted to be the server's own. */
+const TOOLS_KEY_VERSION = 2;
+
 /** A stand-in tool name, so the prefix a server's tools share can be derived. */
 const TOOL_NAME_SAMPLE = "tool";
 
 function toolsKey(serverId: string): string {
-  return `mcp-tools:${serverId}`;
+  return `mcp-tools:v${TOOLS_KEY_VERSION}:${serverId}`;
 }
 
 /** What every tool of a server is named after, e.g. `mcp__home_assistant__`. */
