@@ -20,19 +20,13 @@ import { Input } from "@/components/ui/input";
 import { FileView } from "@/components/files/file-view";
 import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
-import { startChatSession } from "@/lib/chat-session";
+import { dirName, relativeToRoot } from "@/lib/files/paths";
+import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
+import { createChatSession, startChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
-import { cn } from "@/lib/utils";
+import { cn, formatFileSize } from "@/lib/utils";
 import { NewDocumentDialog } from "./new-document-dialog";
 import type { ProjectHeaderInfo } from "./project-page";
-
-/**
- * The open file's path, relative to the workspace root, in the query string.
- *
- * It is the path a chat would type and a file row shows, so the URL stays
- * readable and carries nothing about where the workspace sits on disk.
- */
-const DOC_PARAM = "doc";
 
 /** How a folder's contents are grouped, by extension. */
 const GROUPS: { id: "docs" | "data" | "other"; label: string; pattern: RegExp }[] = [
@@ -40,19 +34,6 @@ const GROUPS: { id: "docs" | "data" | "other"; label: string; pattern: RegExp }[
   { id: "data", label: "Data", pattern: /\.(csv|tsv|json|ya?ml)$/i },
   { id: "other", label: "Files", pattern: /$^/ },
 ];
-
-/** A file's size, in the unit that fits it. */
-function humanBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** The directory a path sits in. */
-function parentOf(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut > 0 ? path.slice(0, cut) : path;
-}
 
 /** The group a file belongs in, by its extension. */
 function groupFor(entry: FileEntry): "docs" | "data" | "other" {
@@ -153,7 +134,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   const router = useRouter();
   const params = useSearchParams();
   const doc = params.get(DOC_PARAM);
-  const [dir, setDir] = useState(() => (doc ? parentOf(doc) : project.repoPath));
+  const [dir, setDir] = useState(() => (doc ? dirName(doc) : project.repoPath));
   const [listing, setListing] = useState<FileListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -163,7 +144,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
 
   // A document opened from elsewhere puts the rail back on its folder.
   useEffect(() => {
-    setDir(doc ? parentOf(doc) : project.repoPath);
+    setDir(doc ? dirName(doc) : project.repoPath);
   }, [doc, project.repoPath]);
 
   useEffect(() => {
@@ -195,11 +176,11 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
 
   const root = listing?.target.root ?? "";
   /** A row's path is absolute; the query string holds it workspace-relative. */
-  const absolute = (path: string) => (path.startsWith("/") ? path : `${root}/${path}`);
-  const workspaceRelative = (path: string) =>
-    root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+  const workspaceRelative = (path: string) => relativeToRoot(root, path) ?? path;
 
-  const opened = doc ? (entries.find((entry) => entry.path === absolute(doc)) ?? null) : null;
+  const opened = doc
+    ? (entries.find((entry) => entry.path === documentPath(root, doc)) ?? null)
+    : null;
   const missing = doc !== null && listing !== null && opened === null;
   const atRoot = dir === project.repoPath;
   /** The folders between the project and here, for the breadcrumb. */
@@ -212,13 +193,12 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   };
 
   /** A chat's page, with the document that is open going into its panel. */
-  const chatHref = (chatId: string) =>
-    `/dashboard/coder/${project.id}/${chatId}${doc ? `?${DOC_PARAM}=${encodeURIComponent(doc)}` : ""}`;
+  const chatHref = (chatId: string) => `/dashboard/coder/${project.id}/${chatId}${docQuery(doc)}`;
 
   /** Start an empty chat, so the document in front of the user comes with it. */
   const startChat = async () => {
     try {
-      const chat = await startChatSession({ projectId: project.id, message: "" });
+      const chat = await createChatSession({ projectId: project.id });
       router.push(chatHref(chat.id));
     } catch (err) {
       console.error(`Failed to start a chat in ${project.name}:`, err);
@@ -343,7 +323,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
                     }
                     name={entry.name}
                     note={formatRelativeDate(new Date(entry.modified))}
-                    active={entry.path === absolute(doc ?? "")}
+                    active={doc !== null && entry.path === documentPath(root, doc)}
                     onClick={() => open(workspaceRelative(entry.path))}
                   />
                 ))}
@@ -384,14 +364,6 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
           {doc ? (
             <>
               <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium">{opened?.name ?? doc}</p>
-                  <p className="text-muted-foreground truncate text-[10.5px]">
-                    {opened
-                      ? `${parentOf(doc)} · ${formatRelativeDate(new Date(opened.modified))} · ${humanBytes(opened.size)}`
-                      : parentOf(doc)}
-                  </p>
-                </div>
                 <Button
                   variant="ghost"
                   size="icon-xs"
@@ -401,6 +373,14 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-medium">{opened?.name ?? doc}</p>
+                  <p className="text-muted-foreground truncate text-[10.5px]">
+                    {opened
+                      ? `${dirName(doc)} · ${formatRelativeDate(new Date(opened.modified))} · ${formatFileSize(opened.size)}`
+                      : dirName(doc)}
+                  </p>
+                </div>
               </div>
               <div className="min-h-0 flex-1 overflow-hidden p-3">
                 {opened ? (

@@ -8,16 +8,9 @@ import { useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
 import { fetchJson } from "@/lib/http";
 import type { FileEntry, FileListing } from "@/lib/files/types";
+import { dirName } from "@/lib/files/paths";
+import { DOC_PARAM, documentPath } from "@/lib/coder/doc-path";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
-
-/** The query parameter a documents page carries its open file in. */
-const DOC_PARAM = "doc";
-
-/** The folder a path sits in. */
-function parentOf(path: string): string {
-  const cut = path.lastIndexOf("/");
-  return cut > 0 ? path.slice(0, cut) : path;
-}
 
 /**
  * A documents chat's panel: the project's files, and the one that is open.
@@ -44,27 +37,29 @@ export function ProjectDocsPanel({
     validate: oneOf("files", "file"),
   });
   const file = useFileTab({ target: "user", rootPath, initialView: "preview" });
+  const openFile = file.open;
   // The document the chat was started from opens once, and stays closed if the
   // user closes it.
   const opened = useRef<string | null>(null);
 
   useEffect(() => {
     if (!carried || opened.current === carried) return;
-    opened.current = carried;
     let cancelled = false;
 
     fetchJson<FileListing>(
-      `/api/files/list?target=user&path=${encodeURIComponent(parentOf(carried))}`,
+      `/api/files/list?target=user&path=${encodeURIComponent(dirName(carried))}`,
     )
       .then((listing) => {
         if (cancelled) return;
         const found = listing.entries.find(
-          (entry) => entry.path === `${listing.target.root}/${carried}`,
+          (entry) => entry.path === documentPath(listing.target.root, carried),
         );
-        if (found) {
-          file.open(found);
-          setTab("file");
-        }
+        if (!found) return;
+        // Marked once it is open, so a render pass that runs the effect twice
+        // opens one tab, and a tab the user closed stays closed.
+        opened.current = carried;
+        openFile(found);
+        setTab("file");
       })
       .catch((err: unknown) => {
         // The folder the document was in is gone, or was never there: the panel
@@ -75,10 +70,7 @@ export function ProjectDocsPanel({
     return () => {
       cancelled = true;
     };
-    // `file` and `setTab` are stable for the life of a panel; the document is
-    // the only thing that decides whether this runs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [carried]);
+  }, [carried, openFile, setTab]);
 
   const tabs: SessionPanelTab[] = [
     {
@@ -91,7 +83,7 @@ export function ProjectDocsPanel({
           rootPath={rootPath}
           dense
           onOpenFile={(entry: FileEntry) => {
-            file.open(entry);
+            openFile(entry);
             setTab("file");
           }}
         />
