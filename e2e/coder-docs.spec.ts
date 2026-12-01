@@ -12,6 +12,7 @@ import { gotoAndSettle, sessionContext } from "./utils";
 
 const PROJECT_ID = "e2e-docs-project";
 const CHAT_ID = "e2e-docs-chat";
+const NEW_CHAT_ID = "e2e-docs-new-chat";
 const REPO = "projects/e2e-docs";
 const ROOT = `/w/e2e-docs`;
 const DOC = `${ROOT}/q3-review.md`;
@@ -158,6 +159,15 @@ async function mockDocs(page: Page) {
   await page.route(/\/api\/files\/raw\?/, (route) =>
     route.fulfill({ status: 200, contentType: "text/markdown", body: MARKDOWN }),
   );
+
+  await page.route(/\/api\/chat\/sessions$/, (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    return route.fulfill({ json: { session: { id: NEW_CHAT_ID } } });
+  });
+
+  await page.route(/\/api\/settings$/, (route) =>
+    route.fulfill({ json: { settings: { model: null, thinkingLevel: "off" } } }),
+  );
 }
 
 async function open(browser: Browser, path: string) {
@@ -214,6 +224,24 @@ test.describe("documents project", () => {
       .click();
     await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+
+    await context.close();
+  });
+
+  test("carries the open document into a chat it starts", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
+    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+
+    // The chat starts from the panel's folder, and the document comes with it.
+    await page.getByRole("button", { name: "New chat" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/coder/${PROJECT_ID}/${NEW_CHAT_ID}\\?doc=`),
+    );
+
+    const panel = page.locator("[data-slot=session-panel]:visible").first();
+    await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
 
     await context.close();
   });
