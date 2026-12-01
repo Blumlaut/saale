@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 import { VIEWPORTS, gotoAndSettle, sessionContext } from "./utils";
+import { DOCS_CHAT_ID, DOCS_PROJECT_ID, mockDocsProject } from "./coder-docs-mocks";
 
 /**
  * Mobile layout guardrails.
@@ -74,6 +75,14 @@ const ADMIN_PAGES = [
 const PAGES: { path: string; prepare?: (page: Page) => Promise<void> }[] = [
   ...DASHBOARD_PAGES.map((path) => ({ path })),
   ...ADMIN_PAGES.map((path) => ({ path })),
+  // A documents project is a page of its own, with a rail the seeded routes do
+  // not have, and a document that takes the whole width.
+  { path: `/dashboard/coder/${DOCS_PROJECT_ID}`, prepare: mockDocsProject },
+  { path: `/dashboard/coder/${DOCS_PROJECT_ID}/${DOCS_CHAT_ID}`, prepare: mockDocsProject },
+  {
+    path: `/dashboard/coder/${DOCS_PROJECT_ID}?doc=projects/e2e-docs/q3-review.md`,
+    prepare: mockDocsProject,
+  },
 ];
 
 interface LayoutViolations {

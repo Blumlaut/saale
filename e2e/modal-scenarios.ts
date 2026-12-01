@@ -6,7 +6,7 @@ import type { GithubAppSummary } from "@/lib/integrations/github-app";
 import { gotoAndSettle, DESKTOP_VIEWPORT } from "./utils";
 import { settingsSection, type SettingsSectionId } from "@/lib/navigation/settings-nav";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
-import { FILES_NOTES, mockFiles } from "./files-mocks";
+import { FILES_NOTES, FILES_ROOT, mockFiles } from "./files-mocks";
 
 /**
  * Registry of every overlay instance the app renders.
@@ -163,7 +163,8 @@ const SHARED_MCP_SECTION = "src/components/admin/admin-settings/shared-mcp-secti
 const SHARED_PROMPTS_SECTION = "src/components/admin/admin-settings/shared-prompts-section.tsx";
 const CONFIRM_DIALOG = "src/components/shared/confirm-dialog.tsx";
 const SESSION_SIDEBAR = "src/components/chat/session-sidebar.tsx";
-const CODER_CHAT_LIST = "src/components/coder/project-list.tsx";
+const CODER_PROJECTS_INDEX = "src/components/coder/projects-index.tsx";
+const CODER_NEW_DOCUMENT = "src/components/coder/new-document-dialog.tsx";
 const DELETE_CHAT_DIALOG = "src/components/coder/delete-chat-dialog.tsx";
 const FORCE_DELETE_DIALOG = "src/components/shared/force-delete-dialog.tsx";
 const DELETE_ERROR_DIALOG = "src/components/chat/delete-error-dialog.tsx";
@@ -1045,6 +1046,117 @@ async function mockCoderProjects(page: Page) {
             },
           },
         ],
+      },
+    }),
+  );
+}
+
+/** A documents project, and the folder listing its page reads. */
+async function mockCoderDocsProject(page: Page) {
+  const folder = "projects/e2e-quarterly-reviews";
+  await page.route(/\/api\/coder\/projects$/, (route) =>
+    route.fulfill({
+      json: {
+        projects: [
+          {
+            id: "e2e-docs",
+            name: "e2e-quarterly-reviews",
+            slug: "e2e-quarterly-reviews",
+            repoPath: folder,
+            defaultBranch: "main",
+            kind: "docs",
+            chatMode: "repo",
+            worktreeCount: 0,
+            chatCount: 0,
+            lastActivityAt: NOW,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/api\/coder\/projects\/e2e-docs$/, (route) =>
+    route.fulfill({
+      json: {
+        project: {
+          id: "e2e-docs",
+          name: "e2e-quarterly-reviews",
+          slug: "e2e-quarterly-reviews",
+          repoPath: folder,
+          defaultBranch: "main",
+          originUrl: null,
+          kind: "docs",
+          chatMode: "repo",
+        },
+        chats: [],
+      },
+    }),
+  );
+  await page.route(/\/api\/files\/list/, (route) =>
+    route.fulfill({
+      json: {
+        target: {
+          id: "user",
+          label: "files",
+          root: FILES_ROOT,
+          capabilities: { upload: true, createFile: true, createDirectory: true },
+        },
+        path: `${FILES_ROOT}/${folder}`,
+        truncated: false,
+        entries: [
+          {
+            name: "q3-review.md",
+            path: `${FILES_ROOT}/${folder}/q3-review.md`,
+            kind: "file",
+            size: 850,
+            modified: 1_791_904_714_445,
+            writable: true,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route(/\/api\/files\/create/, (route) =>
+    route.fulfill({ json: { path: `${FILES_ROOT}/${folder}/untitled.md` } }),
+  );
+  await page.route(/\/api\/chat\/sessions\/[^/]+\/messages/, (route) =>
+    route.fulfill({ json: { messages: [] } }),
+  );
+  await page.route(/\/api\/chat\/sessions\/[^/]+\/stream/, (route) =>
+    route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
+  );
+  await page.route(/\/api\/coder\/sessions\/[^/]+\/ports$/, (route) =>
+    route.fulfill({ json: { enabled: false, domain: null, ports: [] } }),
+  );
+}
+
+/** A chat inside a documents project, so its panel has a page to open on. */
+async function mockCoderDocsChat(page: Page) {
+  await mockCoderDocsProject(page);
+  await page.route(/\/api\/coder\/sessions\/[^/]+\/status(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        deleting: false,
+        worktree: null,
+        project: {
+          id: "e2e-docs",
+          name: "e2e-quarterly-reviews",
+          slug: "e2e-quarterly-reviews",
+          kind: "docs",
+          repoPath: "projects/e2e-quarterly-reviews",
+        },
+        branch: "main",
+        head: "",
+        upstream: "",
+        ahead: 0,
+        behind: 0,
+        changes: [],
+        commits: [],
+        commitsTruncated: false,
+        remotes: [],
+        stashes: 0,
+        scripts: [],
+        provisioning: null,
+        setupFailure: null,
       },
     }),
   );
@@ -2068,9 +2180,16 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     },
   },
   {
+    name: "coder · new document",
+    path: "/dashboard/coder/e2e-docs",
+    sources: [CODER_NEW_DOCUMENT],
+    mock: mockCoderDocsProject,
+    open: (page) => click(page, '[aria-label="New document"]'),
+  },
+  {
     name: "coder · delete project confirmation",
     path: "/dashboard/coder",
-    sources: [FORCE_DELETE_DIALOG, CODER_CHAT_LIST],
+    sources: [FORCE_DELETE_DIALOG, CODER_PROJECTS_INDEX],
     mock: mockCoderProjects,
     open: async (page) => {
       await openRowMenu(page, "e2e-project-with-a-long-name");
@@ -2125,6 +2244,15 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
       await click(page, '[aria-label="Branches"]');
       await click(page, '[role="menuitem"]:has-text("New branch")');
     },
+  },
+  {
+    // The panel a documents chat opens on a phone: a folder, without the git
+    // tabs a code chat's sheet carries.
+    name: "coder · documents panel sheet",
+    path: "/dashboard/coder/e2e-docs/e2e-docs-chat",
+    sources: [CODER_LAYOUT],
+    mock: mockCoderDocsChat,
+    open: (page) => click(page, '[aria-label="Open documents panel"]'),
   },
   {
     name: "coder · worktree sheet",
