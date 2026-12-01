@@ -115,6 +115,14 @@ function formatDate(dateStr: string) {
   return date.toLocaleDateString();
 }
 
+/** The projects index: the step above a project's own page. */
+const PROJECTS_INDEX = { href: "/dashboard/coder", label: "All projects" };
+
+/** The project page a chat belongs to: the step above a project's chat. */
+export function projectUp(projectId: string): { href: string; label: string } {
+  return { href: `/dashboard/coder/${projectId}`, label: "Back to the project" };
+}
+
 /**
  * One user's chat list, in the chat view and in a coder project.
  *
@@ -128,6 +136,7 @@ export function SessionSidebar({
   onNewChat,
   projectId,
   headerAction,
+  up = PROJECTS_INDEX,
 }: {
   activeSessionId?: string;
   onNewChat?: () => void;
@@ -135,6 +144,13 @@ export function SessionSidebar({
   projectId?: string;
   /** A control beside the list's name. the chat view puts the temporary toggle there. */
   headerAction?: ReactNode;
+  /**
+   * The step above this list.
+   *
+   * The project's own page shows the index above it; a chat shows the project
+   * page, which is where its files and its other chats are.
+   */
+  up?: { href: string; label: string };
 }) {
   const router = useRouter();
   const hasSubagents = useFeature("subagents");
@@ -437,8 +453,8 @@ export function SessionSidebar({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="All projects"
-            onClick={() => router.push("/dashboard/coder")}
+            aria-label={up.label}
+            onClick={() => router.push(up.href)}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
