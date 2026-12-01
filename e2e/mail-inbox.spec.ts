@@ -141,6 +141,30 @@ test.describe("mail inbox", () => {
     await expect(page.getByText("To: e2e-mailbox@saale.local")).toBeVisible();
   });
 
+  test("reads a body from the mail server when the sync stored only headers", async ({ page }) => {
+    // The seeded mailbox is synced headers-only, the way IMAP delivers a folder.
+    await page.route("**/api/email/messages/*", async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          message: {
+            bodyHtml: null,
+            bodyText: "Body read on demand",
+            bodyPreview: "Body read on demand",
+            attachments: null,
+          },
+        }),
+      });
+    });
+
+    await gotoAndSettle(page, inbox);
+    await row(page, "seeded mail 34").click();
+
+    await expect(page.getByText("Body read on demand")).toBeVisible();
+  });
+
   test("names the mailbox the list is showing", async ({ page }) => {
     await gotoAndSettle(page, inbox);
 

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { fetchJson } from "@/lib/http";
 import { formatMessageDate, parseAddresses } from "@/lib/email/utils";
 import { getTagColor } from "@/lib/email/tags";
 import { ChevronDown, ChevronRight, Loader2, Pencil, Plus, X } from "lucide-react";
@@ -35,6 +36,40 @@ function authorLabel(message: EmailMessageDetail): string {
   return message.fromName || message.fromEmail || "Unknown sender";
 }
 
+/** The parts of a message that arrive when it is read. */
+type MessageBody = Pick<
+  EmailMessageDetail,
+  "bodyHtml" | "bodyText" | "bodyPreview" | "attachments"
+>;
+
+/**
+ * The bodies of the messages that are open.
+ *
+ * The sync stores headers only, so a message the user opens for the first time
+ * is read from the mail server by the message route, which keeps what it reads.
+ */
+function useOpenBodies(expanded: string[], messages: EmailMessageDetail[]) {
+  const [bodies, setBodies] = useState<Record<string, MessageBody>>({});
+  const [failed, setFailed] = useState<Record<string, true>>({});
+  const asked = useRef(new Set<string>());
+
+  useEffect(() => {
+    for (const id of expanded) {
+      const message = messages.find((candidate) => candidate.id === id);
+      if (!message || message.bodyHtml || message.bodyText || asked.current.has(id)) continue;
+      asked.current.add(id);
+      fetchJson<{ message: MessageBody }>(`/api/email/messages/${id}`)
+        .then((data) => setBodies((prev) => ({ ...prev, [id]: data.message })))
+        .catch((err: unknown) => {
+          console.error(`Failed to read message ${id}:`, err);
+          setFailed((prev) => ({ ...prev, [id]: true }));
+        });
+    }
+  }, [expanded, messages]);
+
+  return { bodies, failed };
+}
+
 /** The addresses a message went to, as one line each. */
 function recipients(message: EmailMessageDetail): Array<{ label: string; value: string }> {
   const lines = [{ label: "To", value: parseAddresses(message.to).join(", ") }];
@@ -57,6 +92,7 @@ export function MailThreadView({
   const [newTag, setNewTag] = useState("");
 
   const newestId = messages.at(-1)?.id ?? null;
+  const { bodies, failed } = useOpenBodies(expanded, messages);
 
   useEffect(() => {
     setExpanded(newestId ? [newestId] : []);
@@ -99,6 +135,10 @@ export function MailThreadView({
           const open = expanded.includes(message.id);
           const isDraft = message.isDraft ?? false;
           const isNewest = index === messages.length - 1;
+          const read = bodies[message.id];
+          const content = read ? { ...message, ...read } : message;
+          const unreadBody = !read && !message.bodyHtml && !message.bodyText;
+          const pending = unreadBody && !failed[message.id];
 
           return (
             <div
@@ -224,11 +264,22 @@ export function MailThreadView({
                   </div>
 
                   <div className="mt-3">
-                    <EmailMessageBody message={message} />
+                    {pending ? (
+                      <p className="text-muted-foreground flex items-center gap-2 text-xs">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Reading this message from the mail server
+                      </p>
+                    ) : failed[message.id] ? (
+                      <p className="text-muted-foreground text-xs">
+                        The mail server did not send this message.
+                      </p>
+                    ) : (
+                      <EmailMessageBody message={content} />
+                    )}
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <MessageToolbar message={message} onRefresh={onRefresh} />
+                    <MessageToolbar message={content} onRefresh={onRefresh} />
                     {isDraft && (
                       <Button
                         variant="secondary"

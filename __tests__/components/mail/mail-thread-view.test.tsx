@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 
@@ -93,5 +93,43 @@ describe("MailThreadView", () => {
     renderView([message({ folder: "INBOX/Sent" })]);
 
     expect(screen.queryByRole("button", { name: /edit draft/i })).not.toBeInTheDocument();
+  });
+
+  describe("a message the sync stored headers for", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("reads its body from the server when it is opened", async () => {
+      const fetchMock = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              message: {
+                ...message({ id: "msg-1" }),
+                bodyHtml: "<p>Der volle Text</p>",
+                bodyText: "Der volle Text",
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderView([message({ bodyHtml: null, bodyText: null })]);
+
+      expect(await screen.findByText("Der volle Text")).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith("/api/email/messages/msg-1", undefined);
+    });
+
+    it("asks for nothing when the body is already stored", () => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderView([message()]);
+
+      expect(screen.getByText("Der volle Text")).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });
