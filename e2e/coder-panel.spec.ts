@@ -1019,6 +1019,30 @@ test.describe("coder panel", () => {
     await context.close();
   });
 
+  test("keeps the chat list its usual width beside a chat on a small laptop", async ({
+    browser,
+  }) => {
+    // 900px: a chat list beside the chat, and a worktree panel that is a sheet
+    // rather than a column. The list must not shrink to pay for a column the
+    // window cannot show.
+    const { context, page } = await openCoder(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`,
+      {},
+      { viewport: { width: 900, height: 900 } },
+    );
+
+    const row = shown(page, '[data-slot="session-row"]');
+    await expect(row).toBeVisible();
+    const column = await row.evaluate((element) => {
+      const sidebar = element.closest("div[style]");
+      return sidebar ? Math.round(sidebar.getBoundingClientRect().width) : 0;
+    });
+    expect(column).toBeGreaterThanOrEqual(240);
+
+    await context.close();
+  });
+
   test("runs a command in the worktree from the terminal tab", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
     await shown(page, '[role="tab"]:text-is("Terminal")').click();

@@ -24,6 +24,7 @@ import {
 import { CHAT_MIN_WIDTH, useResizableWidth, panelCeiling } from "@/hooks/use-resizable-width";
 import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
 import { useElementWidth } from "@/hooks/use-element-width";
+import { useMinWidth } from "@/hooks/use-min-width";
 import { isBoolean, usePersistedState } from "@/hooks/use-persisted-state";
 import { PanelResizeHandle, PanelResizeSpacer } from "@/components/layout/panel-resize-handle";
 import { SESSION_RAIL_WIDTH, SessionPanelSheet } from "@/components/session/session-panel";
@@ -41,6 +42,9 @@ const COMMITS_PAGE = 20;
 
 /** The ceiling the server enforces on one history read. */
 const MAX_COMMITS = 200;
+
+/** The width at which the worktree panel is a column beside the chat. */
+const PANEL_COLUMN_BREAKPOINT = 1024;
 
 /** The worktree panel's width, remembered per browser. */
 const WORKTREE_PANEL = {
@@ -142,10 +146,17 @@ export default function CoderLayout() {
   // The phone's copy of the panel, which is a sheet rather than a column.
   const [panelSheetOpen, setPanelSheetOpen] = useState(false);
 
+  // Below lg the worktree panel is a sheet, so the list keeps the room it would
+  // otherwise hand to a column the window cannot show.
+  const panelColumn = useMinWidth(PANEL_COLUMN_BREAKPOINT);
   const coderChatSidebar = useResizableWidth({
     ...CHAT_SIDEBAR,
     // The worktree panel keeps its opening width beside the list.
-    maxWidth: panelCeiling(rowWidth, CHAT_MIN_WIDTH + WORKTREE_PANEL.defaultWidth, CHAT_SIDEBAR),
+    maxWidth: panelCeiling(
+      rowWidth,
+      CHAT_MIN_WIDTH + (panelColumn ? WORKTREE_PANEL.defaultWidth : 0),
+      CHAT_SIDEBAR,
+    ),
   });
 
   // An ultrawide leaves room for a worktree panel past the fixed ceiling, so the
