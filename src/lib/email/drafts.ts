@@ -21,7 +21,7 @@ const BODY_PREVIEW_CHARS = 500;
  * one. The next sync lists the folder and swaps this row for the copy the server
  * reports, which carries the real UID.
  */
-const PENDING_UID_PREFIX = "draft:";
+export const PENDING_UID_PREFIX = "draft:";
 
 /** A UID IMAP can address. Anything else is one of our own placeholders. */
 const SERVER_UID_PATTERN = /^\d+$/;

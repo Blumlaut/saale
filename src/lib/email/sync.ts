@@ -8,6 +8,7 @@ import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { notifyNewMail, type NewMailSummary } from "@/lib/notifications/new-email";
 import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
+import { PENDING_UID_PREFIX } from "@/lib/email/drafts";
 
 /** createMany binds every column of every row (10 here); keep batches well under the cap. */
 const CREATE_BATCH_SIZE = 2000;
@@ -224,7 +225,9 @@ async function backfillDraftFlags(
   folder: string,
 ): Promise<number> {
   const unknown = await prisma.emailMessage.findMany({
-    where: { accountId, folder, isDraft: null },
+    // A draft the server never answered for has no UID to ask about, so asking
+    // for it again on every run would hold the batch and never get past it.
+    where: { accountId, folder, isDraft: null, NOT: { uid: { startsWith: PENDING_UID_PREFIX } } },
     select: { uid: true },
     take: FLAG_BACKFILL_CAP,
   });
