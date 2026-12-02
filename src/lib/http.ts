@@ -16,7 +16,8 @@ export function isNotFound(err: unknown): boolean {
 
 /**
  * Fetch JSON from an API endpoint.
- * Throws on non-2xx responses with the API error message.
+ * Throws on non-2xx responses with the API error message. A 204 (or any empty
+ * body) resolves to undefined.
  */
 export async function fetchJson<T = unknown>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
@@ -29,7 +30,9 @@ export async function fetchJson<T = unknown>(url: string, init?: RequestInit): P
     if (typeof body.code === "string") err.code = body.code;
     throw err;
   }
-  return res.json() as Promise<T>;
+  const text = await res.text();
+  if (!text.trim()) return undefined as T;
+  return JSON.parse(text) as T;
 }
 
 /**
