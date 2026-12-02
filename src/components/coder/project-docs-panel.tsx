@@ -36,7 +36,7 @@ export function ProjectDocsPanel({
   const [tab, setTab] = usePersistedState("docs:panelTab", "files", {
     validate: oneOf("files", "file"),
   });
-  const file = useFileTab({ target: "user", rootPath, initialView: "preview" });
+  const file = useFileTab({ target: "user", rootPath, initialView: "preview", docLinks: true });
   const openFile = file.open;
   // The document the chat was started from opens once, and stays closed if the
   // user closes it.

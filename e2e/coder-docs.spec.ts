@@ -301,6 +301,67 @@ test.describe("documents project", () => {
     await context.close();
   });
 
+  test("opens a relative link inside a document in place", async ({ browser }) => {
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (page) => {
+        // A document whose text points at the other file in the folder.
+        await page.route(/\/api\/files\/raw\?/, (route) => {
+          const path = new URL(route.request().url()).searchParams.get("path") ?? "";
+          const body = path.endsWith("q3-review.md")
+            ? "# Q3 2026 review\n\nSee [the Q2 review](q2-review.md)."
+            : "# Q2 2026 review\n\nHeadcount closed Q2 at 405.";
+          return route.fulfill({ status: 200, contentType: "text/markdown", body });
+        });
+      },
+    );
+
+    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+    await page.getByRole("link", { name: "the Q2 review" }).click();
+
+    // The linked document opens in place, not in a new tab.
+    await expect(page).toHaveURL(/[?&]doc=.*q2-review\.md/);
+    await expect(page.getByRole("heading", { name: "Q2 2026 review" })).toBeVisible();
+
+    await context.close();
+  });
+
+  test("opens a relative link inside a document beside a chat", async ({ browser }) => {
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (page) => {
+        // A document whose text points at the other file in the folder.
+        await page.route(/\/api\/files\/raw\?/, (route) => {
+          const path = new URL(route.request().url()).searchParams.get("path") ?? "";
+          const body = path.endsWith("q3-review.md")
+            ? "# Q3 2026 review\n\nSee [the Q2 review](q2-review.md)."
+            : "# Q2 2026 review\n\nHeadcount closed Q2 at 405.";
+          return route.fulfill({ status: 200, contentType: "text/markdown", body });
+        });
+      },
+    );
+
+    // The document is the one the chat is started from.
+    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+    await page.getByRole("button", { name: "New chat" }).click();
+
+    const panel = page.locator("[data-slot=session-panel]:visible").first();
+    await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
+
+    // Clicking the link opens the linked document in the panel, in place.
+    await panel.getByRole("link", { name: "the Q2 review" }).click();
+
+    await expect(panel.getByRole("tab", { name: "q2-review.md" })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Q2 2026 review" })).toBeVisible();
+
+    await context.close();
+  });
+
   test("keeps the rail mounted when a chat opens", async ({ browser }) => {
     const projectReads: string[] = [];
     const { context, page } = await open(

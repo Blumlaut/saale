@@ -34,6 +34,17 @@ interface MarkdownRendererProps {
    * against the file it sits in; a chat has no file to be relative to.
    */
   resolveImageSrc?: ((src: string | Blob | undefined) => string | undefined) | undefined;
+  /**
+   * Where a link points: the route it should navigate to, or null to leave it
+   * alone. A resolved link stays in the app — no target=_blank — and navigates
+   * through the caller's own path; anything else keeps the default.
+   */
+  resolveLinkHref?: ((href: string) => string | null) | undefined;
+  /**
+   * How a resolved link is followed. Absent, the anchor uses its href and the
+   * browser navigates.
+   */
+  onNavigateLink?: ((route: string) => void) | undefined;
 }
 
 /**
@@ -57,6 +68,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   className,
   hardBreaks = false,
   resolveImageSrc,
+  resolveLinkHref,
+  onNavigateLink,
 }: MarkdownRendererProps) {
   return (
     <div className={cn("markdown-body text-sm leading-relaxed", className)}>
@@ -64,6 +77,8 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         content={content}
         hardBreaks={hardBreaks}
         resolveImageSrc={resolveImageSrc}
+        resolveLinkHref={resolveLinkHref}
+        onNavigateLink={onNavigateLink}
       />
     </div>
   );
@@ -75,6 +90,8 @@ const MarkdownDocument = memo(function MarkdownDocument({
   hardBreaks = false,
   rich = true,
   resolveImageSrc,
+  resolveLinkHref,
+  onNavigateLink,
 }: MarkdownRendererProps & {
   /**
    * Whether a `vega-lite` or `mermaid` fence draws itself. A block still being
@@ -82,7 +99,10 @@ const MarkdownDocument = memo(function MarkdownDocument({
    */
   rich?: boolean;
 }) {
-  const components = useMemo(() => buildComponents(rich, resolveImageSrc), [rich, resolveImageSrc]);
+  const components = useMemo(
+    () => buildComponents(rich, resolveImageSrc, resolveLinkHref, onNavigateLink),
+    [rich, resolveImageSrc, resolveLinkHref, onNavigateLink],
+  );
   const math = useMathPlugins(content);
 
   const remarkPlugins = useMemo(() => {
@@ -93,7 +113,6 @@ const MarkdownDocument = memo(function MarkdownDocument({
     () => (math ? [...REHYPE_PLUGINS, ...math.rehype] : REHYPE_PLUGINS),
     [math],
   );
-
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}
@@ -138,6 +157,63 @@ export function StreamingMarkdown({ content, className }: MarkdownRendererProps)
 /* ------------------------------------------------------------------ */
 /*  Component overrides                                               */
 /* ------------------------------------------------------------------ */
+
+/** The link override, with the caller deciding where a link goes. */
+function linkComponent(
+  resolve: (href: string) => string | null,
+  onNavigateLink?: (route: string) => void,
+) {
+  function ResolvedLink({
+    className,
+    children,
+    href,
+    ...props
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
+    const route = href ? resolve(href) : null;
+    if (!route) {
+      return (
+        <a
+          className={cn(
+            "text-primary decoration-muted-foreground/30 underline-offset-4 transition-colors hover:decoration-current",
+            className,
+          )}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          {...props}
+        >
+          {children}
+        </a>
+      );
+    }
+    return (
+      <a
+        className={cn(
+          "text-primary decoration-muted-foreground/30 underline-offset-4 transition-colors hover:decoration-current",
+          className,
+        )}
+        href={route}
+        {...props}
+        onClick={(event) => {
+          if (event.defaultPrevented) return;
+          if (
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          )
+            return;
+          event.preventDefault();
+          onNavigateLink?.(route);
+        }}
+      >
+        {children}
+      </a>
+    );
+  }
+  return ResolvedLink;
+}
 
 /** The `img` override, with the caller deciding where `src` points. */
 function imageComponent(resolve: (src: string | Blob | undefined) => string | undefined) {
@@ -501,7 +577,12 @@ const RICH_COMPONENTS = { ...BASE_COMPONENTS, pre: RichPre };
 function buildComponents(
   rich: boolean,
   resolveImageSrc?: (src: string | Blob | undefined) => string | undefined,
+  resolveLinkHref?: (href: string) => string | null,
+  onNavigateLink?: (route: string) => void,
 ) {
   const base = rich ? RICH_COMPONENTS : PLAIN_COMPONENTS;
-  return resolveImageSrc ? { ...base, img: imageComponent(resolveImageSrc) } : base;
+  const components = { ...base };
+  if (resolveImageSrc) components.img = imageComponent(resolveImageSrc);
+  if (resolveLinkHref) components.a = linkComponent(resolveLinkHref, onNavigateLink);
+  return components;
 }

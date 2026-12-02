@@ -30,6 +30,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   const params = useSearchParams();
   const doc = params.get(DOC_PARAM);
   const [listing, setListing] = useState<FileListing | null>(null);
+  const [listError, setListError] = useState(false);
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -39,9 +40,11 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   useEffect(() => {
     if (!doc) {
       setListing(null);
+      setListError(false);
       return;
     }
     let cancelled = false;
+    setListError(false);
     fetchJson<FileListing>(`/api/files/list?target=user&path=${encodeURIComponent(dirName(doc))}`)
       .then((body) => {
         if (!cancelled) setListing(body);
@@ -49,6 +52,8 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
       .catch((err: unknown) => {
         if (cancelled) return;
         console.error(`Failed to read the folder of ${doc}:`, err);
+        setListing(null);
+        setListError(true);
       });
     return () => {
       cancelled = true;
@@ -114,10 +119,12 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
               </div>
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
                 {opened ? (
-                  <FileView target="user" entry={opened} initialView="preview" />
-                ) : missing ? (
+                  <FileView target="user" entry={opened} initialView="preview" docLinks />
+                ) : missing || listError ? (
                   <p className="text-muted-foreground p-2 text-xs">
-                    This file is not in the project folder any more.
+                    {listError
+                      ? "This folder cannot be read, so the file cannot be shown."
+                      : "This file is not in the project folder any more."}
                   </p>
                 ) : (
                   <p className="text-muted-foreground p-2 text-xs">Reading the file…</p>

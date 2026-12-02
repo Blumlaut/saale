@@ -110,3 +110,20 @@ export function isSafeEntryName(name: string): boolean {
   if (name.includes("/") || name.includes("\\") || name.includes("\0")) return false;
   return true;
 }
+
+/**
+ * A path string, with each segment's percent-escapes decoded. A stray "%" in a
+ * file name is not an error: the segment stands as written.
+ */
+export function decodePathSegments(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/");
+}

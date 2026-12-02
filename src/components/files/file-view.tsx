@@ -52,6 +52,7 @@ export function FileView({
   entry,
   initialView = "code",
   onDirtyChange,
+  docLinks = false,
 }: {
   target: string;
   entry: FileEntry;
@@ -62,6 +63,8 @@ export function FileView({
   initialView?: "code" | "preview";
   /** Told when the editor starts or stops holding unsaved text. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** markdown only: relative links open the linked file in the app. */
+  docLinks?: boolean;
 }) {
   const mode = useColorMode();
   const [view, setView] = useState<View>("code");
@@ -259,6 +262,7 @@ export function FileView({
             kind={previewKind as PreviewKind}
             content={file?.text ?? undefined}
             version={revision}
+            docLinks={docLinks}
           />
         )
       ) : view === "code" && hasCode ? (

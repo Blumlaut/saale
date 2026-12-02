@@ -10,8 +10,11 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import { docLinkHref } from "@/lib/coder/doc-path";
+import { decodePathSegments } from "@/lib/files/paths";
 import { rawFileUrl } from "@/lib/files/urls";
 import type { FileEntry } from "@/lib/files/types";
 
@@ -24,9 +27,11 @@ export interface FilePreviewProps {
   content?: string | undefined;
   /** Bumped when the file may have changed, so media is fetched again. */
   version?: number | undefined;
+  /** markdown only: relative links open the linked file in the app. */
+  docLinks?: boolean | undefined;
 }
 
-export function FilePreview({ target, entry, kind, content, version }: FilePreviewProps) {
+export function FilePreview({ target, entry, kind, content, version, docLinks }: FilePreviewProps) {
   if (kind === "image" || kind === "video") {
     // Its own scroller: a wide media file pans instead of stretching the
     // sheet.
@@ -50,7 +55,7 @@ export function FilePreview({ target, entry, kind, content, version }: FilePrevi
     );
   }
   if (kind === "markdown")
-    return <MarkdownPreview target={target} entry={entry} content={content} />;
+    return <MarkdownPreview target={target} entry={entry} content={content} docLinks={docLinks} />;
   if (kind === "pdf") return <PdfPreview target={target} entry={entry} version={version} />;
   // html — sandboxed without scripts, so a page can only show itself
   return (
@@ -143,21 +148,34 @@ function MarkdownPreview({
   target,
   entry,
   content,
+  docLinks = false,
 }: {
   target: string;
   entry: FileEntry;
   content?: string | undefined;
+  docLinks?: boolean | undefined;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+
   // Stable across renders: a new resolver would rebuild every image.
   const resolveImageSrc = useCallback(
     (src: string | Blob | undefined) => resolveLocalPreviewImage(src, target, entry.path),
     [target, entry.path],
   );
+  // A relative link in the document is a link to another file in the same
+  // folder, so it opens that file in place rather than on a page that 404s.
+  const resolveLinkHref = useCallback(
+    (href: string) => (docLinks ? docLinkHref(pathname, entry.path, href) : null),
+    [docLinks, pathname, entry.path],
+  );
+  const onNavigateLink = useCallback((route: string) => router.push(route), [router]);
   return (
     <MarkdownRenderer
       content={content ?? ""}
       hardBreaks
       resolveImageSrc={resolveImageSrc}
+      {...(docLinks ? { resolveLinkHref, onNavigateLink } : {})}
       className="min-h-0 flex-1 overflow-y-auto rounded-md border p-4"
     />
   );
@@ -196,18 +214,4 @@ function resolveLocalPreviewImage(
   const resolvedPath = decodePathSegments(combined);
   if (resolvedPath.split("/").some((segment) => segment === "..")) return src;
   return rawFileUrl(target, resolvedPath);
-}
-
-function decodePathSegments(path: string): string {
-  return path
-    .split("/")
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment);
-      } catch {
-        // A stray "%" in a file name is not an error: show the segment as written.
-        return segment;
-      }
-    })
-    .join("/");
 }

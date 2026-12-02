@@ -177,6 +177,67 @@ describe("MarkdownRenderer DOM", () => {
   });
 });
 
+describe("MarkdownRenderer links", () => {
+  const RESOLUTION = (href: string) =>
+    href === "q2-review.md" ? "/dashboard/coder/p/c?doc=q2-review.md" : null;
+
+  it("keeps a resolved link in the app, and navigates on click", () => {
+    const onNavigate = vi.fn();
+    render(
+      <MarkdownRenderer
+        content="see [the Q2 review](q2-review.md)"
+        resolveLinkHref={RESOLUTION}
+        onNavigateLink={onNavigate}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "the Q2 review" });
+    // In-app, no target=_blank, href is the in-app route.
+    expect(link).toHaveAttribute("href", "/dashboard/coder/p/c?doc=q2-review.md");
+    expect(link).not.toHaveAttribute("target");
+
+    fireEvent.click(link);
+    expect(onNavigate).toHaveBeenCalledWith("/dashboard/coder/p/c?doc=q2-review.md");
+  });
+
+  it("leaves an unresolved link to the browser with target=_blank", () => {
+    const onNavigate = vi.fn();
+    render(
+      <MarkdownRenderer
+        content="see [an external page](https://example.com/q2)"
+        resolveLinkHref={RESOLUTION}
+        onNavigateLink={onNavigate}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "an external page" });
+    expect(link).toHaveAttribute("href", "https://example.com/q2");
+    expect(link).toHaveAttribute("target", "_blank");
+
+    fireEvent.click(link);
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("lets a modified click through to the browser", () => {
+    const onNavigate = vi.fn();
+    render(
+      <MarkdownRenderer
+        content="see [the Q2 review](q2-review.md)"
+        resolveLinkHref={RESOLUTION}
+        onNavigateLink={onNavigate}
+      />,
+    );
+    const link = screen.getByRole("link", { name: "the Q2 review" });
+    fireEvent.click(link, { metaKey: true });
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it("does not resolve links at all without a resolver", () => {
+    render(<MarkdownRenderer content="see [the Q2 review](q2-review.md)" />);
+    const link = screen.getByRole("link", { name: "the Q2 review" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("href", "q2-review.md");
+  });
+});
+
 describe("MessageList user messages", () => {
   function userMessage(content: string): Message[] {
     return [

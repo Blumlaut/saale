@@ -56,6 +56,7 @@ export function FileTabContent({
   rootPath,
   initialView,
   onDirtyChange,
+  docLinks,
 }: {
   target: string;
   entry: FileEntry;
@@ -64,6 +65,8 @@ export function FileTabContent({
   /** Which tab the file opens on. */
   initialView?: "code" | "preview";
   onDirtyChange: (dirty: boolean) => void;
+  /** markdown only: relative links open the linked file in the app. */
+  docLinks?: boolean;
 }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -90,6 +93,7 @@ export function FileTabContent({
           entry={entry}
           {...(initialView ? { initialView } : {})}
           onDirtyChange={onDirtyChange}
+          {...(docLinks ? { docLinks } : {})}
         />
       </div>
     </div>
@@ -120,6 +124,7 @@ export function useFileTab({
   rootPath,
   initialView,
   onClose,
+  docLinks,
 }: {
   /** The workspace handle the file endpoints resolve, `user`. */
   target: string;
@@ -131,6 +136,8 @@ export function useFileTab({
   initialView?: "code" | "preview";
   /** Runs when the tab's own close control is used, after the file is dropped. */
   onClose?: () => void;
+  /** markdown only: relative links open the linked file in the app. */
+  docLinks?: boolean;
 }): FileTab {
   const [shown, setShown] = useState<{ entry: FileEntry; root?: string } | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -174,6 +181,7 @@ export function useFileTab({
             {...(shownRoot ? { rootPath: shownRoot } : {})}
             {...(initialView ? { initialView } : {})}
             onDirtyChange={setDirty}
+            {...(docLinks ? { docLinks } : {})}
           />
         ),
       }
