@@ -1,0 +1,71 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { fetchJson } from "@/lib/http";
+import { normalizeProjectKind, type ProjectKind } from "@/lib/coder/project-kind";
+
+/** What a page about a project needs about the project itself. */
+export interface ProjectHeaderInfo {
+  id: string;
+  name: string;
+  repoPath: string;
+  originUrl: string | null;
+  defaultBranch: string;
+  kind: ProjectKind;
+  chatMode: string;
+  /** The project's chats, newest first, for the rail of a documents project. */
+  chats: { id: string; title: string; lastActivityAt: string }[];
+}
+
+/** The detail the project endpoints answer with. */
+interface DetailResponse {
+  project: {
+    id: string;
+    name: string;
+    repoPath: string;
+    originUrl: string | null;
+    defaultBranch: string;
+    kind?: string;
+    chatMode: string;
+  };
+  chats: { id: string; title: string; lastActivityAt: string }[];
+}
+
+/** A project and its chats, read once, with what went wrong when it fails. */
+export function useProjectHeader(projectId: string | null): {
+  project: ProjectHeaderInfo | null;
+  error: string | null;
+} {
+  const [project, setProject] = useState<ProjectHeaderInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    setError(null);
+    fetchJson<DetailResponse>(`/api/coder/projects/${encodeURIComponent(projectId)}`)
+      .then((body) => {
+        if (cancelled) return;
+        setProject({
+          id: body.project.id,
+          name: body.project.name,
+          repoPath: body.project.repoPath,
+          originUrl: body.project.originUrl,
+          defaultBranch: body.project.defaultBranch,
+          kind: normalizeProjectKind(body.project.kind),
+          chatMode: body.project.chatMode,
+          chats: body.chats ?? [],
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.error(`Failed to load project ${projectId}:`, err);
+        setError(err instanceof Error ? err.message : "Could not open this project.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  return { project, error };
+}

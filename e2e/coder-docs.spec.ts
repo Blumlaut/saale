@@ -294,14 +294,20 @@ test.describe("documents project", () => {
     await context.close();
   });
 
-  test("leads back to the project's files from a chat", async ({ browser }) => {
+  test("keeps the project's files beside a chat", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
 
-    // One step up from a chat is the project, where the folder and the chats
-    // are; the projects index is one more.
-    await page.getByRole("button", { name: "Back to the project" }).click();
-    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}$`));
-    await expect(page.getByRole("button", { name: "q3-review.md" })).toBeVisible();
+    // A documents chat keeps the same rail, so a document is one click away
+    // while the chat runs.
+    await page
+      .getByRole("button", { name: /^q3-review\.md/ })
+      .first()
+      .click();
+
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${CHAT_ID}\\?doc=`));
+    // The document opens in the panel beside the chat.
+    const panel = page.locator("[data-slot=session-panel]:visible").first();
+    await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
 
     await context.close();
   });

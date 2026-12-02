@@ -1,38 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { GlassPanel } from "@/components/ui/glass-panel";
-import { fetchJson } from "@/lib/http";
-import { normalizeProjectKind, type ProjectKind } from "@/lib/coder/project-kind";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { ProjectDocuments } from "./project-documents";
 import { ProjectStatusPane } from "./project-status-pane";
-
-/** What a project page needs about the project itself. */
-export interface ProjectHeaderInfo {
-  id: string;
-  name: string;
-  repoPath: string;
-  originUrl: string | null;
-  defaultBranch: string;
-  kind: ProjectKind;
-  chatMode: string;
-  /** The project's chats, newest first, for the rail of a documents project. */
-  chats: { id: string; title: string; lastActivityAt: string }[];
-}
-
-interface DetailResponse {
-  project: {
-    id: string;
-    name: string;
-    repoPath: string;
-    originUrl: string | null;
-    defaultBranch: string;
-    kind?: string;
-    chatMode: string;
-  };
-  chats: { id: string; title: string; lastActivityAt: string }[];
-}
+import { useProjectHeader } from "./use-project-header";
 
 /**
  * A project with no chat open.
@@ -48,35 +20,7 @@ export function ProjectPage({
   projectId: string;
   onNewChat: () => void;
 }) {
-  const [project, setProject] = useState<ProjectHeaderInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    fetchJson<DetailResponse>(`/api/coder/projects/${encodeURIComponent(projectId)}`)
-      .then((body) => {
-        if (cancelled) return;
-        setProject({
-          id: body.project.id,
-          name: body.project.name,
-          repoPath: body.project.repoPath,
-          originUrl: body.project.originUrl,
-          defaultBranch: body.project.defaultBranch,
-          kind: normalizeProjectKind(body.project.kind),
-          chatMode: body.project.chatMode,
-          chats: body.chats ?? [],
-        });
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        console.error(`Failed to load project ${projectId}:`, err);
-        setError(err instanceof Error ? err.message : "Could not open this project.");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId]);
+  const { project, error } = useProjectHeader(projectId);
 
   if (error) {
     return (

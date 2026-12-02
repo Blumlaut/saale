@@ -13,7 +13,7 @@ import {
 } from "@/components/coder/pull-request-badge";
 import { cn } from "@/lib/utils";
 import type { ProjectState } from "@/lib/coder/project-state";
-import type { ProjectHeaderInfo } from "./project-page";
+import type { ProjectHeaderInfo } from "./use-project-header";
 
 /** How often the pane re-reads while it is on screen. */
 const POLL_MS = 20_000;

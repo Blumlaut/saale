@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatInterface } from "@/components/chat/chat-interface";
@@ -12,6 +12,9 @@ import { ProjectPage } from "@/components/coder/project-page";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
 import { ProjectDocsPanel } from "@/components/coder/project-docs-panel";
+import { ProjectDocsRail } from "@/components/coder/project-docs-rail";
+import { useProjectHeader } from "@/components/coder/use-project-header";
+import { DOC_PARAM } from "@/lib/coder/doc-path";
 import {
   usePullRequest,
   useSessionState,
@@ -157,9 +160,31 @@ export default function CoderLayout() {
   // A documents chat has no checkout to report on, so its panel is the folder
   // the chat writes into. The state the panel already reads carries the kind.
   const docsProject = state?.project?.kind === "docs";
+  // A documents project keeps one rail: the folder and its chats, whether a
+  // document or a chat is open beside them.
+  const docsHeader = useProjectHeader(docsProject ? projectId : null);
+  const activeDoc = useSearchParams().get(DOC_PARAM);
 
   if (!projectId) return <ProjectsIndex />;
   if (!sessionId) return <ProjectPage projectId={projectId} onNewChat={newChat} />;
+
+  // The rail beside a chat: a documents project reads its folder and chats,
+  // a code project reads the chats of its checkout.
+  const chatRail =
+    docsProject && docsHeader.project ? (
+      <ProjectDocsRail
+        project={docsHeader.project}
+        activeDoc={activeDoc}
+        className="min-h-0 w-full flex-1"
+      />
+    ) : (
+      <SessionSidebar
+        projectId={projectId}
+        activeSessionId={sessionId}
+        onNewChat={newChat}
+        up={projectUp(projectId)}
+      />
+    );
 
   // The sheet on a phone and the rail on a desktop show the same panel; only the
   // rail can be folded, so its controls are what a caller adds.
@@ -190,17 +215,9 @@ export default function CoderLayout() {
   return (
     <div className="full-bleed flex min-h-0 flex-1 flex-col">
       <div ref={measureRow} className="flex min-h-0 flex-1 overflow-hidden">
-        <div
-          className="relative hidden shrink-0 md:block"
-          style={{ width: coderChatSidebar.width }}
-        >
+        <div className="relative hidden shrink-0 md:flex" style={{ width: coderChatSidebar.width }}>
           <PanelResizeHandle handle={coderChatSidebar.handleProps} placement="edge" />
-          <SessionSidebar
-            projectId={projectId}
-            activeSessionId={sessionId}
-            onNewChat={newChat}
-            up={projectUp(projectId)}
-          />
+          {chatRail}
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col md:ml-3">
@@ -224,14 +241,7 @@ export default function CoderLayout() {
                   <SheetHeader className="sr-only">
                     <SheetTitle>Project chats</SheetTitle>
                   </SheetHeader>
-                  <div className="min-h-0 flex-1">
-                    <SessionSidebar
-                      projectId={projectId}
-                      activeSessionId={sessionId}
-                      onNewChat={newChat}
-                      up={projectUp(projectId)}
-                    />
-                  </div>
+                  <div className="flex min-h-0 flex-1">{chatRail}</div>
                   <MobileAreaGrid />
                 </SheetContent>
               </Sheet>
