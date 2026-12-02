@@ -55,9 +55,11 @@ const updateProjectSchema = z.object({
   chatMode: z.enum(CHAT_MODES).optional(),
   envFiles: z.array(z.object({ path: z.string(), content: z.string() })).optional(),
   setupScript: z.string().nullable().optional(),
+  /** Tool categories by key, sparse: only the ones the panel turned on or off. */
+  toolConfig: z.record(z.string(), z.boolean()).optional(),
 });
 
-/** PATCH /api/coder/projects/:projectId: name, branch, chat mode, env files, setup script. */
+/** PATCH /api/coder/projects/:projectId: name, branch, chat mode, env files, setup script, tools. */
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ projectId: string }> },
@@ -74,7 +76,10 @@ export async function PATCH(
   const parsed = updateProjectSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Expected { name?, defaultBranch?, chatMode?, envFiles?, setupScript? }" },
+      {
+        error:
+          "Expected { name?, defaultBranch?, chatMode?, envFiles?, setupScript?, toolConfig? }",
+      },
       { status: 400 },
     );
   }

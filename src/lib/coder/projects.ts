@@ -19,6 +19,8 @@ import { GitError, cloneRepo, initRepo, refSha, runGit } from "./git";
 import { ensureGitconfig, gitIdentityFor } from "./gitconfig";
 import { CHAT_MODES, normalizeChatMode, type ChatMode } from "./checkout";
 import { normalizeProjectKind, type ProjectKind } from "./project-kind";
+import { sparseToolConfig } from "@/lib/pi/coder-tools";
+import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { CoderProjectError } from "./project-error";
 import {
   excludeEnvFiles,
@@ -60,6 +62,7 @@ const SETTINGS_SELECT = {
   originUrl: true,
   envFiles: true,
   setupScript: true,
+  toolConfig: true,
   chatMode: true,
   kind: true,
 } as const;
@@ -171,6 +174,8 @@ export interface ProjectSettings {
   /** What every worktree of this project gets. */
   envFiles: EnvFile[];
   setupScript: string | null;
+  /** Which tool categories this project's chats start with, sparse. */
+  toolConfig: Partial<Record<ToolCategoryKey, boolean>>;
   /** Whether chats get a worktree of their own or share the checkout. */
   chatMode: ChatMode;
   /** Code works in a checkout; documents shares one folder. */
@@ -533,6 +538,7 @@ export async function getProject(
     chatMode: normalizeChatMode(project.chatMode),
     envFiles: storedEnvFiles(project.envFiles),
     setupScript: project.setupScript,
+    toolConfig: sparseToolConfig(project.toolConfig),
     chats: project.chats.map(mapChat),
   };
 }
@@ -550,6 +556,7 @@ export async function getProjectSettings(
     ? {
         ...project,
         envFiles: storedEnvFiles(project.envFiles),
+        toolConfig: sparseToolConfig(project.toolConfig),
         kind: normalizeProjectKind(project.kind),
         chatMode: normalizeChatMode(project.chatMode),
       }
@@ -587,6 +594,7 @@ export interface UpdateProjectInput {
   defaultBranch?: string | undefined;
   envFiles?: EnvFile[] | undefined;
   setupScript?: string | null | undefined;
+  toolConfig?: Record<string, boolean> | undefined;
   chatMode?: ChatMode | undefined;
 }
 
@@ -657,6 +665,10 @@ export async function updateProject(
     input.envFiles === undefined ? storedEnvFiles(project.envFiles) : parseEnvFiles(input.envFiles);
   const setupScript =
     input.setupScript === undefined ? project.setupScript : parseSetupScript(input.setupScript);
+  const toolConfig =
+    input.toolConfig === undefined
+      ? sparseToolConfig(project.toolConfig)
+      : sparseToolConfig(input.toolConfig);
   const previousMode = normalizeChatMode(project.chatMode);
   // A documents project has one folder its chats share, so the mode is not a
   // question its settings can answer.
@@ -674,6 +686,7 @@ export async function updateProject(
       defaultBranch,
       envFiles: envFiles as unknown as Prisma.InputJsonValue,
       setupScript,
+      toolConfig: toolConfig as unknown as Prisma.InputJsonValue,
       chatMode,
       // The shared checkout installed what the old script asked for.
       ...(setupScript !== project.setupScript || chatMode !== previousMode
@@ -692,6 +705,7 @@ export async function updateProject(
   return {
     ...updated,
     envFiles: storedEnvFiles(updated.envFiles),
+    toolConfig,
     kind: normalizeProjectKind(updated.kind),
     chatMode,
   };
@@ -769,6 +783,7 @@ export function serializeProjectDetail(
       originUrl: project.originUrl,
       envFiles: project.envFiles,
       setupScript: project.setupScript,
+      toolConfig: project.toolConfig,
       kind: project.kind,
       chatMode: project.chatMode,
     },

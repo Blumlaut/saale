@@ -66,6 +66,7 @@ function projectRow(overrides: Record<string, unknown> = {}) {
     originUrl: null,
     envFiles: null,
     setupScript: null,
+    toolConfig: null,
     chatMode: "worktree",
     ...overrides,
   };
@@ -104,6 +105,7 @@ describe("updateProject", () => {
         defaultBranch: "main",
         envFiles: [],
         setupScript: null,
+        toolConfig: {},
         chatMode: "worktree",
       },
       select: expect.any(Object),
@@ -127,6 +129,19 @@ describe("updateProject", () => {
     expect(error).toBeInstanceOf(CoderProjectError);
     expect((error as CoderProjectError).status).toBe(404);
     expect(mocks.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("keeps a project's tool categories to the ones that exist", async () => {
+    const project = await updateProject(USER, PROJECT_ID, {
+      toolConfig: { email: true, terminal: false, gone: true },
+    });
+
+    expect(mocks.updateProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ toolConfig: { email: true, terminal: false } }),
+      }),
+    );
+    expect(project.toolConfig).toEqual({ email: true, terminal: false });
   });
 
   it("writes the env files into the checkouts that exist", async () => {
