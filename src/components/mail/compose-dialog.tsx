@@ -35,10 +35,14 @@ export function ComposeDialog({ open, onOpenChange, draft, onChanged }: ComposeD
 
   /**
    * Closing keeps what was typed in the account's Drafts folder, the way every
-   * other mail client does it. An untouched form stores nothing.
+   * other mail client does it. An untouched form stores nothing, and a save that
+   * failed keeps the letter open with its error.
    */
   const close = async () => {
-    if (dirty && (await saveDraft())) onChanged?.();
+    if (dirty) {
+      if (!(await saveDraft())) return;
+      onChanged?.();
+    }
     reset();
     onOpenChange(false);
   };
@@ -67,7 +71,6 @@ export function ComposeDialog({ open, onOpenChange, draft, onChanged }: ComposeD
       }}
       footerLeading={
         <AiDraftControl
-          label="Draft with AI"
           generating={generating}
           disabled={formProps.sending}
           onClick={() =>

@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Send, ChevronDown, ChevronUp, Save } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { EmailAccount } from "@/types/shared";
 
 export interface EmailComposeFormProps {
@@ -41,10 +42,9 @@ export interface EmailComposeFormProps {
   bodyRef?: React.RefObject<HTMLTextAreaElement | null>;
   /** An action that writes the letter, shown opposite the send buttons. */
   footerLeading?: React.ReactNode;
-  /** Override body textarea className */
-  bodyClassName?: string;
-  /** Custom header content (default: "Compose" with Send icon) */
-  headerContent?: React.ReactNode;
+  /** What the window is about, in its title bar. */
+  title: string;
+  icon: LucideIcon;
 }
 
 export function EmailComposeForm({
@@ -69,13 +69,8 @@ export function EmailComposeForm({
   onDiscard,
   bodyRef,
   footerLeading,
-  bodyClassName = "min-h-[200px] resize-y rounded-2xl border-0 bg-muted/50 shadow-none",
-  headerContent = (
-    <>
-      <Send className="h-4 w-4" />
-      Compose
-    </>
-  ),
+  title,
+  icon: Icon,
 }: EmailComposeFormProps) {
   const [showOptions, setShowOptions] = useState(false);
 
@@ -84,7 +79,8 @@ export function EmailComposeForm({
       {/* Header */}
       <div className="border-border/30 flex shrink-0 items-center justify-between border-b px-6 pt-6 pb-4">
         <h2 className="flex items-center gap-2 text-xl leading-tight font-semibold tracking-tight">
-          {headerContent}
+          <Icon className="h-4 w-4" />
+          {title}
         </h2>
       </div>
 
@@ -172,7 +168,7 @@ export function EmailComposeForm({
               value={body}
               onChange={(e) => onBodyChange(e.target.value)}
               placeholder="Write your message..."
-              className={bodyClassName}
+              className="bg-muted/50 min-h-[160px] resize-y rounded-2xl border-0 text-sm shadow-none"
             />
           </div>
 

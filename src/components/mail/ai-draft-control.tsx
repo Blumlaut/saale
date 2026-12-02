@@ -3,20 +3,15 @@
 import { Button } from "@/components/ui/button";
 import { Loader2, Sparkles } from "lucide-react";
 
-/**
- * The one action that turns a composer into a letter: the user's model writes
- * it, in the writing style settings hold.
- */
+/** The one action that turns a composer into a letter, written by the user's model. */
 export function AiDraftControl({
   generating,
   disabled,
   onClick,
-  label = "AI Draft",
 }: {
   generating: boolean;
   disabled?: boolean;
   onClick: () => void;
-  label?: string;
 }) {
   return (
     <Button
@@ -27,7 +22,7 @@ export function AiDraftControl({
       disabled={generating || disabled}
     >
       {generating ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-      {generating ? "Generating..." : label}
+      {generating ? "Generating..." : "Draft with AI"}
     </Button>
   );
 }

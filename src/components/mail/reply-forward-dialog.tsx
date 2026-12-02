@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { Forward, Reply, ReplyAll } from "lucide-react";
-import { toast } from "sonner";
 import { parseAddresses } from "@/lib/email/utils";
 import { useEmailCompose } from "@/hooks/use-email-compose";
 import { useAiDraft } from "@/hooks/use-ai-draft";
@@ -123,7 +122,10 @@ export function ReplyForwardDialog({
 
   /** Closing keeps what was typed as a draft, the way the composer does. */
   const close = async () => {
-    if (dirty && (await saveDraft())) onSuccess();
+    if (dirty) {
+      if (!(await saveDraft())) return;
+      onSuccess();
+    }
     reset();
     onOpenChange(false);
   };
@@ -135,11 +137,7 @@ export function ReplyForwardDialog({
   };
 
   const handleSend = async () => {
-    const outcome = await send();
-    if (!outcome.ok) {
-      if (outcome.error) toast.error(outcome.error);
-      return;
-    }
+    if (!(await send()).ok) return;
     discard();
     onSuccess();
   };
@@ -159,10 +157,8 @@ export function ReplyForwardDialog({
       }}
       onDiscard={discard}
       bodyRef={bodyRef}
-      bodyClassName="min-h-[160px] resize-y rounded-2xl border-0 bg-muted/50 text-sm shadow-none"
       footerLeading={
         <AiDraftControl
-          label="Draft with AI"
           generating={generating}
           disabled={!originalMessage}
           onClick={() => {

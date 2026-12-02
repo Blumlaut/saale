@@ -183,6 +183,22 @@ describe("ComposeDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("keeps the window open when the draft cannot be stored", async () => {
+    mockPostJson.mockRejectedValue(new Error("The drafts folder refused the copy"));
+    const { onOpenChange } = renderDialog();
+
+    await waitFor(() => expect(screen.getByPlaceholderText("Email subject")).toBeInTheDocument());
+    fillDraft();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    });
+
+    // Closing again would lose the letter, so the error stays where it can be read.
+    expect(screen.getByText("The drafts folder refused the copy")).toBeInTheDocument();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText("Email subject")).toHaveValue("Hello");
+  });
+
   it("writes the letter with the model, into the body field", async () => {
     // The route streams SSE: a growing text, then what it settled on.
     const fetchMock = vi.fn(

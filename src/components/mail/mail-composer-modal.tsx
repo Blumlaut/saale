@@ -20,26 +20,14 @@ export function MailComposerModal({
   open,
   onOpenChange,
   title,
-  icon: Icon,
+  icon,
   ...form
 }: MailComposerModalProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(92dvh,52rem)] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <EmailComposeForm
-          {...form}
-          bodyClassName={
-            form.bodyClassName ??
-            "min-h-[160px] resize-y rounded-2xl border-0 bg-muted/50 shadow-none"
-          }
-          headerContent={
-            <>
-              <Icon className="h-4 w-4" />
-              {title}
-            </>
-          }
-        />
+        <EmailComposeForm {...form} title={title} icon={icon} />
       </DialogContent>
     </Dialog>
   );
