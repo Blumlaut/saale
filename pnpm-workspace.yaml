@@ -8,6 +8,8 @@ overrides:
   '@prisma/config>effect': ^3.22.5
   '@earendil-works/pi-ai>undici': ^8.12.4
   '@earendil-works/pi-coding-agent>undici': ^8.12.4
+  # Three advisories in minimatch < 11.0.8; pi-coding-agent pins 11.0.3.
+  '@earendil-works/pi-coding-agent>minimatch': ^11.0.9
 allowBuilds:
   '@google/genai': true
   '@prisma/engines': true
