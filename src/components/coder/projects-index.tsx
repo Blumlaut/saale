@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronRight,
   FolderGit2,
   FolderOpen,
@@ -94,24 +96,51 @@ export function ProjectsIndex() {
     [ordered],
   );
 
+  const commit = useCallback(
+    (next: string[]) => {
+      setReorderError(null);
+      const changed = next.length === loadedIds.length && next.some((id, i) => id !== loadedIds[i]);
+      if (!changed) {
+        setDraft(loadedIds);
+        return;
+      }
+      setSaving(true);
+      patchJson("/api/coder/projects", { orderedIds: next })
+        .catch((err: unknown) => {
+          console.error("Failed to reorder projects:", err);
+          setReorderError(err instanceof Error ? err.message : "Could not reorder projects");
+          setDraft(loadedIds);
+          reload();
+        })
+        .finally(() => setSaving(false));
+    },
+    [loadedIds, reload],
+  );
+
   const finishDrag = useCallback(() => {
     setDraggingId(null);
-    setReorderError(null);
-    const next = draft;
-    const changed = next.length === loadedIds.length && next.some((id, i) => id !== loadedIds[i]);
-    if (!changed) {
-      setDraft(loadedIds);
-      return;
-    }
-    setSaving(true);
-    patchJson("/api/coder/projects", { orderedIds: next })
-      .catch((err: unknown) => {
-        console.error("Failed to reorder projects:", err);
-        setReorderError(err instanceof Error ? err.message : "Could not reorder projects");
-        reload();
-      })
-      .finally(() => setSaving(false));
-  }, [draft, loadedIds, reload]);
+    commit(draft);
+  }, [draft, commit]);
+
+  // The buttons' counterpart to the drag: one step within the same kind.
+  const moveProject = useCallback(
+    (projectId: string, offset: number) => {
+      const section = sections.find((s) => s.projects.some((project) => project.id === projectId));
+      if (!section) return;
+      const index = section.projects.findIndex((project) => project.id === projectId);
+      const target = section.projects[index + offset];
+      if (!target) return;
+      const from = draft.indexOf(projectId);
+      const to = draft.indexOf(target.id);
+      if (from === -1 || to === -1 || from === to) return;
+      const next = [...draft];
+      next.splice(from, 1);
+      next.splice(to, 0, projectId);
+      setDraft(next);
+      commit(next);
+    },
+    [sections, draft, commit],
+  );
 
   const handleDragStart = useCallback((event: React.DragEvent, id: string) => {
     event.dataTransfer.setData("text/plain", id);
@@ -233,6 +262,8 @@ export function ProjectsIndex() {
                   >
                     <Link
                       href={projectHref(project.id)}
+                      // The row owns the drag; the anchor only opens the row.
+                      draggable={false}
                       className="absolute inset-0 cursor-grab active:cursor-grabbing"
                       aria-label={project.name}
                     />
@@ -249,6 +280,30 @@ export function ProjectsIndex() {
                     </span>
                     <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
                       {project.lastActivityAt ? formatRelativeDate(project.lastActivityAt) : ""}
+                    </span>
+                    <span className="flex shrink-0 gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="relative size-8"
+                        aria-label={`Move ${project.name} up`}
+                        disabled={saving || index === 0}
+                        onClick={() => moveProject(project.id, -1)}
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="relative size-8"
+                        aria-label={`Move ${project.name} down`}
+                        disabled={saving || index === section.projects.length - 1}
+                        onClick={() => moveProject(project.id, 1)}
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </Button>
                     </span>
                     <DropdownMenu>
                       <DropdownMenuTrigger

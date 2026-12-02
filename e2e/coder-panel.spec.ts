@@ -397,6 +397,24 @@ async function mockCoder(page: Page, options: CoderMockOptions = {}) {
   );
 }
 
+/**
+ * Register the route for two same-kind projects, then reload so it wins over
+ * the shared one (later routes take precedence). Returns a handle that fills
+ * in once the page PATCHes.
+ */
+async function withTwoProjects(page: Page) {
+  const state: { value: { orderedIds?: string[] } | null } = { value: null };
+  await page.route(/\/api\/coder\/projects$/, (route) => {
+    if (route.request().method() === "PATCH") {
+      state.value = JSON.parse(route.request().postData() ?? "{}") as { orderedIds?: string[] };
+      return route.fulfill({ status: 204, body: "" });
+    }
+    return route.fulfill({ json: { projects: [DRAG_PROJECT_A, DRAG_PROJECT_B] } });
+  });
+  await page.goto("/dashboard/coder");
+  return state;
+}
+
 /** A coder page with the API stubbed, on the route this test measures. */
 async function openCoder(
   browser: Browser,
@@ -428,18 +446,7 @@ test.describe("coder panel", () => {
     browser,
   }) => {
     const { context, page } = await openCoder(browser, "/dashboard/coder");
-
-    // The shared mock lists one project; the drag test needs two. The route
-    // is registered here, after the load, so it wins over the shared handler.
-    let patched: { orderedIds?: string[] } | null = null;
-    await page.route(/\/api\/coder\/projects$/, (route) => {
-      if (route.request().method() === "PATCH") {
-        patched = JSON.parse(route.request().postData() ?? "{}") as { orderedIds?: string[] };
-        return route.fulfill({ status: 204, body: "" });
-      }
-      return route.fulfill({ json: { projects: [DRAG_PROJECT_A, DRAG_PROJECT_B] } });
-    });
-    await page.goto("/dashboard/coder");
+    const patched = await withTwoProjects(page);
 
     const rows = page.locator('[data-slot="project-row"]');
     await expect(rows).toHaveCount(2);
@@ -450,7 +457,34 @@ test.describe("coder panel", () => {
 
     await expect(rows.first()).toContainText(DRAG_PROJECT_B.name);
     await expect(rows.nth(1)).toContainText(DRAG_PROJECT_A.name);
-    await expect.poll(() => patched?.orderedIds).toEqual([DRAG_PROJECT_B.id, DRAG_PROJECT_A.id]);
+    await expect
+      .poll(() => patched.value?.orderedIds)
+      .toEqual([DRAG_PROJECT_B.id, DRAG_PROJECT_A.id]);
+
+    await context.close();
+  });
+
+  test("reorders a project with the row's move buttons", async ({ browser }) => {
+    const phone = VIEWPORTS[0]!;
+    const { context, page } = await openCoder(
+      browser,
+      "/dashboard/coder",
+      {},
+      { viewport: { width: phone.width, height: phone.height }, hasTouch: true },
+    );
+    const patched = await withTwoProjects(page);
+
+    const rows = page.locator('[data-slot="project-row"]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText(DRAG_PROJECT_A.name);
+
+    await page.getByRole("button", { name: `Move ${DRAG_PROJECT_B.name} up` }).click();
+
+    await expect(rows.first()).toContainText(DRAG_PROJECT_B.name);
+    await expect(rows.nth(1)).toContainText(DRAG_PROJECT_A.name);
+    await expect
+      .poll(() => patched.value?.orderedIds)
+      .toEqual([DRAG_PROJECT_B.id, DRAG_PROJECT_A.id]);
 
     await context.close();
   });
@@ -481,7 +515,9 @@ test.describe("coder panel", () => {
 
     const geometry = (await row.evaluate((el) => {
       const rowBox = el.getBoundingClientRect();
-      const menuBox = el.querySelector("button")!.getBoundingClientRect();
+      const menuBox = el
+        .querySelector('button[aria-label^="Actions for"]')!
+        .getBoundingClientRect();
       return {
         row: { right: rowBox.right, top: rowBox.top, bottom: rowBox.bottom },
         menu: { right: menuBox.right },

@@ -38,7 +38,8 @@ const createProjectSchema = z.object({
 });
 
 /**
- * GET /api/coder/projects: the user's projects, most recent first.
+ * GET /api/coder/projects: the user's projects, in the order the index shows
+ * them.
  *
  * Each project carries its latest chats, which is what the landing page lists
  * under it. `isGenerating` comes from Redis, the same source the chat list uses.

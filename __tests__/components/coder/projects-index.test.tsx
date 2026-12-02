@@ -179,6 +179,48 @@ describe("ProjectsIndex drag to reorder", () => {
     expect(mocks.patchJson).not.toHaveBeenCalled();
   });
 
+  it("moves a project one place with the row's buttons and persists the order", async () => {
+    mocks.fetchJson.mockResolvedValue({ projects: CODE_PROJECTS });
+    render(<ProjectsIndex />);
+    await screen.findByText("Alpha");
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Gamma up" }));
+
+    await waitFor(() =>
+      expect(mocks.patchJson).toHaveBeenCalledWith("/api/coder/projects", {
+        orderedIds: ["p-1", "p-3", "p-2"],
+      }),
+    );
+  });
+
+  it("disables the first project's up and the last project's down", async () => {
+    mocks.fetchJson.mockResolvedValue({ projects: CODE_PROJECTS });
+    render(<ProjectsIndex />);
+    await screen.findByText("Alpha");
+
+    expect(screen.getByRole("button", { name: "Move Alpha up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Gamma down" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move Beta up" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Move Beta down" })).toBeEnabled();
+  });
+
+  it("snaps the rows back when the save fails", async () => {
+    mocks.fetchJson.mockResolvedValue({ projects: CODE_PROJECTS });
+    mocks.patchJson.mockRejectedValue(new Error("boom"));
+    const { container } = render(<ProjectsIndex />);
+    await screen.findByText("Alpha");
+
+    fireEvent.click(screen.getByRole("button", { name: "Move Gamma up" }));
+
+    expect(await screen.findByText("boom")).toBeInTheDocument();
+    const rows = Array.from(container.querySelectorAll('[data-slot="project-row"]')).map(
+      (row) => (row as HTMLElement).textContent,
+    );
+    expect(rows[0]).toContain("Alpha");
+    expect(rows[1]).toContain("Beta");
+    expect(rows[2]).toContain("Gamma");
+  });
+
   it("persists nothing when the drag changed nothing", async () => {
     mocks.fetchJson.mockResolvedValue({ projects: CODE_PROJECTS });
     const { container } = render(<ProjectsIndex />);
