@@ -449,7 +449,7 @@ export function SessionSidebar({
   const header = project?.id === projectId ? project : null;
 
   return (
-    <GlassPanel className="flex h-full flex-col overflow-hidden rounded-none border-0 md:rounded-2xl">
+    <GlassPanel className="flex h-full w-full flex-col overflow-hidden rounded-none border-0 md:rounded-2xl">
       {/* Header. a project's chat list names the project and leads back to the
           rest of them. */}
       {projectId ? (

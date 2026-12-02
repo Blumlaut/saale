@@ -1019,6 +1019,39 @@ test.describe("coder panel", () => {
     await context.close();
   });
 
+  test("keeps the chat list wide while it loads", async ({ browser }) => {
+    const { context, page } = await openCoder(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      {},
+      { viewport: { width: 1280, height: 900 } },
+    );
+    // Hold the list's answer, so its loading state is what is on screen.
+    await page.route(/\/api\/chat\/sessions\?projectId=[^&]+$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      return route.fallback();
+    });
+
+    const row = page.locator('[data-slot="session-row"]').first();
+    await expect(row).toBeVisible();
+    await row.locator("a").first().click();
+
+    const column = page.locator('main div[style*="width"]').first();
+    const card = column.locator(".glass-panel").first();
+    // The spinner alone must not size the panel: it fills the column at every
+    // point of its load.
+    await expect(card.locator("svg.animate-spin")).toBeVisible();
+    const sizes = await column.evaluate((element) => ({
+      column: Math.round(element.getBoundingClientRect().width),
+      card: Math.round(
+        (element.querySelector(".glass-panel") ?? element).getBoundingClientRect().width,
+      ),
+    }));
+    expect(sizes.card).toBe(sizes.column);
+
+    await context.close();
+  });
+
   test("keeps the chat list its usual width beside a chat on a small laptop", async ({
     browser,
   }) => {
