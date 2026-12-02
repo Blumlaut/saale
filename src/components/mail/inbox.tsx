@@ -28,6 +28,29 @@ const THREAD_PAGE_SIZE = 30;
 /** How many read flags one opened conversation pushes back to the server. */
 const READ_PUSH_LIMIT = 25;
 
+/** The mailboxes a selection names, as both the list and the reader ask for them. */
+function selectionQuery(
+  selection: MailboxSelection,
+  scopedAccountId: string | null,
+): URLSearchParams {
+  const params = new URLSearchParams();
+  if (selection.kind === "folder") {
+    params.set("accountId", selection.accountId);
+    params.set("folder", selection.path);
+  } else {
+    params.set("mailbox", selection.role);
+    if (scopedAccountId) params.set("accountId", scopedAccountId);
+  }
+  return params;
+}
+
+/** The route that answers with one conversation, read out of the same mailboxes as the list. */
+function readThread(key: string, scope: URLSearchParams) {
+  const params = new URLSearchParams(scope);
+  params.set("key", key);
+  return fetchJson<{ messages: EmailMessageDetail[] }>(`/api/email/thread?${params}`);
+}
+
 /** A `?mailbox=` value, or null when the URL carries none we know. */
 function parseRole(value: string | null): MailRole | null {
   return MAIL_ROLES.find((role) => role === value) ?? null;
@@ -99,17 +122,9 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
         offsetRef.current = 0;
       }
 
-      const params = new URLSearchParams({
-        limit: String(THREAD_PAGE_SIZE),
-        offset: String(append ? offsetRef.current : 0),
-      });
-      if (selection.kind === "folder") {
-        params.set("accountId", selection.accountId);
-        params.set("folder", selection.path);
-      } else {
-        params.set("mailbox", selection.role);
-        if (scopedAccountId) params.set("accountId", scopedAccountId);
-      }
+      const params = selectionQuery(selection, scopedAccountId);
+      params.set("limit", String(THREAD_PAGE_SIZE));
+      params.set("offset", String(append ? offsetRef.current : 0));
       if (debouncedSearch) params.set("search", debouncedSearch);
       if (tagFilter) params.set("tag", tagFilter);
 
@@ -228,9 +243,7 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
       navigate({ thread: thread.key });
 
       try {
-        const data = await fetchJson<{ messages: EmailMessageDetail[] }>(
-          `/api/email/thread?key=${encodeURIComponent(thread.key)}&accountId=${thread.accountId}&folder=${encodeURIComponent(thread.folder)}`,
-        );
+        const data = await readThread(thread.key, selectionQuery(selection, scopedAccountId));
         setThreadMessages(data.messages);
         void markThreadRead(thread.key, data.messages);
       } catch (err) {
@@ -242,7 +255,25 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
 
       if (isMobile) setReaderOpen(true);
     },
-    [isMobile, markThreadRead, navigate],
+    [isMobile, markThreadRead, navigate, selection, scopedAccountId],
+  );
+
+  /** Read the open conversation again after the mail in it changed. */
+  const reloadThread = useCallback(
+    async (key: string) => {
+      try {
+        const data = await readThread(key, selectionQuery(selection, scopedAccountId));
+        setThreadMessages(data.messages);
+      } catch (err) {
+        // Nothing of it is left in these folders, so the reader goes with the row.
+        console.error("Failed to reopen the conversation:", err);
+        setThreadMessages(null);
+        setSelectedKey(null);
+        setReaderOpen(false);
+        navigate({ thread: null });
+      }
+    },
+    [navigate, selection, scopedAccountId],
   );
 
   // A conversation named in the URL opens once the list that holds it is in.
@@ -401,11 +432,14 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
   /** Send a draft as it stands, straight from the reader. */
   const sendDraft = useCallback(
     async (message: EmailMessageDetail) => {
+      const openKey = selectedKey;
       setSendingDraft(message.id);
       try {
         await postJson(`/api/email/drafts/${message.id}/send`, {});
         toast.success("Draft sent");
         void refresh();
+        // The draft is gone from these folders, so what the reader shows is stale.
+        if (openKey) await reloadThread(openKey);
       } catch (err) {
         console.error("Failed to send the draft:", err);
         toast.error(err instanceof Error ? err.message : "Failed to send the draft");
@@ -413,7 +447,7 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
         setSendingDraft(null);
       }
     },
-    [refresh],
+    [refresh, reloadThread, selectedKey],
   );
 
   /** Reopen a draft that sits in the account's Drafts folder in the composer. */

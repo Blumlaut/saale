@@ -180,6 +180,57 @@ export async function roleFolders(
   });
 }
 
+/** A list request named a mailbox or a folder that cannot be read. */
+export class MailScopeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MailScopeError";
+  }
+}
+
+/** The folders a page of mail is read from: the list and the reader ask alike. */
+export interface MailScope {
+  /** The folders in view, or undefined for everything outside the trash. */
+  folderPaths: Array<{ accountId: string; path: string }> | undefined;
+  /** Each account's trash, which a view across all folders leaves out. */
+  excludeFolders: string[] | undefined;
+  /** The folders whose mail is a saved draft. */
+  draftsFolders: Array<{ accountId: string; path: string }>;
+}
+
+/**
+ * Read a list request's `mailbox` and `folder` into the folders it names.
+ *
+ * A role covers every account in scope, a folder is one account's own, and a
+ * request naming neither reads every folder but the trash.
+ */
+export async function mailScopeFor(
+  userId: string,
+  request: { mailbox: string | null; folder: string | null; accountId?: string | undefined },
+): Promise<MailScope> {
+  const { mailbox, folder, accountId } = request;
+  let folderPaths: MailScope["folderPaths"];
+
+  if (mailbox) {
+    const resolved = await roleFolders(userId, {
+      mailbox,
+      ...(accountId ? { accountId } : {}),
+    });
+    if (!resolved) throw new MailScopeError(`Unknown mailbox: ${mailbox}`);
+    folderPaths = resolved;
+  } else if (folder) {
+    if (!accountId) throw new MailScopeError("A folder needs its accountId");
+    folderPaths = [{ accountId, path: folder }];
+  }
+
+  const [excludeFolders, draftsFolders] = await Promise.all([
+    folderPaths ? Promise.resolve(undefined) : listTrashFolders(userId, accountId),
+    resolveRolePaths(userId, { role: "drafts", ...(accountId ? { accountId } : {}) }),
+  ]);
+
+  return { folderPaths, excludeFolders, draftsFolders };
+}
+
 /** Every name the user's accounts give their trash folder, for an "everything else" view. */
 export async function listTrashFolders(
   userId: string,

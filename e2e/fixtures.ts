@@ -101,6 +101,12 @@ export const SEEDED_BODY_KINDS = [
 /** A draft waiting in the account's Drafts folder, as the composer left it. */
 export const SEEDED_DRAFT_SUBJECT = "seeded draft";
 
+/**
+ * The answer the user threw away. The server parks it in the trash with its
+ * \Draft flag, in the conversation the seeded thread started.
+ */
+export const SEEDED_TRASH_DRAFT_SUBJECT = "AW: seeded conversation";
+
 /** A mail whose whole body is one image, whose file lives in the message itself. */
 export const SEEDED_IMAGE_MAIL_SUBJECT = "seeded image mail";
 const SEEDED_INLINE_IMAGE = "seeded-hero.png";
@@ -290,6 +296,26 @@ export async function seedMailbox(count: number): Promise<string> {
         tags: [],
         ...entry,
       })),
+    });
+
+    await db.emailMessage.create({
+      data: {
+        accountId: account.id,
+        uid: "1",
+        fromName: null,
+        fromEmail: email,
+        to: JSON.stringify(["ada@example.com"]),
+        subject: SEEDED_TRASH_DRAFT_SUBJECT,
+        date: new Date(Date.UTC(2026, 0, 7, 12)),
+        folder: "Gelöscht",
+        isRead: true,
+        isDraft: true,
+        tags: [],
+        bodyText: "Der Entwurf, den ich verworfen habe.",
+        bodyPreview: "Der Entwurf, den ich verworfen habe.",
+        messageId: "<seeded-trash-draft@example.com>",
+        references: `<${SEEDED_THREAD_ROOT}> <seeded-1@example.com>`,
+      },
     });
 
     await db.emailMessage.create({

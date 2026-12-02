@@ -309,6 +309,8 @@ export async function loadMailThread(
      * so a conversation opened from the trash holds the trash's messages only.
      */
     folderPaths?: MailFolderTarget[] | undefined;
+    /** Folders to leave out, compared case-insensitively (each account's trash). */
+    excludeFolders?: string[] | undefined;
   },
 ): Promise<EmailMessageDetail[]> {
   const rows = await prisma.$queryRaw<DetailRow[]>(Prisma.sql`
@@ -338,6 +340,11 @@ export async function loadMailThread(
       AND ${
         params.folderPaths && params.folderPaths.length > 0
           ? inFolders(Prisma.sql`m."accountId"`, Prisma.sql`m.folder`, params.folderPaths)
+          : Prisma.sql`true`
+      }
+      AND ${
+        params.excludeFolders && params.excludeFolders.length > 0
+          ? Prisma.sql`lower(m.folder) <> ALL(${params.excludeFolders.map((folder) => folder.toLowerCase())}::text[])`
           : Prisma.sql`true`
       }
       AND ${MAIL_THREAD_KEY} = ${params.key}

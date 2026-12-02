@@ -253,6 +253,15 @@ describe("loadMailThread", () => {
     expect(messages.map((message) => message.isDraft)).toEqual([true]);
   });
 
+  it("leaves the folders it is told to out of a conversation", async () => {
+    mockQueryRaw.mockResolvedValue([]);
+
+    await loadMailThread("user-1", { key: "root@example.com", excludeFolders: ["Gelöscht"] });
+
+    const statement = lastStatement() as unknown as { values: unknown[] };
+    expect(statement.values).toContainEqual(["gelöscht"]);
+  });
+
   it("shows only the messages the folder it was opened from holds", async () => {
     mockQueryRaw.mockResolvedValue([]);
 

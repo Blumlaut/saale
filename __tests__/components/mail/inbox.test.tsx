@@ -16,9 +16,11 @@ vi.mock("sonner", () => ({
 
 const mockFetchJson = vi.fn();
 const mockPatchJson = vi.fn();
+const mockPostJson = vi.fn();
 vi.mock("@/lib/http", () => ({
   fetchJson: (...args: unknown[]) => mockFetchJson(...args),
   patchJson: (...args: unknown[]) => mockPatchJson(...args),
+  postJson: (...args: unknown[]) => mockPostJson(...args),
 }));
 
 // The panes are exercised by their own tests; this one covers the shell that
@@ -53,8 +55,21 @@ vi.mock("@/components/mail/mail-folder-pane", () => ({
 }));
 
 vi.mock("@/components/mail/email-detail-panel", () => ({
-  EmailDetailPanel: ({ messages }: { messages: unknown[] | null }) => (
-    <div data-testid="reading-pane">{messages?.length ?? 0}</div>
+  EmailDetailPanel: ({
+    messages,
+    onSendDraft,
+  }: {
+    messages: Array<{ id: string }> | null;
+    onSendDraft: (message: { id: string }) => void;
+  }) => (
+    <div data-testid="reading-pane">
+      {messages?.length ?? 0}
+      {messages?.map((message) => (
+        <button key={message.id} type="button" onClick={() => onSendDraft(message)}>
+          Send {message.id}
+        </button>
+      ))}
+    </div>
   ),
 }));
 
@@ -62,8 +77,12 @@ vi.mock("@/components/mail/email-detail-sheet", () => ({
   EmailDetailSheet: () => <div />,
 }));
 
-vi.mock("@/components/mail/compose-sheet", () => ({
-  ComposeSheet: () => <div />,
+vi.mock("@/components/mail/compose-dialog", () => ({
+  ComposeDialog: () => <div />,
+}));
+
+vi.mock("@/components/mail/reply-forward-dialog", () => ({
+  ReplyForwardDialog: () => <div />,
 }));
 
 import { Inbox } from "@/components/mail/inbox";
@@ -134,6 +153,7 @@ describe("Inbox shell", () => {
     mockSearchParams = new URLSearchParams();
     mockFetchJson.mockImplementation(async (url: string) => shellResponse(url));
     mockPatchJson.mockResolvedValue({});
+    mockPostJson.mockResolvedValue({ sent: true, sentFolder: "Sent" });
   });
 
   it("syncs only the selected account when one is in scope", async () => {
@@ -203,6 +223,30 @@ describe("Inbox shell", () => {
     });
   });
 
+  it("reads the open conversation again once its draft is sent", async () => {
+    // The draft is gone from the folder it was read in, so the next read finds
+    // the conversation empty and the reader closes with the row.
+    let threadReads = 0;
+    mockFetchJson.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/email/thread?")) {
+        threadReads += 1;
+        return threadReads === 1 ? shellResponse(url) : { messages: [] };
+      }
+      if (url.startsWith("/api/email/threads")) return { threads: [thread], hasMore: false };
+      return shellResponse(url);
+    });
+
+    render(<Inbox onAddAccount={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rechnung 42" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send msg-1" }));
+
+    await waitFor(() => {
+      expect(mockPostJson).toHaveBeenCalledWith("/api/email/drafts/msg-1/send", {});
+      expect(screen.getByTestId("reading-pane")).toHaveTextContent("0");
+    });
+    expect(threadReads).toBe(2);
+  });
+
   it("opens a conversation, then marks the messages the user has now seen read", async () => {
     render(<Inbox onAddAccount={vi.fn()} />);
 
@@ -210,7 +254,7 @@ describe("Inbox shell", () => {
 
     await waitFor(() => {
       expect(mockFetchJson).toHaveBeenCalledWith(
-        `/api/email/thread?key=${encodeURIComponent(thread.key)}&accountId=acc-1&folder=${encodeURIComponent(thread.folder)}`,
+        `/api/email/thread?mailbox=inbox&key=${encodeURIComponent(thread.key)}`,
       );
       expect(mockPatchJson).toHaveBeenCalledWith("/api/email/messages/msg-1", { isRead: true });
     });

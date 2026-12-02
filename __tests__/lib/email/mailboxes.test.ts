@@ -10,8 +10,10 @@ vi.mock("@/lib/db", () => ({
 
 import { prisma } from "@/lib/db";
 import {
+  MailScopeError,
   listTrashFolders,
   listUserMailboxes,
+  mailScopeFor,
   resolveRolePaths,
   roleFolders,
 } from "@/lib/email/mailboxes";
@@ -258,6 +260,51 @@ describe("roleFolders", () => {
   it("answers null for a name that is no mailbox", async () => {
     await expect(roleFolders("user-1", { mailbox: "inboxx" })).resolves.toBeNull();
     expect(mockFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("mailScopeFor", () => {
+  beforeEach(() => {
+    mockFindMany.mockResolvedValue([slashServer, dotServer] as never);
+  });
+
+  it("reads a mailbox across the accounts that have it", async () => {
+    await expect(mailScopeFor("user-1", { mailbox: "trash", folder: null })).resolves.toEqual({
+      folderPaths: [
+        { accountId: "acc-1", path: "Trash" },
+        { accountId: "acc-2", path: "INBOX.Trash" },
+      ],
+      excludeFolders: undefined,
+      draftsFolders: [{ accountId: "acc-1", path: "Drafts" }],
+    });
+  });
+
+  it("reads one account's own folder", async () => {
+    await expect(
+      mailScopeFor("user-1", { mailbox: null, folder: "Projekte", accountId: "acc-1" }),
+    ).resolves.toMatchObject({
+      folderPaths: [{ accountId: "acc-1", path: "Projekte" }],
+      excludeFolders: undefined,
+    });
+  });
+
+  it("leaves each account's trash out of a view over every folder", async () => {
+    await expect(mailScopeFor("user-1", { mailbox: null, folder: null })).resolves.toMatchObject({
+      folderPaths: undefined,
+      excludeFolders: ["Trash", "INBOX.Trash"],
+    });
+  });
+
+  it("refuses a mailbox no account has", async () => {
+    await expect(
+      mailScopeFor("user-1", { mailbox: "inboxx", folder: null }),
+    ).rejects.toBeInstanceOf(MailScopeError);
+  });
+
+  it("refuses a folder with no account to read it from", async () => {
+    await expect(mailScopeFor("user-1", { mailbox: null, folder: "INBOX" })).rejects.toThrow(
+      "A folder needs its accountId",
+    );
   });
 });
 

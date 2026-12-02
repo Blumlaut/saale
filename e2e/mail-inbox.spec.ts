@@ -8,6 +8,7 @@ import {
   SEEDED_DRAFT_SUBJECT,
   SEEDED_IMAGE_MAIL_SUBJECT,
   SEEDED_THREAD_SUBJECT,
+  SEEDED_TRASH_DRAFT_SUBJECT,
   seedMailbox,
   stubMessageBodies,
 } from "./fixtures";
@@ -204,6 +205,23 @@ test.describe("mail inbox", () => {
         )
         .toBeGreaterThan(0);
     }
+  });
+
+  test("reads a conversation inside the mailbox it was opened from", async ({ page }) => {
+    // The trashed draft answers a mail that is in the inbox, so it is the same
+    // conversation; only the trash holds it, and only there may it be read.
+    await gotoAndSettle(page, `${inbox}&mailbox=trash`);
+    await row(page, SEEDED_TRASH_DRAFT_SUBJECT).click();
+
+    await expect(page.getByTestId("mail-body").last()).toBeVisible();
+    await expect(page.getByText("Gelöscht · 1 message")).toBeVisible();
+    await expect(page.getByText("Draft").first()).toBeVisible();
+
+    await gotoAndSettle(page, inbox);
+    await row(page, SEEDED_THREAD_SUBJECT).click();
+
+    await expect(page.getByText("INBOX · 3 messages")).toBeVisible();
+    await expect(page.getByText(SEEDED_TRASH_DRAFT_SUBJECT)).toHaveCount(0);
   });
 
   test("fits a mail drawn for a desktop into the phone it is read on", async ({ page }) => {
