@@ -7,8 +7,11 @@ import { ServiceWorkerRegistrar } from "@/components/pwa/service-worker-registra
 import brand from "@/lib/pwa/brand.json";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
-const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
+// A swap mid-load resizes every label the bar and the lists are measured by, so
+// the font is taken only when it is already there and the fallback stands in
+// otherwise: the next page load picks it up.
+const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "optional" });
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono", display: "optional" });
 
 export const metadata: Metadata = {
   title: brand.name,
