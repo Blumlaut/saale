@@ -9,6 +9,7 @@ import { MobileAreaGrid } from "@/components/layout/mobile-areas";
 import { SessionSidebar, projectUp } from "@/components/chat/session-sidebar";
 import { ProjectsIndex } from "@/components/coder/projects-index";
 import { ProjectPage } from "@/components/coder/project-page";
+import { ProjectDocuments } from "@/components/coder/project-documents";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
 import { ProjectDocsPanel } from "@/components/coder/project-docs-panel";
@@ -27,6 +28,7 @@ import { isBoolean, usePersistedState } from "@/hooks/use-persisted-state";
 import { PanelResizeHandle, PanelResizeSpacer } from "@/components/layout/panel-resize-handle";
 import { SESSION_RAIL_WIDTH, SessionPanelSheet } from "@/components/session/session-panel";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
 /** How often an open coder chat re-reads its worktree while visible. */
 const WORKTREE_POLL_MS = 20_000;
@@ -157,30 +159,37 @@ export default function CoderLayout() {
     if (projectId) startChat(projectId);
   }, [projectId, startChat]);
 
-  // A documents chat has no checkout to report on, so its panel is the folder
-  // the chat writes into. The state the panel already reads carries the kind.
-  const docsProject = state?.project?.kind === "docs";
-  // A documents project keeps one rail: the folder and its chats, whether a
-  // document or a chat is open beside them.
-  const docsHeader = useProjectHeader(docsProject ? projectId : null);
+  // The kind decides the page, so it comes from the project itself: a
+  // documents project keeps one rail whether a document, a chat or nothing is
+  // open beside it, and that has to hold before a chat has ever opened.
+  const header = useProjectHeader(projectId);
+  const docsProject = (header.project?.kind ?? state?.project?.kind) === "docs";
   const activeDoc = useSearchParams().get(DOC_PARAM);
 
   if (!projectId) return <ProjectsIndex />;
-  if (!sessionId) return <ProjectPage projectId={projectId} onNewChat={newChat} />;
+  // A code project has a page of its own beside its chats. A documents project
+  // reads its folder in place, so it runs through the tree below either way.
+  if (!sessionId && !docsProject) {
+    return <ProjectPage projectId={projectId} onNewChat={newChat} />;
+  }
+
+  const docsRail = header.project ? (
+    <ProjectDocsRail
+      project={header.project}
+      activeDoc={activeDoc}
+      className="min-h-0 w-full flex-1"
+    />
+  ) : null;
 
   // The rail beside a chat: a documents project reads its folder and chats,
   // a code project reads the chats of its checkout.
   const chatRail =
-    docsProject && docsHeader.project ? (
-      <ProjectDocsRail
-        project={docsHeader.project}
-        activeDoc={activeDoc}
-        className="min-h-0 w-full flex-1"
-      />
+    docsProject && docsRail ? (
+      docsRail
     ) : (
       <SessionSidebar
         projectId={projectId}
-        activeSessionId={sessionId}
+        {...(sessionId ? { activeSessionId: sessionId } : {})}
         onNewChat={newChat}
         up={projectUp(projectId)}
       />
@@ -191,7 +200,7 @@ export default function CoderLayout() {
   const projectPanel = (fold: DoorPanelFold = {}) =>
     docsProject && state?.project ? (
       <ProjectDocsPanel key={sessionId} rootPath={state.project.repoPath} {...fold} />
-    ) : (
+    ) : sessionId ? (
       <WorktreePanel
         key={sessionId}
         sessionId={sessionId}
@@ -206,105 +215,135 @@ export default function CoderLayout() {
         loadingMoreCommits={loadingMoreCommits}
         {...fold}
       />
-    );
+    ) : null;
 
   // A chat on its way out has no tabs to offer, so the panel says what is
   // happening instead of folding down to its rail.
   const panelUp = panelOpen || gone || state?.deleting === true;
 
+  // A documents project's rail fills a phone until a document is open; on a
+  // desktop it is a column beside the reader or the chat.
+  const docsRailClass = cn(
+    "relative min-h-0 md:w-[268px] md:shrink-0",
+    activeDoc ? "hidden md:flex" : "flex flex-1 md:flex-none",
+  );
+  // The reader says nothing until a document is open, so a phone opens on the
+  // rail and waits for a pick.
+  const hideReaderOnPhone = docsProject && !sessionId && !activeDoc;
+
   return (
     <div className="full-bleed flex min-h-0 flex-1 flex-col">
       <div ref={measureRow} className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="relative hidden shrink-0 md:flex" style={{ width: coderChatSidebar.width }}>
-          <PanelResizeHandle handle={coderChatSidebar.handleProps} placement="edge" />
-          {chatRail}
-        </div>
+        {docsProject ? (
+          <div className={docsRailClass}>{chatRail}</div>
+        ) : (
+          <div
+            className="relative hidden shrink-0 md:flex"
+            style={{ width: coderChatSidebar.width }}
+          >
+            <PanelResizeHandle handle={coderChatSidebar.handleProps} placement="edge" />
+            {chatRail}
+          </div>
+        )}
 
-        <div className="flex min-w-0 flex-1 flex-col md:ml-3">
-          <ChatInterface
-            key={sessionId}
-            sessionId={sessionId}
-            onNewChat={newChat}
-            hideTemporaryToggle
-            goneHref={`/dashboard/coder/${projectId}`}
-            renderWaitingNotice={(waiting) => (
-              <ProvisioningNotice sessionId={sessionId} waiting={waiting} />
-            )}
-            mobileListTrigger={
-              <Sheet>
-                <SheetTrigger aria-label="Open chat list">
-                  <span className="hover:bg-accent/60 inline-flex h-8 w-8 items-center justify-center rounded transition-colors">
-                    <FolderGit2 className="h-4 w-4" />
-                  </span>
-                </SheetTrigger>
-                <SheetContent side="left" className="w-4/5 max-w-[300px] gap-0 p-0 pt-11">
-                  <SheetHeader className="sr-only">
-                    <SheetTitle>Project chats</SheetTitle>
-                  </SheetHeader>
-                  <div className="flex min-h-0 flex-1">{chatRail}</div>
-                  <MobileAreaGrid />
-                </SheetContent>
-              </Sheet>
-            }
-            headerActions={
-              <>
-                <div className="lg:hidden">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="relative h-8 w-8 md:h-9 md:w-9"
-                    aria-label={
-                      docsProject
-                        ? "Open documents panel"
-                        : setupFailure
-                          ? "Open worktree panel, the setup script failed"
-                          : "Open worktree panel"
-                    }
-                    onClick={() => setPanelSheetOpen(true)}
-                  >
-                    <PanelRight className="h-4 w-4" />
-                    {/* The panel is behind this button on a phone, so the
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-col md:ml-3",
+            hideReaderOnPhone && "hidden md:flex",
+          )}
+        >
+          {sessionId ? (
+            <ChatInterface
+              key={sessionId}
+              sessionId={sessionId}
+              onNewChat={newChat}
+              hideTemporaryToggle
+              goneHref={`/dashboard/coder/${projectId}`}
+              renderWaitingNotice={(waiting) => (
+                <ProvisioningNotice sessionId={sessionId} waiting={waiting} />
+              )}
+              mobileListTrigger={
+                <Sheet>
+                  <SheetTrigger aria-label="Open chat list">
+                    <span className="hover:bg-accent/60 inline-flex h-8 w-8 items-center justify-center rounded transition-colors">
+                      <FolderGit2 className="h-4 w-4" />
+                    </span>
+                  </SheetTrigger>
+                  <SheetContent side="left" className="w-4/5 max-w-[300px] gap-0 p-0 pt-11">
+                    <SheetHeader className="sr-only">
+                      <SheetTitle>Project chats</SheetTitle>
+                    </SheetHeader>
+                    <div className="flex min-h-0 flex-1">{chatRail}</div>
+                    <MobileAreaGrid />
+                  </SheetContent>
+                </Sheet>
+              }
+              headerActions={
+                <>
+                  <div className="lg:hidden">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="relative h-8 w-8 md:h-9 md:w-9"
+                      aria-label={
+                        docsProject
+                          ? "Open documents panel"
+                          : setupFailure
+                            ? "Open worktree panel, the setup script failed"
+                            : "Open worktree panel"
+                      }
+                      onClick={() => setPanelSheetOpen(true)}
+                    >
+                      <PanelRight className="h-4 w-4" />
+                      {/* The panel is behind this button on a phone, so the
                       warning it holds has to show from here. */}
-                    {setupFailure && (
-                      <span className="bg-destructive absolute top-1 right-1 size-1.5 rounded-full" />
-                    )}
-                  </Button>
-                </div>
-                <SessionPanelSheet
-                  open={panelSheetOpen}
-                  onOpenChange={setPanelSheetOpen}
-                  title={docsProject ? "Documents" : "Worktree"}
-                >
-                  {projectPanel()}
-                </SessionPanelSheet>
-              </>
-            }
-          />
+                      {setupFailure && (
+                        <span className="bg-destructive absolute top-1 right-1 size-1.5 rounded-full" />
+                      )}
+                    </Button>
+                  </div>
+                  <SessionPanelSheet
+                    open={panelSheetOpen}
+                    onOpenChange={setPanelSheetOpen}
+                    title={docsProject ? "Documents" : "Worktree"}
+                  >
+                    {projectPanel()}
+                  </SessionPanelSheet>
+                </>
+              }
+            />
+          ) : header.project ? (
+            <ProjectDocuments project={header.project} />
+          ) : null}
         </div>
 
         {/* Drag to widen the worktree panel; arrow keys do the same from the
             keyboard and the width survives a reload. */}
-        {panelUp ? (
-          <PanelResizeHandle
-            handle={panel.handleProps}
-            dragging={panel.dragging}
-            className="hidden lg:flex"
-          />
-        ) : (
-          <div className="hidden lg:block">
-            <PanelResizeSpacer />
-          </div>
+        {!sessionId ? null : (
+          <>
+            {panelUp ? (
+              <PanelResizeHandle
+                handle={panel.handleProps}
+                dragging={panel.dragging}
+                className="hidden lg:flex"
+              />
+            ) : (
+              <div className="hidden lg:block">
+                <PanelResizeSpacer />
+              </div>
+            )}
+            <div
+              className="hidden shrink-0 lg:block"
+              style={{ width: panelUp ? panel.width : SESSION_RAIL_WIDTH }}
+            >
+              {projectPanel({
+                collapsed: !panelUp,
+                onExpand: () => setPanelOpen(true),
+                onCollapse: () => setPanelOpen(false),
+              })}
+            </div>
+          </>
         )}
-        <div
-          className="hidden shrink-0 lg:block"
-          style={{ width: panelUp ? panel.width : SESSION_RAIL_WIDTH }}
-        >
-          {projectPanel({
-            collapsed: !panelUp,
-            onExpand: () => setPanelOpen(true),
-            onCollapse: () => setPanelOpen(false),
-          })}
-        </div>
       </div>
     </div>
   );

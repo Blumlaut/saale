@@ -14,7 +14,6 @@ import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
 import { startChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn, formatFileSize } from "@/lib/utils";
-import { ProjectDocsRail } from "./project-docs-rail";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /**
@@ -83,15 +82,6 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
 
   return (
     <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
-      <ProjectDocsRail
-        project={project}
-        activeDoc={doc}
-        className={cn(
-          "md:w-[268px] md:shrink-0",
-          doc ? "hidden md:flex" : "flex flex-1 md:flex-none",
-        )}
-      />
-
       <div className={cn("min-h-0 min-w-0 flex-1", doc ? "flex" : "hidden md:flex")}>
         <GlassPanel className="flex min-h-0 w-full flex-col overflow-hidden">
           {doc ? (

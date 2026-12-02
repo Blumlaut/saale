@@ -2,16 +2,14 @@
 
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
-import { ProjectDocuments } from "./project-documents";
 import { ProjectStatusPane } from "./project-status-pane";
 import { useProjectHeader } from "./use-project-header";
 
 /**
- * A project with no chat open.
+ * A code project with no chat open: its chats and what the repository is doing.
  *
- * What is here is decided by the kind: a documents project opens its reader,
- * a code project opens the chat list and what the repository is doing. One page
- * for both would have to show neither well.
+ * A documents project has no page of its own. Its rail and its reader are the
+ * same tree its chats use, so opening one leaves the folder where it was.
  */
 export function ProjectPage({
   projectId,
@@ -36,10 +34,6 @@ export function ProjectPage({
         <p className="text-muted-foreground text-sm">Opening the project…</p>
       </GlassPanel>
     );
-  }
-
-  if (project.kind === "docs") {
-    return <ProjectDocuments project={project} />;
   }
 
   return (

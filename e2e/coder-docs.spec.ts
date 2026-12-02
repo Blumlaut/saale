@@ -294,6 +294,38 @@ test.describe("documents project", () => {
     await context.close();
   });
 
+  test("keeps the rail mounted when a chat opens", async ({ browser }) => {
+    const projectReads: string[] = [];
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (target) => {
+        await target.route(new RegExp(`/api/coder/projects/${PROJECT_ID}$`), (route) => {
+          projectReads.push(route.request().url());
+          return route.fallback();
+        });
+      },
+    );
+
+    const rail = page.locator('[data-slot="docs-drop-zone"]').first();
+    await expect(rail.getByRole("button", { name: /^q3-review\.md/ })).toBeVisible();
+    // A mark on the element itself: a remount replaces the node and drops it.
+    await rail.evaluate((element) => element.setAttribute("data-probe", "same"));
+    const before = projectReads.length;
+
+    await page.getByRole("link", { name: /Q3 numbers check/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${CHAT_ID}$`), {
+      timeout: 30_000,
+    });
+
+    // The rail is the one that was already there: opening a chat beside it
+    // reads neither the project nor its folder again.
+    await expect(rail).toHaveAttribute("data-probe", "same");
+    await expect(rail.getByRole("button", { name: /^q3-review\.md/ })).toBeVisible();
+    expect(projectReads).toHaveLength(before);
+    await context.close();
+  });
+
   test("keeps the project's files beside a chat", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
 
@@ -304,7 +336,11 @@ test.describe("documents project", () => {
       .first()
       .click();
 
-    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${CHAT_ID}\\?doc=`));
+    // A soft navigation under a shared server: every worker's page asks the same
+    // one for the next route, so the URL lands well after the click.
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}/${CHAT_ID}\\?doc=`), {
+      timeout: 30_000,
+    });
     // The document opens in the panel beside the chat.
     const panel = page.locator("[data-slot=session-panel]:visible").first();
     await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
