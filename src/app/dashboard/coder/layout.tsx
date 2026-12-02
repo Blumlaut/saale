@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -174,29 +174,26 @@ export default function CoderLayout() {
   // documents project keeps one rail whether a document, a chat or nothing is
   // open beside it, and that has to hold before a chat has ever opened.
   const header = useProjectHeader(projectId);
-  const docsProject = (header.project?.kind ?? state?.project?.kind) === "docs";
+  const kind = header.project?.kind ?? state?.project?.kind ?? null;
+  const docsProject = kind === "docs";
   const activeDoc = useSearchParams().get(DOC_PARAM);
 
   if (!projectId) return <ProjectsIndex />;
   // A code project has a page of its own beside its chats. A documents project
   // reads its folder in place, so it runs through the tree below either way.
-  if (!sessionId && !docsProject) {
+  if (!sessionId && kind === "code") {
     return <ProjectPage projectId={projectId} onNewChat={newChat} />;
   }
 
-  const docsRail = header.project ? (
-    <ProjectDocsRail
-      project={header.project}
-      activeDoc={activeDoc}
-      className="min-h-0 w-full flex-1"
-    />
-  ) : null;
-
-  // The rail beside a chat: a documents project reads its folder and chats,
-  // a code project reads the chats of its checkout.
+  // The kind decides which rail a project has, and until it arrives there is
+  // none: a guessed one is a column that changes its mind a moment later.
   const chatRail =
-    docsProject && docsRail ? (
-      docsRail
+    kind === null ? null : docsProject && header.project ? (
+      <ProjectDocsRail
+        project={header.project}
+        activeDoc={activeDoc}
+        className="min-h-0 w-full flex-1"
+      />
     ) : (
       <SessionSidebar
         projectId={projectId}
@@ -232,11 +229,12 @@ export default function CoderLayout() {
   // happening instead of folding down to its rail.
   const panelUp = panelOpen || gone || state?.deleting === true;
 
-  // A documents project's rail fills a phone until a document is open; on a
-  // desktop it is a column beside the reader or the chat.
-  const docsRailClass = cn(
-    "relative min-h-0 md:w-[268px] md:shrink-0",
-    activeDoc ? "hidden md:flex" : "flex flex-1 md:flex-none",
+  // One rail column both kinds share, so learning the kind cannot move the
+  // page. A phone with nothing open in a documents project gets the rail: a
+  // document or a chat takes the screen for itself.
+  const railClass = cn(
+    "relative min-h-0 md:flex md:shrink-0 md:w-(--chat-rail-width)",
+    docsProject && !activeDoc && !sessionId ? "flex flex-1 md:flex-none" : "hidden md:flex",
   );
   // The reader says nothing until a document is open, so a phone opens on the
   // rail and waits for a pick.
@@ -245,17 +243,13 @@ export default function CoderLayout() {
   return (
     <div className="full-bleed flex min-h-0 flex-1 flex-col">
       <div ref={measureRow} className="flex min-h-0 flex-1 overflow-hidden">
-        {docsProject ? (
-          <div className={docsRailClass}>{chatRail}</div>
-        ) : (
-          <div
-            className="relative hidden shrink-0 md:flex"
-            style={{ width: coderChatSidebar.width }}
-          >
-            <PanelResizeHandle handle={coderChatSidebar.handleProps} placement="edge" />
-            {chatRail}
-          </div>
-        )}
+        <div
+          className={railClass}
+          style={{ "--chat-rail-width": `${coderChatSidebar.width}px` } as CSSProperties}
+        >
+          <PanelResizeHandle handle={coderChatSidebar.handleProps} placement="edge" />
+          {chatRail}
+        </div>
 
         <div
           className={cn(
@@ -323,7 +317,7 @@ export default function CoderLayout() {
                 </>
               }
             />
-          ) : header.project ? (
+          ) : kind !== null && header.project ? (
             <ProjectDocuments project={header.project} />
           ) : null}
         </div>
