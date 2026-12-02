@@ -23,7 +23,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { ToolCategoryList } from "@/components/shared/tool-category-list";
+import { useFeatures } from "@/components/providers/features-provider";
 import { postJson } from "@/lib/http";
+import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
+import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import type { ProjectKind } from "@/lib/coder/project-kind";
 import { cn } from "@/lib/utils";
 
@@ -50,11 +55,11 @@ interface CreatedProject {
  * A documents project has no checkout to configure, so it skips the chat
  * questions and the setup script: the folder is the project.
  */
-const STAGES = { details: "Project", chats: "Chats", start: "Start" } as const;
+const STAGES = { details: "Project", chats: "Chats", tools: "Tools", start: "Start" } as const;
 type Stage = keyof typeof STAGES;
 
 function stagesFor(kind: ProjectKind): Stage[] {
-  return kind === "docs" ? ["details", "start"] : ["details", "chats", "start"];
+  return kind === "docs" ? ["details", "tools", "start"] : ["details", "chats", "tools", "start"];
 }
 
 /** The two kinds, as the first question offers them. */
@@ -100,12 +105,17 @@ export function ProjectCreateDialog({
   const [detectedBranch, setDetectedBranch] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [script, setScript] = useState("");
+  /** The categories the user changed; the rest follow the coder defaults. */
+  const [tools, setTools] = useState<Partial<Record<ToolCategoryKey, boolean>>>({});
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const stages = stagesFor(kind);
   const stage = stages[Math.min(step, stages.length - 1)] ?? "details";
+  // A category whose feature this account lacks is not offered at all.
+  const categories = availableToolCategories(useFeatures());
+  const toolConfig = resolveCoderToolConfig(null, tools);
 
   const reset = () => {
     setStep(0);
@@ -116,6 +126,7 @@ export function ProjectCreateDialog({
     setBranch("");
     setDetectedBranch(null);
     setScript("");
+    setTools({});
     setPrompt("");
     setError(null);
   };
@@ -183,6 +194,7 @@ export function ProjectCreateDialog({
                 ...(script.trim() ? { setupScript: script } : {}),
               }
             : {}),
+          ...(Object.keys(tools).length > 0 ? { toolConfig: tools } : {}),
         },
       );
       const first = prompt.trim();
@@ -227,9 +239,11 @@ export function ProjectCreateDialog({
               ? "A project is a folder in your workspace. Pick what it holds; every chat of it works there."
               : stage === "chats"
                 ? "Decide where the chats of this project work."
-                : code
-                  ? "Prepare the checkout, and give the first chat something to do."
-                  : "Give the first chat something to do."}
+                : stage === "tools"
+                  ? "Pick what a chat here starts with. Nothing has to change."
+                  : code
+                    ? "Prepare the checkout, and give the first chat something to do."
+                    : "Give the first chat something to do."}
           </DialogDescription>
         </DialogHeader>
 
@@ -311,6 +325,14 @@ export function ProjectCreateDialog({
                 </p>
               </div>
             </>
+          )}
+
+          {stage === "tools" && (
+            <ToolCategoryList
+              categories={categories}
+              config={toolConfig}
+              onToggle={(key) => setTools((current) => ({ ...current, [key]: !toolConfig[key] }))}
+            />
           )}
 
           {stage === "chats" && (

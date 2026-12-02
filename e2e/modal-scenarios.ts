@@ -2269,7 +2269,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   },
   {
     // A documents project skips the chat questions, so the second step is the
-    // first chat either way.
+    // tools either way.
     name: "coder · new project, documents",
     path: "/dashboard/coder",
     sources: [CODER_CREATE_DIALOG],

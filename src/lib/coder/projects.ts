@@ -112,6 +112,8 @@ export interface CreateProjectInput {
   /** The branch new chats start from. Unset keeps the repo's own. */
   defaultBranch?: string | null | undefined;
   setupScript?: string | null | undefined;
+  /** The tool categories its chats start with. Unset keeps the coder defaults. */
+  toolConfig?: Record<string, boolean> | undefined;
 }
 
 /** A project as the list shows it. */
@@ -308,6 +310,7 @@ export async function createProject(
   // folder its chats work on together.
   const chatMode: ChatMode = kind === "docs" ? "repo" : parseChatMode(input.chatMode);
   const setupScript = parseSetupScript(input.setupScript);
+  const toolConfig = sparseToolConfig(input.toolConfig);
   const branchOverride = input.defaultBranch ? cleanBranch(input.defaultBranch) : null;
 
   const user = await prisma.user.findUnique({
@@ -367,6 +370,7 @@ export async function createProject(
           kind,
           chatMode,
           setupScript,
+          toolConfig: toolConfig as Prisma.InputJsonValue,
           order,
         },
       });

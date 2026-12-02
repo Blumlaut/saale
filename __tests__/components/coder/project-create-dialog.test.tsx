@@ -43,6 +43,10 @@ describe("ProjectCreateDialog", () => {
     fireEvent.change(screen.getByLabelText("Default branch"), { target: { value: "develop" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
+    // The tools step, untouched: the create carries no categories.
+    expect(await screen.findByRole("switch", { name: "Email" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
     fireEvent.change(await screen.findByLabelText("Setup script"), {
       target: { value: "npm install" },
     });
@@ -70,7 +74,10 @@ describe("ProjectCreateDialog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    // One step left, and nothing about worktrees, branches or a setup script.
+    // The tools step, then the start: nothing about worktrees, branches or a
+    // setup script anywhere in a documents project.
+    expect(await screen.findByRole("switch", { name: "Email" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByLabelText("First prompt")).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Own worktree per chat" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Default branch")).not.toBeInTheDocument();
@@ -130,6 +137,7 @@ describe("ProjectCreateDialog", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Saale Web" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.change(await screen.findByLabelText("First prompt"), {
       target: { value: "  Read the repo and tell me what it does.  " },
     });
@@ -139,6 +147,26 @@ describe("ProjectCreateDialog", () => {
       expect(onCreated).toHaveBeenCalledWith({
         project: PROJECT,
         prompt: "Read the repo and tell me what it does.",
+      }),
+    );
+  });
+
+  it("creates the project with the categories the flow turned on", async () => {
+    setup();
+
+    fireEvent.click(screen.getByRole("button", { name: /Documents/ }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Reviews" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    fireEvent.click(await screen.findByRole("switch", { name: "Email" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
+
+    await waitFor(() =>
+      expect(mocks.postJson).toHaveBeenCalledWith("/api/coder/projects", {
+        name: "Reviews",
+        kind: "docs",
+        toolConfig: { email: true },
       }),
     );
   });
@@ -161,6 +189,7 @@ describe("ProjectCreateDialog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
 
     await waitFor(() =>
@@ -178,6 +207,7 @@ describe("ProjectCreateDialog", () => {
     setup();
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Saale Web" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create project" }));

@@ -35,6 +35,8 @@ const createProjectSchema = z.object({
   chatMode: z.enum(CHAT_MODES).optional(),
   defaultBranch: z.string().min(1).max(200).optional(),
   setupScript: z.string().nullable().optional(),
+  /** Tool categories by key, sparse: only the ones the setup flow turned on or off. */
+  toolConfig: z.record(z.string(), z.boolean()).optional(),
 });
 
 /**
@@ -117,7 +119,8 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       {
-        error: "Expected { name, kind?, cloneUrl?, chatMode?, defaultBranch?, setupScript? }",
+        error:
+          "Expected { name, kind?, cloneUrl?, chatMode?, defaultBranch?, setupScript?, toolConfig? }",
       },
       { status: 400 },
     );
