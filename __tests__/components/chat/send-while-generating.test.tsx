@@ -76,6 +76,8 @@ function json(body: unknown): Response {
     status: 200,
     headers: new Headers({ "content-type": "application/json" }),
     json: async () => body,
+    // `fetchJson` reads the body as text, so the stub answers that too.
+    text: async () => JSON.stringify(body),
   } as unknown as Response;
 }
 

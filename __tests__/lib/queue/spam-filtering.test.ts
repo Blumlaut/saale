@@ -94,7 +94,7 @@ describe("spam filtering job", () => {
     expect(answer).toMatchObject({ flagged: 1, movedToSpam: 1 });
   });
 
-  it("finds the junk folder by name on a server that flags none", async () => {
+  it("does not make a folder the junk folder for being called Spam", async () => {
     vi.mocked(prisma.emailAccount.findFirst).mockResolvedValue({
       specialFolders: {},
       cachedFolders: ["INBOX/Spam", "Archive"],
@@ -102,10 +102,9 @@ describe("spam filtering job", () => {
 
     const answer = await runOverSpam();
 
-    expect(fileMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ destination: "INBOX/Spam" }),
-    );
-    expect(answer.movedToSpam).toBe(1);
+    // A role comes from the server's flag, never from a folder's name.
+    expect(fileMessage).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({ flagged: 1, movedToSpam: 0 });
   });
 
   it("keeps the score and tag when the account has no junk folder", async () => {

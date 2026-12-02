@@ -8,6 +8,15 @@ import { GithubAppPanel } from "@/components/admin/github-app-panel";
 
 /** The panel reads one endpoint and renders whatever the app holds. */
 function mockApp(app: Record<string, unknown>) {
+  const body = {
+    app,
+    publicUrl: "https://saale.example",
+    callbackUrl: "https://saale.example/api/integrations/github/callback",
+    setupUrl: "https://saale.example/api/integrations/github/installed",
+    connectedAccounts: 1,
+    installations: 1,
+    tokenPrecedence: "app",
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -15,15 +24,9 @@ function mockApp(app: Record<string, unknown>) {
         ({
           ok: true,
           status: 200,
-          json: async () => ({
-            app,
-            publicUrl: "https://saale.example",
-            callbackUrl: "https://saale.example/api/integrations/github/callback",
-            setupUrl: "https://saale.example/api/integrations/github/installed",
-            connectedAccounts: 1,
-            installations: 1,
-            tokenPrecedence: "app",
-          }),
+          json: async () => body,
+          // `fetchJson` reads the body as text.
+          text: async () => JSON.stringify(body),
         }) as unknown as Response,
     ),
   );

@@ -1090,6 +1090,7 @@ async function mockCoderProjects(page: Page) {
             slug: "e2e-project-with-a-long-name",
             repoPath: "projects/e2e-project-with-a-long-name",
             defaultBranch: "main",
+            kind: "code",
             worktreeCount: 1,
             chatCount: 1,
             lastActivityAt: NOW,

@@ -92,14 +92,16 @@ function mockStatus(
   cli: GithubStatus,
   onConnect?: { app: GithubAppSection; cli: GithubStatus },
 ) {
-  const fetchMock = vi.fn(
-    async (_url: string, init?: RequestInit) =>
-      ({
-        ok: true,
-        status: 200,
-        json: async () => (init?.method === "POST" && onConnect ? onConnect : { app, cli }),
-      }) as unknown as Response,
-  );
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const body = init?.method === "POST" && onConnect ? onConnect : { app, cli };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => body,
+      // `fetchJson` reads the body as text.
+      text: async () => JSON.stringify(body),
+    } as unknown as Response;
+  });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -252,17 +254,17 @@ describe("GithubCard", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async (url: string) =>
-          ({
-            ok: true,
-            status: 200,
-            json: async () =>
-              url.includes("/github/repositories")
-                ? repositories
-                : { app: appNarrowed, cli: noCredential },
-          }) as unknown as Response,
-      ),
+      vi.fn(async (url: string) => {
+        const body = url.includes("/github/repositories")
+          ? repositories
+          : { app: appNarrowed, cli: noCredential };
+        return {
+          ok: true,
+          status: 200,
+          json: async () => body,
+          text: async () => JSON.stringify(body),
+        } as unknown as Response;
+      }),
     );
     render(<GithubCard />);
 

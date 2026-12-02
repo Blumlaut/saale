@@ -83,7 +83,7 @@ describe("AppShell", () => {
     // Hidden items (tasks) stay out; unmentioned items keep their registry order.
     // One page, one set of state: the shell cannot mount it per breakpoint.
     const probes = await probeText();
-    expect(probes).toEqual(["jobs chat settings mail contacts calendar infra"]);
+    expect(probes).toEqual(["jobs chat settings coder mail contacts calendar infra"]);
 
     expect(screen.getByTestId("desktop-nav")).toBeInTheDocument();
   });
@@ -108,7 +108,7 @@ describe("AppShell", () => {
     // A nav is the only way out of a page, so it must never come up empty.
     await waitFor(() =>
       expect(probeText()).resolves.toEqual([
-        "chat mail contacts calendar tasks jobs infra settings",
+        "chat coder mail contacts calendar tasks jobs infra settings",
       ]),
     );
     expect(consoleError).toHaveBeenCalledWith(

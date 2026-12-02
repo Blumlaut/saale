@@ -11,7 +11,8 @@ import { UserAvatar } from "@/components/profile/user-avatar";
 /** The session route is the one source of the signed-in user's picture. */
 
 function sessionResponse(image: string | null) {
-  return { ok: true, status: 200, json: async () => ({ user: { image } }) };
+  const body = JSON.stringify({ user: { image } });
+  return { ok: true, status: 200, json: async () => ({ user: { image } }), text: async () => body };
 }
 
 describe("useCurrentUserImage", () => {

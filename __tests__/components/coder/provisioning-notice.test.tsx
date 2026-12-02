@@ -14,7 +14,8 @@ import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 function stubProvisioning(...answers: Array<{ step: string; startedAt: string } | null>) {
   const fetchMock = vi.fn(async () => {
     const provisioning = answers.length > 1 ? answers.shift() : answers[0];
-    return { ok: true, status: 200, json: async () => ({ provisioning }) };
+    const body = JSON.stringify({ provisioning });
+    return { ok: true, status: 200, json: async () => ({ provisioning }), text: async () => body };
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
