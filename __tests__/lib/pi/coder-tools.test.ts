@@ -3,6 +3,7 @@ import {
   CODER_TOOL_DEFAULTS,
   resolveCoderToolConfig,
   resolveCoderToolPolicies,
+  sparseToolConfig,
 } from "@/lib/pi/coder-tools";
 import { TOOL_CATEGORIES } from "@/lib/pi/tool-categories";
 import { findProperty } from "@/lib/settings/properties";
@@ -37,6 +38,20 @@ describe("coder tool config", () => {
     const config = resolveCoderToolConfig({ email: "yes", terminal: null });
     expect(config.email).toBe(false);
     expect(config.terminal).toBe(true);
+  });
+
+  it("lays the chat's own choices over the project's", () => {
+    const config = resolveCoderToolConfig({ email: false }, { email: true, calendar: true });
+    expect(config.email).toBe(false);
+    expect(config.calendar).toBe(true);
+    expect(config.terminal).toBe(CODER_TOOL_DEFAULTS.terminal);
+  });
+
+  it("keeps a stored project config to the categories that exist", () => {
+    expect(sparseToolConfig({ email: true, gone: true, jobs: "yes" })).toEqual({
+      email: true,
+    });
+    expect(sparseToolConfig(null)).toEqual({});
   });
 });
 

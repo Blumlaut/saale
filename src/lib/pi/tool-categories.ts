@@ -320,6 +320,18 @@ export function getToolCategory(key: string): ToolCategory | undefined {
   return TOOL_CATEGORIES.find((c) => c.key === key);
 }
 
+/** The entries of a stored config that name a category with a boolean. */
+export function toolCategoryEntries(value: unknown): Array<[ToolCategoryKey, boolean]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+  const stored = value as Record<string, unknown>;
+  const entries: Array<[ToolCategoryKey, boolean]> = [];
+  for (const category of TOOL_CATEGORIES) {
+    const entry = stored[category.key];
+    if (typeof entry === "boolean") entries.push([category.key, entry]);
+  }
+  return entries;
+}
+
 /**
  * Whether a category is enabled for a stored config that may not name it.
  *

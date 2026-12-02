@@ -263,6 +263,9 @@ model CoderProject {
   kind           String          @default("code") @db.VarChar(16)
   /// Command run in a worktree once it exists, e.g. "npm install".
   setupScript    String?
+  /// Tool categories this project's chats start with, sparse: only what the
+  /// user turned on or off. A chat's own toggles still win.
+  toolConfig     Json?
   /// "worktree" gives every chat a checkout of its own; "repo" runs them all
   /// in the project's checkout.
   chatMode       String          @default("worktree")

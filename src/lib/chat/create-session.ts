@@ -10,7 +10,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import { resolveCoderToolConfig, sparseToolConfig } from "@/lib/pi/coder-tools";
 
 /** Longest title the UI renders; longer titles are truncated everywhere. */
 const MAX_TITLE_LENGTH = 50;
@@ -57,17 +57,30 @@ export function sanitizeChatTitle(title: string | null | undefined): string {
 }
 
 /**
- * The tool config a new coder chat starts with.
+ * The tool config a new coder chat starts with: the user's coder defaults, with
+ * the categories the project decided for itself.
  *
  * Resolved at creation rather than at run time, so the chat keeps the set it
- * was started with when the user changes their coder defaults later.
+ * was started with when the user changes a default later.
  */
-async function coderToolConfigFor(userId: string): Promise<Record<string, boolean>> {
-  const settings = await prisma.appSettings.findUnique({
-    where: { userId },
-    select: { coderToolConfig: true },
-  });
-  return resolveCoderToolConfig(settings?.coderToolConfig as Record<string, unknown> | null);
+async function coderToolConfigFor(
+  userId: string,
+  projectId: string,
+): Promise<Record<string, boolean>> {
+  const [settings, project] = await Promise.all([
+    prisma.appSettings.findUnique({
+      where: { userId },
+      select: { coderToolConfig: true },
+    }),
+    prisma.coderProject.findFirst({
+      where: { id: projectId, userId },
+      select: { toolConfig: true },
+    }),
+  ]);
+  return resolveCoderToolConfig(
+    settings?.coderToolConfig as Record<string, unknown> | null,
+    sparseToolConfig(project?.toolConfig),
+  );
 }
 
 export async function createChatSessionRow(
@@ -78,7 +91,7 @@ export async function createChatSessionRow(
     input.toolConfig !== undefined
       ? input.toolConfig
       : input.projectId
-        ? await coderToolConfigFor(userId)
+        ? await coderToolConfigFor(userId, input.projectId)
         : undefined;
 
   const title = sanitizeChatTitle(input.title);

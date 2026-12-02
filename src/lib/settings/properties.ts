@@ -73,9 +73,11 @@ import {
   THINKING_LEVEL_OPTIONS,
 } from "@/lib/pi/thinking-levels";
 import {
+  getToolCategory,
   isToolExposure,
   TOOL_CATEGORIES,
   TOOL_EXPOSURES,
+  toolCategoryEntries,
   type ToolCategoryKey,
 } from "@/lib/pi/tool-categories";
 import {
@@ -208,13 +210,10 @@ function normalizeToolConfig(
     TOOL_CATEGORIES.map((c) => [c.key, c.defaultEnabled]),
   ),
 ): Record<string, boolean> {
-  const stored = asRecord(value);
   const result: Record<string, boolean> = {};
-  for (const category of TOOL_CATEGORIES) {
-    const entry = stored[category.key];
-    if (typeof entry !== "boolean") continue;
-    if (entry === (defaults[category.key] ?? category.defaultEnabled)) continue;
-    result[category.key] = entry;
+  for (const [key, entry] of toolCategoryEntries(value)) {
+    if (entry === (defaults[key] ?? getToolCategory(key)?.defaultEnabled ?? false)) continue;
+    result[key] = entry;
   }
   return result;
 }

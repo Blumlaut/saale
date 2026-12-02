@@ -288,6 +288,31 @@ describe("chat session factory", () => {
       expect(chat.toolPolicies).toEqual({ bash: "ask" });
     });
 
+    it("gives a coder chat the categories its project turned on", async () => {
+      mockCoderProjectFindFirst.mockResolvedValue({
+        kind: "code",
+        toolConfig: { email: true, terminal: false, calendar: true },
+      });
+
+      await createChatAgentSession({
+        userId: "user-1",
+        sessionId: "chat-project-tools",
+        chatSession: { ...CHAT, projectId: "project-1" },
+        customInstructions: null,
+        toolPolicies: null,
+        toolExposure: null,
+        emitApprovalRequest: vi.fn(),
+      });
+
+      const options = mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>;
+      const toolConfig = options.toolConfig as Record<string, boolean>;
+      expect(toolConfig.email).toBe(true);
+      expect(toolConfig.calendar).toBe(true);
+      // the chat's own choices win over the project's
+      expect(toolConfig.terminal).toBe(true);
+      expect(toolConfig.memory).toBe(false);
+    });
+
     it("keeps a coder chat's file tools off when the user turned them off", async () => {
       await createChatAgentSession({
         userId: "user-1",

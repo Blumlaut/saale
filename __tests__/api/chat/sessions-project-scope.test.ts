@@ -31,8 +31,10 @@ vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     chatSession: { findMany: mockFindMany, create: mockCreate },
-    // A coder chat's tool config comes from the user's coder defaults.
+    // A coder chat's tool config comes from the user's coder defaults, with the
+    // categories its project chose on top.
     appSettings: { findUnique: vi.fn(async () => ({ coderToolConfig: null })) },
+    coderProject: { findFirst: vi.fn(async () => null) },
   },
 }));
 

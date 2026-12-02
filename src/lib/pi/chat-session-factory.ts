@@ -26,7 +26,7 @@ import type { ChatMode } from "@/lib/coder/checkout";
 import { promptSearchSources } from "@/lib/web/prompt";
 import { readStoredGithubSource } from "@/lib/integrations/github-credentials";
 import { isBuiltinSkillName, VISUALS_SKILL } from "@/lib/skills/builtin";
-import { normalizeProjectKind } from "@/lib/coder/project-kind";
+import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
 
 /**
  * The single place a chat session's Pi agent is created.
@@ -153,15 +153,6 @@ async function readCommitAttributionLine(
   return line === null ? null : resolveAttributionLine(line, values);
 }
 
-/** Whether a project holds documents, for the prompt its chats start with. */
-async function documentsProject(userId: string, projectId: string): Promise<boolean> {
-  const project = await prisma.coderProject.findFirst({
-    where: { id: projectId, userId },
-    select: { kind: true },
-  });
-  return project ? normalizeProjectKind(project.kind) === "docs" : false;
-}
-
 /** The prompt a session starts with: the coder one for a project chat. */
 async function buildSessionPrompt(options: {
   userId: string;
@@ -172,6 +163,8 @@ async function buildSessionPrompt(options: {
   coderCustomInstructions: string | null | undefined;
   toolConfig: ToolConfig;
   toolExposure: ToolExposureConfig | null | undefined;
+  /** A documents project writes files instead of building an app. */
+  documents?: boolean | undefined;
   checkoutMode?: ChatMode | undefined;
   /** What the `SAALE_*` variables hold for this chat, for the prompt. */
   sessionEnv: Record<string, string>;
@@ -218,7 +211,7 @@ async function buildSessionPrompt(options: {
       ? buildCoderSystemPrompt({
           ...shared,
           checkout: options.checkoutMode,
-          documents: await documentsProject(options.userId, options.projectId),
+          documents: options.documents ?? false,
           attribution: await readCommitAttributionLine(options.sessionEnv),
           githubApp: githubSource === "app",
         })
@@ -240,16 +233,22 @@ export async function createChatAgentSession(
   const sessionDir = getSessionDir(userId, sessionId);
 
   const model = options.model ?? (await resolveChatModel(userId, chatSession));
-  // A coder chat follows the coder defaults for a category its stored config
-  // does not name. A chat keeps the registry defaults it always had.
+  // A coder chat follows its project's choice, then its own, for a category
+  // neither names. A chat keeps the registry defaults it always had.
   const stored = chatSession.toolConfig as ToolConfig | null;
+  const project = chatSession.projectId
+    ? await loadProjectChatDefaults(userId, chatSession.projectId)
+    : null;
   // A subagent's role decides its tool set. The parent's config stays with the
   // parent, so a child only ever has what its role allows.
   const role = resolveSubagentRole(chatSession.agentRole);
   const configured: ToolConfig = role
     ? (resolveSubagentToolConfig(role, stored as Record<string, unknown> | null) as ToolConfig)
     : chatSession.projectId
-      ? (resolveCoderToolConfig(stored as Record<string, unknown> | null) as ToolConfig)
+      ? (resolveCoderToolConfig(
+          stored as Record<string, unknown> | null,
+          project?.toolConfig,
+        ) as ToolConfig)
       : stored
         ? { ...stored }
         : {};
@@ -292,6 +291,7 @@ export async function createChatAgentSession(
       coderCustomInstructions: options.coderCustomInstructions,
       toolConfig,
       toolExposure: options.toolExposure,
+      ...(project ? { documents: project.documents } : {}),
       ...(options.checkoutMode ? { checkoutMode: options.checkoutMode } : {}),
       sessionEnv: sessionEnvValues({
         sessionId,
