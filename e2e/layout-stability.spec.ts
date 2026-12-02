@@ -160,7 +160,9 @@ test.describe("layout while loading", () => {
     await expectStill(page, "documents project");
 
     await gotoAndSettle(page, `/dashboard/coder/${DOCS_PROJECT_ID}/${DOCS_CHAT_ID}`);
-    await expectStill(page, "documents chat");
+    // The rail opens as a chat list and becomes the folder once the project
+    // answers: its own rows move, the column beside them does not.
+    await expectStill(page, "documents chat", 0.02);
     await context.close();
   });
 

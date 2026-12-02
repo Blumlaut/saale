@@ -181,14 +181,15 @@ export default function CoderLayout() {
   if (!projectId) return <ProjectsIndex />;
   // A code project has a page of its own beside its chats. A documents project
   // reads its folder in place, so it runs through the tree below either way.
-  if (!sessionId && kind === "code") {
+  if (!sessionId && !docsProject) {
     return <ProjectPage projectId={projectId} onNewChat={newChat} />;
   }
 
-  // The kind decides which rail a project has, and until it arrives there is
-  // none: a guessed one is a column that changes its mind a moment later.
+  // A documents project reads its folder and chats in one rail, a code project
+  // its chats. Both are the same column, so a project that turns out to be
+  // documents changes what the rail holds without moving anything beside it.
   const chatRail =
-    kind === null ? null : docsProject && header.project ? (
+    docsProject && header.project ? (
       <ProjectDocsRail
         project={header.project}
         activeDoc={activeDoc}
