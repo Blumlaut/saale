@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { FeaturesProvider } from "@/components/providers/features-provider";
 import { loadUserFeatures } from "@/lib/permissions/feature-access";
+import { getRoleAccess } from "@/lib/permissions/check";
+import { SessionAccessProvider } from "@/hooks/use-session-permissions";
 import { DashboardNav } from "@/components/layout/dashboard-nav";
 import { ImpersonationBanner } from "@/components/layout/impersonation-banner";
 import { loginPath, PATH_HEADER } from "@/lib/auth/redirect";
@@ -35,16 +37,21 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   // Read once per page: the screens that offer a feature's switches and tabs ask
   // the shell instead of asking the server again.
-  const features = await loadUserFeatures(session.user.id);
+  const [features, access] = await Promise.all([
+    loadUserFeatures(session.user.id),
+    getRoleAccess(session.user.id),
+  ]);
 
   return (
     <FeaturesProvider features={features}>
-      <AppShell
-        nav={<DashboardNav workspaceName={await getWorkspaceName()} />}
-        banner={<ImpersonationBanner />}
-      >
-        {children}
-      </AppShell>
+      <SessionAccessProvider access={access}>
+        <AppShell
+          nav={<DashboardNav workspaceName={await getWorkspaceName()} />}
+          banner={<ImpersonationBanner />}
+        >
+          {children}
+        </AppShell>
+      </SessionAccessProvider>
     </FeaturesProvider>
   );
 }

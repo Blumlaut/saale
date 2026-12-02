@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { getAuth } from "@/auth";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { hasPermission } from "@/lib/permissions/check";
+import { getRoleAccess } from "@/lib/permissions/check";
+import { hasGrant } from "@/lib/permissions/roles";
+import { SessionAccessProvider } from "@/hooks/use-session-permissions";
 import { AppShell } from "@/components/layout/app-shell";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { enforceTwoFactorSetup } from "@/lib/auth/two-factor-policy";
@@ -30,11 +32,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   await enforceTwoFactorSetup(session, requestHeaders.get(PATH_HEADER) ?? "");
 
-  if (!(await hasPermission(session.user.id, "admin", "access"))) {
+  const access = await getRoleAccess(session.user.id);
+  if (!hasGrant(access.permissions, "admin", "access")) {
     redirect("/dashboard/chat");
   }
 
   return (
-    <AppShell nav={<AdminNav workspaceName={await getWorkspaceName()} />}>{children}</AppShell>
+    <SessionAccessProvider access={access}>
+      <AppShell nav={<AdminNav workspaceName={await getWorkspaceName()} />}>{children}</AppShell>
+    </SessionAccessProvider>
   );
 }
