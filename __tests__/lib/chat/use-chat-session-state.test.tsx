@@ -38,6 +38,35 @@ describe("useChatSessionState", () => {
     expect(result.current.toolConfig).toMatchObject({ mail: false });
   });
 
+  it("lays a project's categories under the chat's own", async () => {
+    const { result } = renderHook(() => useChatSessionState("sess-1"));
+
+    act(() => {
+      result.current.applySession({
+        toolConfig: { email: false },
+        projectToolConfig: { email: true, calendar: true },
+      });
+    });
+
+    // The chat's own choice wins, the project's fills the rest.
+    expect(result.current.toolConfig.email).toBe(false);
+    expect(result.current.toolConfig.calendar).toBe(true);
+  });
+
+  it("keeps the project's categories after a PATCH answer", async () => {
+    const { result } = renderHook(() => useChatSessionState("sess-1"));
+
+    act(() => {
+      result.current.applySession({ toolConfig: {}, projectToolConfig: { calendar: true } });
+    });
+    act(() => {
+      // A PATCH answer carries the chat's config alone.
+      result.current.applySession({ toolConfig: { calendar: false } });
+    });
+
+    expect(result.current.toolConfig.calendar).toBe(false);
+  });
+
   it("applySession does NOT echo server data back as a redundant PATCH", async () => {
     const { result } = renderHook(() => useChatSessionState("sess-1"));
 

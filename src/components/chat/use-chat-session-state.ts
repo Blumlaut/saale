@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { patchJson } from "@/lib/http";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { DEFAULT_TOOL_CONFIG, type ToolConfig } from "@/lib/pi/tool-config";
+import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 
 /**
  * Session metadata state: title, model, thinking level and tool config, plus
@@ -27,6 +29,8 @@ interface SessionData {
   defaultModel?: { provider: string; name: string } | null;
   thinkingLevel?: string;
   toolConfig?: ToolConfig;
+  /** A coder chat's project layer, laid under the chat's own choices. */
+  projectToolConfig?: Partial<Record<ToolCategoryKey, boolean>> | null;
 }
 
 const MODEL_PERSIST_DEBOUNCE_MS = 300;
@@ -46,6 +50,9 @@ export function useChatSessionState(sessionId: string) {
   // its first message, server-side, so the only way a sidebar learns about it
   // is this comparison: nothing here was clicked.
   const titleRef = useRef("");
+  // The project's tool categories, kept because a PATCH answer carries the
+  // chat's own config and not the layer under it.
+  const projectToolsRef = useRef<Partial<Record<ToolCategoryKey, boolean>> | null>(null);
 
   const applyTitle = useCallback((title: string) => {
     if (!title || title === titleRef.current) return;
@@ -79,8 +86,18 @@ export function useChatSessionState(sessionId: string) {
         setThinkingLevel(session.thinkingLevel);
         prevThinkingLevelRef.current = session.thinkingLevel;
       }
-      if (session.toolConfig) {
-        setToolConfig({ ...DEFAULT_TOOL_CONFIG, ...session.toolConfig });
+      if (session.projectToolConfig !== undefined)
+        projectToolsRef.current = session.projectToolConfig;
+      const projectTools = projectToolsRef.current;
+      if (session.toolConfig || projectTools) {
+        setToolConfig(
+          projectTools
+            ? (resolveCoderToolConfig(
+                session.toolConfig as Record<string, unknown> | null,
+                projectTools,
+              ) as ToolConfig)
+            : { ...DEFAULT_TOOL_CONFIG, ...session.toolConfig },
+        );
       }
     },
     [applyTitle],

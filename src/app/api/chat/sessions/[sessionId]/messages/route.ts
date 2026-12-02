@@ -44,6 +44,7 @@ import {
 } from "@/lib/file-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
 import { resolveModelForPurpose } from "@/lib/pi/model-resolution";
+import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
 
 /**
  * Messages one page of the transcript carries.
@@ -198,6 +199,11 @@ export async function GET(
       defaultModel: fallbackModel,
       thinkingLevel: chatSession.thinkingLevel,
       toolConfig: chatSession.toolConfig,
+      // A coder chat lays these under its own, so the sheet shows the switches
+      // the session actually runs with.
+      projectToolConfig: chatSession.projectId
+        ? (await loadProjectChatDefaults(authResult.userId, chatSession.projectId)).toolConfig
+        : null,
       isGenerating,
       isBuilding,
       queueHeld,
