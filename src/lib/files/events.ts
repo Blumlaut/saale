@@ -15,5 +15,7 @@ export const FILES_CHANGED_EVENT = "files-changed";
 
 /** Tell every open view that a file may have changed underneath it. */
 export function broadcastFilesChanged(): void {
+  // A run outside a browser has no view to tell.
+  if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(FILES_CHANGED_EVENT));
 }
