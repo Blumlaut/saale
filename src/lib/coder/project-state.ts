@@ -9,6 +9,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
 import { isConfigured, listPorts, type SandboxPort } from "@/lib/sandbox/client";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { previewConfig } from "@/lib/preview/url";
@@ -111,6 +112,7 @@ export async function loadProjectState(
       setupScript: true,
       repoSetupAt: true,
       chats: {
+        where: LISTED_CHAT_WHERE,
         select: {
           id: true,
           title: true,

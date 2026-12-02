@@ -12,6 +12,12 @@ import { prisma } from "@/lib/db";
 import { subagentChatHref } from "./subagent-meta";
 import { subagentNameFor } from "./subagent-names";
 
+/**
+ * The chats a list carries. A subchat belongs to the chat that started it, so a
+ * list of conversations, a project's chats or a count of them never holds one.
+ */
+export const LISTED_CHAT_WHERE = { parentSessionId: null } as const;
+
 /** What a child's run is doing right now. */
 export type SubagentStatus = "running" | "waiting" | "idle";
 

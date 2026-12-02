@@ -6,6 +6,7 @@ import { normalizeThinkingLevelSetting } from "@/lib/pi/thinking-levels";
 import { createChatSessionRow } from "@/lib/chat/create-session";
 import { getProjectSettings, ownedProjectId } from "@/lib/coder/projects";
 import { getActiveSessions } from "@/lib/redis";
+import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
 
 /**
  * GET /api/chat/sessions. List user's chat sessions
@@ -28,9 +29,7 @@ export async function GET(request: NextRequest) {
   }
 
   const sessions = await prisma.chatSession.findMany({
-    // A subagent is listed under the chat that started it, never in the list of
-    // conversations the user has.
-    where: { userId: authResult.user.id, projectId, parentSessionId: null },
+    where: { userId: authResult.user.id, projectId, ...LISTED_CHAT_WHERE },
     // Sort by real chat activity (messages sent, title edited). NOT
     // updatedAt, which is bumped by tool state and background jobs. Pinned
     // chats come first so the cut never drops one off the list.
