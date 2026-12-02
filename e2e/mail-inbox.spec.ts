@@ -206,6 +206,38 @@ test.describe("mail inbox", () => {
     }
   });
 
+  test("fits a mail drawn for a desktop into the phone it is read on", async ({ page }) => {
+    // A letter laid out at a fixed width, the way a newsletter arrives.
+    const wide = `<div style="width:600px"><table width="600"><tr><td width="600" style="padding:20px">
+      <h1 style="white-space:nowrap">Advanced Renewal Notice</h1>
+      <p>blumlaut.me, expires February 20, 2027 (auto-renew enabled)</p>
+      <p>https://example.com/a/long/path/that/never/breaks/anywhere/because/it/has/no/spaces</p>
+    </td></tr></table></div>`;
+    await stubMessageBodies(page, { html: wide });
+    await page.setViewportSize({ width: 390, height: 760 });
+
+    await gotoAndSettle(page, inbox);
+    await row(page, "seeded mail 34").click();
+    await expect(page.getByTestId("mail-body").last()).toBeVisible();
+
+    const outside = await page.evaluate(() => {
+      const bodies = Array.from(
+        document.querySelectorAll('[data-testid="mail-body"]'),
+      ) as HTMLElement[];
+      const body = bodies.find((element) => element.offsetParent !== null);
+      if (!body) return ["no body"];
+      const edge = body.getBoundingClientRect().right;
+      return (Array.from(body.querySelectorAll("*")) as HTMLElement[])
+        .filter((element) => element.getBoundingClientRect().right > edge + 1)
+        .map((element) => `${element.tagName} "${(element.textContent ?? "").slice(0, 20)}"`);
+    });
+
+    expect(outside).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
+  });
+
   test("sends a draft straight from the reader", async ({ page }) => {
     let sent = false;
     await page.route("**/api/email/drafts/*/send", async (route) => {

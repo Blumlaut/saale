@@ -70,7 +70,7 @@ export function EmailMessageBody({ message }: { message: EmailMessageDetail }) {
         {message.bodyHtml ? (
           <div
             ref={element}
-            className="max-w-none break-words [&_img]:max-w-full [&_table]:max-w-full"
+            className="email-content max-w-none"
             dangerouslySetInnerHTML={{ __html: message.bodyHtml }}
           />
         ) : text ? (

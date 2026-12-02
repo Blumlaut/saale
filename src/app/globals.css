@@ -455,6 +455,45 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
   word-wrap: break-word;
   overflow-wrap: break-word;
   max-width: 100%;
+  container-type: inline-size;
+  overflow-x: auto;
+}
+
+/*
+ * A mail sets its own width, at every level of the table it was drawn with.
+ * Capping each element keeps the whole of it on screen, and whatever still
+ * refuses to shrink scrolls inside the body.
+ */
+.email-content * {
+  max-width: 100% !important;
+  word-break: break-word;
+}
+
+/* A pasted log or code sample keeps the lines it was written with. */
+.email-content pre,
+.email-content code {
+  white-space: pre-wrap !important;
+}
+
+/*
+ * A table cannot shrink below the widest word in it, so on a narrow pane the
+ * tables fold into the width they have and their text wraps.
+ */
+@container (max-width: 640px) {
+  .email-content table {
+    width: 100% !important;
+  }
+
+  /* A cell's own width is what holds a table open. */
+  .email-content td,
+  .email-content th {
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  .email-content * {
+    white-space: normal !important;
+  }
 }
 
 /* --- Light mode (most emails are designed for this, minimal overrides) --- */

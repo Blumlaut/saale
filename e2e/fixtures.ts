@@ -322,7 +322,7 @@ export async function seedMailbox(count: number): Promise<string> {
  */
 export async function stubMessageBodies(
   page: Page,
-  options: { text?: string; attachments?: unknown[] } = {},
+  options: { text?: string; html?: string; attachments?: unknown[] } = {},
 ): Promise<void> {
   const text = options.text ?? SEEDED_BODY;
   await page.route(/\/api\/email\/messages\/[^/]+$/, async (route) => {
@@ -330,7 +330,7 @@ export async function stubMessageBodies(
     await route.fulfill({
       json: {
         message: {
-          bodyHtml: null,
+          bodyHtml: options.html ?? null,
           bodyText: text,
           bodyPreview: text,
           attachments: options.attachments ?? [],
