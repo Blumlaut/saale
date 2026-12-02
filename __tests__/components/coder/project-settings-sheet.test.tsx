@@ -29,6 +29,7 @@ const PROJECT = {
   setupScript: "npm install",
   envFiles: [{ path: ".env.local", content: "A=1\n" }],
   chatMode: "worktree",
+  toolConfig: {},
 };
 
 function setup(onOpenChange = vi.fn(), onSaved = vi.fn()) {
@@ -83,6 +84,7 @@ describe("ProjectSettingsSheet", () => {
         { path: "apps/web/.env", content: "API=1\n" },
       ],
       setupScript: "npm install",
+      toolConfig: {},
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -132,6 +134,24 @@ describe("ProjectSettingsSheet", () => {
       expect(mocks.patchJson).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({ setupScript: null }),
+      ),
+    );
+  });
+  it("turns a tool category on for the project's chats", async () => {
+    setup();
+    await screen.findByDisplayValue("Saale Web");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
+    // A category a coder chat starts without is off until the project says so.
+    const email = await screen.findByRole("switch", { name: "Email" });
+    expect(email).not.toBeChecked();
+    fireEvent.click(email);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mocks.patchJson).toHaveBeenCalledWith(
+        "/api/coder/projects/project-1",
+        expect.objectContaining({ toolConfig: { email: true } }),
       ),
     );
   });

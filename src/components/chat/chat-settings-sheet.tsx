@@ -12,11 +12,10 @@ import {
 import { Label } from "@/components/ui/label";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Separator } from "@/components/ui/separator";
-import { Switch } from "@/components/ui/switch";
-import { ToolCategoryRow } from "@/components/shared/tool-category-row";
+import { ToolCategoryList } from "@/components/shared/tool-category-list";
 import { useModelThinkingLevels } from "@/hooks/use-thinking-levels";
 import { thinkingLevelOptionsFor } from "@/lib/pi/thinking-levels";
-import { isCategoryEnabled, type ToolCategoryKey } from "@/lib/pi/tool-categories";
+import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import { useFeatures } from "@/components/providers/features-provider";
 import type { ToolConfig } from "@/lib/pi/tool-categories";
@@ -67,21 +66,11 @@ export function ChatSettingsSheet({ settings }: { settings: ChatSettings }) {
           <div>
             <p className="console-label text-muted-foreground">Tools</p>
             <div className="mt-1">
-              {categories.map((category, index) => (
-                <div key={category.key}>
-                  {index > 0 && <Separator />}
-                  <ToolCategoryRow
-                    category={category}
-                    controls={
-                      <Switch
-                        checked={isCategoryEnabled(settings.toolConfig, category.key)}
-                        onCheckedChange={() => settings.onToggleTool(category.key)}
-                        aria-label={category.label}
-                      />
-                    }
-                  />
-                </div>
-              ))}
+              <ToolCategoryList
+                categories={categories}
+                config={settings.toolConfig}
+                onToggle={settings.onToggleTool}
+              />
             </div>
           </div>
 

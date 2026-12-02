@@ -256,6 +256,7 @@ async function mockCoder(page: Page, options: CoderMockOptions = {}) {
           originUrl: null,
           envFiles: [],
           setupScript: null,
+          toolConfig: {},
           kind: "code",
           chatMode: "worktree",
         },
@@ -540,6 +541,30 @@ test.describe("coder panel", () => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}`);
     await expect(page.getByText(/2 ahead · 0 behind/)).toBeVisible();
     await expect(page.getByText("One commit")).toBeVisible();
+    await context.close();
+  });
+
+  test("turns a tool category on for a project's chats", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, "/dashboard/coder");
+    const patched: Array<Record<string, unknown>> = [];
+    await page.route(new RegExp(`/api/coder/projects/${PROJECT_ID}$`), (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      patched.push(route.request().postDataJSON() as Record<string, unknown>);
+      return route.fulfill({ json: { project: { ...PROJECT, toolConfig: { email: true } } } });
+    });
+
+    await page.locator('[aria-label^="Actions for"]:visible').first().click();
+    await page.getByRole("menuitem", { name: "Project settings" }).click();
+    await page.locator('[role="tab"]:visible', { hasText: "Tools" }).first().click();
+
+    // A coder chat starts without the app's own tools, so the switch is off.
+    const email = page.locator('[role="switch"][aria-label="Email"]:visible').first();
+    await expect(email).not.toBeChecked();
+    await email.click();
+    await page.locator("button:visible", { hasText: "Save" }).first().click();
+
+    await expect.poll(() => patched.length).toBe(1);
+    expect(patched[0]?.toolConfig).toEqual({ email: true });
     await context.close();
   });
 

@@ -15,7 +15,12 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { ToolCategoryList } from "@/components/shared/tool-category-list";
+import { useFeatures } from "@/components/providers/features-provider";
 import { fetchJson, patchJson } from "@/lib/http";
+import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
+import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import type { CoderChatMode } from "./use-coder-data";
 
 /** One env file as the panel edits it. `key` survives a path being retyped. */
@@ -35,6 +40,7 @@ interface SettingsResponse {
     setupScript: string | null;
     envFiles: { path: string; content: string }[];
     chatMode: CoderChatMode;
+    toolConfig: Partial<Record<ToolCategoryKey, boolean>>;
   };
 }
 
@@ -67,7 +73,12 @@ export function ProjectSettingsSheet({
   const [ownWorktree, setOwnWorktree] = useState(true);
   const [files, setFiles] = useState<EnvFileDraft[]>([]);
   const [script, setScript] = useState("");
+  /** Only the categories the user changed; the rest follow the coder defaults. */
+  const [tools, setTools] = useState<Partial<Record<ToolCategoryKey, boolean>>>({});
   const nextKey = useRef(0);
+  // A category whose feature this account lacks is not offered at all.
+  const categories = availableToolCategories(useFeatures());
+  const toolConfig = resolveCoderToolConfig(null, tools);
 
   useEffect(() => {
     if (!open || !projectId) return;
@@ -83,6 +94,7 @@ export function ProjectSettingsSheet({
         setRepoPath(data.project.repoPath);
         setOwnWorktree(data.project.chatMode !== "repo");
         setScript(data.project.setupScript ?? "");
+        setTools(data.project.toolConfig ?? {});
         setFiles(
           data.project.envFiles.map((file) => ({
             key: (nextKey.current += 1),
@@ -131,6 +143,7 @@ export function ProjectSettingsSheet({
           content,
         })),
         setupScript: script.trim() ? script : null,
+        toolConfig: tools,
       });
       onSaved?.();
       onOpenChange(false);
@@ -158,6 +171,7 @@ export function ProjectSettingsSheet({
               <TabsList>
                 <TabsTrigger value="general">General</TabsTrigger>
                 <TabsTrigger value="chats">Chats</TabsTrigger>
+                <TabsTrigger value="tools">Tools</TabsTrigger>
                 <TabsTrigger value="environment">Environment</TabsTrigger>
                 <TabsTrigger value="setup">Setup</TabsTrigger>
               </TabsList>
@@ -218,6 +232,20 @@ export function ProjectSettingsSheet({
                         checkout keep theirs.
                       </p>
                     </div>
+                  </TabsContent>
+
+                  <TabsContent value="tools" className="flex flex-col gap-3">
+                    <p className="text-muted-foreground text-xs">
+                      What a new chat in this project starts with. A chat keeps the tools it was
+                      started with.
+                    </p>
+                    <ToolCategoryList
+                      categories={categories}
+                      config={toolConfig}
+                      onToggle={(key) =>
+                        setTools((current) => ({ ...current, [key]: !toolConfig[key] }))
+                      }
+                    />
                   </TabsContent>
 
                   <TabsContent value="environment" className="flex flex-col gap-3">
