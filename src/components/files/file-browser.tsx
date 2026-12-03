@@ -37,8 +37,9 @@ import { GlassPanel } from "@/components/ui/glass-panel";
 import { Separator } from "@/components/ui/separator";
 import { UploadProgressBar } from "@/components/ui/upload-progress";
 import { FileDeleteDialog } from "./file-delete-dialog";
+import { FileMoveDialog } from "./file-move-dialog";
 import { FileRowMenuItems, type FileRowActions } from "./file-row-menu";
-import { FilePromptSheet } from "./file-prompt-sheet";
+import { FILE_PROMPT_COPY, FilePromptSheet } from "./file-prompt-sheet";
 import { useFileBrowser } from "./use-file-browser";
 import { useFilesChanged } from "@/hooks/use-files-changed";
 import { downloadFile } from "@/lib/download";
@@ -71,31 +72,6 @@ export interface FileBrowserProps {
 }
 
 type PromptState = { mode: "folder" } | { mode: "file" } | { mode: "rename"; entry: FileEntry };
-
-/** What the one-field sheet asks, for each thing it can create or rename. */
-const PROMPT_COPY: Record<
-  PromptState["mode"],
-  { title: string; description: string; label: string; submitLabel: string }
-> = {
-  folder: {
-    title: "New folder",
-    description: "Created in the folder you are looking at.",
-    label: "Folder name",
-    submitLabel: "Create folder",
-  },
-  file: {
-    title: "New file",
-    description: "Created empty in the folder you are looking at.",
-    label: "File name",
-    submitLabel: "Create file",
-  },
-  rename: {
-    title: "Rename",
-    description: "The entry stays in this folder.",
-    label: "New name",
-    submitLabel: "Rename",
-  },
-};
 
 /** Icon for a row, by kind and then by extension. */
 function iconFor(entry: FileEntry) {
@@ -136,6 +112,7 @@ export function FileBrowser({
   useFilesChanged(browser.refresh, { poll: false });
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [deleting, setDeleting] = useState<FileEntry[]>([]);
+  const [moving, setMoving] = useState<FileEntry | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const fileInput = useRef<HTMLInputElement>(null);
@@ -181,6 +158,7 @@ export function FileBrowser({
           target.kind === "file" ? browser.downloadUrl(target) : browser.zipUrlFor([target]),
         ),
       rename: (target) => setPrompt({ mode: "rename", entry: target }),
+      move: (target) => setMoving(target),
       remove: (target) => setDeleting([target]),
       toggleSelect: (target) => browser.toggle(target),
       selected: browser.selected.has(entry.path),
@@ -596,7 +574,7 @@ export function FileBrowser({
       <FilePromptSheet
         open={prompt !== null}
         onOpenChange={(open) => !open && setPrompt(null)}
-        {...PROMPT_COPY[prompt?.mode ?? "folder"]}
+        {...FILE_PROMPT_COPY[prompt?.mode ?? "folder"]}
         initialValue={prompt?.mode === "rename" ? prompt.entry.name : ""}
         onSubmit={(value) =>
           prompt?.mode === "rename"
@@ -605,6 +583,14 @@ export function FileBrowser({
               ? browser.createFile(value)
               : browser.createFolder(value)
         }
+      />
+
+      <FileMoveDialog
+        open={moving !== null}
+        entry={moving}
+        target={target}
+        root={browser.home || root}
+        onOpenChange={(open) => !open && setMoving(null)}
       />
 
       <FileDeleteDialog

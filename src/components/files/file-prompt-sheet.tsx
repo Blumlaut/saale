@@ -14,6 +14,33 @@ import {
 } from "@/components/ui/sheet";
 import { isSafeEntryName } from "@/lib/files/paths";
 
+/** What the one-field sheet asks, for each thing it can create or rename. */
+export type FilePromptMode = "folder" | "file" | "rename";
+
+export const FILE_PROMPT_COPY: Record<
+  FilePromptMode,
+  { title: string; description: string; label: string; submitLabel: string }
+> = {
+  folder: {
+    title: "New folder",
+    description: "Created in the folder you are looking at.",
+    label: "Folder name",
+    submitLabel: "Create folder",
+  },
+  file: {
+    title: "New file",
+    description: "Created empty in the folder you are looking at.",
+    label: "File name",
+    submitLabel: "Create file",
+  },
+  rename: {
+    title: "Rename",
+    description: "The entry stays in this folder.",
+    label: "New name",
+    submitLabel: "Rename",
+  },
+};
+
 export interface FilePromptSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;

@@ -2440,6 +2440,16 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     },
   },
   {
+    name: "files · move an entry",
+    path: "/dashboard/files",
+    sources: ["src/components/files/file-move-dialog.tsx"],
+    mock: mockFiles,
+    open: async (page) => {
+      await click(page, `button[aria-label="Actions for ${FILES_NOTES}"]`);
+      await click(page, '[role="menuitem"]:has-text("Move to")');
+    },
+  },
+  {
     name: "files · discard a tab's unsaved text",
     path: "/dashboard/files",
     sources: ["src/app/dashboard/files/page.tsx"],
