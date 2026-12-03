@@ -25,6 +25,7 @@ import { resetMockRedis, getRedis } from "../../helpers/in-memory-redis";
 import {
   waitForApproval,
   resolveApproval,
+  acceptPendingApprovals,
   getPendingApprovals,
   APPROVAL_TIMEOUT_MS,
   type ApprovalRequest,
@@ -258,6 +259,53 @@ describe("tool-approval-gate", () => {
 
       const pending = await getPendingApprovals("session-expired");
       expect(pending).toHaveLength(0);
+    });
+  });
+
+  // ─── acceptPendingApprovals ──────────────────────────────────────────
+
+  describe("acceptPendingApprovals", () => {
+    it("accepts every approval waiting in the chat", async () => {
+      const base = makeRequest();
+      const first: ApprovalRequest = {
+        ...base,
+        toolCallId: "tc-accept-first",
+        sessionId: "session-accept-all",
+      };
+      const second: ApprovalRequest = {
+        ...base,
+        toolCallId: "tc-accept-second",
+        sessionId: "session-accept-all",
+      };
+      const waits = [waitForApproval(first), waitForApproval(second)];
+      await stored(first);
+      await stored(second);
+
+      expect(await acceptPendingApprovals("user-1", first.sessionId)).toBe(2);
+
+      expect(await Promise.all(waits)).toEqual(["approved", "approved"]);
+      expect(await getPendingApprovals(first.sessionId)).toHaveLength(0);
+    });
+
+    it("leaves another account's request waiting", async () => {
+      const request: ApprovalRequest = {
+        ...makeRequest(),
+        toolCallId: "tc-accept-foreign",
+        sessionId: "session-accept-foreign",
+        userId: "user-2",
+      };
+      const wait = waitForApproval(request);
+      await stored(request);
+
+      expect(await acceptPendingApprovals("user-1", request.sessionId)).toBe(0);
+      expect(await getPendingApprovals(request.sessionId)).toHaveLength(1);
+
+      await resolveApproval(request.sessionId, request.toolCallId, false);
+      expect(await wait).toBe("denied");
+    });
+
+    it("has nothing to accept in a chat that is not waiting", async () => {
+      expect(await acceptPendingApprovals("user-1", "session-accept-idle")).toBe(0);
     });
   });
 

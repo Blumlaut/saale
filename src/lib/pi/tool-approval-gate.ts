@@ -368,6 +368,26 @@ export async function resolveApproval(
 }
 
 /**
+ * Accept every approval still waiting in a chat.
+ *
+ * Switching auto-approve on covers the card already on screen: the run is
+ * blocked on that question until it is answered, and the user just said not to
+ * ask.
+ *
+ * @returns How many requests the call resolved.
+ */
+export async function acceptPendingApprovals(userId: string, sessionId: string): Promise<number> {
+  const pending = await getPendingApprovals(sessionId);
+  let accepted = 0;
+  for (const request of pending) {
+    // A record belongs to the account that asked; another's is not ours to decide.
+    if (request.userId !== userId) continue;
+    if (await resolveApproval(sessionId, request.toolCallId, true)) accepted += 1;
+  }
+  return accepted;
+}
+
+/**
  * Get all pending (unresolved, unexpired) approval requests for a session.
  */
 export async function getPendingApprovals(sessionId: string): Promise<ApprovalRequest[]> {

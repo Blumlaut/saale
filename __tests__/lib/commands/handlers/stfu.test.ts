@@ -10,6 +10,7 @@ vi.mock("@/lib/redis", () => import("../../../helpers/in-memory-redis"));
 import { resetMockRedis, getRedis } from "../../../helpers/in-memory-redis";
 import { stfuHandler } from "@/lib/commands/handlers/stfu";
 import { STFU_DURATION_MS } from "@/lib/pi/auto-approve";
+import { getPendingApprovals, resolveApproval, waitForApproval } from "@/lib/pi/tool-approval-gate";
 import { webContext } from "../../../helpers/command-context";
 import type { CommandContext } from "@/lib/commands/types";
 
@@ -127,6 +128,51 @@ describe("/stfu", () => {
     const outcome = await stfuHandler.run(ctxNoChat, "on");
     expect(outcome.tone).toBe("info");
     expect(await getRedis().get("saale:auto-approve:user-1:undefined")).toBeNull();
+  });
+
+  it("accepts the approval card that was already open", async () => {
+    const request = {
+      toolCallId: "tool-open",
+      toolName: "bash",
+      sessionId: "session-1",
+      userId: "u1",
+      args: { command: "rm -rf build" },
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 300_000,
+    };
+    const wait = waitForApproval(request);
+    await vi.waitFor(async () => {
+      expect(await getPendingApprovals("session-1")).toHaveLength(1);
+    });
+
+    await stfuHandler.run(ctx("u1"), "on");
+
+    expect(await wait).toBe("approved");
+    expect(await getPendingApprovals("session-1")).toHaveLength(0);
+  });
+
+  it("leaves the card alone in another chat", async () => {
+    const request = {
+      toolCallId: "tool-elsewhere",
+      toolName: "bash",
+      sessionId: "session-2",
+      userId: "u1",
+      args: {},
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 300_000,
+    };
+    const wait = waitForApproval(request);
+    await vi.waitFor(async () => {
+      expect(await getPendingApprovals("session-2")).toHaveLength(1);
+    });
+
+    await stfuHandler.run(ctx("u1", "session-1"), "on");
+
+    expect(await getPendingApprovals("session-2")).toHaveLength(1);
+
+    // Answered here so the wait ends now instead of running out its clock.
+    await resolveApproval("session-2", "tool-elsewhere", false);
+    expect(await wait).toBe("denied");
   });
 
   it("refuses an unrecognised value instead of changing the approval posture", async () => {
