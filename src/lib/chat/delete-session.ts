@@ -24,6 +24,7 @@ import { isSessionActive } from "@/lib/redis";
 import { unscheduleWatcher } from "@/lib/queue";
 import { renderedImagePaths } from "./tool-meta";
 import { renderedImagesToDelete } from "./rendered-images";
+import { attachmentPathsToDelete } from "./shared-attachments";
 import { keepAutoDeletedSession, type AutoDeleteKeepReason } from "./auto-delete";
 import { getProvisioning } from "@/lib/coder/provisioning";
 import { sweepUserOrphanProcesses } from "@/lib/coder/process-sweep";
@@ -51,8 +52,11 @@ async function deleteChatRecords(userId: string, sessionId: string): Promise<voi
     include: { attachments: true },
   });
   const rendered = [...new Set(messages.flatMap((m) => renderedImagePaths(m.toolCalls)))];
+  const attachments = [
+    ...new Set(messages.flatMap((m) => m.attachments.map((a) => a.storagePath))),
+  ];
   const storagePaths = [
-    ...messages.flatMap((m) => m.attachments.map((a) => a.storagePath)),
+    ...(await attachmentPathsToDelete({ userId, paths: attachments, excluded: { sessionId } })),
     ...(await renderedImagesToDelete({
       userId,
       paths: rendered,
