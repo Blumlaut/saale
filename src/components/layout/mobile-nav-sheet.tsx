@@ -33,10 +33,18 @@ export function MobileNavSheet({
   return (
     <Sheet>
       <SheetTrigger aria-label="Open navigation">{trigger}</SheetTrigger>
-      <SheetContent side="left" className="w-[300px] max-w-[85vw] gap-0 p-0 pt-11">
+      <SheetContent side="left" className="w-[300px] max-w-[85vw] gap-0 p-0">
+        {/* The brand row is the room the close button sits in. */}
         {brand ? (
-          <div className="border-border flex h-12 shrink-0 items-center border-b">{brand}</div>
-        ) : null}
+          <div
+            data-slot="drawer-brand"
+            className="border-border flex h-12 shrink-0 items-center border-b"
+          >
+            {brand}
+          </div>
+        ) : (
+          <div className="h-11 shrink-0" />
+        )}
         <MobileAreaGrid />
         {/* Chats mean nothing inside the admin panel, so it gets the sections alone. */}
         {inAdminPanel ? null : (

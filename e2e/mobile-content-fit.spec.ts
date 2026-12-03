@@ -205,6 +205,45 @@ test.describe("mobile content fit", () => {
     }
   });
 
+  test("the drawer starts at the wordmark, with the close button beside it", async ({
+    browser,
+  }) => {
+    const ctx = await sessionContext(browser, { viewport: MOBILE });
+    const page = await ctx.newPage();
+
+    try {
+      await gotoAndSettle(page, "/dashboard/calendar");
+      await page.getByRole("button", { name: "Open navigation" }).click();
+
+      const sheet = page.locator('[data-slot="sheet-content"]:visible').last();
+      const brand = sheet.locator('[data-slot="drawer-brand"]');
+      const wordmark = brand.getByRole("link").first();
+      await expect(wordmark).toBeVisible();
+
+      const box = await sheet.boundingBox();
+      const mark = await wordmark.boundingBox();
+      expect(box).not.toBeNull();
+      expect(mark).not.toBeNull();
+      if (!box || !mark) return;
+
+      expect(mark.y - box.y).toBeLessThan(12);
+      expect(mark.y + mark.height).toBeLessThanOrEqual(box.y + 48 + 0.5);
+
+      // The close button shares the row and clears the wordmark.
+      const close = await sheet.locator('[data-slot="sheet-close"]').boundingBox();
+      expect(close).not.toBeNull();
+      if (!close) return;
+      expect(close.x).toBeGreaterThanOrEqual(mark.x + mark.width);
+      expect(close.y).toBeGreaterThanOrEqual(box.y);
+      expect(close.y + close.height).toBeLessThanOrEqual(box.y + 48 + 0.5);
+
+      await sheet.locator('[data-slot="sheet-close"]').click();
+      await expect(sheet).toBeHidden();
+    } finally {
+      await ctx.close();
+    }
+  });
+
   test("a long page title truncates instead of overflowing a 320px phone", async ({ browser }) => {
     const ctx = await sessionContext(browser, { viewport: SMALL_PHONE });
     const page = await ctx.newPage();
