@@ -876,6 +876,36 @@ export function ChatInterface({
   // Stable identities: MessageList is memoized, so inline arrows here would
   // defeat the memo and re-render every message on each keystroke.
 
+  // A slow branch answers once, however often the action is pressed.
+  const forking = useRef(false);
+
+  /** Start a new chat holding this conversation up to the answer that was picked. */
+  const handleForkMessage = useCallback(
+    (messageId: string) => {
+      if (forking.current) return;
+      forking.current = true;
+      void (async () => {
+        try {
+          const forked = await postJson<{ sessionId: string; href: string }>(
+            `/api/chat/sessions/${sessionId}/fork`,
+            { messageId },
+          );
+          broadcastChatsChanged();
+          toast.success("Branched into a new chat");
+          router.push(forked.href);
+        } catch (err) {
+          console.error("Failed to branch the chat:", err);
+          toast.error("Could not branch this chat", {
+            description: err instanceof Error ? err.message : "Something went wrong.",
+          });
+        } finally {
+          forking.current = false;
+        }
+      })();
+    },
+    [sessionId, router],
+  );
+
   const handleApprovalResolved = useCallback((toolCallId: string) => {
     setPendingApprovals((prev) => prev.filter((a) => a.toolCallId !== toolCallId));
   }, []);
@@ -1180,6 +1210,7 @@ export function ChatInterface({
                 isLoading={isLoading}
                 isCompacting={isCompacting}
                 onEditMessage={handleEditMessage}
+                {...(!isLoading && { onForkMessage: handleForkMessage })}
                 onQuoteSelection={handleQuoteSelection}
                 pendingApprovals={pendingApprovals}
                 onApprovalResolved={handleApprovalResolved}
