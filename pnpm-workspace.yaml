@@ -8,8 +8,6 @@ overrides:
   '@prisma/config>effect': ^3.22.5
   '@earendil-works/pi-ai>undici': ^8.12.4
   '@earendil-works/pi-coding-agent>undici': ^8.12.4
-  # Three advisories in minimatch < 11.0.8; pi-coding-agent pins 11.0.3.
-  '@earendil-works/pi-coding-agent>minimatch': ^11.0.9
 allowBuilds:
   '@google/genai': true
   '@prisma/engines': true
@@ -23,25 +21,25 @@ allowBuilds:
 # The pi packages, jiti and defuddle declare only an `import` export condition,
 # which tsx's CJS loader cannot require. Each patch adds a `default` condition.
 patchedDependencies:
-  '@earendil-works/pi-agent-core@1.7.0': patches/@earendil-works__pi-agent-core@1.7.0.patch
-  '@earendil-works/pi-ai@1.7.0': patches/@earendil-works__pi-ai@1.7.0.patch
-  '@earendil-works/pi-codemode@1.7.0': patches/@earendil-works__pi-codemode@1.7.0.patch
-  '@earendil-works/pi-coding-agent@1.7.0': patches/@earendil-works__pi-coding-agent@1.7.0.patch
-  '@earendil-works/pi-mcp@1.7.0': patches/@earendil-works__pi-mcp@1.7.0.patch
-  '@earendil-works/pi-schema@1.7.0': patches/@earendil-works__pi-schema@1.7.0.patch
-  '@earendil-works/pi-telemetry@1.7.0': patches/@earendil-works__pi-telemetry@1.7.0.patch
+  '@earendil-works/pi-agent-core@1.8.0': patches/@earendil-works__pi-agent-core@1.8.0.patch
+  '@earendil-works/pi-ai@1.8.0': patches/@earendil-works__pi-ai@1.8.0.patch
+  '@earendil-works/pi-codemode@1.8.0': patches/@earendil-works__pi-codemode@1.8.0.patch
+  '@earendil-works/pi-coding-agent@1.8.0': patches/@earendil-works__pi-coding-agent@1.8.0.patch
+  '@earendil-works/pi-mcp@1.8.0': patches/@earendil-works__pi-mcp@1.8.0.patch
+  '@earendil-works/pi-schema@1.8.0': patches/@earendil-works__pi-schema@1.8.0.patch
+  '@earendil-works/pi-telemetry@1.8.0': patches/@earendil-works__pi-telemetry@1.8.0.patch
   defuddle@0.19.13: patches/defuddle@0.19.13.patch
   jiti@2.7.0: patches/jiti@2.7.0.patch
 minimumReleaseAgeExclude:
   - effect@3.22.5
-  - '@earendil-works/pi-agent-core@1.7.0'
-  - '@earendil-works/pi-ai@1.7.0'
-  - '@earendil-works/pi-codemode@1.7.0'
-  - '@earendil-works/pi-coding-agent@1.7.0'
-  - '@earendil-works/pi-mcp@1.7.0'
-  - '@earendil-works/pi-schema@1.7.0'
-  - '@earendil-works/pi-telemetry@1.7.0'
-  - '@earendil-works/pi-tui@1.7.0'
+  - '@earendil-works/pi-agent-core@1.8.0'
+  - '@earendil-works/pi-ai@1.8.0'
+  - '@earendil-works/pi-codemode@1.8.0'
+  - '@earendil-works/pi-coding-agent@1.8.0'
+  - '@earendil-works/pi-mcp@1.8.0'
+  - '@earendil-works/pi-schema@1.8.0'
+  - '@earendil-works/pi-telemetry@1.8.0'
+  - '@earendil-works/pi-tui@1.8.0'
 permissions:
   compromise:
     skills: false
