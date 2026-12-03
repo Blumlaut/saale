@@ -1,5 +1,6 @@
 import { fetchJson, postJson } from "@/lib/http";
 import { sendChatMessage } from "@/lib/chat/send-message";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { DEFAULT_THINKING_LEVEL_SETTING } from "@/lib/pi/thinking-levels";
 import type { ToolConfig } from "@/lib/pi/tool-config";
 
@@ -46,6 +47,9 @@ export async function createChatSession(options?: {
       : { toolConfig: settings?.defaultToolConfig || undefined }),
   });
 
+  // Every list of chats reads again, so the list the user came from carries the
+  // chat they are opening.
+  broadcastChatsChanged();
   return data.session;
 }
 

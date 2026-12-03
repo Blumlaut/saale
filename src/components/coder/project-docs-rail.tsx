@@ -26,6 +26,7 @@ import { createChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
 import { NewDocumentDialog } from "./new-document-dialog";
+import { useProjectChats } from "./use-project-chats";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /** How a folder's contents are grouped, by extension. */
@@ -170,11 +171,15 @@ export function ProjectDocsRail({
   }, [dir, reloadKey]);
 
   // The folder the project shares is the one its chats write, so the rail reads
-  // again once a turn ends.
+  // again as soon as a write lands: a document the agent makes shows up while
+  // the turn is still running.
   const reread = useCallback(() => setReloadKey((key) => key + 1), []);
   useFilesChanged(reread, { poll: false });
 
-  const { upload, uploadProgress } = useFolderUpload({ target: "user", dir, onUploaded: reread });
+  const { upload, uploadProgress } = useFolderUpload({ target: "user", dir });
+  // The chats under the folder: a chat started here, a title the server gave a
+  // new one, a rename in the chat beside the rail all land without a reload.
+  const chats = useProjectChats(project.id, project.chats);
   const { isDragging, dropZoneProps } = useFileDrop((files) => void upload(files));
 
   const entries = useMemo(
@@ -338,10 +343,10 @@ export function ProjectDocsRail({
 
           <GroupHeading
             label="Chats"
-            count={project.chats.length}
+            count={chats.length}
             action={{ label: "New chat", onClick: () => void startChat() }}
           />
-          {project.chats.map((chat) => (
+          {chats.map((chat) => (
             <RailRow
               key={chat.id}
               icon={<MessageSquare className="h-3.5 w-3.5" />}
@@ -350,7 +355,7 @@ export function ProjectDocsRail({
               href={chatHref(chat.id)}
             />
           ))}
-          {project.chats.length === 0 && (
+          {chats.length === 0 && (
             <p className="text-muted-foreground px-2 py-2 text-xs">
               No chats yet. One reads and writes this folder.
             </p>
@@ -366,15 +371,7 @@ export function ProjectDocsRail({
         </div>
       )}
 
-      <NewDocumentDialog
-        open={creating}
-        onOpenChange={setCreating}
-        dir={dir}
-        onCreated={(path) => {
-          setReloadKey((key) => key + 1);
-          open(path);
-        }}
-      />
+      <NewDocumentDialog open={creating} onOpenChange={setCreating} dir={dir} onCreated={open} />
     </div>
   );
 }

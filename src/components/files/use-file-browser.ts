@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { fetchJson, postJson, type FetchError } from "@/lib/http";
 import { HIDE_DOTFILES_DEFAULT } from "@/lib/files/config";
+import { broadcastFilesChanged } from "@/lib/files/events";
 import type { UploadProgress } from "@/lib/files/upload-client";
 import { useFolderUpload } from "./use-folder-upload";
 import { isBoolean, usePersistedState } from "@/hooks/use-persisted-state";
@@ -195,46 +196,55 @@ export function useFileBrowser({
     await load(current.current, { quiet: true });
   }, [load]);
 
+  /**
+   * Re-read after this browser wrote, and tell the other views to do the same:
+   * the rail beside the chat lists the same folder.
+   */
+  const afterWrite = useCallback(async () => {
+    broadcastFilesChanged();
+    await afterMutation();
+  }, [afterMutation]);
+
   const createFolder = useCallback(
     async (name: string) => {
       try {
         await postJson("/api/files/mkdir", { path, name });
-        await afterMutation();
+        await afterWrite();
         return true;
       } catch (err) {
         report(err instanceof Error ? err.message : "Could not create that folder.");
         return false;
       }
     },
-    [path, afterMutation, report],
+    [path, afterWrite, report],
   );
 
   const createFile = useCallback(
     async (name: string) => {
       try {
         await postJson("/api/files/create", { path, name });
-        await afterMutation();
+        await afterWrite();
         return true;
       } catch (err) {
         report(err instanceof Error ? err.message : "Could not create that file.");
         return false;
       }
     },
-    [path, afterMutation, report],
+    [path, afterWrite, report],
   );
 
   const rename = useCallback(
     async (entry: FileEntry, name: string) => {
       try {
         await postJson("/api/files/rename", { path: entry.path, name });
-        await afterMutation();
+        await afterWrite();
         return true;
       } catch (err) {
         report(err instanceof Error ? err.message : "Could not rename that.");
         return false;
       }
     },
-    [afterMutation, report],
+    [afterWrite, report],
   );
 
   const remove = useCallback(
@@ -243,14 +253,14 @@ export function useFileBrowser({
         for (const entry of entries) {
           await postJson("/api/files/delete", { path: entry.path });
         }
-        await afterMutation();
+        await afterWrite();
         return true;
       } catch (err) {
         report(err instanceof Error ? err.message : "Could not delete that.");
         return false;
       }
     },
-    [afterMutation, report],
+    [afterWrite, report],
   );
 
   const { upload, uploadProgress } = useFolderUpload({

@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { postJson } from "@/lib/http";
+import { broadcastFilesChanged } from "@/lib/files/events";
 
 /** A file has to end in something; a document is the likeliest thing to want. */
 const DEFAULT_NAME = "untitled.md";
@@ -48,6 +49,8 @@ export function NewDocumentDialog({
     setError(null);
     try {
       await postJson("/api/files/create?target=user", { path: dir, name: trimmed });
+      // Every view of this folder reads again, so the rail and the panel agree.
+      broadcastFilesChanged();
       onOpenChange(false);
       setName(DEFAULT_NAME);
       onCreated(`${dir}/${trimmed}`);

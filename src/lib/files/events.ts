@@ -19,3 +19,17 @@ export function broadcastFilesChanged(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(FILES_CHANGED_EVENT));
 }
+
+/** The tools that write into the workspace, so a listing reads again after them. */
+const WORKSPACE_WRITE_TOOLS = new Set(["write", "edit", "bash"]);
+
+/**
+ * Broadcast once a tool that may have written a file finishes.
+ *
+ * A turn can run for minutes, and a folder that waits for `turn_end` is a
+ * document behind what the user is watching.
+ */
+export function broadcastFilesChangedAfterTool(toolName: string | undefined): void {
+  if (!toolName || !WORKSPACE_WRITE_TOOLS.has(toolName)) return;
+  broadcastFilesChanged();
+}

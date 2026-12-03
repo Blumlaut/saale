@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { MAX_UPLOAD_FILES } from "@/lib/files/config";
+import { broadcastFilesChanged } from "@/lib/files/events";
 import { uploadFile, type UploadFailure, type UploadProgress } from "@/lib/files/upload-client";
 
 /** What the upload endpoints reported, one entry per file that did not land. */
@@ -70,8 +71,11 @@ export function useFolderUpload({
   target: string;
   /** The folder the files land in, absolute. */
   dir: string;
-  /** Re-read the folder once the batch has landed. */
-  onUploaded: () => void | Promise<void>;
+  /**
+   * Extra work once the batch has landed, such as dropping the selection. The
+   * folder itself reads again through the broadcast, which every view hears.
+   */
+  onUploaded?: (() => void | Promise<void>) | undefined;
   /** What failed besides the toast, for a page that keeps its own error line. */
   onError?: ((message: string) => void) | undefined;
 }): {
@@ -116,7 +120,10 @@ export function useFolderUpload({
         setUploadProgress(null);
       }
 
-      await onUploaded();
+      // A batch writes files other views are listing: the rail, the panel, the
+      // reader all hear about it here.
+      broadcastFilesChanged();
+      if (onUploaded) await onUploaded();
       return { ok: true, uploaded, skipped };
     },
     [target, dir, onUploaded],

@@ -11,6 +11,11 @@ Saale uses a **console** visual language (NASA-punk): flat, opaque, border-defin
 
 **Core rule:** Every UI element is built from shadcn/ui components. Never write raw HTML when a shadcn component exists.
 
+**Core rule:** Every view of server data re-reads when that data changes, with no
+page reload. A fetch that runs once on mount is a bug, whatever the view is: a
+list, a rail, a row, a panel beside a chat. See
+[references/live-data.md](references/live-data.md).
+
 ## Intake
 
 When the user asks for a UI element or page:
@@ -43,6 +48,7 @@ When the user asks for a UI element or page:
 | Need                                  | File                              |
 | ------------------------------------- | --------------------------------- |
 | Principles, anti-patterns, philosophy | `references/design-philosophy.md` |
+| Live data, broadcasts, re-reads       | `references/live-data.md`         |
 | Console surface implementation        | `references/glass-surfaces.md`    |
 | Color tokens, palette rules           | `references/color-system.md`      |
 | Typography scale, font rules          | `references/typography.md`        |
@@ -196,6 +202,32 @@ is working in.
   directory over SFTP (`src/lib/files/remote-provider.ts`), reached from the files
   page's Connect menu.
 
+### Live Data
+
+A component that shows server data subscribes to the signal for what it shows;
+there is one per source, and a view never reads once and sits still.
+
+```ts
+// A list of chats: a rename, a pin, a delete, a child a chat started.
+const refreshKey = useListRefresh(projectId); // or useChatsChanged(onChange)
+
+// A folder, a document, a project's folder.
+useFilesChanged(refresh, { poll: false }); // lists pass poll: false
+
+// The write ends in one broadcast, wherever it happens.
+broadcastChatsChanged();
+broadcastFilesChanged();
+```
+
+- A re-read keeps what is on screen: loading is for the first read only.
+- The refresh callback is a `useCallback`, or every render resubscribes.
+- The chat stream announces the agent's writes itself (`turn_end`, and
+  `tool_end` for a writing tool), so a document appears while the turn runs.
+- The documents rail (`src/components/coder/project-docs-rail.tsx`) subscribes to
+  both signals and is the reference for a view of both.
+
+Which signals exist, where the broadcast belongs and the guards: [references/live-data.md](references/live-data.md).
+
 ### Remembered View State
 
 A view preference — a folded list group, a page tab, the file browser's
@@ -313,26 +345,29 @@ A terminal-inspired surface belongs to the components that are terminals: `coder
 
 ## Anti-Patterns (Never Do These)
 
-| Anti-pattern                           | Why                                                                               | Alternative                                                            |
-| -------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Raw HTML elements                      | Inconsistent styling, no accessibility                                            | shadcn/ui components                                                   |
-| `bg-white/N` overlay fills             | Glass idiom — invisible or wrong on flat panels in one of the modes               | Token fills: `bg-accent`, `bg-muted`                                   |
-| `backdrop-blur` on panels              | Glass residue — console surfaces are opaque                                       | Remove it; borders carry the depth                                     |
-| Gradients / glows                      | Not the console language                                                          | Flat colors + 1px borders                                              |
-| Pill-shaped buttons                    | Old design                                                                        | `rounded-lg` (12px) rectangular                                        |
-| Rainbow status colors                  | Distracting                                                                       | Muted semantic colors, orange = primary action only                    |
-| ALL CAPS body text                     | Aggressive                                                                        | Sentence case (micro-labels excepted)                                  |
-| Monospace UI text                      | Developer-tool vibe                                                               | Inter for words; Geist Mono for code, commands, paths, logs            |
-| Terminal styling outside a terminal    | Backend tool cosplay                                                              | Plain console surfaces; terminals are the one place for prompts        |
-| Animated backgrounds                   | Distracting                                                                       | Static solid background                                                |
-| Page-sized rows in a side panel        | The panel gutter adds to the component's, so a column scrolls like a page         | `dense` variant: `text-xs`, `py-1`, `px-2`; measured in e2e            |
-| An editor in a sheet or popover        | Its width is fixed and it hides the chat, and Monaco needs the room               | `FileBrowser` `onOpenFile` → a tab in the resizable panel (`FileView`) |
-| Interleaved control types              | A section is read in order, so the eye hunts for each control again on every page | Group by type: toggles, choices, values, actions                       |
-| A view preference in a bare `useState` | Forgotten on the next visit                                                       | `usePersistedState`                                                    |
+| Anti-pattern                           | Why                                                                               | Alternative                                                              |
+| -------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Raw HTML elements                      | Inconsistent styling, no accessibility                                            | shadcn/ui components                                                     |
+| `bg-white/N` overlay fills             | Glass idiom — invisible or wrong on flat panels in one of the modes               | Token fills: `bg-accent`, `bg-muted`                                     |
+| `backdrop-blur` on panels              | Glass residue — console surfaces are opaque                                       | Remove it; borders carry the depth                                       |
+| Gradients / glows                      | Not the console language                                                          | Flat colors + 1px borders                                                |
+| Pill-shaped buttons                    | Old design                                                                        | `rounded-lg` (12px) rectangular                                          |
+| Rainbow status colors                  | Distracting                                                                       | Muted semantic colors, orange = primary action only                      |
+| ALL CAPS body text                     | Aggressive                                                                        | Sentence case (micro-labels excepted)                                    |
+| Monospace UI text                      | Developer-tool vibe                                                               | Inter for words; Geist Mono for code, commands, paths, logs              |
+| Terminal styling outside a terminal    | Backend tool cosplay                                                              | Plain console surfaces; terminals are the one place for prompts          |
+| Animated backgrounds                   | Distracting                                                                       | Static solid background                                                  |
+| Page-sized rows in a side panel        | The panel gutter adds to the component's, so a column scrolls like a page         | `dense` variant: `text-xs`, `py-1`, `px-2`; measured in e2e              |
+| An editor in a sheet or popover        | Its width is fixed and it hides the chat, and Monaco needs the room               | `FileBrowser` `onOpenFile` → a tab in the resizable panel (`FileView`)   |
+| Interleaved control types              | A section is read in order, so the eye hunts for each control again on every page | Group by type: toggles, choices, values, actions                         |
+| A view preference in a bare `useState` | Forgotten on the next visit                                                       | `usePersistedState`                                                      |
+| A list fetched once on mount           | It shows what the page opened with while the data moves on                        | Subscribe (`useChatsChanged`, `useFilesChanged`), broadcast at the write |
 
 ## Review Checklist
 
-Before committing any UI change, verify `references/review-checklist.md`.
+Before committing any UI change, check that every list, rail and row on it
+follows its source ([references/live-data.md](references/live-data.md)): a write
+somewhere else has to reach it without a reload.
 
 ## Search Tips
 

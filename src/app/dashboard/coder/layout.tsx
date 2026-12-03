@@ -182,7 +182,14 @@ export default function CoderLayout() {
   // A code project has a page of its own beside its chats. A documents project
   // reads its folder in place, so it runs through the tree below either way.
   if (!sessionId && !docsProject) {
-    return <ProjectPage projectId={projectId} onNewChat={newChat} />;
+    return (
+      <ProjectPage
+        projectId={projectId}
+        project={header.project}
+        error={header.error}
+        onNewChat={newChat}
+      />
+    );
   }
 
   // A documents project reads its folder and chats in one rail, a code project

@@ -105,6 +105,11 @@ the error string.
   pages, scroll regions are `flex-1 min-h-0 overflow-y-auto`); no page titles;
   pages are built from `src/components/layout/page.tsx`; overlays never scroll
   horizontally; chat is the one full-bleed view.
+- Every view of server data follows its source: a list, rail, row or panel
+  subscribes (`useChatsChanged`, `useFilesChanged`) and the write broadcasts
+  (`broadcastChatsChanged`, `broadcastFilesChanged`), so a change elsewhere
+  shows with no reload. A fetch that runs once on mount is a bug; the details
+  are in `.pi/skills/saale-design/references/live-data.md`.
 - Enforced at 375px and 320px by `e2e/mobile-overflow.spec.ts`,
   `e2e/modal-overflow.spec.ts`, `e2e/chat-full-bleed.spec.ts` and
   `__tests__/overlay-coverage.test.ts`. A new overlay goes in

@@ -13,7 +13,7 @@ export interface ProjectHeaderInfo {
   defaultBranch: string;
   kind: ProjectKind;
   chatMode: string;
-  /** The project's chats, newest first, for the rail of a documents project. */
+  /** The project's chats as the project read had them, for the rail's first paint. */
   chats: { id: string; title: string; lastActivityAt: string }[];
 }
 
@@ -31,7 +31,13 @@ interface DetailResponse {
   chats: { id: string; title: string; lastActivityAt: string }[];
 }
 
-/** A project and its chats, read once, with what went wrong when it fails. */
+/**
+ * A project and its chats, read once, with what went wrong when it fails.
+ *
+ * The project's own fields change when the user edits them, so a read per visit
+ * is enough. Its chat rows move while the rail is open, and that list follows
+ * through `useProjectChats`.
+ */
 export function useProjectHeader(projectId: string | null): {
   project: ProjectHeaderInfo | null;
   error: string | null;

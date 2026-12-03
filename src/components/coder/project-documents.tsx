@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useFilesChanged } from "@/hooks/use-files-changed";
 import { ArrowUpRight, ChevronLeft, File as FileIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
@@ -31,6 +32,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   const [listing, setListing] = useState<FileListing | null>(null);
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // The open document's own folder, read for its row: name, size, and whether
   // the file is still there.
@@ -51,7 +53,12 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
     return () => {
       cancelled = true;
     };
-  }, [doc]);
+  }, [doc, reloadKey]);
+
+  // A chat beside the reader renames or deletes the document it is showing, so
+  // the row follows the file.
+  const reread = useCallback(() => setReloadKey((key) => key + 1), []);
+  useFilesChanged(reread);
 
   const root = listing?.target.root ?? "";
   const opened: FileEntry | null = doc

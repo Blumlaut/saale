@@ -8,7 +8,7 @@ import type {
   PluginWidgetData,
   TokenUsage,
 } from "./types";
-import { broadcastFilesChanged } from "@/lib/files/events";
+import { broadcastFilesChanged, broadcastFilesChangedAfterTool } from "@/lib/files/events";
 import { streamReducer, type StreamAction } from "@/lib/chat/stream-reducer";
 import type { TurnStats } from "@/lib/pi/turn-stats";
 import { withDialog, withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
@@ -481,6 +481,9 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
         ...(parsed.result !== undefined ? { result: parsed.result } : {}),
         ...(parsed.isError !== undefined ? { isError: parsed.isError } : {}),
       });
+      // A tool that writes is done with the file, so the folder beside the chat
+      // shows the document now rather than at the end of the turn.
+      broadcastFilesChangedAfterTool(parsed.toolName);
       if (parsed.toolName) opts.onToolEnd?.(parsed.toolName);
     }
   });

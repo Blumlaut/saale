@@ -14,12 +14,19 @@ import {
   DOCS_MARKDOWN,
   DOCS_PROJECT,
   DOCS_PROJECT_ID,
+  DOCS_WORKSPACE,
   mockDocsProject,
 } from "./coder-docs-mocks";
 
 const PROJECT_ID = DOCS_PROJECT_ID;
 const CHAT_ID = DOCS_CHAT_ID;
 const NEW_CHAT_ID = "e2e-docs-new-chat";
+const DOCS_ROOT = `${DOCS_WORKSPACE}/${DOCS_PROJECT.repoPath}`;
+const EXISTING_CHAT = {
+  id: CHAT_ID,
+  title: "Q3 numbers check",
+  lastActivityAt: new Date().toISOString(),
+};
 async function open(
   browser: Browser,
   path: string,
@@ -344,6 +351,116 @@ test.describe("documents project", () => {
     // The document opens in the panel beside the chat.
     const panel = page.locator("[data-slot=session-panel]:visible").first();
     await expect(panel.getByRole("tab", { name: "q3-review.md" })).toBeVisible();
+
+    await context.close();
+  });
+  test("shows a document it created without a reload", async ({ browser }) => {
+    // The rail is the only list on this page, so a row that appears is the
+    // broadcast reaching it.
+    let exists = false;
+    const created = "e2e-new-doc.md";
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (target) => {
+        await target.route(/\/api\/files\/create\?/, (route) => {
+          exists = true;
+          return route.fulfill({ json: { ok: true } });
+        });
+        await target.route(/\/api\/files\/list\?/, (route) =>
+          route.fulfill({
+            json: {
+              target: { id: "user", label: "files", root: DOCS_WORKSPACE },
+              path: DOCS_ROOT,
+              entries: [
+                {
+                  name: "q3-review.md",
+                  path: `${DOCS_ROOT}/q3-review.md`,
+                  kind: "file",
+                  size: 850,
+                  modified: Date.now(),
+                  writable: true,
+                },
+                ...(exists
+                  ? [
+                      {
+                        name: created,
+                        path: `${DOCS_ROOT}/${created}`,
+                        kind: "file",
+                        size: 0,
+                        modified: Date.now(),
+                        writable: true,
+                      },
+                    ]
+                  : []),
+              ],
+              truncated: false,
+            },
+          }),
+        );
+      },
+    );
+
+    const rail = page.locator('[data-slot="docs-drop-zone"]').first();
+    await expect(rail.getByRole("button", { name: /^q3-review\.md/ })).toBeVisible();
+    await expect(rail.getByRole("button", { name: new RegExp(`^${created}`) })).toHaveCount(0);
+
+    await rail.getByRole("button", { name: "New document" }).click();
+    await page.getByLabel("Name").fill(created);
+    await page.getByRole("button", { name: "Create" }).click();
+
+    await expect(rail.getByRole("button", { name: new RegExp(`^${created}`) })).toBeVisible({
+      timeout: 10_000,
+    });
+
+    await context.close();
+  });
+
+  test("shows a chat it started without a reload", async ({ browser }) => {
+    // A chat created on the page beside the rail: the rail hears the broadcast
+    // and reads the project again.
+    const second = {
+      id: "e2e-docs-second-chat",
+      title: "Q4 headcount",
+      lastActivityAt: EXISTING_CHAT.lastActivityAt,
+    };
+    let started = false;
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (target) => {
+        await target.route(/\/api\/chat\/sessions$/, (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          started = true;
+          return route.fulfill({ json: { session: { id: second.id } } });
+        });
+        // The rail lists the chats the sessions endpoint answers, so that is the
+        // list that has to grow once one is started.
+        await target.route(/\/api\/chat\/sessions\?projectId=/, (route) =>
+          route.fulfill({
+            json: {
+              project: {
+                id: PROJECT_ID,
+                name: DOCS_PROJECT.name,
+                slug: DOCS_PROJECT.slug,
+                defaultBranch: "main",
+              },
+              sessions: started ? [second, EXISTING_CHAT] : [EXISTING_CHAT],
+            },
+          }),
+        );
+      },
+    );
+
+    const rail = page.locator('[data-slot="docs-drop-zone"]').first();
+    await expect(rail.getByRole("link", { name: /Q3 numbers check/ })).toBeVisible();
+    await expect(rail.getByRole("link", { name: new RegExp(second.title) })).toHaveCount(0);
+
+    await rail.getByRole("button", { name: "New chat" }).click();
+
+    await expect(rail.getByRole("link", { name: new RegExp(second.title) })).toBeVisible({
+      timeout: 10_000,
+    });
 
     await context.close();
   });

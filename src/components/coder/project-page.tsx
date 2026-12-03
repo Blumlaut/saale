@@ -3,7 +3,7 @@
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
 import { ProjectStatusPane } from "./project-status-pane";
-import { useProjectHeader } from "./use-project-header";
+import type { ProjectHeaderInfo } from "./use-project-header";
 
 /**
  * A code project with no chat open: its chats and what the repository is doing.
@@ -13,13 +13,16 @@ import { useProjectHeader } from "./use-project-header";
  */
 export function ProjectPage({
   projectId,
+  project,
+  error,
   onNewChat,
 }: {
   projectId: string;
+  /** The project the layout already read, so the page does not ask again. */
+  project: ProjectHeaderInfo | null;
+  error: string | null;
   onNewChat: () => void;
 }) {
-  const { project, error } = useProjectHeader(projectId);
-
   if (error) {
     return (
       <GlassPanel className="flex min-h-0 flex-1 items-center justify-center p-6">
