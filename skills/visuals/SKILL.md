@@ -1,6 +1,6 @@
 ---
 name: visuals
-description: How to put a chart, plot or diagram in a chat message to present statistics and numbers.
+description: How to put a chart, plot or diagram in a chat message to present statistics and numbers, and how to write math that typesets.
 ---
 
 # Visuals
@@ -11,6 +11,14 @@ A chat message renders two fenced blocks as pictures:
 - ` ```mermaid ` holds Mermaid source and renders a diagram: flowcharts, sequences, states, gantt charts, timelines, mind maps, entity relationships.
 
 Both render in place of the code block, inside the message. Nothing is saved as a file.
+
+## Math
+
+A message typesets LaTeX. `$...$` draws a formula inside a sentence. `$$` on a line of its own draws the formula as a display equation, centred. Anything KaTeX understands works: fractions, integrals, matrices, aligned environments.
+
+- Keep a formula in one pair of dollars; a stray `$` closes the one before it.
+- A paragraph that holds nothing but a formula is drawn as a display equation, so a lone line needs no blank lines around it.
+- Write currency as `\$5`. Two dollar signs on one line turn the text between them into math.
 
 ## When to draw
 

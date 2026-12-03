@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
 import { MessageList } from "@/components/chat/message-list";
 import type { Message } from "@/components/chat/types";
@@ -84,6 +84,96 @@ describe("MarkdownRenderer line breaks", () => {
     );
     expect(container.querySelector("strong")).not.toBeNull();
     expect(container.querySelector("pre")).not.toBeNull();
+  });
+});
+
+describe("MarkdownRenderer math", () => {
+  it("typesets a formula between single dollars (happy path)", async () => {
+    render(<MarkdownRenderer content={"Euler: $e^{i\\pi} = -1$"} />);
+
+    await waitFor(() => expect(document.querySelector(".katex")).not.toBeNull());
+    expect(document.querySelector(".katex-mathml math")).not.toBeNull();
+  });
+
+  it("draws math on its own lines as a display equation", async () => {
+    render(<MarkdownRenderer content={"$$\na^2 + b^2 = c^2\n$$"} />);
+
+    await waitFor(() => expect(document.querySelector(".katex-display")).not.toBeNull());
+  });
+
+  it("draws the only formula in a paragraph as a display equation", async () => {
+    const { container } = render(<MarkdownRenderer content={"$a^2 + b^2$"} />);
+
+    await waitFor(() => expect(document.querySelector(".katex-display")).not.toBeNull());
+    expect(container.querySelector("p")).not.toBeNull();
+  });
+
+  it("leaves money in prose instead of typesetting the sentence between it", async () => {
+    const { container } = render(
+      <MarkdownRenderer content={"It costs $5 and goes to $10 today."} />,
+    );
+
+    await waitFor(() =>
+      expect(container.textContent).toContain("It costs $5 and goes to $10 today."),
+    );
+    expect(document.querySelector(".katex")).toBeNull();
+  });
+
+  it("leaves a price range and an escaped amount alone (edge case)", async () => {
+    const { container } = render(
+      <MarkdownRenderer content={"Range: $5-$10, or escape it: \\$20 and \\$30."} />,
+    );
+
+    await waitFor(() => expect(container.textContent).toContain("Range: $5-$10"));
+    expect(container.textContent).toContain("escape it: $20 and $30.");
+    expect(document.querySelector(".katex")).toBeNull();
+  });
+
+  it("keeps a formula that does not parse visible (edge case)", async () => {
+    const { container } = render(<MarkdownRenderer content={"Broken: $\\frac{1}{2$"} />);
+
+    await waitFor(() => expect(document.querySelector(".katex-error")).not.toBeNull());
+    expect(container.textContent).toContain("\\frac{1}{2");
+  });
+});
+
+describe("MarkdownRenderer alerts", () => {
+  it("turns a GitHub alert quote into a titled callout (happy path)", () => {
+    render(<MarkdownRenderer content={"> [!WARNING]\n> The deploy queue is stuck."} />);
+
+    const alert = document.querySelector(".markdown-alert");
+    expect(alert).not.toBeNull();
+    expect(alert!.className).toContain("bg-amber-500/10");
+    expect(alert!.textContent).toContain("Warning");
+    expect(alert!.textContent).toContain("The deploy queue is stuck.");
+    expect(alert!.textContent).not.toContain("[!WARNING]");
+  });
+
+  it("leaves no empty paragraph when the marker stands on its own line (edge case)", () => {
+    render(<MarkdownRenderer content={"> [!NOTE]\n>\n> The body."} />);
+
+    const alert = document.querySelector(".markdown-alert");
+    expect(alert).not.toBeNull();
+    const paragraphs = alert!.querySelectorAll(":scope > p");
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[1]!.textContent).toBe("The body.");
+  });
+
+  it("leaves an ordinary quote alone (edge case)", () => {
+    render(<MarkdownRenderer content={"> just a quote"} />);
+
+    expect(document.querySelector("blockquote")).not.toBeNull();
+    expect(document.querySelector(".markdown-alert")).toBeNull();
+  });
+});
+
+describe("MarkdownRenderer DOM", () => {
+  it("does not paint the mdast node onto an element (edge case)", () => {
+    const { container } = render(
+      <MarkdownRenderer content={"# Title\n\n- item\n\n| a | b |\n| - | - |\n| 1 | 2 |"} />,
+    );
+
+    expect(container.querySelector("[node]")).toBeNull();
   });
 });
 

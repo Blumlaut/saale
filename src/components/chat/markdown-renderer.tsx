@@ -10,6 +10,9 @@ import type { PluggableList } from "unified";
 import { streamBlocks } from "@/lib/chat/stream-blocks";
 import { cn } from "@/lib/utils";
 import { CodeBlock } from "./code-block";
+import { githubAlert } from "./markdown-alerts";
+import { useMathPlugins } from "./markdown-math";
+import { loneFormulaIsDisplay, moneyIsProse } from "./markdown-math-plugins";
 import { MermaidDiagram } from "./mermaid-diagram";
 import { VegaChart } from "./vega-chart";
 
@@ -37,8 +40,14 @@ interface MarkdownRendererProps {
  * Built once: `react-markdown` creates its processor on every render, so an
  * array assembled in the component would be a new pipeline each time.
  */
-const REMARK_PLUGINS: PluggableList = [remarkGfm];
-const REMARK_PLUGINS_HARD_BREAKS: PluggableList = [remarkBreaks, remarkGfm];
+const REMARK_PLUGINS: PluggableList = [remarkGfm, moneyIsProse, loneFormulaIsDisplay, githubAlert];
+const REMARK_PLUGINS_HARD_BREAKS: PluggableList = [
+  remarkBreaks,
+  remarkGfm,
+  moneyIsProse,
+  loneFormulaIsDisplay,
+  githubAlert,
+];
 const REHYPE_PLUGINS: PluggableList = [
   [rehypeHighlight, { detect: true, ignoreMissing: true, placeholderLanguage: "text" }],
 ];
@@ -74,10 +83,21 @@ const MarkdownDocument = memo(function MarkdownDocument({
   rich?: boolean;
 }) {
   const components = useMemo(() => buildComponents(rich, resolveImageSrc), [rich, resolveImageSrc]);
+  const math = useMathPlugins(content);
+
+  const remarkPlugins = useMemo(() => {
+    const base = hardBreaks ? REMARK_PLUGINS_HARD_BREAKS : REMARK_PLUGINS;
+    return math ? [...base, ...math.remark] : base;
+  }, [hardBreaks, math]);
+  const rehypePlugins = useMemo(
+    () => (math ? [...REHYPE_PLUGINS, ...math.rehype] : REHYPE_PLUGINS),
+    [math],
+  );
+
   return (
     <ReactMarkdown
-      remarkPlugins={hardBreaks ? REMARK_PLUGINS_HARD_BREAKS : REMARK_PLUGINS}
-      rehypePlugins={REHYPE_PLUGINS}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
       components={components}
     >
       {content}
@@ -125,8 +145,9 @@ function imageComponent(resolve: (src: string | Blob | undefined) => string | un
     className,
     alt,
     src,
+    node: _node,
     ...props
-  }: React.ImgHTMLAttributes<HTMLImageElement>) {
+  }: React.ImgHTMLAttributes<HTMLImageElement> & ExtraProps) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- markdown content, not static assets
       <img
@@ -197,7 +218,12 @@ function textOf(node: ExtraProps["node"]): string {
 
 const BASE_COMPONENTS = {
   /* ---- Headings ---- */
-  h1: ({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
+  h1: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
     <h1
       className={cn(
         "mt-6 mb-3 text-lg leading-tight font-semibold tracking-tight first:mt-0",
@@ -208,7 +234,12 @@ const BASE_COMPONENTS = {
       {children}
     </h1>
   ),
-  h2: ({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
+  h2: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
     <h2
       className={cn("mt-5 mb-2 text-base leading-snug font-medium first:mt-0", className)}
       {...props}
@@ -216,7 +247,12 @@ const BASE_COMPONENTS = {
       {children}
     </h2>
   ),
-  h3: ({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
+  h3: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
     <h3
       className={cn("mt-4 mb-2 text-sm leading-snug font-medium first:mt-0", className)}
       {...props}
@@ -224,7 +260,12 @@ const BASE_COMPONENTS = {
       {children}
     </h3>
   ),
-  h4: ({ className, children, ...props }: React.HTMLAttributes<HTMLHeadingElement>) => (
+  h4: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
     <h4
       className={cn("mt-4 mb-1 text-sm leading-snug font-medium first:mt-0", className)}
       {...props}
@@ -234,14 +275,24 @@ const BASE_COMPONENTS = {
   ),
 
   /* ---- Paragraphs ---- */
-  p: ({ className, children, ...props }: React.HTMLAttributes<HTMLParagraphElement>) => (
+  p: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLParagraphElement> & ExtraProps) => (
     <p className={cn("mb-3 leading-relaxed last:mb-0", className)} {...props}>
       {children}
     </p>
   ),
 
   /* ---- Links ---- */
-  a: ({ className, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+  a: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps) => (
     <a
       className={cn(
         "text-primary decoration-muted-foreground/30 underline-offset-4 transition-colors hover:decoration-current",
@@ -256,19 +307,29 @@ const BASE_COMPONENTS = {
   ),
 
   /* ---- Strong / Emphasis ---- */
-  strong: ({ className, children, ...props }: React.HTMLAttributes<HTMLElement>) => (
+  strong: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLElement> & ExtraProps) => (
     <strong className={cn("font-semibold", className)} {...props}>
       {children}
     </strong>
   ),
-  em: ({ className, children, ...props }: React.HTMLAttributes<HTMLElement>) => (
+  em: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLElement> & ExtraProps) => (
     <em className={cn("italic", className)} {...props}>
       {children}
     </em>
   ),
 
   /* ---- Inline code ---- */
-  code: (props: React.ComponentProps<"code">) => {
+  code: ({ node: _node, ...props }: React.ComponentProps<"code"> & ExtraProps) => {
     const { className, children, ...rest } = props;
     /* Block code is rendered via pre > code; this handles inline only */
     return (
@@ -285,7 +346,12 @@ const BASE_COMPONENTS = {
   },
 
   /* ---- Blockquote ---- */
-  blockquote: ({ className, children, ...props }: React.HTMLAttributes<HTMLQuoteElement>) => (
+  blockquote: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLQuoteElement> & ExtraProps) => (
     <blockquote
       className={cn("border-muted-foreground/40 text-muted-foreground border-l-2 pl-4", className)}
       {...props}
@@ -295,12 +361,17 @@ const BASE_COMPONENTS = {
   ),
 
   /* ---- Horizontal rule ---- */
-  hr: ({ className, ...props }: React.HTMLAttributes<HTMLHRElement>) => (
+  hr: ({ className, node: _node, ...props }: React.HTMLAttributes<HTMLHRElement> & ExtraProps) => (
     <hr className={cn("border-muted-foreground/15 my-5", className)} {...props} />
   ),
 
   /* ---- Images ---- */
-  img: ({ className, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) => (
+  img: ({
+    className,
+    alt,
+    node: _node,
+    ...props
+  }: React.ImgHTMLAttributes<HTMLImageElement> & ExtraProps) => (
     // eslint-disable-next-line @next/next/no-img-element -- markdown content, not static assets
     <img
       className={cn("mx-auto my-3 max-w-full rounded-xl", className)}
@@ -310,24 +381,44 @@ const BASE_COMPONENTS = {
   ),
 
   /* ---- Tables ---- */
-  table: ({ className, children, ...props }: React.HTMLAttributes<HTMLTableElement>) => (
+  table: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLTableElement> & ExtraProps) => (
     <div className="border-border/40 bg-muted my-4 overflow-x-auto rounded-xl border">
       <table className={cn("w-full border-collapse text-left text-sm", className)} {...props}>
         {children}
       </table>
     </div>
   ),
-  thead: ({ className, children, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) => (
+  thead: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLTableSectionElement> & ExtraProps) => (
     <thead className={cn(className)} {...props}>
       {children}
     </thead>
   ),
-  tbody: ({ className, children, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) => (
+  tbody: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLTableSectionElement> & ExtraProps) => (
     <tbody className={cn(className)} {...props}>
       {children}
     </tbody>
   ),
-  tr: ({ className, children, ...props }: React.HTMLAttributes<HTMLTableRowElement>) => (
+  tr: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLTableRowElement> & ExtraProps) => (
     <tr
       className={cn("border-border/20 border-b transition-colors last:border-b-0", className)}
       {...props}
@@ -335,7 +426,12 @@ const BASE_COMPONENTS = {
       {children}
     </tr>
   ),
-  th: ({ className, children, ...props }: React.HTMLAttributes<HTMLTableHeaderCellElement>) => (
+  th: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLTableHeaderCellElement> & ExtraProps) => (
     <th
       className={cn(
         "border-border/30 text-foreground bg-card border-b px-4 py-2.5 font-medium",
@@ -346,24 +442,44 @@ const BASE_COMPONENTS = {
       {children}
     </th>
   ),
-  td: ({ className, children, ...props }: React.HTMLAttributes<HTMLTableDataCellElement>) => (
+  td: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLTableDataCellElement> & ExtraProps) => (
     <td className={cn("text-muted-foreground px-4 py-2.5", className)} {...props}>
       {children}
     </td>
   ),
 
   /* ---- Lists ---- */
-  ul: ({ className, children, ...props }: React.HTMLAttributes<HTMLUListElement>) => (
+  ul: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLUListElement> & ExtraProps) => (
     <ul className={cn("mb-3 list-disc pl-5 leading-relaxed last:mb-0", className)} {...props}>
       {children}
     </ul>
   ),
-  ol: ({ className, children, ...props }: React.HTMLAttributes<HTMLOListElement>) => (
+  ol: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLOListElement> & ExtraProps) => (
     <ol className={cn("mb-3 list-decimal pl-5 leading-relaxed last:mb-0", className)} {...props}>
       {children}
     </ol>
   ),
-  li: ({ className, children, ...props }: React.HTMLAttributes<HTMLLIElement>) => (
+  li: ({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.HTMLAttributes<HTMLLIElement> & ExtraProps) => (
     <li className={cn("mb-1 last:mb-0", className)} {...props}>
       {children}
     </li>

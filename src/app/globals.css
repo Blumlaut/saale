@@ -388,6 +388,21 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
   color: var(--hljs-attr);
 }
 
+/* A wide equation scrolls on its own line instead of widening the message. */
+.markdown-body .katex-display {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+/* A phone fits more of an equation when it is a little smaller. */
+@media (max-width: 640px) {
+  .markdown-body .katex-display {
+    font-size: 0.9em;
+  }
+}
+
 /* ===== Response just arrived. sharp pop then dissolve ===== */
 
 @keyframes pop-dot {

@@ -89,7 +89,7 @@ function terminalSection(envNames: string[]): string {
 }
 
 /** The two fences a chat draws, and where the grammar for them lives. */
-const VISUALS_PROMPT = `A message draws two kinds of fenced block: \`vega-lite\` holds a Vega-Lite JSON spec and renders a chart, \`mermaid\` holds Mermaid source and renders a diagram. Read the \`${VISUALS_SKILL}\` skill before writing one: it carries the templates and the rules. Draw when the shape of the data is the point, not for numbers a sentence already carries.`;
+const VISUALS_PROMPT = `A message draws two kinds of fenced block: \`vega-lite\` holds a Vega-Lite JSON spec and renders a chart, \`mermaid\` holds Mermaid source and renders a diagram. Read the \`${VISUALS_SKILL}\` skill before writing one: it carries the templates and the rules. Draw when the shape of the data is the point, not for numbers a sentence already carries. A message also typesets LaTeX: \`$...$\` in a sentence, \`$$\` on their own lines for a display equation, and \`\\$5\` for money.`;
 
 /** Capability: persistent memory. Defaults on. */
 const MEMORY_PROMPT = `You have a persistent memory system. If the user references something you don't know about, search it with \`memory_search\` before answering. Save durable facts and preferences the user states with \`memory_create\`; correct them with \`memory_update\`, remove stale ones with \`memory_delete\`.`;
