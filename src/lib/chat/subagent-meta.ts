@@ -28,11 +28,6 @@ export interface SubagentCardMeta {
   background?: boolean;
 }
 
-/** The page a subagent's chat lives at. */
-export function subagentChatHref(projectId: string | null, sessionId: string): string {
-  return projectId ? `/dashboard/coder/${projectId}/${sessionId}` : `/dashboard/chat/${sessionId}`;
-}
-
 /** A transcript row, as far as this scan needs it. */
 type TranscriptRow = { toolCalls?: ReadonlyArray<{ result?: string | undefined }> | undefined };
 
