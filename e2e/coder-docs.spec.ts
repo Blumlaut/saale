@@ -53,7 +53,7 @@ test.describe("documents project", () => {
 
     // The rail: the project, its documents, and its chats.
     await expect(page.getByText(DOCS_PROJECT.name).first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "q3-review.md" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^q3-review\.md/ })).toBeVisible();
     await expect(page.getByRole("button", { name: "New document" })).toBeVisible();
     await expect(page.getByRole("button", { name: "New chat" })).toBeVisible();
 
@@ -139,7 +139,7 @@ test.describe("documents project", () => {
 
   test("opens a document in the pane, rendered", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
 
     // The document is what the pane shows, and it is already rendered.
     await expect(page).toHaveURL(/[?&]doc=/);
@@ -173,7 +173,7 @@ test.describe("documents project", () => {
 
   test("carries the open document into a chat it starts", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
     await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
 
     // The chat starts from the panel's folder, and the document comes with it.
@@ -196,10 +196,10 @@ test.describe("documents project", () => {
     await gotoAndSettle(page, `/dashboard/coder/${PROJECT_ID}`);
 
     // The folder is the page until a document is open.
-    await expect(page.getByRole("button", { name: "q3-review.md" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^q3-review\.md/ })).toBeVisible();
     await expect(page.getByText("No document open")).toBeHidden();
 
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
     await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
     await expect(page.getByRole("button", { name: "New document" })).toBeHidden();
 
@@ -229,7 +229,7 @@ test.describe("documents project", () => {
 
   test("reads the document again when a chat rewrites it", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
     await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
 
     // What the agent wrote lands on disk, and the turn that wrote it ends.
@@ -245,7 +245,7 @@ test.describe("documents project", () => {
 
   test("keeps text the user typed when the file changes underneath", async ({ browser }) => {
     const { context, page } = await open(browser, `/dashboard/coder/${PROJECT_ID}`);
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
     await page.getByRole("tab", { name: "Code" }).click();
 
     const editor = page.locator(".monaco-editor");
@@ -317,7 +317,7 @@ test.describe("documents project", () => {
       },
     );
 
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
     await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
     await page.getByRole("link", { name: "the Q2 review" }).click();
 
@@ -345,7 +345,7 @@ test.describe("documents project", () => {
     );
 
     // The document is the one the chat is started from.
-    await page.getByRole("button", { name: "q3-review.md" }).click();
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
     await expect(page.getByRole("heading", { name: "Q3 2026 review" })).toBeVisible();
     await page.getByRole("button", { name: "New chat" }).click();
 
@@ -522,6 +522,94 @@ test.describe("documents project", () => {
     await expect(rail.getByRole("link", { name: new RegExp(second.title) })).toBeVisible({
       timeout: 10_000,
     });
+
+    await context.close();
+  });
+
+  test("renames a document from its row and keeps reading it", async ({ browser }) => {
+    const renames: string[] = [];
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (target) => {
+        await target.route(/\/api\/files\/rename\?/, (route) => {
+          renames.push(route.request().postData() ?? "");
+          return route.fulfill({ json: { path: `${DOCS_ROOT}/q4-review.md` } });
+        });
+      },
+    );
+
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
+    await expect(page).toHaveURL(/[?&]doc=.*q3-review\.md/);
+
+    await page.getByRole("button", { name: "Actions for q3-review.md" }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await page.getByLabel("New name").fill("q4-review.md");
+    await page.getByRole("button", { name: "Rename" }).click();
+
+    // The reader follows the file it had open, rather than pointing at a name
+    // nothing answers to any more.
+    await expect(page).toHaveURL(/[?&]doc=.*q4-review\.md/);
+    expect(renames.map((body) => JSON.parse(body))).toEqual([
+      { path: `${DOCS_ROOT}/q3-review.md`, name: "q4-review.md" },
+    ]);
+
+    await context.close();
+  });
+
+  test("moves a document into a folder from its row", async ({ browser }) => {
+    const moves: string[] = [];
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (target) => {
+        await target.route(/\/api\/files\/move\?/, (route) => {
+          moves.push(route.request().postData() ?? "");
+          return route.fulfill({ json: { path: `${DOCS_ROOT}/plans/q3-review.md` } });
+        });
+      },
+    );
+
+    await page.getByRole("button", { name: "Actions for q3-review.md" }).click();
+    await page.getByRole("menuitem", { name: "Move to" }).click();
+
+    // The picker lists the folders of the project, and the move lands in the
+    // one the user walked into.
+    await page.getByRole("button", { name: "plans" }).click();
+    await page.getByRole("button", { name: "Move here" }).click();
+
+    await expect(page.getByRole("button", { name: "Move here" })).toHaveCount(0);
+    expect(moves.map((body) => JSON.parse(body))).toEqual([
+      { path: `${DOCS_ROOT}/q3-review.md`, dir: `${DOCS_ROOT}/plans` },
+    ]);
+
+    await context.close();
+  });
+
+  test("deletes a document from its row, and the reader lets go of it", async ({ browser }) => {
+    const deletes: string[] = [];
+    const { context, page } = await open(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}`,
+      async (target) => {
+        await target.route(/\/api\/files\/delete\?/, (route) => {
+          deletes.push(route.request().postData() ?? "");
+          return route.fulfill({ json: { path: `${DOCS_ROOT}/q3-review.md` } });
+        });
+      },
+    );
+
+    await page.getByRole("button", { name: /^q3-review\.md/ }).click();
+    await expect(page).toHaveURL(/[?&]doc=.*q3-review\.md/);
+
+    await page.getByRole("button", { name: "Actions for q3-review.md" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/dashboard/coder/${PROJECT_ID}$`));
+    expect(deletes.map((body) => JSON.parse(body))).toEqual([
+      { path: `${DOCS_ROOT}/q3-review.md` },
+    ]);
 
     await context.close();
   });

@@ -9,17 +9,29 @@ import {
   FileText,
   Folder,
   MessageSquare,
+  MoreVertical,
   Plus,
   Table2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { UploadProgressBar } from "@/components/ui/upload-progress";
+import { FileDeleteDialog } from "@/components/files/file-delete-dialog";
+import { FileMoveDialog } from "@/components/files/file-move-dialog";
+import { FILE_PROMPT_COPY, FilePromptSheet } from "@/components/files/file-prompt-sheet";
+import { FileManageMenuItems } from "@/components/files/file-row-menu";
 import { useFolderUpload } from "@/components/files/use-folder-upload";
-import { fetchJson } from "@/lib/http";
+import { fetchJson, postJson } from "@/lib/http";
 import { useFileDrop } from "@/hooks/use-file-drop";
 import { useFilesChanged } from "@/hooks/use-files-changed";
 import { formatRelativeDate } from "@/lib/format";
+import { broadcastFilesChanged } from "@/lib/files/events";
 import { dirName, relativeToRoot } from "@/lib/files/paths";
 import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
 import { createChatSession } from "@/lib/chat-session";
@@ -45,7 +57,12 @@ function groupFor(entry: FileEntry): "docs" | "data" | "other" {
   return "other";
 }
 
-/** One rail row: a dense, tappable line with an icon, a name and a trailing note. */
+/**
+ * One rail row: a dense, tappable line with an icon, a name and a trailing note.
+ *
+ * A file row carries its menu beside the line rather than inside it, because a
+ * menu in a link is a button in a button.
+ */
 function RailRow({
   icon,
   name,
@@ -53,6 +70,7 @@ function RailRow({
   active,
   onClick,
   href,
+  actions,
 }: {
   icon: React.ReactNode;
   name: string;
@@ -60,10 +78,16 @@ function RailRow({
   active?: boolean;
   onClick?: () => void;
   href?: string;
+  actions?: React.ReactNode;
 }) {
   const className = cn(
-    "group flex min-h-7 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors duration-150",
+    "group flex min-h-7 w-full items-center gap-1 rounded-md transition-colors duration-150",
     active ? "bg-accent text-foreground font-medium" : "hover:bg-accent/60",
+  );
+  // The menu's own padding is the row's, so the two line up at the right edge.
+  const lineClass = cn(
+    "flex min-w-0 flex-1 items-center gap-2 rounded-md py-1 text-left text-xs",
+    actions ? "pl-2" : "px-2",
   );
   const body = (
     <>
@@ -77,17 +101,19 @@ function RailRow({
     </>
   );
 
-  if (href) {
-    return (
-      <Link href={href} className={className}>
-        {body}
-      </Link>
-    );
-  }
   return (
-    <button type="button" onClick={onClick} className={className}>
-      {body}
-    </button>
+    <div className={className}>
+      {href ? (
+        <Link href={href} className={lineClass}>
+          {body}
+        </Link>
+      ) : (
+        <button type="button" onClick={onClick} className={lineClass}>
+          {body}
+        </button>
+      )}
+      {actions}
+    </div>
   );
 }
 
@@ -147,6 +173,10 @@ export function ProjectDocsRail({
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [creating, setCreating] = useState(false);
+  // One entry at a time: what a row's menu hands to the dialog that answers it.
+  const [renaming, setRenaming] = useState<FileEntry | null>(null);
+  const [moving, setMoving] = useState<FileEntry | null>(null);
+  const [deleting, setDeleting] = useState<FileEntry[]>([]);
 
   // A document opened from elsewhere puts the rail back on its folder.
   useEffect(() => {
@@ -206,6 +236,89 @@ export function ProjectDocsRail({
     const params = new URLSearchParams({ [DOC_PARAM]: path });
     router.push(`${pathname}?${params.toString()}`);
   };
+
+  /** Whether the reader is showing `path`, so a rename or a delete can follow it. */
+  const isOpen = (path: string) =>
+    Boolean(root) && activeDoc !== null && documentPath(root, activeDoc) === path;
+
+  /** Keep the open document's URL on the file after it was renamed or moved. */
+  const follow = (from: string, to: string) => {
+    if (!isOpen(from)) return;
+    const params = new URLSearchParams({ [DOC_PARAM]: workspaceRelative(to) });
+    router.replace(`${pathname}?${params.toString()}`);
+  };
+
+  /** A file that is gone takes its document with it, rather than a broken reader. */
+  const forget = (path: string) => {
+    if (isOpen(path)) router.replace(pathname);
+  };
+
+  const capabilities = listing?.target.capabilities;
+  const canManage = capabilities?.rename === true || capabilities?.remove === true;
+
+  const renameEntry = async (entry: FileEntry, name: string): Promise<boolean> => {
+    try {
+      const body = await postJson<{ path: string }>("/api/files/rename?target=user", {
+        path: entry.path,
+        name,
+      });
+      broadcastFilesChanged();
+      follow(entry.path, body.path);
+      return true;
+    } catch (err) {
+      console.error(`Failed to rename ${entry.path}:`, err);
+      toast.error(err instanceof Error ? err.message : "Could not rename that.");
+      return false;
+    }
+  };
+
+  const removeEntries = async (rows: FileEntry[]): Promise<boolean> => {
+    try {
+      for (const row of rows) {
+        await postJson("/api/files/delete?target=user", { path: row.path });
+      }
+      broadcastFilesChanged();
+      for (const row of rows) forget(row.path);
+      return true;
+    } catch (err) {
+      console.error(`Failed to delete ${rows.map((row) => row.path).join(", ")}:`, err);
+      toast.error(err instanceof Error ? err.message : "Could not delete that.");
+      return false;
+    }
+  };
+
+  /** A file row's menu, for the entries the workspace lets it manage. */
+  const rowActions = (entry: FileEntry) =>
+    canManage ? (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={(triggerProps) => (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              className="shrink-0"
+              aria-label={`Actions for ${entry.name}`}
+              {...triggerProps}
+            >
+              <MoreVertical className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        />
+        <DropdownMenuContent align="end" className="min-w-40">
+          <FileManageMenuItems
+            entry={entry}
+            actions={{
+              rename: setRenaming,
+              move: setMoving,
+              remove: (row) => setDeleting([row]),
+              canRename: capabilities?.rename === true,
+              canRemove: capabilities?.remove === true,
+            }}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : null;
 
   /** A chat's page, with the document that is open going into its panel. */
   const chatHref = (chatId: string) =>
@@ -298,6 +411,7 @@ export function ProjectDocsRail({
                   icon={<Folder className="h-3.5 w-3.5" />}
                   name={entry.name}
                   onClick={() => setDir(workspaceRelative(entry.path))}
+                  actions={rowActions(entry)}
                 />
               ))}
             </>
@@ -326,6 +440,7 @@ export function ProjectDocsRail({
                   note={formatRelativeDate(new Date(entry.modified))}
                   active={activeDoc !== null && entry.path === documentPath(root, activeDoc)}
                   onClick={() => open(workspaceRelative(entry.path))}
+                  actions={rowActions(entry)}
                 />
               ))}
             </div>
@@ -372,6 +487,29 @@ export function ProjectDocsRail({
       )}
 
       <NewDocumentDialog open={creating} onOpenChange={setCreating} dir={dir} onCreated={open} />
+
+      <FilePromptSheet
+        open={renaming !== null}
+        onOpenChange={(next) => !next && setRenaming(null)}
+        {...FILE_PROMPT_COPY.rename}
+        initialValue={renaming?.name ?? ""}
+        onSubmit={(name) => (renaming ? renameEntry(renaming, name) : Promise.resolve(false))}
+      />
+
+      <FileMoveDialog
+        open={moving !== null}
+        entry={moving}
+        target="user"
+        root={root ? `${root}/${project.repoPath}` : ""}
+        onOpenChange={(next) => !next && setMoving(null)}
+        onMoved={(to) => moving && follow(moving.path, to)}
+      />
+
+      <FileDeleteDialog
+        entries={deleting}
+        onOpenChange={(next) => !next && setDeleting([])}
+        onConfirm={removeEntries}
+      />
     </div>
   );
 }

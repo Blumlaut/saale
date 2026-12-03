@@ -145,6 +145,14 @@ export async function mockDocsProject(page: Page): Promise<void> {
         path: ROOT,
         entries: [
           {
+            name: "plans",
+            path: `${ROOT}/plans`,
+            kind: "directory",
+            size: 4096,
+            modified: Date.now(),
+            writable: true,
+          },
+          {
             name: "q3-review.md",
             path: DOC,
             kind: "file",
