@@ -62,6 +62,7 @@ import {
   FileText,
   File as FileIcon,
   AlertTriangle,
+  GitBranch,
 } from "lucide-react";
 
 export interface MessageListHandle {
@@ -74,6 +75,8 @@ interface MessageListProps {
   isLoading?: boolean;
   isCompacting?: boolean;
   onEditMessage?: (messageId: string, newContent: string) => Promise<void>;
+  /** Start a new chat from this conversation, up to and including the answer. */
+  onForkMessage?: (messageId: string) => void;
   /** Inserts a quoted selection into the composer. */
   onQuoteSelection?: (text: string) => void;
   pendingApprovals?: ApprovalData[];
@@ -138,6 +141,7 @@ export const MessageList = memo(
       isLoading,
       isCompacting,
       onEditMessage,
+      onForkMessage,
       onQuoteSelection,
       pendingApprovals = [],
       onApprovalResolved,
@@ -663,6 +667,7 @@ export const MessageList = memo(
                   messages={group.messages}
                   compactActivity={compactActivity}
                   isBusy={busyGroupKey !== null && group.messages[0]!.id === busyGroupKey}
+                  {...(onForkMessage && { onFork: onForkMessage })}
                 />
               ),
             )}
@@ -1051,6 +1056,10 @@ const isThinkingNow = (message: Message) =>
 const sameMessages = (a: readonly Message[], b: readonly Message[]) =>
   a.length === b.length && a.every((message, index) => message === b[index]);
 
+/** The quiet icon actions under a turn, shown on hover or on a touch screen. */
+const TURN_ACTION =
+  "text-muted-foreground hover:text-foreground opacity-0 transition-opacity group-focus-within/message:opacity-70 group-hover/message:opacity-70 any-pointer-coarse:opacity-70";
+
 /**
  * Renders a group of assistant turns as a single visual unit:
  * one avatar, all turns' content flowing naturally, one timestamp at bottom.
@@ -1063,11 +1072,13 @@ function AssistantGroupImpl({
   messages,
   isBusy,
   compactActivity,
+  onFork,
 }: {
   messages: Message[];
   /** The run is still working on this group. see `busyGroupKey`. */
   isBusy: boolean;
   compactActivity: boolean;
+  onFork?: (messageId: string) => void;
 }) {
   const [expandedThinking, setExpandedThinking] = useState<Set<string>>(new Set());
   // Where the reader unfolded the run. A coder turn runs hundreds of steps, each
@@ -1109,6 +1120,9 @@ function AssistantGroupImpl({
 
   // Combined response text for the copy button (empty when no turn has text)
   const copyText = getAssistantCopyText(visibleMessages);
+
+  // A turn still being streamed has no row to cut the fork at.
+  const forkTarget = messages.findLast((message) => !isStreamingMessage(message))?.id;
 
   // The steps the step-by-step transcript renders: the newest window's worth,
   // or everything from where the reader unfolded it. The condensed one folds a
@@ -1235,16 +1249,23 @@ function AssistantGroupImpl({
           </>
         )}
 
-        {/* Single timestamp + copy action for the group */}
+        {/* Single timestamp, copy and branch actions for the group */}
         {timestamp && (
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <MessageStats turns={messages.map((message) => message.stats)} createdAt={timestamp} />
             {copyText && (
-              <CopyButton
-                text={copyText}
-                label="Copy response"
-                className="text-muted-foreground hover:text-foreground opacity-0 transition-opacity group-focus-within/message:opacity-70 group-hover/message:opacity-70 any-pointer-coarse:opacity-70"
-              />
+              <CopyButton text={copyText} label="Copy response" className={TURN_ACTION} />
+            )}
+            {onFork && forkTarget && (
+              <button
+                type="button"
+                onClick={() => onFork(forkTarget)}
+                className={TURN_ACTION}
+                aria-label="Branch from here"
+                title="Branch from here"
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+              </button>
             )}
           </div>
         )}
@@ -1264,5 +1285,6 @@ const AssistantGroup = memo(
   (prev, next) =>
     prev.compactActivity === next.compactActivity &&
     prev.isBusy === next.isBusy &&
+    prev.onFork === next.onFork &&
     sameMessages(prev.messages, next.messages),
 );
