@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { insertClonedSession } from "@/lib/chat/clone-session";
 import { redactStoredToolCalls } from "@/lib/chat/redact-tool-calls";
-import type { Prisma } from "@prisma/client";
 
 /**
  * POST /api/chat/sessions/share/:token/copy. Clone a shared session into the current user's account.
@@ -54,8 +54,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
     });
   }
 
-  // Fetch all messages from source session (queued messages are not part of
-  // the shared conversation)
+  // Queued messages are not part of the shared conversation
   const sourceMessages = await prisma.chatMessage.findMany({
     where: { sessionId: sourceSession.id, queuedAt: null },
     orderBy: { createdAt: "asc" },
@@ -69,49 +68,27 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
     },
   });
 
-  // Count messages for the new session
-  const messageCount = sourceMessages.length;
-
-  // One stamp for both columns, so the copy does not start unread: the DB's
-  // now() default for lastActivityAt would otherwise land after lastSeenAt.
-  const now = new Date();
-
-  // Create the cloned session with all messages in a transaction
-  const clonedSession = await prisma.$transaction(async (tx) => {
-    const newSession = await tx.chatSession.create({
-      data: {
-        userId: authResult.user.id,
-        lastActivityAt: now,
-        title: sourceSession.title.slice(0, 47) + (sourceSession.title.length > 47 ? "..." : ""),
-        // a copy keeps its title, the title job must not rename it back
-        titleSource: "user",
-        temporary: false,
-        modelProvider: sourceSession.modelProvider,
-        modelName: sourceSession.modelName,
-        thinkingLevel: sourceSession.thinkingLevel,
-        toolConfig: sourceSession.toolConfig as Prisma.InputJsonValue,
-        messageCount,
-        // The user just copied it, so it starts read like any chat they open.
-        lastSeenAt: now,
-        sourceShareToken: token,
-        messages: {
-          create: sourceMessages.map((m) => ({
-            role: m.role,
-            content: m.content,
-            thinking: m.thinking,
-            toolCalls: redactStoredToolCalls(m.toolCalls),
-            parentMessageId: m.parentMessageId,
-            // Preserve original timestamps
-            createdAt: m.createdAt,
-          })),
-        },
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    return newSession;
+  const clonedSession = await insertClonedSession({
+    id: crypto.randomUUID(),
+    userId: authResult.user.id,
+    title: sourceSession.title,
+    // a copy keeps its title, the title job must not rename it back
+    titleSource: "user",
+    temporary: false,
+    modelProvider: sourceSession.modelProvider,
+    modelName: sourceSession.modelName,
+    thinkingLevel: sourceSession.thinkingLevel,
+    toolConfig: sourceSession.toolConfig ?? undefined,
+    sourceShareToken: token,
+    messages: sourceMessages.map((message) => ({
+      role: message.role,
+      content: message.content,
+      thinking: message.thinking,
+      toolCalls: redactStoredToolCalls(message.toolCalls),
+      parentMessageId: message.parentMessageId,
+      // Preserve original timestamps
+      createdAt: message.createdAt,
+    })),
   });
 
   return NextResponse.json({
