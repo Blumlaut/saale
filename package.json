@@ -93,7 +93,7 @@
     "ioredis": "^6.1.0",
     "jose": "^6.2.19",
     "jsdom": "^31.0.1",
-    "katex": "^0.16.0",
+    "katex": "^0.18.2",
     "lucide-react": "^1.85.0",
     "mailparser": "^3.15.1",
     "mermaid": "^12.4.1",
