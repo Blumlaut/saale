@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026.12.1 - 2026-12-03
+
+- patch minimatch past three advisories (31c7b267)
+- update patch and minor dependencies (eb9051a9)
+- keep the rail on screen while it loads (b781a8c0)
+- count layout shifts on every route (afe31041)
+- keep one rail column for a project (167262f4)
+- give the bar its admin item up front (709b2f25)
+- take the font only when it is ready (09d9e5b7)
+- fill the chat list's column while it loads (9cc50f84)
+- stop the chat list paying for a hidden panel (cd4239bc)
+- keep a documents rail up across its chats (ad4b5598)
+- ask which tools a new project's chats get (13e8e401)
+- keep a documents project's rail beside the chat (f72ccb15)
+- tell no view when there is no window (31fb35b4)
+- repair the tests main left red (7da4d853)
+- keep subchats out of chat listings (fc0425d9)
+- show a project chat the tools it runs with (f02397d1)
+- give project settings a tools tab (e890a661)
+- save a project's tool categories (44903857)
+- start a project's chats on its tool categories (c0b9071e)
+- let fetchJson resolve undefined on an empty body (43a9db8f)
+- let projects reorder from row buttons (6f42a8bc)
+- leave the rows the server never named out of the backfill (2102a516)
+- read a conversation from the mailbox it was opened in (36ec3915)
+- keep a letter whose draft could not be saved (517a207f)
+- fold a wide mail into the pane it is read in (4947b010)
+- drag to reorder projects, with rows grouped by kind (5e8f1812)
+- restore branch in the chat list subtitle (3b5c2ed1)
+- let a documents chat build when asked (fb85cdb8)
+- upload files dropped on a documents page (fb72a3f5)
+- rename the remaining coder labels to projects (1fd28c5d)
+- offer a new document in an empty folder (02ccf823)
+- give a documents project its own system prompt (33401ae0)
+- open a conversation inside the folder it came from (c3d7f4c8)
+- mark the drafts a server parks outside Drafts (314c6e7a)
+
 ## 2026.12.0 - 2026-12-01
 
 - read a dropped folder's rows in one pass (abf0d0b0)
