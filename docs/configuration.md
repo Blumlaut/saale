@@ -107,7 +107,7 @@ logs first.
 
 | Variable                              | What it does                                                                                          |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `VAPID_PUBLIC_KEY`                    | Web Push key pair, from `pnpm dlx web-push generate-vapid-keys`.                                           |
+| `VAPID_PUBLIC_KEY`                    | Web Push key pair, from `pnpm dlx web-push generate-vapid-keys`.                                      |
 | `VAPID_PRIVATE_KEY`                   | The other half. Rotating it drops every subscription.                                                 |
 | `VAPID_SUBJECT`                       | Contact URI for the push service. Defaults to a `mailto:` on the app's host.                          |
 | `PUSH_MOBILE_DELAY_MINUTES`           | Minutes a phone's copy of a notification waits, so a page you have open can call it off. Default `3`. |
@@ -139,9 +139,10 @@ host or a password.
 
 ## Modules
 
-| Variable     | Default | What it does                                                |
-| ------------ | ------- | ----------------------------------------------------------- |
-| `PI_OFFLINE` | unset   | Set it to stop the model catalog from reaching the network. |
+| Variable                  | Default                   | What it does                                                                                                                                                                                                                |
+| ------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PI_OFFLINE`              | unset                     | Set it to stop the model catalog from reaching the network.                                                                                                                                                                 |
+| `PI_CODEMODE_MAX_WORKERS` | `8` in compose, `2` in Pi | How many codemode scripts one process runs at once. Every chat in that process shares them, and a script waits a minute for a free one before it fails, so an instance with several users needs more than Pi's own default. |
 
 ## Workspace variables
 
