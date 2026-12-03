@@ -11,8 +11,12 @@ const mockFindMany = vi.fn();
 const mockChildFindMany = vi.fn();
 const mockDeleteMany = vi.fn();
 const mockWatcherFindMany = vi.fn();
+const mockAttachmentFindMany = vi.fn();
 vi.mock("@/lib/db", () => ({
   prisma: {
+    // A fork shares an attachment's file with the chat it came from, so the
+    // delete asks which paths another chat still holds.
+    chatAttachment: { findMany: (...args: unknown[]) => mockAttachmentFindMany(...args) },
     chatSession: {
       findFirst: (...args: unknown[]) => mockFindFirst(...args),
       findMany: (...args: unknown[]) => mockChildFindMany(...args),
@@ -91,6 +95,7 @@ function renderedCall(path: string) {
 describe("deleteChatSession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAttachmentFindMany.mockResolvedValue([]);
     mockFindFirst.mockResolvedValue({ title: "Trip planning" });
     mockFindMany.mockResolvedValue([]);
     mockChildFindMany.mockResolvedValue([]);
@@ -162,6 +167,18 @@ describe("deleteChatSession", () => {
     expect(mockDeleteAllImages.mock.invocationCallOrder[0]!).toBeLessThan(
       mockDeleteMany.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it("keeps an attachment file another chat still holds", async () => {
+    mockFindMany.mockResolvedValue([
+      { attachments: [{ storagePath: "user-1/a.png" }, { storagePath: "user-1/b.pdf" }] },
+    ]);
+    // A fork copied the picture's row, and that chat stays.
+    mockAttachmentFindMany.mockResolvedValue([{ storagePath: "user-1/a.png" }]);
+
+    await deleteChatSession(USER_ID, SESSION_ID);
+
+    expect(mockDeleteAllImages).toHaveBeenCalledWith(USER_ID, ["user-1/b.pdf"]);
   });
 
   it("deletes the pictures the chat rendered", async () => {
@@ -321,6 +338,7 @@ describe("autoDeleteChatSession", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFindFirst.mockResolvedValue(idleSession);
+    mockAttachmentFindMany.mockResolvedValue([]);
     mockFindMany.mockResolvedValue([]);
     mockChildFindMany.mockResolvedValue([]);
     mockDeleteMany.mockResolvedValue({ count: 1 });
