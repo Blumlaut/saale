@@ -43,6 +43,7 @@ import { POST as uploadCompleteRoute } from "@/app/api/files/upload/complete/rou
 import { POST as uploadAbortRoute } from "@/app/api/files/upload/abort/route";
 import { POST as mkdirRoute } from "@/app/api/files/mkdir/route";
 import { POST as renameRoute } from "@/app/api/files/rename/route";
+import { POST as moveRoute } from "@/app/api/files/move/route";
 import { POST as deleteRoute } from "@/app/api/files/delete/route";
 import { POST as writeRoute } from "@/app/api/files/write/route";
 import { POST as createRoute } from "@/app/api/files/create/route";
@@ -542,6 +543,45 @@ describe("write endpoints", () => {
       409,
     );
     expect((await post(renameRoute, "", { path: ROOT, name: "moved" })).status).toBe(400);
+  });
+
+  it("moves an entry into another folder, keeping its name", async () => {
+    const provider = useTree();
+
+    const response = await post(moveRoute, "", { path: `${ROOT}/notes.md`, dir: `${ROOT}/src` });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ path: `${ROOT}/src/notes.md` });
+    await expect(provider.stat(`${ROOT}/src/notes.md`)).resolves.toMatchObject({ kind: "file" });
+    await expect(provider.stat(`${ROOT}/notes.md`)).resolves.toBeNull();
+  });
+
+  it("refuses a folder that would land inside itself", async () => {
+    const provider = useTree();
+
+    expect((await post(moveRoute, "", { path: `${ROOT}/src`, dir: `${ROOT}/src` })).status).toBe(
+      400,
+    );
+    expect(
+      (await post(moveRoute, "", { path: `${ROOT}/src`, dir: `${ROOT}/src/app` })).status,
+    ).toBe(400);
+    await expect(provider.stat(`${ROOT}/src`)).resolves.toMatchObject({ kind: "directory" });
+  });
+
+  it("refuses a move onto a name that is taken, into a folder that is not there, or of the root", async () => {
+    useTree();
+
+    expect(
+      (await post(moveRoute, "", { path: `${ROOT}/notes.md`, dir: `${ROOT}/src` })).status,
+    ).toBe(200);
+    await post(createRoute, "", { path: ROOT, name: "notes.md" });
+    expect(
+      (await post(moveRoute, "", { path: `${ROOT}/notes.md`, dir: `${ROOT}/src` })).status,
+    ).toBe(409);
+    expect(
+      (await post(moveRoute, "", { path: `${ROOT}/notes.md`, dir: `${ROOT}/gone` })).status,
+    ).toBe(404);
+    expect((await post(moveRoute, "", { path: ROOT, dir: `${ROOT}/src` })).status).toBe(400);
   });
 
   it("deletes a file", async () => {

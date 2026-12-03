@@ -23,6 +23,8 @@ const name = z
 export const createDirectorySchema = z.object({ path, name });
 export const createFileSchema = z.object({ path, name });
 export const renameEntrySchema = z.object({ path, name });
+/** A move keeps the name: the destination is the folder it lands in. */
+export const moveEntrySchema = z.object({ path, dir: path });
 export const deleteEntrySchema = z.object({ path });
 
 export const writeFileSchema = z.object({
