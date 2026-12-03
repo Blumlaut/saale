@@ -290,20 +290,30 @@ self.addEventListener("push", (event) => {
 /** Focus the app on the page the notification is about, or open it. */
 async function openNotificationTarget(target) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const appWindows = windows.filter((client) => client.url.startsWith(self.location.origin));
 
-  for (const client of windows) {
-    if (!client.url.startsWith(self.location.origin)) continue;
-
-    await client.focus();
-    if (client.url !== target) {
-      await client.navigate(target).catch((error) => {
-        console.error(`Failed to navigate the app to ${target}:`, error);
-      });
-    }
+  // A window already on that page only has to come forward.
+  const existing = appWindows.find((client) => client.url === target) ?? appWindows[0];
+  if (!existing) {
+    await self.clients.openWindow(target);
     return;
   }
 
-  await self.clients.openWindow(target);
+  // Firefox refuses to raise an app window, and the page still has to load.
+  try {
+    await existing.focus();
+  } catch (error) {
+    console.error("Failed to focus the app window:", error);
+  }
+
+  if (existing.url === target) return;
+
+  const navigated = await existing.navigate(target).catch((error) => {
+    console.error(`Failed to navigate the app to ${target}:`, error);
+    return null;
+  });
+  // A window that cannot be navigated leaves the notification with nowhere to go.
+  if (!navigated) await self.clients.openWindow(target);
 }
 
 self.addEventListener("notificationclick", (event) => {

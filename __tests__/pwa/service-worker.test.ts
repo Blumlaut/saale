@@ -413,7 +413,7 @@ function openWindow(url: string, visibilityState: "visible" | "hidden" = "hidden
     url,
     visibilityState,
     focus: vi.fn(async () => {}),
-    navigate: vi.fn(async () => {}),
+    navigate: vi.fn(async (target: string) => ({ url: target })),
   };
 }
 
@@ -513,5 +513,27 @@ describe("service worker push", () => {
     await harness.dispatchNotificationClick(undefined);
 
     expect(harness.openedWindows).toEqual(["http://localhost/"]);
+  });
+
+  it("navigates the window Firefox refuses to raise", async () => {
+    const window = openWindow("http://localhost/dashboard");
+    window.focus.mockRejectedValue(new Error("InvalidAccessError"));
+    const harness = createHarness({ mode: "production", windows: [window] });
+
+    await harness.dispatchNotificationClick({ url: PUSH_PAYLOAD.url });
+
+    expect(window.navigate).toHaveBeenCalledWith("http://localhost/dashboard/chat/chat-1");
+    expect(harness.openedWindows).toEqual([]);
+    expect(harness.errors.length).toBeGreaterThan(0);
+  });
+
+  it("opens a window when the open one cannot be navigated", async () => {
+    const window = openWindow("http://localhost/dashboard");
+    window.navigate.mockResolvedValue(null);
+    const harness = createHarness({ mode: "production", windows: [window] });
+
+    await harness.dispatchNotificationClick({ url: PUSH_PAYLOAD.url });
+
+    expect(harness.openedWindows).toEqual(["http://localhost/dashboard/chat/chat-1"]);
   });
 });
