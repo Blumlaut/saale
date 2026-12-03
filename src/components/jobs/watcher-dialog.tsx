@@ -1,8 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Loader2, Play, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, Play, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -12,15 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { SetupSteps } from "@/components/shared/setup-steps";
 import { fetchJson, patchJson, postJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { formatModelReference, splitModelReference } from "@/lib/pi/model-ref";
@@ -53,12 +55,55 @@ interface WatcherDialogProps {
 /** No conversation or project selected. */
 const NO_SELECTION = "none";
 
+/** The dialog's four answers, in the order a user settles them. */
+const STEPS = ["Check", "Result", "Schedule", "Review"] as const;
+
+const STEP_KEYS = ["check", "result", "schedule", "review"] as const;
+
+type StepKey = (typeof STEP_KEYS)[number];
+
+/** The question each step asks, in its heading. */
+const STEP_DETAIL: Record<StepKey, { title: string; description: string }> = {
+  check: {
+    title: "What should it check?",
+    description: "A script looks for something. The agent is only woken once there is news.",
+  },
+  result: {
+    title: "What happens with the news?",
+    description: "Where the agent answers, or who sends the message.",
+  },
+  schedule: {
+    title: "How often does it look?",
+    description: "The script runs on this schedule and costs no tokens.",
+  },
+  review: {
+    title: "Ready to run",
+    description: "One look at what this automation will do.",
+  },
+};
+
 /** Where a fire goes, as the dialog offers it. */
 const DELIVERY_OPTIONS = [
-  { value: "chat", label: "A conversation" },
-  { value: "none", label: "A run of its own" },
-  { value: "silent", label: "The script sends it" },
-  { value: "coder", label: "A project chat" },
+  {
+    value: "chat",
+    label: "A conversation",
+    hint: "The agent answers there, in the chat's own history.",
+  },
+  {
+    value: "none",
+    label: "A run of its own",
+    hint: "The agent runs without a chat and answers from its tools.",
+  },
+  {
+    value: "silent",
+    label: "The script sends it",
+    hint: "No agent, no tokens. The script delivers the message.",
+  },
+  {
+    value: "coder",
+    label: "A project chat",
+    hint: "The agent opens a chat in a project and works there.",
+  },
 ];
 
 const WORKTREE_MODE_OPTIONS = [
@@ -96,27 +141,6 @@ interface TestResult {
   output: string;
   durationMs: number;
   callCount: number;
-}
-
-/** One titled group of fields. */
-function Section({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="console-label text-muted-foreground">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
 }
 
 /** A label, its control, and the line that explains it. */
@@ -165,12 +189,23 @@ function SwitchRow({
   );
 }
 
+/** One line of the review step. */
+function ReviewRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
+      <dt className="text-muted-foreground shrink-0 text-xs sm:w-28 sm:pt-0.5">{label}</dt>
+      <dd className="min-w-0 text-sm break-words">{children}</dd>
+    </div>
+  );
+}
+
 /**
- * Create or edit an automation.
+ * Create or edit an automation, one question at a time.
  *
- * An automation runs unattended, so the sheet is where the script is read and
- * tried before it is put on a schedule. With no script it fires on every tick,
- * which is what a plain scheduled prompt is.
+ * An automation runs unattended, so its form is a guided setup rather than one
+ * long page: what it checks, where the news goes, how often it looks, then the
+ * whole thing to read over. Every step only shows the fields its own answer
+ * needs — a delivery choice reveals the fields under it and nothing else.
  */
 export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: WatcherDialogProps) {
   const [name, setName] = useState("");
@@ -190,6 +225,7 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
   const [cooldownMinutes, setCooldownMinutes] = useState("0");
   const [enabled, setEnabled] = useState(true);
 
+  const [step, setStep] = useState(1);
   const [chats, setChats] = useState<ChatOption[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [testing, setTesting] = useState(false);
@@ -221,11 +257,12 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
     };
   }, [open]);
 
-  // Seed the form from the watcher being edited, or a starter script for a new one.
+  // Seed the form from the watcher being edited, or a fresh one.
   useEffect(() => {
     if (!open) return;
     setError(null);
     setTestResult(null);
+    setStep(1);
 
     if (watcher) {
       setName(watcher.name);
@@ -300,6 +337,8 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
   );
 
   const cronLabel = cronExpression.trim() ? getCronLabel(cronExpression.trim()) : "";
+  const hasScript = script.trim().length > 0;
+  const stepKey = STEP_KEYS[step - 1] ?? "check";
 
   const handleTest = async () => {
     setTesting(true);
@@ -360,151 +399,120 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
     }
   };
 
-  const canSave =
-    name.trim().length > 0 &&
-    (deliver !== "chat" || sessionId !== NO_SELECTION) &&
-    (deliver !== "coder" || projectId !== NO_SELECTION);
+  /** What still has to be answered before the dialog may move on. */
+  const blockedBecause =
+    stepKey === "check" && !name.trim()
+      ? "Name the automation to continue."
+      : stepKey === "result" && deliver === "chat" && sessionId === NO_SELECTION
+        ? "Pick the conversation it reports into."
+        : stepKey === "result" && deliver === "coder" && projectId === NO_SELECTION
+          ? "Pick the project it dispatches into."
+          : null;
+
+  const canSave = !blockedBecause && name.trim().length > 0;
+
+  const chatName = chats.find((chat) => chat.id === sessionId)?.title;
+  const projectName = projects.find((project) => project.id === projectId)?.name;
+  const deliveryHint = DELIVERY_OPTIONS.find((option) => option.value === deliver)?.hint;
+  const detail = STEP_DETAIL[stepKey];
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex w-full flex-col overflow-hidden p-0 sm:w-[560px] sm:max-w-none">
-        <div className="flex h-full flex-col">
-          <SheetHeader className="border-b px-4 pt-4 pb-3 md:px-6">
-            <SheetTitle className="pr-8">
-              {isEdit ? "Edit automation" : "New automation"}
-            </SheetTitle>
-            <SheetDescription className="text-xs">
-              A script on a schedule. It costs no tokens until it has something to report.
-            </SheetDescription>
-          </SheetHeader>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="pr-8">
+            {isEdit ? `Edit ${watcher?.name}` : "New automation"}
+          </DialogTitle>
+          <DialogDescription>
+            {isEdit
+              ? "Change what it checks, where the news goes, or how often it looks."
+              : "Four short steps: what to check, what to do with it, and when."}
+          </DialogDescription>
+        </DialogHeader>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4 md:px-6">
-            <Section title="Basics">
-              <Field label="Name" htmlFor="watcher-name">
-                <Input
-                  id="watcher-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder="Watch the inbox"
-                  maxLength={120}
-                />
-              </Field>
-              <Field label="Description" htmlFor="watcher-description">
-                <Input
-                  id="watcher-description"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  placeholder="What this watcher is for"
-                  maxLength={200}
-                />
-              </Field>
-            </Section>
+        <SetupSteps
+          steps={STEPS}
+          current={step}
+          onSelect={(next) => {
+            // Later steps can be read at any time; the ones that need an answer
+            // are only reachable once it was given.
+            if (next > 1 && !name.trim()) return;
+            setStep(next);
+          }}
+        />
 
-            <Section title="Schedule">
-              <SwitchRow
-                id="watcher-enabled"
-                label="Enabled"
-                hint={enabled ? "Runs on this schedule." : "Paused until you turn it back on."}
-                checked={enabled}
-                onCheckedChange={setEnabled}
-              />
+        <div className="space-y-1">
+          <h3 className="text-sm font-medium">{detail.title}</h3>
+          <p className="text-muted-foreground text-sm">{detail.description}</p>
+        </div>
 
-              <Field
-                label="Run every"
-                htmlFor="watcher-cron"
-                hint={
-                  !cronExpression.trim()
-                    ? "Empty means it only runs when you ask for a test run."
-                    : cronLabel === cronExpression.trim()
-                      ? "A five-field cron expression."
-                      : `${cronLabel}.`
-                }
-              >
-                <Input
-                  id="watcher-cron"
-                  value={cronExpression}
-                  onChange={(event) => setCronExpression(event.target.value)}
-                  placeholder="*/10 * * * *"
-                  className="font-mono"
-                />
-              </Field>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field
-                  label="Cooldown (minutes)"
-                  htmlFor="watcher-cooldown"
-                  hint="Shortest gap between two reports. 0 lets every one through."
-                >
+        <div className="max-h-[50vh] space-y-4 overflow-x-hidden overflow-y-auto pr-1">
+          {stepKey === "check" && (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Name" htmlFor="watcher-name">
                   <Input
-                    id="watcher-cooldown"
-                    type="number"
-                    min={0}
-                    value={cooldownMinutes}
-                    onChange={(event) => setCooldownMinutes(event.target.value)}
+                    id="watcher-name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Watch the inbox"
+                    maxLength={120}
                   />
                 </Field>
-
-                <Field
-                  label="Stop after (fires)"
-                  htmlFor="watcher-max-fires"
-                  hint="1 makes it a one-off. Empty keeps it running."
-                >
+                <Field label="Description" htmlFor="watcher-description">
                   <Input
-                    id="watcher-max-fires"
-                    type="number"
-                    min={1}
-                    value={maxFires}
-                    onChange={(event) => setMaxFires(event.target.value)}
-                    placeholder="No limit"
+                    id="watcher-description"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    placeholder="What this automation is for"
+                    maxLength={200}
                   />
                 </Field>
               </div>
-            </Section>
 
-            <Section
-              title="Script"
-              action={
-                <div className="flex items-center gap-1">
-                  {!script.trim() && (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="watcher-script">Script</Label>
+                  <div className="flex items-center gap-1">
+                    {!hasScript && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setScript(STARTER_SCRIPT)}
+                      >
+                        <Sparkles />
+                        Starter script
+                      </Button>
+                    )}
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="secondary"
                       size="sm"
-                      onClick={() => setScript(STARTER_SCRIPT)}
+                      onClick={() => void handleTest()}
+                      disabled={testing || !hasScript}
                     >
-                      <Sparkles />
-                      Starter script
+                      {testing ? <Loader2 className="animate-spin" /> : <Play />}
+                      Test run
                     </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void handleTest()}
-                    disabled={testing || !script.trim()}
-                  >
-                    {testing ? <Loader2 className="animate-spin" /> : <Play />}
-                    Test run
-                  </Button>
+                  </div>
                 </div>
-              }
-            >
-              <Textarea
-                id="watcher-script"
-                aria-label="Automation script"
-                value={script}
-                onChange={(event) => setScript(event.target.value)}
-                rows={10}
-                spellCheck={false}
-                placeholder="// Return something to report it."
-                className="max-h-96 min-h-44 font-mono text-xs whitespace-pre"
-              />
-              <p className="text-muted-foreground text-xs">
-                Runs on the schedule and costs no tokens. Return <code>undefined</code> when there
-                is nothing to report, which is the usual answer. Keep state between checks with{" "}
-                <code>store()</code> and <code>load()</code>. Leave it empty and every tick wakes
-                the agent.
-              </p>
+                <Textarea
+                  id="watcher-script"
+                  aria-label="Automation script"
+                  value={script}
+                  onChange={(event) => setScript(event.target.value)}
+                  rows={9}
+                  spellCheck={false}
+                  placeholder="// Return something to report it."
+                  className="max-h-72 min-h-36 font-mono text-xs whitespace-pre"
+                />
+                <p className="text-muted-foreground text-xs">
+                  Return <code>undefined</code> when there is nothing to report, which is the usual
+                  answer. Keep state between checks with <code>store()</code> and{" "}
+                  <code>load()</code>. Leave it empty and every tick wakes the agent instead.
+                </p>
+              </div>
 
               {testResult && (
                 <div className="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3">
@@ -534,10 +542,12 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                   )}
                 </div>
               )}
-            </Section>
+            </>
+          )}
 
-            <Section title="Delivery">
-              <Field label="Where it goes" htmlFor="watcher-deliver">
+          {stepKey === "result" && (
+            <>
+              <Field label="Where it goes" hint={deliveryHint}>
                 <Select
                   items={DELIVERY_OPTIONS}
                   value={deliver}
@@ -559,7 +569,7 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
               {deliver === "chat" && (
                 <Field
                   label="Conversation"
-                  hint="The agent answers there, with that conversation's tools and history."
+                  hint="The agent answers with that chat's tools and history."
                 >
                   <Select
                     items={chatItems}
@@ -578,45 +588,6 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                     </SelectContent>
                   </Select>
                 </Field>
-              )}
-
-              {deliver === "none" && (
-                <>
-                  <p className="text-muted-foreground text-xs">
-                    The agent runs on its own, with your tools and no conversation. Anything you
-                    hear about has to come from those tools, for example{" "}
-                    <code>await tools.telegram_send({"{ message }"})</code>.
-                  </p>
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <Field label="Model" hint="Empty uses your default model.">
-                      <ModelPicker
-                        value={pickerValue}
-                        onChange={handleModelChange}
-                        placeholder="Your default model"
-                        triggerClassName="w-full"
-                        className="border-input h-9 w-full justify-between rounded-lg border px-2.5"
-                      />
-                    </Field>
-                    <Field label="Thinking" htmlFor="watcher-thinking">
-                      <Select
-                        items={THINKING_OPTIONS}
-                        value={thinkingLevel}
-                        onValueChange={(value) => setThinkingLevel(value ?? "default")}
-                      >
-                        <SelectTrigger id="watcher-thinking" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {THINKING_OPTIONS.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  </div>
-                </>
               )}
 
               {deliver === "silent" && (
@@ -651,7 +622,7 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                     </Select>
                   </Field>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <Field
                       label="Worktree"
                       htmlFor="watcher-worktree"
@@ -693,29 +664,47 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                       />
                     </Field>
                   </div>
-
-                  <Field label="Model" hint="Empty uses your default model.">
-                    <div className="flex items-center gap-2">
-                      <ModelPicker
-                        value={pickerValue}
-                        onChange={handleModelChange}
-                        placeholder="Your default model"
-                        triggerClassName="min-w-0 flex-1"
-                        className="border-input h-9 w-full justify-between rounded-lg border px-2.5"
-                      />
-                      {modelId && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setModelId("")}
-                        >
-                          Use the default
-                        </Button>
-                      )}
-                    </div>
-                  </Field>
                 </>
+              )}
+
+              {deliver === "none" && (
+                <p className="text-muted-foreground text-xs">
+                  The agent runs on its own, with your tools and no conversation. Anything you hear
+                  about has to come from those tools, for example{" "}
+                  <code>await tools.telegram_send({"{ message }"})</code>.
+                </p>
+              )}
+
+              {(deliver === "none" || deliver === "coder") && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Model" hint="Empty uses your default model.">
+                    <ModelPicker
+                      value={pickerValue}
+                      onChange={handleModelChange}
+                      placeholder="Your default model"
+                      triggerClassName="w-full"
+                      className="border-input h-9 w-full justify-between rounded-lg border px-2.5"
+                    />
+                  </Field>
+                  <Field label="Thinking" htmlFor="watcher-thinking">
+                    <Select
+                      items={THINKING_OPTIONS}
+                      value={thinkingLevel}
+                      onValueChange={(value) => setThinkingLevel(value ?? "default")}
+                    >
+                      <SelectTrigger id="watcher-thinking" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {THINKING_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                </div>
               )}
 
               {deliver !== "silent" && (
@@ -733,40 +722,167 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                   />
                 </Field>
               )}
-            </Section>
+            </>
+          )}
 
-            {watcher?.lastTickAt && (
-              <p className="text-muted-foreground border-t pt-3 text-xs">
-                Last checked {formatRelativeDate(watcher.lastTickAt)}
-                {watcher.lastFiredAt
-                  ? `, last reported ${formatRelativeDate(watcher.lastFiredAt)}`
-                  : ", nothing reported yet"}
-                .
-              </p>
-            )}
-          </div>
+          {stepKey === "schedule" && (
+            <>
+              <SwitchRow
+                id="watcher-enabled"
+                label="Enabled"
+                hint={enabled ? "Runs on this schedule." : "Paused until you turn it back on."}
+                checked={enabled}
+                onCheckedChange={setEnabled}
+              />
 
-          <div className="flex flex-col gap-2 border-t px-4 py-3 md:px-6">
-            {error && (
-              <p className="text-destructive text-xs break-words whitespace-pre-wrap">{error}</p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onOpenChange(false)}
-                disabled={saving}
+              <Field
+                label="Run every"
+                htmlFor="watcher-cron"
+                hint={
+                  !cronExpression.trim()
+                    ? "Empty means it only runs when you ask for a test run."
+                    : cronLabel === cronExpression.trim()
+                      ? "A five-field cron expression."
+                      : `${cronLabel}.`
+                }
               >
-                Cancel
-              </Button>
-              <Button size="sm" onClick={() => void handleSave()} disabled={saving || !canSave}>
-                {saving && <Loader2 className="animate-spin" />}
-                {isEdit ? "Save changes" : "Create automation"}
-              </Button>
-            </div>
-          </div>
+                <Input
+                  id="watcher-cron"
+                  value={cronExpression}
+                  onChange={(event) => setCronExpression(event.target.value)}
+                  placeholder="*/10 * * * *"
+                  className="font-mono"
+                />
+              </Field>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field
+                  label="Cooldown (minutes)"
+                  htmlFor="watcher-cooldown"
+                  hint="Shortest gap between two reports. 0 lets every one through."
+                >
+                  <Input
+                    id="watcher-cooldown"
+                    type="number"
+                    min={0}
+                    value={cooldownMinutes}
+                    onChange={(event) => setCooldownMinutes(event.target.value)}
+                  />
+                </Field>
+
+                <Field
+                  label="Stop after (fires)"
+                  htmlFor="watcher-max-fires"
+                  hint="1 makes it a one-off. Empty keeps it running."
+                >
+                  <Input
+                    id="watcher-max-fires"
+                    type="number"
+                    min={1}
+                    value={maxFires}
+                    onChange={(event) => setMaxFires(event.target.value)}
+                    placeholder="No limit"
+                  />
+                </Field>
+              </div>
+            </>
+          )}
+
+          {stepKey === "review" && (
+            <>
+              <dl className="bg-muted border-border space-y-2.5 rounded-xl border p-3">
+                <ReviewRow label="Name">
+                  <span className="font-medium">{name}</span>
+                  {description.trim() ? (
+                    <span className="text-muted-foreground block text-xs">{description}</span>
+                  ) : null}
+                </ReviewRow>
+                <ReviewRow label="Looks for">
+                  {hasScript
+                    ? "The script decides, and the agent is woken once it returns something."
+                    : "Nothing is checked: every tick wakes the agent and spends tokens."}
+                </ReviewRow>
+                <ReviewRow label="Runs">
+                  {cronExpression.trim()
+                    ? cronLabel || cronExpression.trim()
+                    : "Only when you run it by hand"}
+                  {enabled ? "" : " · paused"}
+                </ReviewRow>
+                <ReviewRow label="Reports to">
+                  {deliver === "chat" && (chatName ?? "A conversation")}
+                  {deliver === "none" && "A run of its own, without a chat"}
+                  {deliver === "silent" && "The script sends it"}
+                  {deliver === "coder" && (projectName ?? "A project")}
+                  {deliver === "coder" && (
+                    <span className="text-muted-foreground block text-xs">
+                      {WORKTREE_MODE_OPTIONS.find((option) => option.value === worktreeMode)?.label}
+                    </span>
+                  )}
+                </ReviewRow>
+                {deliver !== "silent" && (
+                  <ReviewRow label="The agent">
+                    {wakePrompt.trim() || "Follows the news the script returns."}
+                  </ReviewRow>
+                )}
+                {(deliver === "none" || deliver === "coder") && (
+                  <ReviewRow label="Model">
+                    {modelId || "Your default model"}
+                    {thinkingLevel !== "default" &&
+                      ` · ${THINKING_OPTIONS.find((option) => option.value === thinkingLevel)?.label ?? thinkingLevel}`}
+                  </ReviewRow>
+                )}
+                <ReviewRow label="Limits">
+                  {maxFires.trim() ? `Stops after ${maxFires} fires` : "Runs until you stop it"}
+                  {` · ${Number(cooldownMinutes) > 0 ? `${Number(cooldownMinutes)} min between reports` : "no cooldown"}`}
+                </ReviewRow>
+              </dl>
+
+              {watcher?.lastTickAt && (
+                <p className="text-muted-foreground text-xs">
+                  Last checked {formatRelativeDate(watcher.lastTickAt)}
+                  {watcher.lastFiredAt
+                    ? `, last reported ${formatRelativeDate(watcher.lastFiredAt)}`
+                    : ", nothing reported yet"}
+                  .
+                </p>
+              )}
+            </>
+          )}
         </div>
-      </SheetContent>
-    </Sheet>
+
+        {error && (
+          <p className="text-destructive text-xs break-words whitespace-pre-wrap">{error}</p>
+        )}
+        {blockedBecause && <p className="text-muted-foreground text-xs">{blockedBecause}</p>}
+
+        <DialogFooter className="sm:justify-between">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setStep((current) => Math.max(1, current - 1))}
+            disabled={step === 1 || saving}
+          >
+            <ArrowLeft />
+            Back
+          </Button>
+
+          {step < STEPS.length ? (
+            <Button
+              size="sm"
+              onClick={() => setStep((current) => Math.min(STEPS.length, current + 1))}
+              disabled={Boolean(blockedBecause)}
+            >
+              Next
+              <ArrowRight />
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => void handleSave()} disabled={saving || !canSave}>
+              {saving && <Loader2 className="animate-spin" />}
+              {isEdit ? "Save changes" : "Create automation"}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

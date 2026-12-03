@@ -251,6 +251,7 @@ const PROMPT_DIALOG = "src/components/prompts/prompt-dialog.tsx";
 const MCP_TAB = "src/app/dashboard/settings/components/mcp-panel.tsx";
 const MCP_DIALOG = "src/components/mcp/mcp-server-dialog.tsx";
 const SKILLS_PANEL = "src/components/skills/skills-panel.tsx";
+const WATCHER_DIALOG = "src/components/jobs/watcher-dialog.tsx";
 const SKILL_ADD_DIALOG = "src/components/skills/skill-add-dialog.tsx";
 const PROVIDER_LOGIN_SHEET = "src/components/providers/provider-login-sheet.tsx";
 const PROVIDER_ADD_SHEET = "src/components/providers/provider-add-sheet.tsx";
@@ -839,6 +840,17 @@ async function mockContacts(page: Page) {
   await page.route(/\/api\/contacts\/recent(\?|$)/, (route) =>
     route.fulfill({ json: { recipients: [] } }),
   );
+}
+
+/** Open the automation dialog and wait for its first step. */
+async function openAutomationDialog(page: Page) {
+  await click(page, 'button:has-text("New automation")');
+  await visible(page, "#watcher-name").waitFor({ state: "visible", timeout: 10_000 });
+}
+
+/** The dialog's own Next: a production build has no other one. */
+async function nextAutomationStep(page: Page) {
+  await click(page, '[data-slot="dialog-footer"] button:has-text("Next")');
 }
 
 async function mockWatchers(page: Page) {
@@ -1528,11 +1540,41 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     // The automation dialog carries the longest content in the app: a script and
     // a script's returned value, both of which used to widen auto-sized overlay
     // tracks.
-    sources: ["src/components/jobs/watcher-dialog.tsx"],
+    sources: [WATCHER_DIALOG],
     mock: mockWatchers,
     open: (page) => click(page, 'button:has-text("New automation")'),
   },
-
+  {
+    // The result step's widest variant: a project chat adds a select, a number
+    // field, a model picker and a thinking select under one delivery choice.
+    name: "jobs · new automation, result step",
+    path: "/dashboard/jobs/automations",
+    sources: [WATCHER_DIALOG],
+    mock: mockWatchers,
+    open: async (page) => {
+      await openAutomationDialog(page);
+      await visible(page, "#watcher-name").fill("Watch the inbox");
+      await nextAutomationStep(page);
+      await click(page, "#watcher-deliver");
+      await clickText(page, "A project chat");
+    },
+  },
+  {
+    name: "jobs · new automation, review step",
+    path: "/dashboard/jobs/automations",
+    sources: [WATCHER_DIALOG],
+    mock: mockWatchers,
+    open: async (page) => {
+      await openAutomationDialog(page);
+      await visible(page, "#watcher-name").fill("Watch the inbox");
+      await nextAutomationStep(page);
+      // The script delivers it itself, which needs no target to be chosen.
+      await click(page, "#watcher-deliver");
+      await clickText(page, "The script sends it");
+      await nextAutomationStep(page);
+      await nextAutomationStep(page);
+    },
+  },
   {
     name: "jobs · delete a job confirmation",
     path: "/dashboard/jobs/scheduled",
