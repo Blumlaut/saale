@@ -15,6 +15,7 @@ import { useDeletingPoll } from "@/hooks/use-deleting-poll";
 import { useChatsChanged } from "@/hooks/use-chats-changed";
 import { useFeature } from "@/components/providers/features-provider";
 import { fetchJson } from "@/lib/http";
+import { chatHref as chatPageHref } from "@/lib/chat/chat-href";
 import { saveChatPin } from "@/lib/chat/pin";
 import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
 import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/chat/delete-chat";
@@ -275,8 +276,9 @@ export function useChatSessionList({
 
   const hrefFor = useCallback(
     (id: string) => {
+      // A rail may carry its own query string; every other row uses the shared rule.
       if (chatHref) return chatHref(id);
-      return projectId ? `/dashboard/coder/${projectId}/${id}` : `/dashboard/chat/${id}`;
+      return chatPageHref(projectId ?? null, id);
     },
     [chatHref, projectId],
   );

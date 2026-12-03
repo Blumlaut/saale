@@ -17,7 +17,7 @@
 
 import { Type } from "typebox";
 import { prisma } from "@/lib/db";
-import { subagentChatHref } from "@/lib/chat/subagent-meta";
+import { chatHref } from "@/lib/chat/chat-href";
 import { subagentNameFor } from "@/lib/chat/subagent-names";
 import { defineStructuredTool, toToolResult } from "./tool-result";
 import {
@@ -191,7 +191,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
         runDepth: depth,
       });
 
-      const href = subagentChatHref(parent.projectId, child.id);
+      const href = chatHref(parent.projectId, child.id);
       // The handle the model calls this child by, in this answer and after it.
       const name = subagentNameFor(child.id);
       // Every answer of this call carries the same block, so the card reads the

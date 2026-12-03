@@ -9,7 +9,7 @@ import { getPendingApprovals } from "@/lib/pi/tool-approval-gate";
 import { resolveSubagentRole } from "@/lib/pi/subagent-roles";
 import { getActiveSessions } from "@/lib/redis";
 import { prisma } from "@/lib/db";
-import { subagentChatHref } from "./subagent-meta";
+import { chatHref } from "./chat-href";
 import { subagentNameFor } from "./subagent-names";
 import { TRIAGE_CHAT_ORIGIN } from "./origins";
 
@@ -110,7 +110,7 @@ export async function listSubagents(
         activeToolName: isRunning ? child.activeToolName : null,
         messageCount: child.messageCount,
         lastActivityAt: child.lastActivityAt.toISOString(),
-        href: subagentChatHref(parent.projectId, child.id),
+        href: chatHref(parent.projectId, child.id),
       };
     }),
   );

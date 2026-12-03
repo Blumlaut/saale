@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { readJsonBody } from "@/lib/api-body";
 import { requireChatSessionOwner } from "@/lib/auth";
-import { subagentChatHref } from "@/lib/chat/subagent-meta";
+import { chatHref } from "@/lib/chat/chat-href";
 import { prisma } from "@/lib/db";
 import {
   isAgentBuilding,
@@ -217,7 +217,7 @@ export async function GET(
         ? {
             id: parent.id,
             title: parent.title,
-            href: subagentChatHref(parent.projectId, parent.id),
+            href: chatHref(parent.projectId, parent.id),
             role: chatSession.agentRole,
           }
         : null,
