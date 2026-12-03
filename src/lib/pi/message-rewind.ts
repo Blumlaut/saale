@@ -1,9 +1,6 @@
-import type {
-  AgentSession,
-  SessionEntry,
-  SessionMessageEntry,
-} from "@earendil-works/pi-coding-agent";
+import type { AgentSession, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 import { claimPendingHistoryRewind, getPendingHistoryRewind } from "@/lib/redis";
+import { isUserMessage, messageText } from "./transcript-entries";
 
 /**
  * Rewind an agent session's transcript to a message whose DB row was edited.
@@ -32,29 +29,9 @@ export interface RewindTarget {
   previousContent: string;
 }
 
-/** Plain text of a transcript entry's user message ("" when it has none). */
-function messageText(entry: SessionMessageEntry): string {
-  const { content } = entry.message as { content?: unknown };
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter(
-      (block): block is { type: string; text?: string } =>
-        typeof block === "object" &&
-        block !== null &&
-        (block as { type?: unknown }).type === "text",
-    )
-    .map((block) => block.text ?? "")
-    .join("");
-}
-
-function isUserMessageEntry(entry: SessionEntry): entry is SessionMessageEntry {
-  return entry.type === "message" && entry.message.role === "user";
-}
-
 /** The user messages on the transcript's active branch, in order. */
 export function transcriptUserMessages(session: AgentSession): SessionMessageEntry[] {
-  return session.sessionManager.getBranch().filter(isUserMessageEntry);
+  return session.sessionManager.getBranch().filter(isUserMessage);
 }
 
 /**
