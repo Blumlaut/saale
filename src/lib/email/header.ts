@@ -17,6 +17,44 @@ export interface ThreadHeaders {
   references: string | null;
 }
 
+/** One header as the server wrote it. */
+export interface RawHeader {
+  name: string;
+  value: string;
+}
+
+/**
+ * Every header of a raw message or header block, in the order the server wrote
+ * them.
+ *
+ * A repeated name keeps every occurrence: the Received chain says where a
+ * message came from, and its first hop is the one that matters. The block ends
+ * at the first blank line, so a whole message source answers just its headers.
+ */
+export function readHeaderList(raw: Buffer | string | undefined): RawHeader[] {
+  const lines = String(raw ?? "").split(/\r?\n/);
+  const unfolded: string[] = [];
+
+  for (const line of lines) {
+    if (line.trim() === "") break;
+    const last = unfolded.length - 1;
+    // A leading space or tab continues the header above it.
+    if (last >= 0 && (line.startsWith(" ") || line.startsWith("\t"))) {
+      unfolded[last] = `${unfolded[last]} ${line.trim()}`;
+      continue;
+    }
+    unfolded.push(line);
+  }
+
+  const headers: RawHeader[] = [];
+  for (const line of unfolded) {
+    const match = line.match(HEADER_LINE);
+    if (!match) continue;
+    headers.push({ name: match[1] ?? "", value: (match[2] ?? "").trim() });
+  }
+  return headers;
+}
+
 /**
  * Read the thread ids out of a message's raw header block.
  *
@@ -34,25 +72,10 @@ export function parseThreadHeaders(raw: Buffer | undefined): ThreadHeaders {
 /** Every header in the block, lowercased name → unfolded value. The first one wins. */
 function readHeaders(raw: Buffer | undefined): Map<string, string> {
   const headers = new Map<string, string>();
-  if (!raw || raw.length === 0) return headers;
-
-  const unfolded: string[] = [];
-  for (const line of raw.toString("utf8").split(/\r?\n/)) {
-    const last = unfolded.length - 1;
-    // A leading space or tab continues the header above it.
-    if (last >= 0 && (line.startsWith(" ") || line.startsWith("\t"))) {
-      unfolded[last] = `${unfolded[last]} ${line.trim()}`;
-      continue;
-    }
-    unfolded.push(line);
-  }
-
-  for (const line of unfolded) {
-    const match = line.match(HEADER_LINE);
-    if (!match) continue;
-    const name = (match[1] ?? "").toLowerCase();
-    if (!name || headers.has(name)) continue;
-    headers.set(name, (match[2] ?? "").replace(/\s+/g, " ").trim());
+  for (const { name, value } of readHeaderList(raw)) {
+    const key = name.toLowerCase();
+    if (!key || headers.has(key)) continue;
+    headers.set(key, value.replace(/\s+/g, " ").trim());
   }
   return headers;
 }

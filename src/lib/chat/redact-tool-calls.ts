@@ -98,6 +98,10 @@ const SUMMARY_RULES: Record<string, SummaryRule> = {
     count: { field: "count", one: "match", many: "matches" },
   },
   mail_read: { text: "Read mail", count: { field: "count", one: "email", many: "emails" } },
+  mail_headers: {
+    text: "Read mail headers",
+    count: { field: "count", one: "email", many: "emails" },
+  },
   mail_attachment_save: {
     text: "Saved attachments",
     count: { field: "count", one: "file", many: "files" },

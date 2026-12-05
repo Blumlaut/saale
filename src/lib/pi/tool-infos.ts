@@ -276,6 +276,14 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultExposure: "deferred",
   },
   {
+    name: "mail_headers",
+    label: "Read Email Headers",
+    description: "Read the headers a message was delivered with",
+    category: "email",
+    defaultPolicy: "allow",
+    defaultExposure: "deferred",
+  },
+  {
     name: "mail_search",
     label: "Search Emails",
     description: "Search emails by query",
@@ -988,6 +996,7 @@ export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
     accountId: "Account",
   },
   mail_read: { ids: "Emails" },
+  mail_headers: { ids: "Emails", names: "Headers" },
   mail_attachment_save: { id: "Email", filenames: "Files" },
   mail_sync: { accountId: "Account", full: "Full refresh" },
   mail_account_update: { accountId: "Account", enabled: "Enabled" },

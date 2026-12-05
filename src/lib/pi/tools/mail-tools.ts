@@ -20,6 +20,7 @@ import {
   deleteMailFolder,
   emptyMailFolder,
   saveMessageAttachments,
+  fetchMessageHeaders,
 } from "@/lib/email/imap";
 import { composeMessage, type ComposeParams } from "@/lib/email/compose";
 import { deleteMessagesWithAttachments, mailAttachmentsFrom } from "@/lib/email/attachments";
@@ -29,6 +30,7 @@ import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
 import { fileMessage } from "@/lib/email/file-message";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
+import type { RawHeader } from "@/lib/email/header";
 
 /** Fetch all account IDs belonging to a user. Used for user-isolated queries. */
 export async function getUserAccountIds(userId: string): Promise<string[]> {
@@ -273,6 +275,24 @@ const MAIL_FOLDERS_SCHEMA = Type.Object({
       total: Type.Integer(),
       unread: Type.Integer(),
       starred: Type.Integer(),
+    }),
+  ),
+});
+
+const MAIL_HEADERS_SCHEMA = Type.Object({
+  count: Type.Integer(),
+  messages: Type.Array(
+    Type.Object({
+      id: Type.String(),
+      from: Type.String(),
+      subject: Type.String(),
+      /** Every header the message carried, in the order the server wrote them. */
+      headers: Type.Array(
+        Type.Object({
+          name: Type.String(),
+          value: Type.String(),
+        }),
+      ),
     }),
   ),
 });
@@ -1021,6 +1041,83 @@ export function createMailTools(userId: string): ToolDefinition[] {
           text: JSON.stringify(emailData),
           meta: mailMeta,
           details: { count: emails.length },
+        };
+      },
+    }),
+
+    // ─── mail_headers ───────────────────────────────────────────────────────
+
+    defineStructuredTool({
+      name: "mail_headers",
+      label: "Read Email Headers",
+      description:
+        "Read the headers a message was delivered with. They are not stored, so each read opens " +
+        "the mailbox. The Received chain, Authentication-Results and Return-Path say where a " +
+        "message really came from and where to report it; pass `names` to keep only those. " +
+        "mail_read gives the content, this gives the envelope.",
+      parameters: Type.Object({
+        ids: Type.Array(
+          Type.String({
+            description: "Email message ID(s).",
+          }),
+          {
+            minItems: 1,
+            maxItems: 10,
+          },
+        ),
+        names: Type.Optional(
+          Type.Array(
+            Type.String({
+              description: 'Header name(s) to keep, like "received" or "return-path".',
+            }),
+            { minItems: 1 },
+          ),
+        ),
+      }),
+      outputSchema: MAIL_HEADERS_SCHEMA,
+      execute: async (_toolCallId, params) => {
+        const ids = [...new Set(params.ids)];
+        const accountIds = await getUserAccountIds(userId);
+
+        const rows = await prisma.emailMessage.findMany({
+          where: { id: { in: ids }, accountId: { in: accountIds } },
+          select: { id: true, fromName: true, fromEmail: true, subject: true },
+        });
+
+        const unknown = ids.filter((id) => !rows.some((row) => row.id === id));
+        if (unknown.length > 0) throw new Error(`Email message ${unknown.join(", ")} not found`);
+
+        const messages: Array<{
+          id: string;
+          from: string;
+          subject: string;
+          headers: RawHeader[];
+        }> = [];
+        for (const id of ids) {
+          const row = rows.find((entry) => entry.id === id);
+          if (!row) continue;
+
+          const headers = await fetchMessageHeaders({
+            userId,
+            messageId: id,
+            ...(params.names ? { names: params.names } : {}),
+          });
+          if (!headers) {
+            throw new Error(`Could not read the headers of message ${id} from the mail server`);
+          }
+
+          messages.push({
+            id,
+            from: formatFrom(row.fromName, row.fromEmail),
+            subject: row.subject,
+            headers,
+          });
+        }
+
+        return {
+          value: { count: messages.length, messages },
+          text: JSON.stringify(messages, null, 2),
+          details: { count: messages.length },
         };
       },
     }),

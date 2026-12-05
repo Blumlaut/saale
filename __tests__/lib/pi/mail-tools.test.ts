@@ -53,6 +53,7 @@ vi.mock("@/lib/email/auto-sync", () => ({
 
 vi.mock("@/lib/email/imap", () => ({
   fetchMessageBody: vi.fn().mockResolvedValue(null),
+  fetchMessageHeaders: vi.fn().mockResolvedValue(null),
   moveMessage: vi.fn().mockResolvedValue({ moved: true, uid: "77" }),
   deleteMessage: vi.fn().mockResolvedValue(undefined),
   syncMessageFlags: vi.fn().mockResolvedValue(undefined),
@@ -82,6 +83,7 @@ import * as db from "@/lib/db";
 import { searchMail } from "@/lib/search/sources";
 import {
   fetchMessageBody,
+  fetchMessageHeaders,
   moveMessage,
   deleteMessage,
   appendToFolder,
@@ -103,6 +105,7 @@ const mockEmailAccount = db.prisma.emailAccount as any;
 const mockEmailMessage = db.prisma.emailMessage as any;
 const mockSearchMail = searchMail as unknown as ReturnType<typeof vi.fn>;
 const mockFetchMessageBody = fetchMessageBody as unknown as ReturnType<typeof vi.fn>;
+const mockFetchMessageHeaders = fetchMessageHeaders as unknown as ReturnType<typeof vi.fn>;
 const mockMoveMessage = moveMessage as unknown as ReturnType<typeof vi.fn>;
 const mockDeleteMessage = deleteMessage as unknown as ReturnType<typeof vi.fn>;
 const mockSyncEmailAccount = syncEmailAccount as unknown as ReturnType<typeof vi.fn>;
@@ -205,6 +208,7 @@ describe("createMailTools", () => {
     expect(names).toContain("mail_sync");
     expect(names).toContain("mail_list");
     expect(names).toContain("mail_read");
+    expect(names).toContain("mail_headers");
     expect(names).toContain("mail_search");
     expect(names).toContain("mail_send");
     expect(names).toContain("mail_tag");
@@ -672,6 +676,75 @@ describe("createMailTools", () => {
       const value = result.structuredContent as { emails: Array<{ uid?: string }> };
 
       expect(value.emails[0]?.uid).toBe("4211");
+    });
+  });
+
+  describe("mail_headers", () => {
+    const headers = [
+      { name: "Received", value: "from mail.example.com by mx.example.com" },
+      { name: "Return-Path", value: "<bounce@spam.example>" },
+    ];
+
+    it("reads the headers the server delivered with the message", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockEmailMessage.findMany.mockResolvedValue([
+        {
+          id: "msg-1",
+          fromName: "Spam",
+          fromEmail: "deals@spam.example",
+          subject: "You won",
+        },
+      ]);
+      mockFetchMessageHeaders.mockResolvedValue(headers);
+
+      const tools = createMailTools(userId);
+      const mailHeaders = tools.find((t) => t.name === "mail_headers")!;
+
+      const result = await callExecute(mailHeaders.execute, {
+        ids: ["msg-1"],
+        names: ["received"],
+      });
+      const value = result.structuredContent as {
+        count: number;
+        messages: Array<{ id: string; from: string; headers: typeof headers }>;
+      };
+
+      expect(mockFetchMessageHeaders).toHaveBeenCalledWith({
+        userId: "user-123",
+        messageId: "msg-1",
+        names: ["received"],
+      });
+      expect(value.count).toBe(1);
+      expect(value.messages[0]?.from).toBe("Spam <deals@spam.example>");
+      expect(value.messages[0]?.headers).toEqual(headers);
+    });
+
+    it("refuses a message of another user", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockEmailMessage.findMany.mockResolvedValue([]);
+
+      const tools = createMailTools(userId);
+      const mailHeaders = tools.find((t) => t.name === "mail_headers")!;
+
+      await expect(callExecute(mailHeaders.execute, { ids: ["msg-9"] })).rejects.toThrow(
+        "Email message msg-9 not found",
+      );
+      expect(mockFetchMessageHeaders).not.toHaveBeenCalled();
+    });
+
+    it("fails when the server no longer holds the message", async () => {
+      mockEmailAccount.findMany.mockResolvedValue([{ id: "acc-1" }]);
+      mockEmailMessage.findMany.mockResolvedValue([
+        { id: "msg-1", fromName: null, fromEmail: "deals@spam.example", subject: "You won" },
+      ]);
+      mockFetchMessageHeaders.mockResolvedValue(null);
+
+      const tools = createMailTools(userId);
+      const mailHeaders = tools.find((t) => t.name === "mail_headers")!;
+
+      await expect(callExecute(mailHeaders.execute, { ids: ["msg-1"] })).rejects.toThrow(
+        "Could not read the headers of message msg-1",
+      );
     });
   });
 

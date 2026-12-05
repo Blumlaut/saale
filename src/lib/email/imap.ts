@@ -6,6 +6,7 @@ import { simpleParser, type ParsedMail } from "mailparser";
 import { discoverFolders, resolveSpecialFolder } from "@/lib/email/folders";
 import { storedBodyHtml } from "@/lib/email/sanitize-html";
 import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
+import { readHeaderList, type RawHeader } from "@/lib/email/header";
 import { emailBodyText } from "@/lib/email/body-text";
 import {
   collectMailAttachments,
@@ -511,7 +512,7 @@ function parsedAttachments(files: ParsedMail["attachments"]): ParsedAttachment[]
 
 async function withParsedMessage<T>(
   message: { accountId: string; folder: string; uid: string },
-  run: (parsed: ParsedMail) => Promise<T>,
+  run: (parsed: ParsedMail, source: Buffer) => Promise<T>,
 ): Promise<T> {
   const { mailbox } = await connectImap(message.accountId);
 
@@ -521,7 +522,7 @@ async function withParsedMessage<T>(
     if (!fetched || !fetched.source) {
       throw new Error(`No source returned for UID ${message.uid} in ${message.folder}`);
     }
-    return await run(await simpleParser(fetched.source));
+    return await run(await simpleParser(fetched.source), fetched.source);
   } finally {
     try {
       await mailbox.mailboxClose();
@@ -686,6 +687,42 @@ export async function fetchMessageBody(messageId: string): Promise<{
     });
   } catch (err) {
     console.error(`[imap] Failed to fetch body for message ${messageId}:`, err);
+    return null;
+  }
+}
+
+/**
+ * Read a message's headers as the server delivered them.
+ *
+ * They never reach the row, so every read opens the mailbox: the Received
+ * chain, the authentication results and the signature are what says where a
+ * message came from and who to report it to. `names` keeps only those headers.
+ * Returns null when the message is not the user's, or is gone from the server.
+ */
+export async function fetchMessageHeaders(params: {
+  userId: string;
+  messageId: string;
+  names?: string[];
+}): Promise<RawHeader[] | null> {
+  const message = await prisma.emailMessage.findFirst({
+    where: { id: params.messageId, account: { userId: params.userId } },
+    select: { id: true, accountId: true, folder: true, uid: true },
+  });
+  if (!message) return null;
+
+  const wanted = new Set(
+    (params.names ?? []).map((name) => name.trim().toLowerCase()).filter(Boolean),
+  );
+
+  try {
+    return await withParsedMessage(message, async (_parsed, source) => {
+      const headers = readHeaderList(source);
+      return wanted.size > 0
+        ? headers.filter((header) => wanted.has(header.name.toLowerCase()))
+        : headers;
+    });
+  } catch (err) {
+    console.error(`[imap] Failed to read headers of message ${params.messageId}:`, err);
     return null;
   }
 }
