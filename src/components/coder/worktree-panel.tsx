@@ -156,7 +156,7 @@ export function WorktreePanel({
     setDiffTarget(null);
   };
 
-  const terminalRunRef = useRef<(command: string) => void>(() => {});
+  const terminalRunRef = useRef<((command: string) => void) | null>(null);
   // A command asked for before the terminal has been opened waits for it.
   const pendingTerminalRun = useRef<string | null>(null);
   // Lifted out of the tab, because the badge has to light while another tab is
