@@ -118,7 +118,7 @@ export function DashboardNav({ workspaceName }: { workspaceName: string }) {
             ...emailAccounts.map((account) => ({
               id: account.id,
               href: `/dashboard/mail?accountId=${account.id}`,
-              label: account.email.split("@")[0] ?? account.email,
+              label: account.email,
               hint: account.enabled ? undefined : "off",
               current: activeAccountId === account.id,
               leading: (
