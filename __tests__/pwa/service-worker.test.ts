@@ -413,7 +413,7 @@ function openWindow(url: string, visibilityState: "visible" | "hidden" = "hidden
     url,
     visibilityState,
     focus: vi.fn(async () => {}),
-    navigate: vi.fn(async (target: string) => ({ url: target })),
+    navigate: vi.fn(async (target: string): Promise<{ url: string } | null> => ({ url: target })),
   };
 }
 
