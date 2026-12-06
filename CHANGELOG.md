@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026.12.2 - 2026-12-06
+
+- type the fake window navigate mock (cb513272)
+- fix first script click dropping its command (f9bb7273)
+- read a mail's headers from the server (ab695519)
+- show the full address in the mail menu (fff7f86d)
+- manage documents from the project rail (ada66586)
+- move a file from its row menu (9f32cbe4)
+- move a file into another folder over the api (50218ead)
+- start the mobile drawer at the wordmark (42130b5c)
+- accept the open approval card when stfu turns on (62421f67)
+- focus the window a notification click finds (39ee69a4)
+- turn automation creation into a stepped modal (2a194b4f)
+- upgrade pi to 1.8.0 (f61a17b8)
+- Open links inside a document preview in place (21c37954)
+- typeset math and draw callouts in markdown (6ccb561a)
+- keep the documents rail live (88cdc9e4)
+- raise codemode workers to 8 per process (4f4c6581)
+
 ## 2026.12.1 - 2026-12-03
 
 - patch minimatch past three advisories (31c7b267)
