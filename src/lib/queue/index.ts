@@ -422,6 +422,35 @@ export async function scheduleWatcherChatCleanup(intervalMinutes: number): Promi
   return removed;
 }
 
+/** Job scheduler id of the chat archive sweep. */
+export const CHAT_ARCHIVE_SWEEP_SCHEDULER_ID = "chat-archive-sweep";
+
+/** Job name the chat archive sweep scheduler enqueues. */
+export const CHAT_ARCHIVE_SWEEP_JOB_NAME = "chat_archive_sweep";
+
+/**
+ * Register the daily pass that archives idle chats and deletes the expired ones.
+ *
+ * @param pattern - Cron pattern for the pass
+ * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
+ */
+export async function scheduleChatArchiveSweep(pattern: string): Promise<string[]> {
+  const queue = getQueue();
+  const removed = await removeLegacyRepeatableJobs(
+    queue,
+    CHAT_ARCHIVE_SWEEP_JOB_NAME,
+    CHAT_ARCHIVE_SWEEP_SCHEDULER_ID,
+  );
+
+  await queue.upsertJobScheduler(
+    CHAT_ARCHIVE_SWEEP_SCHEDULER_ID,
+    { pattern, tz: "UTC" },
+    { name: CHAT_ARCHIVE_SWEEP_JOB_NAME, data: {} },
+  );
+
+  return removed;
+}
+
 /**
  * Remove BullMQ v5 repeatable jobs that v6 treats as job schedulers of their own.
  *

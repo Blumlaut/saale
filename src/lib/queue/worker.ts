@@ -3,8 +3,10 @@ import "dotenv/config";
 import type { Job, Processor } from "bullmq";
 import {
   CALENDAR_REMINDERS_JOB_NAME,
+  CHAT_ARCHIVE_SWEEP_JOB_NAME,
   CODER_SWEEP_JOB_NAME,
   scheduleCalendarReminders,
+  scheduleChatArchiveSweep,
   scheduleCoderSweep,
   createWorker,
   scheduleAllJobs,
@@ -32,6 +34,9 @@ const ORPHAN_CLEANUP_INTERVAL_MINUTES = 30;
 /** Daily: the sweep repairs bookkeeping, and a day of drift costs nothing */
 const CODER_SWEEP_PATTERN = "0 4 * * *";
 
+/** Daily, before the workday: idle chats archive and expired ones go (03:30) */
+const CHAT_ARCHIVE_SWEEP_PATTERN = "30 3 * * *";
+
 /** How often to remove finished bot chats past their retention window (hourly) */
 const WATCHER_CHAT_CLEANUP_INTERVAL_MINUTES = 60;
 
@@ -43,6 +48,14 @@ const WORKER_API_KEY = process.env.WORKER_API_KEY ?? "";
 /** Register the coder worktree sweep, reporting pruned v5 repeatable jobs. */
 async function registerCoderSweep(): Promise<void> {
   const removed = await scheduleCoderSweep(CODER_SWEEP_PATTERN);
+  for (const id of removed) {
+    console.log(`[worker] Removed legacy repeatable job ${id}`);
+  }
+}
+
+/** Register the chat archive sweep, reporting pruned v5 repeatable jobs. */
+async function registerChatArchiveSweep(): Promise<void> {
+  const removed = await scheduleChatArchiveSweep(CHAT_ARCHIVE_SWEEP_PATTERN);
   for (const id of removed) {
     console.log(`[worker] Removed legacy repeatable job ${id}`);
   }
@@ -140,6 +153,11 @@ async function executeWatcherChatCleanupViaApp(): Promise<unknown> {
   return postToApp("/api/automations/cleanup", {});
 }
 
+/** Archive the chats nobody wrote in, and delete the archived ones that expired. */
+async function executeChatArchiveSweepViaApp(): Promise<unknown> {
+  return postToApp("/api/chat/archive-sweep", {});
+}
+
 /**
  * Route jobs: everything that does not need a live chat runs here, and the
  * app's internal API is left for the work that does.
@@ -161,6 +179,9 @@ function createJobRouter(): Processor {
     }
     if (job.name === WATCHER_CHAT_CLEANUP_JOB_NAME) {
       return executeWatcherChatCleanupViaApp();
+    }
+    if (job.name === CHAT_ARCHIVE_SWEEP_JOB_NAME) {
+      return executeChatArchiveSweepViaApp();
     }
     if (job.name === CALENDAR_REMINDERS_JOB_NAME) {
       return executeCalendarReminders();
@@ -244,6 +265,7 @@ async function main() {
   await retryUntilSuccess("Schedule orphan cleanup", registerOrphanCleanup);
   await retryUntilSuccess("Schedule coder worktree sweep", registerCoderSweep);
   await retryUntilSuccess("Schedule watcher chat cleanup", registerWatcherChatCleanup);
+  await retryUntilSuccess("Schedule chat archive sweep", registerChatArchiveSweep);
   await retryUntilSuccess("Schedule calendar reminders", registerCalendarReminders);
   // A webhook needs a public HTTPS URL. When Telegram refuses ours, the bot
   // still works: the delivery watcher polls for updates instead.
