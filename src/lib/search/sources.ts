@@ -131,6 +131,8 @@ export interface ChatMessageHit {
   sessionTitle: string;
   role: string;
   content: string;
+  /** The chat is in the archive: still readable, and still worth searching. */
+  archived: boolean;
   createdAt: Date;
 }
 
@@ -156,7 +158,8 @@ export function searchChatMessages(
     ],
     tsvector: CHAT_MESSAGE_TSVECTOR,
     select: Prisma.sql`c.id, c."sessionId", s.title AS "sessionTitle", c.role,
-      left(c.content, 600) AS content, c."createdAt"`,
+      left(c.content, 600) AS content, (s."archivedAt" IS NOT NULL) AS archived,
+      c."createdAt"`,
     orderBy: Prisma.sql`c."createdAt" DESC`,
     limit: opts.limit,
   });

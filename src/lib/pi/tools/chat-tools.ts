@@ -20,6 +20,8 @@ const CHAT_HIT_SCHEMA = Type.Object({
   messageId: Type.String(),
   role: Type.String(),
   content: Type.String(),
+  /** The chat is archived: readable, and a project chat can no longer answer. */
+  archived: Type.Boolean(),
   date: Type.String(),
 });
 
@@ -68,7 +70,7 @@ export function createChatSearchTool(userId: string) {
     label: "Search Chat History",
     description:
       "Search through chat history by query. Returns matching messages with the chat they belong to, best match first. " +
-      "Every word must appear in the message. Spelling and word forms are forgiven.",
+      "Archived chats are searched too. Every word must appear in the message. Spelling and word forms are forgiven.",
     parameters: Type.Object({
       query: Type.String({
         description:
@@ -106,6 +108,7 @@ export function createChatSearchTool(userId: string) {
         messageId: r.id,
         role: r.role,
         content: snippetAround(r.content, params.query, 300),
+        archived: r.archived,
         date: r.createdAt.toISOString(),
       }));
 
