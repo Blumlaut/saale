@@ -26,6 +26,10 @@ export async function appendChatMessage(options: {
     data: {
       lastActivityAt: new Date(),
       messageCount: { increment: 1 },
+      // A message makes the chat live again, so an archived one comes back to
+      // the lists on its own. A project chat never gets this far: it has no
+      // checkout left and its run is refused.
+      archivedAt: null,
       ...options.sessionData,
     },
   });

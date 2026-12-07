@@ -25,6 +25,7 @@ import {
 } from "@/lib/pi/chat-session-factory";
 import { createChatApprovalEmitter } from "@/lib/pi/tool-approval-gate";
 import { ensureWorktree } from "@/lib/coder/worktrees";
+import { refuseArchivedRun } from "./archive";
 import { clearAgentBuilding, markAgentBuilding, registerActiveSession } from "@/lib/redis";
 import { publishSessionEvent, resetSessionEvents } from "@/lib/pi/session-events";
 import {
@@ -72,6 +73,10 @@ export async function ensureChatAgent(options: {
   const { userId, sessionId } = options;
   const poolKey = getPoolKey(userId, sessionId);
   const existing = getPoolEntry(poolKey);
+
+  // An archived project chat has no checkout left to run in, and `ensureWorktree`
+  // would quietly build a fresh branch for it. Every entry point comes through here.
+  await refuseArchivedRun(userId, sessionId);
 
   // A build can take minutes (checkout, fetch, setup script) and no run is
   // registered for the chat while it happens. Hold the chat busy for it, or a

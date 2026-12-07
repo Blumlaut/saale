@@ -103,7 +103,8 @@ describe("announceTickFailure", () => {
     });
     expect(mockUpdateSession).toHaveBeenCalledWith({
       where: { id: "chat-1", userId: "user-1" },
-      data: { lastActivityAt: expect.any(Date), messageCount: { increment: 1 } },
+      // A message also brings an archived chat back to the lists.
+      data: { lastActivityAt: expect.any(Date), messageCount: { increment: 1 }, archivedAt: null },
     });
     expect(mockPublish).toHaveBeenCalledWith("chat-1", "messages_changed", {});
   });

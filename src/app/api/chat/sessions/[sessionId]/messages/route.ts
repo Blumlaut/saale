@@ -15,6 +15,7 @@ import {
   setPendingPrompt,
 } from "@/lib/redis";
 import { deleteAllImages } from "@/lib/image-attachment";
+import { refuseArchivedRun } from "@/lib/chat/archive";
 import { renderedImagesToDelete } from "@/lib/chat/rendered-images";
 import { renderedImagePaths } from "@/lib/chat/tool-meta";
 import {
@@ -192,6 +193,10 @@ export async function GET(
       // its own.
       title: chatSession.title,
       temporary: chatSession.temporary,
+      // A project chat in the archive has no checkout left: the view reads the
+      // transcript and leaves the composer off.
+      archived: chatSession.archivedAt !== null,
+      archivedReadOnly: chatSession.archivedAt !== null && chatSession.projectId !== null,
       modelProvider: chatSession.modelProvider,
       modelName: chatSession.modelName,
       // What answers while the chat has picked no model. the header names it
@@ -247,6 +252,17 @@ export async function POST(
   const authResult = await requireChatSessionOwner(sessionId);
   if (!authResult.ok) return authResult.response;
   const chatSession = authResult.session;
+
+  // An archived project chat lost its checkout, so a message here could never be
+  // answered. Says so before anything is written to the transcript.
+  try {
+    await refuseArchivedRun(authResult.userId, sessionId);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "This chat is archived" },
+      { status: 409 },
+    );
+  }
 
   const isBusy = await isSessionBusy(authResult.userId, sessionId);
 

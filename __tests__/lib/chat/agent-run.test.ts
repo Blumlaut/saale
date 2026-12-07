@@ -75,6 +75,11 @@ vi.mock("@/lib/chat/run-record", () => ({
   endChatRun: (...args: unknown[]) => mockEndChatRun(...args),
 }));
 
+const { mockRefuseArchivedRun } = vi.hoisted(() => ({ mockRefuseArchivedRun: vi.fn() }));
+vi.mock("@/lib/chat/archive", () => ({
+  refuseArchivedRun: (...args: unknown[]) => mockRefuseArchivedRun(...args),
+}));
+
 import { beginChatRun, dispatchChatRun, ensureChatAgent } from "@/lib/chat/agent-run";
 import type { PooledChatSession } from "@/lib/chat/agent-run";
 import { DEFAULT_AGENT_IDLE_TIMEOUT_MS } from "@/lib/pi/agent-idle-timeout";
@@ -118,6 +123,7 @@ describe("ensureChatAgent", () => {
     mockCreateAndPool.mockImplementation(async (_key: string, create: () => unknown) => create());
     mockMarkBuilding.mockResolvedValue(undefined);
     mockClearBuilding.mockResolvedValue(undefined);
+    mockRefuseArchivedRun.mockResolvedValue(undefined);
   });
 
   it("builds the agent with the user's settings and the approval channel on a miss", async () => {
@@ -154,6 +160,17 @@ describe("ensureChatAgent", () => {
     expect(mockCreateChatAgentSession.mock.calls[0]![0]).toMatchObject({
       model: { provider: "openai", name: "gpt-6" },
     });
+  });
+
+  it("refuses a run in a chat the archive closed", async () => {
+    mockRefuseArchivedRun.mockRejectedValue(new Error("This chat is archived"));
+    mockGetPoolEntry.mockReturnValue(undefined);
+
+    await expect(
+      ensureChatAgent({ userId: USER_ID, sessionId: SESSION_ID, chatSession: CHAT }),
+    ).rejects.toThrow(/archived/);
+    // Nothing was built or handed over.
+    expect(mockCreateChatAgentSession).not.toHaveBeenCalled();
   });
 
   it("reports an existing pool entry", async () => {

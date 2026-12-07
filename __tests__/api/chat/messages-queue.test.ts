@@ -65,6 +65,8 @@ vi.mock("@/lib/chat/approval-interrupt", () => ({
   interruptPendingApprovals: mockInterruptPendingApprovals,
 }));
 
+vi.mock("@/lib/chat/archive", () => ({ refuseArchivedRun: vi.fn(async () => {}) }));
+
 import { POST } from "@/app/api/chat/sessions/[sessionId]/messages/route";
 import { MAX_QUEUED_MESSAGES } from "@/lib/chat/queue";
 

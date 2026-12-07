@@ -31,6 +31,9 @@ interface SessionData {
   toolConfig?: ToolConfig;
   /** A coder chat's project layer, laid under the chat's own choices. */
   projectToolConfig?: Partial<Record<ToolCategoryKey, boolean>> | null;
+  /** The chat is in the archive. A project chat then has no checkout to run in. */
+  archived?: boolean;
+  archivedReadOnly?: boolean;
 }
 
 const MODEL_PERSIST_DEBOUNCE_MS = 300;
@@ -45,6 +48,8 @@ export function useChatSessionState(sessionId: string) {
   const [thinkingLevel, setThinkingLevel] = useState("off");
   const [toolConfig, setToolConfig] = useState<ToolConfig>(DEFAULT_TOOL_CONFIG);
   const [subagentOf, setSubagentOf] = useState<SubagentParent | null>(null);
+  // An archived project chat lost its checkout, so it reads and never answers.
+  const [archivedReadOnly, setArchivedReadOnly] = useState(false);
 
   // The title the lists outside this component are showing. A chat is named by
   // its first message, server-side, so the only way a sidebar learns about it
@@ -74,6 +79,7 @@ export function useChatSessionState(sessionId: string) {
       // sidebars follow without a request of their own.
       if (session.title) applyTitle(session.title);
       setSubagentOf(session.subagentOf ?? null);
+      setArchivedReadOnly(session.archivedReadOnly === true);
       if (session.modelProvider && session.modelName) {
         const modelStr = `${session.modelProvider}/${session.modelName}`;
         setModelId(modelStr);
@@ -177,6 +183,7 @@ export function useChatSessionState(sessionId: string) {
     setThinkingLevel,
     toolConfig,
     subagentOf,
+    archivedReadOnly,
     applySession,
     saveTitle,
     toggleTool,
