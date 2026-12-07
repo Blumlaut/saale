@@ -16,9 +16,9 @@ import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
  * chat view. With it, the project's coder chats are listed instead, along with
  * the project the list's header names.
  *
- * `archived=1` lists the chats that were put away instead, oldest archive first
- * (most recently archived on top), and the answer counts them so the list can
- * say how many there are without reading them.
+ * `archived=1` lists the chats that were put away instead, the most recently
+ * archived on top. The live answer counts them, so the list can offer the fold
+ * without reading it.
  */
 export async function GET(request: NextRequest) {
   const authResult = await requireSession();

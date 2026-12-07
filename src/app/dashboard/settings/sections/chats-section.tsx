@@ -60,8 +60,8 @@ export function ChatsSection() {
               Archived chats
             </h3>
             <p className="text-muted-foreground mt-1 text-sm">
-              An archived chat leaves the lists and stays searchable. A project chat leaves its
-              checkout behind with it.
+              An archived chat leaves the lists and stays searchable. Archiving a project chat takes
+              its checkout with it.
             </p>
           </div>
 
@@ -70,8 +70,8 @@ export function ChatsSection() {
               <div className="min-w-0">
                 <Label htmlFor="auto-archive">Archive idle chats</Label>
                 <p className="text-muted-foreground mt-1 text-sm">
-                  Archives a chat nobody wrote in for the number of days below. Pinned chats and
-                  chats in a project with work that is not pushed stay where they are.
+                  Archives a chat nobody wrote in for the number of days below. A pinned chat, and
+                  one whose checkout holds work that exists nowhere else, stays where it is.
                 </p>
               </div>
               <span className="flex shrink-0 items-center gap-2 pt-1">
