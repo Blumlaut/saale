@@ -78,6 +78,11 @@ let listUrl = "/api/chat/sessions";
 /** The list the server answers with now, so a test can retire a row. */
 let listSessions: Array<Record<string, unknown>> = SESSIONS;
 
+/** The archive behind the fold, which a test fills when it wants one. */
+let archivedSessions: Array<Record<string, unknown>> = [];
+/** The archived chats a list read may be told about without reading them. */
+let listArchivedCount = 0;
+
 /** The chats the server is still removing, which its list answers mark. */
 let deletingNow = new Set<string>();
 
@@ -85,8 +90,11 @@ function mockSessions(
   sessions: Array<Record<string, unknown>> = SESSIONS,
   answer?: DeleteAnswer | DeleteAnswer[],
   project?: ProjectHeader,
+  archived: Array<Record<string, unknown>> = [],
 ) {
   listSessions = sessions;
+  archivedSessions = archived;
+  listArchivedCount = archived.length;
   deletingNow = new Set();
   listUrl = project ? `/api/chat/sessions?projectId=${project.id}` : "/api/chat/sessions";
   // A list of answers answers one request each. the second one is the retry.
@@ -101,6 +109,33 @@ function mockSessions(
         };
       for (const id of reply.queued) deletingNow.add(id);
       return new Response(JSON.stringify(reply), { status: 200 });
+    }
+    if (url === "/api/chat/sessions/archive") {
+      const { ids, archived } = JSON.parse(String(init?.body)) as {
+        ids: string[];
+        archived: boolean;
+      };
+      const moved = ids.map((id) => {
+        const row =
+          archivedSessions.find((chat) => chat.id === id) ??
+          listSessions.find((chat) => chat.id === id);
+        return { ...(row ?? { id }), archived };
+      });
+      if (archived) {
+        listSessions = listSessions.filter((chat) => !ids.includes(String(chat.id)));
+        archivedSessions = [...archivedSessions, ...moved];
+      } else {
+        archivedSessions = archivedSessions.filter((chat) => !ids.includes(String(chat.id)));
+        listSessions = [...listSessions, ...moved];
+      }
+      listArchivedCount = archivedSessions.length;
+      return new Response(JSON.stringify({ archived: ids, failed: [] }), { status: 200 });
+    }
+    // The archive is a read of its own, and it is asked for when it is opened.
+    if (url === `${listUrl}${listUrl.includes("?") ? "&" : "?"}archived=1`) {
+      return new Response(JSON.stringify({ sessions: archivedSessions, project: null }), {
+        status: 200,
+      });
     }
     // Pin/unpin rides on the chat's own PATCH, and the list the next read
     // answers is the one the server has after it.
@@ -119,7 +154,10 @@ function mockSessions(
     const sessions = listSessions.map((chat) =>
       deletingNow.has(String(chat.id)) ? { ...chat, deleting: true } : chat,
     );
-    return new Response(JSON.stringify({ sessions, project: project ?? null }), { status: 200 });
+    return new Response(
+      JSON.stringify({ sessions, project: project ?? null, archivedCount: listArchivedCount }),
+      { status: 200 },
+    );
   });
   vi.stubGlobal("fetch", fetchMock);
 }
@@ -182,101 +220,174 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("SessionSidebar older chats", () => {
-  it("keeps idle chats out of the list until the card is opened", async () => {
+describe("SessionSidebar archive", () => {
+  it("offers the fold only when the server has archived chats", async () => {
     await renderSidebar();
 
+    expect(screen.queryByText("Archived chats")).not.toBeInTheDocument();
     expect(screen.getByText("Fresh chat")).toBeInTheDocument();
-    expect(screen.getByText("Recent chat")).toBeInTheDocument();
-    expect(screen.getByText("Older chats")).toBeInTheDocument();
-    expect(screen.getByText("2")).toBeInTheDocument();
-    expect(screen.queryByText("Stale chat")).not.toBeInTheDocument();
-    expect(screen.queryByText("Ancient chat")).not.toBeInTheDocument();
   });
 
-  it("reveals idle chats when the card is opened and hides them again", async () => {
+  it("reads the archive when the fold is opened, not before", async () => {
+    mockSessions(SESSIONS, undefined, undefined, [
+      { ...session("s-old", "Old chat", 30), archived: true, canUnarchive: true },
+    ]);
+
     await renderSidebar();
 
-    const trigger = screen.getByRole("button", { name: "Show older chats" });
+    // Nothing behind the fold, so the archive is still unread.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const trigger = screen.getByRole("button", { name: "Show archived chats" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
 
     fireEvent.click(trigger);
 
-    expect(await screen.findByText("Stale chat")).toBeInTheDocument();
-    expect(screen.getByText("Ancient chat")).toBeInTheDocument();
+    expect(await screen.findByText("Old chat")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/chat/sessions?archived=1", undefined);
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide older chats" }));
-
-    await waitFor(() => expect(screen.queryByText("Stale chat")).not.toBeInTheDocument());
-    expect(screen.getByText("Fresh chat")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide archived chats" }));
+    await waitFor(() => expect(screen.queryByText("Old chat")).not.toBeInTheDocument());
+    // Opening it again does not read the archive a second time.
+    fireEvent.click(screen.getByRole("button", { name: "Show archived chats" }));
+    expect(await screen.findByText("Old chat")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("opens an idle chat from inside the card", async () => {
+  it("archives a chat from its row menu and takes it out of the list", async () => {
+    mockSessions();
     await renderSidebar();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show older chats" }));
+    await revealRowActions("Fresh chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
 
-    // The row is a link, so a middle click and the browser's own menu work too.
-    expect(await screen.findByText("Ancient chat")).toBeInTheDocument();
-    expect(rowLink("Ancient chat")).toHaveAttribute("href", "/dashboard/chat/s-ancient");
-  });
-
-  it("starts folded shut while the active chat is recent", async () => {
-    await renderSidebar("s-recent");
-
-    expect(screen.queryByText("Stale chat")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show older chats" })).toBeInTheDocument();
-  });
-
-  it("auto-opens the card when the active chat is idle", async () => {
-    await renderSidebar("s-stale");
-
-    expect(await screen.findByText("Stale chat")).toBeInTheDocument();
-    expect(screen.getByText("Ancient chat")).toBeInTheDocument();
-    // The active chat is not distinguishable from the other idle ones by text,
-    // so assert on the accent fill of its row.
-    expect(screen.getByText("Stale chat").closest("div.group")).toHaveClass("bg-accent/70");
-  });
-
-  it("shows idle chats with no recent history instead of an empty list", async () => {
-    mockSessions([session("s-only", "Only chat", 12)]);
-
-    await renderSidebar(undefined, "Only chat");
-
-    expect(screen.getByText("Only chat")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Hide older chats" })).toBeInTheDocument();
-  });
-
-  it("deletes an idle chat from inside the card through the confirmation box", async () => {
-    await renderSidebar();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show older chats" }));
-    await revealRowActions("Stale chat");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete chat" }));
-
-    expect(await screen.findByText("Delete 1 chat?")).toBeInTheDocument();
-    // Cancelling must not touch the chat.
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByText("Stale chat")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    await revealRowActions("Stale chat");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete chat" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-
-    // The row stays while the server removes it, greyed and out of reach.
-    await waitFor(() => expect(rowOf("Stale chat")).toHaveAttribute("aria-busy", "true"));
-    expect(rowOf("Stale chat")).toHaveClass("pointer-events-none");
-    expect(screen.getByText("Ancient chat")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/chat/sessions/delete",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ ids: ["s-stale"] }),
-      }),
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ ids: ["s-fresh"], archived: true }),
+        }),
+      ),
     );
   });
 
+  it("brings an archived chat back from the fold", async () => {
+    mockSessions(SESSIONS, undefined, undefined, [
+      { ...session("s-old", "Old chat", 30), archived: true, canUnarchive: true },
+    ]);
+    await renderSidebar();
+    fireEvent.click(screen.getByRole("button", { name: "Show archived chats" }));
+    await screen.findByText("Old chat");
+
+    await revealRowActions("Old chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unarchive chat" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          body: JSON.stringify({ ids: ["s-old"], archived: false }),
+        }),
+      ),
+    );
+  });
+
+  it("asks again before archiving a chat whose checkout holds work", async () => {
+    mockSessions(SESSIONS, undefined, undefined, []);
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/chat/sessions/archive") {
+        const body = JSON.parse(String(init?.body)) as { force?: boolean };
+        return new Response(
+          JSON.stringify(
+            body.force
+              ? { archived: ["s-fresh"], failed: [] }
+              : {
+                  archived: [],
+                  failed: [
+                    {
+                      sessionId: "s-fresh",
+                      error: "The branch has commits that exist nowhere else.",
+                      code: WORKTREE_KEPT_CODE,
+                    },
+                  ],
+                },
+          ),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ sessions: listSessions, project: null, archivedCount: 0 }),
+        { status: 200 },
+      );
+    });
+    await renderSidebar();
+
+    await revealRowActions("Fresh chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
+
+    // The box explains why the chat stayed, and the row is still here.
+    expect(
+      await screen.findByText(/The branch has commits that exist nowhere else/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Fresh chat")).toBeInTheDocument();
+
+    // Asking again is what offers the discard.
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(
+      await screen.findByText(/discarding this chat's uncommitted changes/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          body: JSON.stringify({ ids: ["s-fresh"], archived: true, force: true }),
+        }),
+      ),
+    );
+  });
+
+  it("offers no way back for an archived project chat", async () => {
+    mockSessions([coderChat("s-live", "Fix the sidebar")], undefined, PROJECT, [
+      {
+        ...coderChat("s-old", "Old project chat"),
+        archived: true,
+        canUnarchive: false,
+        worktree: null,
+      },
+    ]);
+    await renderProjectSidebar();
+    fireEvent.click(screen.getByRole("button", { name: "Show archived chats" }));
+    await screen.findByText("Old project chat");
+
+    await revealRowActions("Old project chat");
+    expect(screen.queryByRole("menuitem", { name: "Unarchive chat" })).not.toBeInTheDocument();
+    // It can still be deleted.
+    expect(await screen.findByRole("menuitem", { name: "Delete chat" })).toBeInTheDocument();
+  });
+
+  it("deletes an archived chat from its own row", async () => {
+    mockSessions(SESSIONS, { queued: ["s-old"], failed: [] }, undefined, [
+      { ...session("s-old", "Old chat", 30), archived: true, canUnarchive: true },
+    ]);
+    await renderSidebar();
+    fireEvent.click(screen.getByRole("button", { name: "Show archived chats" }));
+    await screen.findByText("Old chat");
+
+    await revealRowActions("Old chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete chat" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(rowOf("Old chat")).toHaveAttribute("aria-busy", "true"));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/chat/sessions/delete",
+      expect.objectContaining({ body: JSON.stringify({ ids: ["s-old"] }) }),
+    );
+  });
+});
+
+describe("SessionSidebar deletes", () => {
   it("drops the row once the server has removed the chat", async () => {
     mockSessions([session("s-doomed", "Doomed chat", 0.2), session("s-kept", "Kept chat", 0.3)], {
       queued: ["s-doomed"],
@@ -639,18 +750,18 @@ describe("SessionSidebar pinned chats", () => {
     );
   });
 
-  it("keeps a pinned chat out of the folded older card", async () => {
-    mockSessions([
-      session("s-pinned", "Pinned chat", 40, 0, true),
-      session("s-fresh", "Fresh chat", 0.2),
-      session("s-stale", "Stale chat", 9),
-    ]);
+  it("keeps a pinned chat above the fold to the archive", async () => {
+    mockSessions(
+      [session("s-pinned", "Pinned chat", 40, 0, true), session("s-fresh", "Fresh chat", 0.2)],
+      undefined,
+      undefined,
+      [{ ...session("s-old", "Old chat", 60), archived: true, canUnarchive: true }],
+    );
 
     await renderSidebar(undefined, "Pinned chat");
 
     expect(screen.getByText("Pinned chat")).toBeInTheDocument();
-    expect(screen.queryByText("Stale chat")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show older chats" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show archived chats" })).toBeInTheDocument();
   });
 
   it("pins a chat from the row menu and offers to unpin it", async () => {

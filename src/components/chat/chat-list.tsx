@@ -14,7 +14,17 @@ import {
 import { useLongPress } from "@/hooks/use-long-press";
 import { DeleteErrorMark, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
 import { cn } from "@/lib/utils";
-import { Check, CheckSquare, MoreVertical, Pin, PinOff, Trash2, Bot } from "lucide-react";
+import {
+  Check,
+  CheckSquare,
+  MoreVertical,
+  Pin,
+  PinOff,
+  Trash2,
+  Bot,
+  Archive,
+  ArchiveRestore,
+} from "lucide-react";
 
 /**
  * One row of a chat list, shared by the chat sidebar and the coder panel.
@@ -52,6 +62,10 @@ export interface ChatListRowProps {
   onShowDeleteError?: () => void;
   selection?: ChatRowSelection;
   onTogglePin?: () => void;
+  /** Put the chat away. A list that shows archived rows offers `onUnarchive` instead. */
+  onArchive?: () => void;
+  /** Bring an archived chat back. Left out where a chat cannot come back. */
+  onUnarchive?: () => void;
   onDelete: () => void;
   /** The child chats under this one, when it has any to remove. */
   subagents?: ChatSubagentAction | undefined;
@@ -77,6 +91,8 @@ export function ChatListRow({
   onShowDeleteError,
   selection,
   onTogglePin,
+  onArchive,
+  onUnarchive,
   onDelete,
   subagents,
   href,
@@ -187,6 +203,8 @@ export function ChatListRow({
           deleting={deleting}
           selection={selection}
           onTogglePin={onTogglePin}
+          onArchive={onArchive}
+          onUnarchive={onUnarchive}
           onDelete={onDelete}
           subagents={subagents}
         />
@@ -207,6 +225,8 @@ export function ChatRowMenu({
   deleting = false,
   selection,
   onTogglePin,
+  onArchive,
+  onUnarchive,
   onDelete,
   deleteLabel = "Delete chat",
   subagents,
@@ -216,6 +236,8 @@ export function ChatRowMenu({
   deleting?: boolean | undefined;
   selection?: ChatRowSelection | undefined;
   onTogglePin?: (() => void) | undefined;
+  onArchive?: (() => void) | undefined;
+  onUnarchive?: (() => void) | undefined;
   onDelete: () => void;
   /** The words of the destructive item. Defaults to "Delete chat". */
   deleteLabel?: string;
@@ -247,6 +269,18 @@ export function ChatRowMenu({
           <DropdownMenuItem onClick={selection.start}>
             <CheckSquare />
             Select chat
+          </DropdownMenuItem>
+        )}
+        {onArchive && (
+          <DropdownMenuItem disabled={deleting} onClick={onArchive}>
+            <Archive />
+            Archive chat
+          </DropdownMenuItem>
+        )}
+        {onUnarchive && (
+          <DropdownMenuItem disabled={deleting} onClick={onUnarchive}>
+            <ArchiveRestore />
+            Unarchive chat
           </DropdownMenuItem>
         )}
         {subagents && (

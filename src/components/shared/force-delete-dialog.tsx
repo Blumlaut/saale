@@ -28,6 +28,7 @@ export function ForceDeleteDialog({
   title,
   description,
   discard,
+  actionLabel = "Delete",
   onDelete,
 }: {
   open: boolean;
@@ -36,6 +37,8 @@ export function ForceDeleteDialog({
   description: ReactNode;
   /** What a forced retry throws away, e.g. "this chat's uncommitted changes". */
   discard: ReactNode;
+  /** The verb on the button, for a path that removes a checkout without deleting. */
+  actionLabel?: string;
   /** Runs the delete. Throw to keep the box open with the reason shown. */
   onDelete: (force: boolean) => Promise<void>;
 }) {
@@ -77,14 +80,16 @@ export function ForceDeleteDialog({
           <p className="text-destructive text-sm break-words whitespace-pre-wrap">{error}</p>
         )}
         {forcePending && (
-          <p className="text-sm break-words">Delete anyway, discarding {discard}?</p>
+          <p className="text-sm break-words">
+            {actionLabel} anyway, discarding {discard}?
+          </p>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           {/* A plain button: the box closes here, once the delete has landed. */}
           <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
             {busy ? <Loader2 className="animate-spin" /> : <Trash2 />}
-            {forcePending ? "Delete anyway" : "Delete"}
+            {forcePending ? `${actionLabel} anyway` : actionLabel}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
