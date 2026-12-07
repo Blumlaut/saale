@@ -11,15 +11,15 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    appSettings: { findMany: vi.fn(), findUnique: vi.fn() },
+    appSettings: { findUnique: vi.fn() },
     adminSettings: { findUnique: vi.fn() },
+    user: { findMany: vi.fn() },
     chatSession: { findMany: vi.fn() },
   },
 }));
 
 vi.mock("@/lib/chat/archive", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/lib/chat/archive")>("@/lib/chat/archive");
+  const actual = await vi.importActual<typeof import("@/lib/chat/archive")>("@/lib/chat/archive");
   return { ...actual, archiveChat: vi.fn(), accountRetentionDays: vi.fn() };
 });
 
@@ -34,7 +34,7 @@ import { CoderCleanupError } from "@/lib/coder/worktree-removal";
 import { sweepChatArchive } from "@/lib/chat/archive-sweep";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-const findSettings = vi.mocked(prisma.appSettings.findMany as any);
+const findUsers = vi.mocked(prisma.user.findMany as any);
 const findChats = vi.mocked(prisma.chatSession.findMany as any);
 const archive = vi.mocked(archiveChat as any);
 const retention = vi.mocked(accountRetentionDays as any);
@@ -46,7 +46,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  findSettings.mockResolvedValue([{ userId: "u-1", autoArchiveDays: 30 }]);
+  findUsers.mockResolvedValue([{ id: "u-1", settings: { autoArchiveDays: 30 } }]);
   findChats.mockResolvedValue([]);
   archive.mockResolvedValue(undefined);
   retention.mockResolvedValue(0);
@@ -72,13 +72,26 @@ describe("archiveIdleChats", () => {
     expect(where).toMatchObject({ pinned: false, archivedAt: null, parentSessionId: null });
   });
 
-  it("only asks for the accounts that turned archiving on", async () => {
+  it("gives an account that never opened the settings page the default window", async () => {
+    findUsers.mockResolvedValue([{ id: "u-1", settings: null }]);
+    findChats.mockResolvedValue([{ id: "chat-1" }]);
+
     await sweepChatArchive();
 
-    expect(findSettings).toHaveBeenCalledWith({
-      where: { autoArchiveDays: { gt: 0 } },
-      select: { userId: true, autoArchiveDays: true },
-    });
+    const where = findChats.mock.calls[0]?.[0]?.where as { lastActivityAt: { lt: Date } };
+    const age = Date.now() - where.lastActivityAt.lt.getTime();
+    expect(age).toBeGreaterThanOrEqual(29 * DAY);
+    expect(age).toBeLessThanOrEqual(31 * DAY);
+    expect(archive).toHaveBeenCalledWith("u-1", "chat-1");
+  });
+
+  it("skips an account that turned archiving off", async () => {
+    findUsers.mockResolvedValue([{ id: "u-1", settings: { autoArchiveDays: 0 } }]);
+
+    await sweepChatArchive();
+
+    expect(findChats).not.toHaveBeenCalled();
+    expect(archive).not.toHaveBeenCalled();
   });
 
   it("leaves a chat with a run in flight alone", async () => {
