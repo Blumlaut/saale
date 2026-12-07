@@ -1,7 +1,7 @@
 /**
- * The instance's retention window, read where a page or a sweep needs it.
+ * The instance's retention window, as the settings API and the sweep read it.
  *
- * Server-only: the settings pages read it through `/api/settings`, which hands
+ * Server-only: a settings page learns it through `/api/settings`, which hands
  * the account its own row plus this value.
  */
 

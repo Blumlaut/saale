@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   updateUserSettings: vi.fn(),
   upsertAdminSettings: vi.fn(),
   updateAdminSettings: vi.fn(),
+  findAdminSettings: vi.fn(),
   evictUserSessions: vi.fn(),
   evictAllSessions: vi.fn(),
 }));
@@ -26,6 +27,7 @@ vi.mock("@/lib/db", () => ({
     adminSettings: {
       upsert: mocks.upsertAdminSettings,
       update: mocks.updateAdminSettings,
+      findUnique: mocks.findAdminSettings,
     },
   },
 }));
@@ -66,6 +68,7 @@ beforeEach(() => {
     ...adminRow(),
     ...data,
   }));
+  mocks.findAdminSettings.mockResolvedValue({ archivedRetentionDays: 0 });
   mocks.evictUserSessions.mockResolvedValue(1);
   mocks.evictAllSessions.mockResolvedValue(3);
 });
@@ -142,6 +145,14 @@ describe("setSetting", () => {
     expect(lastArgs(mocks.updateUserSettings).data).toEqual({ theme: "system" });
   });
 
+  it("keeps an account's window inside the instance's", async () => {
+    mocks.findAdminSettings.mockResolvedValue({ archivedRetentionDays: 90 });
+
+    await setSetting(USER_ID, "chat.archivedRetentionDays", 400);
+
+    expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 90 });
+  });
+
   it("evicts pooled sessions for a setting that feeds them", async () => {
     await setSetting(USER_ID, "tools.category.email.enabled", false);
 
@@ -200,6 +211,22 @@ describe("applyUserSettingsPatch", () => {
     await applyUserSettingsPatch(USER_ID, { notAColumn: "x", theme: "dark" });
 
     expect(lastArgs(mocks.updateUserSettings).data).toEqual({ theme: "dark" });
+  });
+
+  it("gives an account that asks for no window the instance's", async () => {
+    mocks.findAdminSettings.mockResolvedValue({ archivedRetentionDays: 90 });
+
+    await applyUserSettingsPatch(USER_ID, { archivedRetentionDays: 0 });
+
+    expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 90 });
+  });
+
+  it("leaves a window shorter than the instance's alone", async () => {
+    mocks.findAdminSettings.mockResolvedValue({ archivedRetentionDays: 90 });
+
+    await applyUserSettingsPatch(USER_ID, { archivedRetentionDays: 14 });
+
+    expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 14 });
   });
 
   it("rejects a value that fails its property's validation", async () => {
