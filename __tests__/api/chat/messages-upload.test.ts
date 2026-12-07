@@ -35,6 +35,8 @@ vi.mock("@/lib/db", () => ({
   prisma: mockPrisma,
 }));
 
+vi.mock("@/lib/chat/archive", () => ({ refuseArchivedRun: vi.fn(async () => {}) }));
+
 vi.mock("@/lib/redis", () => ({
   isSessionActive: vi.fn().mockResolvedValue(false),
   isSessionBusy: vi.fn().mockResolvedValue(false),
