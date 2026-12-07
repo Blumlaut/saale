@@ -56,21 +56,14 @@ vi.mock("@/lib/coder/provisioning", () => ({
   getProvisioning: (...args: unknown[]) => mockGetProvisioning(...args),
 }));
 
-const mockRemoveChatWorktree = vi.fn();
+const mockReleaseChatCheckout = vi.fn();
 vi.mock("@/lib/coder/worktree-removal", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/coder/worktree-removal")>();
-  return { ...actual, removeChatWorktree: (...args: unknown[]) => mockRemoveChatWorktree(...args) };
+  return {
+    ...actual,
+    releaseChatCheckout: (...args: unknown[]) => mockReleaseChatCheckout(...args),
+  };
 });
-
-const mockLoadChatCheckout = vi.fn();
-vi.mock("@/lib/coder/checkout", () => ({
-  loadChatCheckout: (...args: unknown[]) => mockLoadChatCheckout(...args),
-}));
-
-const mockStopChatProcesses = vi.fn();
-vi.mock("@/lib/coder/processes", () => ({
-  stopChatProcesses: (...args: unknown[]) => mockStopChatProcesses(...args),
-}));
 
 const mockSweepUserOrphanProcesses = vi.fn();
 vi.mock("@/lib/coder/process-sweep", () => ({
@@ -106,9 +99,7 @@ describe("deleteChatSession", () => {
     mockWatcherFindMany.mockResolvedValue([]);
     mockRemove.mockResolvedValue(undefined);
     mockRm.mockResolvedValue(undefined);
-    mockRemoveChatWorktree.mockResolvedValue({ path: null, removed: false });
-    mockLoadChatCheckout.mockResolvedValue(null);
-    mockStopChatProcesses.mockResolvedValue(undefined);
+    mockReleaseChatCheckout.mockResolvedValue(undefined);
     mockSweepUserOrphanProcesses.mockResolvedValue({ stopped: [], live: 0 });
   });
 
@@ -151,7 +142,7 @@ describe("deleteChatSession", () => {
     expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: "child-b", userId: USER_ID } });
     expect(mockDeleteMany).toHaveBeenCalledWith({ where: { id: SESSION_ID, userId: USER_ID } });
     // A child works in its parent's checkout, so it never has a worktree of its own.
-    expect(mockRemoveChatWorktree).not.toHaveBeenCalledWith(USER_ID, "child-a", false);
+    expect(mockReleaseChatCheckout).not.toHaveBeenCalledWith(USER_ID, "child-a", false);
     expect(mockRm).toHaveBeenCalledWith(
       `/tmp/saale-test-uploads/pi_sessions/${USER_ID}/child-a`,
       expect.anything(),
@@ -286,40 +277,19 @@ describe("deleteChatSession", () => {
 
     await deleteChatSession(USER_ID, SESSION_ID, true);
 
-    expect(mockRemoveChatWorktree).toHaveBeenCalledWith(USER_ID, SESSION_ID, true);
+    expect(mockReleaseChatCheckout).toHaveBeenCalledWith(USER_ID, SESSION_ID, true);
     expect(mockDeleteMany).toHaveBeenCalled();
-  });
-
-  it("stops what a chat left running in the project's shared checkout", async () => {
-    mockFindFirst.mockResolvedValue({ title: "Coder chat", projectId: "project-1" });
-    mockLoadChatCheckout.mockResolvedValue({ path: "projects/saale", mode: "repo" });
-
-    await deleteChatSession(USER_ID, SESSION_ID);
-
-    expect(mockStopChatProcesses).toHaveBeenCalledWith(USER_ID, SESSION_ID);
-  });
-
-  it("leaves the processes alone when removing the worktree already stopped them", async () => {
-    mockFindFirst.mockResolvedValue({ title: "Coder chat", projectId: "project-1" });
-    mockRemoveChatWorktree.mockResolvedValue({ path: "worktrees/saale/c-1a2b3c4d", removed: true });
-
-    await deleteChatSession(USER_ID, SESSION_ID);
-
-    expect(mockLoadChatCheckout).not.toHaveBeenCalled();
-    expect(mockStopChatProcesses).not.toHaveBeenCalled();
   });
 
   it("does not sweep anything for a chat that is not a coder chat", async () => {
     await deleteChatSession(USER_ID, SESSION_ID);
 
-    expect(mockRemoveChatWorktree).not.toHaveBeenCalled();
-    expect(mockStopChatProcesses).not.toHaveBeenCalled();
+    expect(mockReleaseChatCheckout).not.toHaveBeenCalled();
     expect(mockSweepUserOrphanProcesses).not.toHaveBeenCalled();
   });
 
   it("sweeps the account for what the deleted chat's id no longer claims", async () => {
     mockFindFirst.mockResolvedValue({ title: "Coder chat", projectId: "project-1" });
-    mockRemoveChatWorktree.mockResolvedValue({ path: "worktrees/saale/c-1a2b3c4d", removed: true });
 
     await deleteChatSession(USER_ID, SESSION_ID);
 
@@ -358,7 +328,7 @@ describe("autoDeleteChatSession", () => {
     mockWatcherFindMany.mockResolvedValue([]);
     mockRemove.mockResolvedValue(undefined);
     mockRm.mockResolvedValue(undefined);
-    mockRemoveChatWorktree.mockResolvedValue({ path: null, removed: false });
+    mockReleaseChatCheckout.mockResolvedValue(undefined);
     mockIsSessionActive.mockResolvedValue(false);
     mockGetProvisioning.mockResolvedValue(null);
   });
@@ -379,7 +349,7 @@ describe("autoDeleteChatSession", () => {
     expect(result).toEqual({ deleted: false, kept: "provisioning" });
     expect(mockDeleteMany).not.toHaveBeenCalled();
     // The worktree is untouched: the install running in it is still wanted.
-    expect(mockRemoveChatWorktree).not.toHaveBeenCalled();
+    expect(mockReleaseChatCheckout).not.toHaveBeenCalled();
   });
 
   it("keeps a chat a generation is running in", async () => {

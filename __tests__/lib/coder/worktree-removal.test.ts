@@ -61,6 +61,11 @@ vi.mock("@/lib/coder/processes", () => ({
   stopChatProcesses: (...args: unknown[]) => mockStopChatProcesses(...args),
 }));
 
+const mockLoadCheckout = vi.fn();
+vi.mock("@/lib/coder/checkout", () => ({
+  loadChatCheckout: (...args: unknown[]) => mockLoadCheckout(...args),
+}));
+
 vi.mock("@/lib/pi/agent-pool", () => ({
   getPoolKey: (userId: string, sessionId: string) => `${userId}:${sessionId}`,
   get: () => null,
@@ -69,6 +74,7 @@ vi.mock("@/lib/pi/agent-pool", () => ({
 
 import {
   refuseChatWorktreeDelete,
+  releaseChatCheckout,
   removeChatWorktree,
   CoderCleanupError,
 } from "@/lib/coder/worktree-removal";
@@ -101,6 +107,47 @@ beforeEach(() => {
   mockDeleteBranch.mockResolvedValue(undefined);
   mockDeleteDirectory.mockResolvedValue(undefined);
   mockStopChatProcesses.mockResolvedValue(undefined);
+  mockLoadCheckout.mockResolvedValue(null);
+});
+
+describe("releaseChatCheckout", () => {
+  it("takes the worktree away and stops what ran in it", async () => {
+    await releaseChatCheckout(USER, CHAT);
+
+    expect(mockRemoveWorktree).toHaveBeenCalled();
+    expect(mockStopChatProcesses).toHaveBeenCalledWith(USER, CHAT, {
+      ownCheckout: "/w/user/worktrees/worktrees/saale/c-1",
+    });
+  });
+
+  it("stops only this chat's commands in a checkout its siblings share", async () => {
+    state.worktree = null;
+    mockLoadCheckout.mockResolvedValue({
+      path: "projects/saale",
+      branch: "main",
+      baseSha: "",
+      mode: "repo",
+    });
+
+    await releaseChatCheckout(USER, CHAT);
+
+    expect(mockStopChatProcesses).toHaveBeenCalledWith(USER, CHAT);
+  });
+
+  it("does nothing for a chat with no checkout at all", async () => {
+    state.worktree = null;
+
+    await releaseChatCheckout(USER, CHAT);
+
+    expect(mockStopChatProcesses).not.toHaveBeenCalled();
+  });
+
+  it("refuses a checkout holding work the user did not agree to lose", async () => {
+    mockStatus.mockResolvedValue({ branch: "wt/c-1", files: ["?? notes.md"] });
+
+    await expect(releaseChatCheckout(USER, CHAT)).rejects.toBeInstanceOf(CoderCleanupError);
+    expect(mockRemoveWorktree).not.toHaveBeenCalled();
+  });
 });
 
 describe("refuseChatWorktreeDelete", () => {

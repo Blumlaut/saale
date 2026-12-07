@@ -20,14 +20,14 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/chat/archive", async () => {
   const actual = await vi.importActual<typeof import("@/lib/chat/archive")>("@/lib/chat/archive");
-  return { ...actual, archiveChat: vi.fn(), accountRetentionDays: vi.fn() };
+  return { ...actual, archiveChat: vi.fn() };
 });
 
 vi.mock("@/lib/chat/delete-session", () => ({ deleteChatSession: vi.fn() }));
 vi.mock("@/lib/redis", () => ({ getActiveSessions: vi.fn() }));
 
 import { prisma } from "@/lib/db";
-import { accountRetentionDays, archiveChat } from "@/lib/chat/archive";
+import { archiveChat } from "@/lib/chat/archive";
 import { deleteChatSession } from "@/lib/chat/delete-session";
 import { getActiveSessions } from "@/lib/redis";
 import { CoderCleanupError } from "@/lib/coder/worktree-removal";
@@ -37,7 +37,6 @@ import { sweepChatArchive } from "@/lib/chat/archive-sweep";
 const findUsers = vi.mocked(prisma.user.findMany as any);
 const findChats = vi.mocked(prisma.chatSession.findMany as any);
 const archive = vi.mocked(archiveChat as any);
-const retention = vi.mocked(accountRetentionDays as any);
 const remove = vi.mocked(deleteChatSession as any);
 const active = vi.mocked(getActiveSessions as any);
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -49,7 +48,6 @@ beforeEach(() => {
   findUsers.mockResolvedValue([{ id: "u-1", settings: { autoArchiveDays: 30 } }]);
   findChats.mockResolvedValue([]);
   archive.mockResolvedValue(undefined);
-  retention.mockResolvedValue(0);
   remove.mockResolvedValue({ title: "Old chat" });
   active.mockResolvedValue(new Set<string>());
 });
@@ -116,8 +114,8 @@ describe("archiveIdleChats", () => {
 
 describe("purgeArchivedChats", () => {
   it("deletes the archived chats past the account's window", async () => {
+    findUsers.mockResolvedValue([{ id: "u-1", settings: { archivedRetentionDays: 7 } }]);
     findChats.mockResolvedValue([{ id: "chat-1" }]);
-    retention.mockResolvedValue(7);
 
     const result = await sweepChatArchive();
 
@@ -132,8 +130,6 @@ describe("purgeArchivedChats", () => {
   });
 
   it("keeps every archived chat when the account has no window", async () => {
-    retention.mockResolvedValue(0);
-
     const result = await sweepChatArchive();
 
     expect(remove).not.toHaveBeenCalled();
@@ -141,8 +137,8 @@ describe("purgeArchivedChats", () => {
   });
 
   it("never deletes a chat that is answering", async () => {
+    findUsers.mockResolvedValue([{ id: "u-1", settings: { archivedRetentionDays: 7 } }]);
     findChats.mockResolvedValue([{ id: "chat-1" }]);
-    retention.mockResolvedValue(7);
     active.mockResolvedValue(new Set(["chat-1"]));
 
     const result = await sweepChatArchive();
@@ -152,8 +148,8 @@ describe("purgeArchivedChats", () => {
   });
 
   it("keeps going when one chat cannot be deleted", async () => {
+    findUsers.mockResolvedValue([{ id: "u-1", settings: { archivedRetentionDays: 7 } }]);
     findChats.mockResolvedValue([{ id: "chat-1" }, { id: "chat-2" }]);
-    retention.mockResolvedValue(7);
     remove.mockRejectedValueOnce(new Error("db blip")).mockResolvedValueOnce({ title: "Second" });
 
     const result = await sweepChatArchive();

@@ -79,11 +79,6 @@ export interface ChatSessionModelConfig {
   toolConfig: unknown;
   /** Set on a coder chat, which runs in its project's worktree. */
   projectId: string | null;
-  /**
-   * Set on a chat in the archive. A project chat's checkout went with it, so it
-   * has nowhere to run and is refused; an ordinary one comes back with the run.
-   */
-  archivedAt?: Date | null | undefined;
   /** Set on a subagent, which works in its parent's checkout. */
   parentSessionId?: string | null | undefined;
   /** The role a subagent was started as; null for a chat the user started. */

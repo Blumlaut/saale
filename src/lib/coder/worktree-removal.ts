@@ -28,6 +28,7 @@ import {
   readStatus,
   removeWorktree,
 } from "./git";
+import { loadChatCheckout } from "./checkout";
 import { resolveCoderPath, workspaceDirectoryExists } from "./paths";
 import { stopChatProcesses } from "./processes";
 
@@ -112,6 +113,24 @@ async function readChatCheckout(userId: string, sessionId: string): Promise<Chat
     readable: status !== null,
     dirty: (status?.files.length ?? 0) > 0,
   };
+}
+
+/**
+ * Take a chat's checkout away, as a delete or an archive would.
+ *
+ * A chat in the project's own checkout has no worktree to remove and shares
+ * that checkout with its siblings, so only the commands carrying its id can go.
+ *
+ * @throws {CoderCleanupError} when the checkout holds work that exists nowhere else.
+ */
+export async function releaseChatCheckout(
+  userId: string,
+  sessionId: string,
+  force: boolean = false,
+): Promise<void> {
+  const worktree = await removeChatWorktree(userId, sessionId, force);
+  if (worktree.removed) return;
+  if (await loadChatCheckout(userId, sessionId)) await stopChatProcesses(userId, sessionId);
 }
 
 /**
