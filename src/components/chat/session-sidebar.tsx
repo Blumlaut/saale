@@ -22,7 +22,6 @@ import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/c
 import { archiveFailure, requestChatArchive } from "@/lib/chat/archive-chat";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
 import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
-import { splitPinnedSessions } from "@/lib/chat/session-groups";
 import {
   Trash2,
   Loader2,
@@ -341,15 +340,13 @@ export function SessionSidebar({
     }
   }, []);
 
-  const { pinned: pinnedSessions, unpinned } = useMemo(
-    () => splitPinnedSessions(sessions),
-    [sessions],
-  );
-
-  // The archived rows are not in the live list, so they are drawn by the same
-  // row with the archive's own actions. A project chat lost its checkout when
-  // it was archived, so it is only ever read, never brought back.
-  const archived = archivedSessions;
+  // Pinned chats sit at the top, where a long list never buries them.
+  const { pinned: pinnedSessions, unpinned } = useMemo(() => {
+    const pinned: ChatSession[] = [];
+    const unpinned: ChatSession[] = [];
+    for (const session of sessions) (session.pinned ? pinned : unpinned).push(session);
+    return { pinned, unpinned };
+  }, [sessions]);
 
   const setArchived = useCallback(
     async (ids: readonly string[], value: boolean, force: boolean = false) => {
@@ -357,6 +354,16 @@ export function SessionSidebar({
       if (result.failed.length > 0) throw archiveFailure(result.failed);
     },
     [],
+  );
+
+  // A project chat cannot answer any more, so the conversation that was open
+  // hands back the list its archive fold lives in.
+  const leaveArchivedChat = useCallback(
+    (id: string) => {
+      if (activeSessionId !== id) return;
+      router.push(projectId ? `/dashboard/coder/${projectId}` : "/dashboard/chat");
+    },
+    [activeSessionId, projectId, router],
   );
 
   const archiveChatRow = useCallback(
@@ -378,6 +385,7 @@ export function SessionSidebar({
 
       try {
         await setArchived([session.id], true);
+        if (!session.canUnarchive) leaveArchivedChat(session.id);
         notice();
       } catch (err) {
         // A checkout holding work that exists nowhere else asks first, the same
@@ -393,7 +401,7 @@ export function SessionSidebar({
         });
       }
     },
-    [setArchived],
+    [setArchived, leaveArchivedChat],
   );
 
   const unarchiveChatRow = useCallback(
@@ -647,12 +655,12 @@ export function SessionSidebar({
                     </Badge>
                   </CollapsibleTrigger>
                   <CollapsibleContent>
-                    {archivedLoading && archived.length === 0 ? (
+                    {archivedLoading && archivedSessions.length === 0 ? (
                       <div className="flex items-center justify-center py-3">
                         <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
                       </div>
                     ) : (
-                      archived.map(renderRow)
+                      archivedSessions.map(renderRow)
                     )}
                   </CollapsibleContent>
                 </Collapsible>
@@ -728,6 +736,7 @@ export function SessionSidebar({
         open={pendingArchive !== null}
         onOpenChange={(open) => !open && setPendingArchive(null)}
         actionLabel="Archive"
+        startsForced
         title={`Archive ${pendingArchive?.title ?? "this chat"}?`}
         description={pendingArchive?.reason}
         discard="this chat's uncommitted changes"
@@ -736,6 +745,7 @@ export function SessionSidebar({
           if (!pending) return;
           await setArchived([pending.id], true, force);
           setPendingArchive(null);
+          leaveArchivedChat(pending.id);
           toast("Chat archived. Its checkout was removed, so it stays in the archive.");
         }}
       />

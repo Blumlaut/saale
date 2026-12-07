@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import {
   AlertDialog,
@@ -21,6 +21,9 @@ import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
  * throws a refusal carrying `WORKTREE_KEPT_CODE`, the box stays open, shows the
  * reason, and the next click discards the checkout anyway. Every delete path
  * shares this, so a new one only has to say what it is deleting.
+ *
+ * `startsForced` is for a path that tried first and was refused before the box
+ * opened: the click it takes is the one that discards.
  */
 export function ForceDeleteDialog({
   open,
@@ -29,6 +32,7 @@ export function ForceDeleteDialog({
   description,
   discard,
   actionLabel = "Delete",
+  startsForced = false,
   onDelete,
 }: {
   open: boolean;
@@ -39,12 +43,18 @@ export function ForceDeleteDialog({
   discard: ReactNode;
   /** The verb on the button, for a path that removes a checkout without deleting. */
   actionLabel?: string;
+  /** Open in the discard state: the attempt already refused. */
+  startsForced?: boolean;
   /** Runs the delete. Throw to keep the box open with the reason shown. */
   onDelete: (force: boolean) => Promise<void>;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [forcePending, setForcePending] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (open) setForcePending(startsForced);
+  }, [open, startsForced]);
 
   const change = (next: boolean) => {
     if (!next) {
