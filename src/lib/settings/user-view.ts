@@ -9,6 +9,7 @@
  */
 
 import type { AppSettings } from "@prisma/client";
+import { readInstanceRetentionDays } from "@/lib/chat/archive-window";
 import { readInstanceDecisionModel } from "@/lib/pi/decision-model";
 import { readInstanceImageModel } from "@/lib/pi/image-model";
 import { formatModelReference } from "@/lib/pi/model-ref";
@@ -55,13 +56,20 @@ export interface UserSettings {
   instanceImageModel: string | null;
   /** Sparse push switches: a category equal to its default is left out. */
   pushNotifications: Partial<NotificationPreferences> | null;
+  /** Days without a message before a chat archives itself. 0 turns it off. */
+  autoArchiveDays: number;
+  /** Days an archived chat is kept before it is deleted. 0 follows the instance. */
+  archivedRetentionDays: number;
+  /** Read-only: the instance's window, which this account cannot exceed. */
+  instanceArchivedRetentionDays: number;
 }
 
 /** The row as the account reads it, with the instance values it falls back to. */
 export async function serializeUserSettings(settings: AppSettings): Promise<UserSettings> {
-  const [instanceDecisionModel, instanceImageModel] = await Promise.all([
+  const [instanceDecisionModel, instanceImageModel, instanceRetentionDays] = await Promise.all([
     readInstanceDecisionModel(),
     readInstanceImageModel(),
+    readInstanceRetentionDays(),
   ]);
   // The JSON columns are validated by the registry that writes them, so they
   // hold the shapes the client declares.
@@ -93,5 +101,8 @@ export async function serializeUserSettings(settings: AppSettings): Promise<User
       ? formatModelReference(instanceImageModel.provider, instanceImageModel.id)
       : null,
     pushNotifications: settings.pushNotifications as Partial<NotificationPreferences> | null,
+    autoArchiveDays: settings.autoArchiveDays,
+    archivedRetentionDays: settings.archivedRetentionDays,
+    instanceArchivedRetentionDays: instanceRetentionDays,
   };
 }

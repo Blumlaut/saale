@@ -234,8 +234,12 @@ model ChatSession {
   deleteError         String?         @db.Text
   /// The reason's code, when a confirmed retry can get past it.
   deleteErrorCode     String?         @db.VarChar(32)
+  /// Set when the chat is put away: it leaves the lists and stays searchable.
+  /// A project chat's checkout is gone by then, so it is read-only.
+  archivedAt          DateTime?
 
   @@index([userId, createdAt])
+  @@index([userId, archivedAt])
   @@index([projectId, lastActivityAt])
   @@index([shareToken])
   @@index([origin, originId])
@@ -614,6 +618,9 @@ model AdminSettings {
   /// File name of the uploaded agent avatar under <uploads>/branding. Empty
   /// means the built-in mark is drawn instead.
   brandingAvatar           String   @default("")
+  /// Longest an account may keep an archived chat before it is deleted. 0 leaves
+  /// the window to each account.
+  archivedRetentionDays    Int      @default(0)
   /// The engines a web search may use, by their SearXNG name. Empty leaves every
   /// engine the search instance runs on; a populated list is the only set a
   /// search may draw from.
@@ -783,6 +790,11 @@ model AppSettings {
   /// Which push notifications are wanted (sparse): { "chatDone": false }.
   /// Absent keys follow the defaults in `src/lib/notifications/preferences.ts`.
   pushNotifications       Json?
+  /// Days without a message before a chat archives itself. 0 keeps it in the list.
+  autoArchiveDays         Int     @default(30)
+  /// Days an archived chat is kept before it is deleted for good. 0 follows the
+  /// instance's window, which is also the longest an account may pick.
+  archivedRetentionDays   Int     @default(0)
   user                    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   updatedAt DateTime @updatedAt

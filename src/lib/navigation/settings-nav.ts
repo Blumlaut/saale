@@ -25,6 +25,7 @@ export const SETTINGS_SECTION_IDS = [
   "models",
   "personality",
   "prompts",
+  "chats",
   "tools",
   "memories",
   "email",
@@ -87,6 +88,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     href: "/dashboard/settings/prompts",
     label: "Prompts",
     description: "Reusable prompts you send as /name",
+  },
+  {
+    id: "chats",
+    group: "assistant",
+    href: "/dashboard/settings/chats",
+    label: "Chats",
+    description: "When conversations archive themselves, and when they are deleted",
   },
   {
     id: "tools",

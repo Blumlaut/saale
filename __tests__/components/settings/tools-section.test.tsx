@@ -88,6 +88,9 @@ const baseSettings: UserSettings = {
   imageModel: null,
   instanceImageModel: null,
   pushNotifications: null,
+  autoArchiveDays: 30,
+  archivedRetentionDays: 0,
+  instanceArchivedRetentionDays: 0,
 };
 
 /** The category order is fixed, so the last switch is the last category. */

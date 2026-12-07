@@ -8,6 +8,7 @@ const hoisted = vi.hoisted(() => ({
   applyUserSettingsPatch: vi.fn(),
   readInstanceDecisionModel: vi.fn(),
   readInstanceImageModel: vi.fn(),
+  readInstanceRetentionDays: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireSession: hoisted.requireSession }));
@@ -25,6 +26,9 @@ vi.mock("@/lib/pi/decision-model", () => ({
 }));
 vi.mock("@/lib/pi/image-model", () => ({
   readInstanceImageModel: hoisted.readInstanceImageModel,
+}));
+vi.mock("@/lib/chat/archive-window", () => ({
+  readInstanceRetentionDays: hoisted.readInstanceRetentionDays,
 }));
 
 import { GET, PATCH } from "@/app/api/settings/route";
@@ -75,6 +79,7 @@ beforeEach(() => {
   hoisted.applyUserSettingsPatch.mockResolvedValue(settingsRow());
   hoisted.readInstanceDecisionModel.mockResolvedValue(null);
   hoisted.readInstanceImageModel.mockResolvedValue(null);
+  hoisted.readInstanceRetentionDays.mockResolvedValue(0);
 });
 
 describe("GET /api/settings", () => {

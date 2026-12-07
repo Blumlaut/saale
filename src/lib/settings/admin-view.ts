@@ -37,6 +37,8 @@ export interface AdminSettingsView {
   commitAttributionEnabled: boolean;
   /** The trailer line, with the `SAALE_*` variables left for the shell. */
   commitAttributionText: string;
+  /** Longest an account may keep an archived chat. 0 leaves it to each account. */
+  archivedRetentionDays: number;
 }
 
 export function serializeAdminSettings(settings: AdminSettings): AdminSettingsView {
@@ -66,5 +68,6 @@ export function serializeAdminSettings(settings: AdminSettings): AdminSettingsVi
     imageModel: settings.imageModel,
     commitAttributionEnabled: settings.commitAttributionEnabled,
     commitAttributionText: settings.commitAttributionText,
+    archivedRetentionDays: settings.archivedRetentionDays,
   };
 }
