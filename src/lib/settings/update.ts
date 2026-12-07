@@ -15,6 +15,8 @@
 import { prisma } from "@/lib/db";
 import { Prisma, type AdminSettings, type AppSettings } from "@prisma/client";
 import { evictAllSessions, evictUserSessions } from "@/lib/pi/agent-pool";
+import { resolveRetentionDays } from "@/lib/chat/archive-settings";
+import { readInstanceRetentionDays } from "@/lib/chat/archive-window";
 import { isAdminUser } from "@/lib/permissions/check";
 import { normalizeFeatureOverrides, type FeatureOverrides } from "@/lib/permissions/features";
 import {
@@ -166,6 +168,17 @@ function assertValid(property: Property, value: unknown): void {
   throw new SettingsError(`Invalid value for "${property.key}": ${message}`);
 }
 
+/**
+ * Keep an account's retention inside the instance's window.
+ *
+ * The registry cannot do this itself: a user property's `write` reads the
+ * account's row and nothing else, so the ceiling is applied here, where both
+ * scopes are reachable.
+ */
+async function accountRetentionWithinInstance(days: number): Promise<number> {
+  return resolveRetentionDays(days, await readInstanceRetentionDays());
+}
+
 /** Structural equality good enough for change detection (`true` = unchanged). */
 function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -220,9 +233,15 @@ export async function setSetting(
   }
 
   const row = await ensureUserSettings(userId);
+  const data = property.write(row, value);
+  if (property.scope === "user" && property.columns.includes("archivedRetentionDays")) {
+    data.archivedRetentionDays = await accountRetentionWithinInstance(
+      Number(data.archivedRetentionDays ?? 0),
+    );
+  }
   const updated = await prisma.appSettings.update({
     where: { userId },
-    data: property.write(row, value),
+    data,
   });
 
   // A pooled agent session fixes its model, tools and system prompt when it is
@@ -285,6 +304,12 @@ export async function applyUserSettingsPatch(
     Object.assign(update, written);
     Object.assign(working, written);
     if (property.apply === "sessions" && !sameValue(property.read(current), leaf)) evicts = true;
+  }
+
+  if (update.archivedRetentionDays !== undefined) {
+    update.archivedRetentionDays = await accountRetentionWithinInstance(
+      Number(update.archivedRetentionDays),
+    );
   }
 
   const settings = await prisma.appSettings.update({ where: { userId }, data: update });

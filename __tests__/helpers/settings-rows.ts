@@ -33,6 +33,8 @@ export function userSettingsRow(overrides: Partial<AppSettings> = {}): AppSettin
     sidebarItems: null,
     pushNotifications: null,
     features: null,
+    autoArchiveDays: 30,
+    archivedRetentionDays: 0,
     updatedAt: new Date(0),
     ...overrides,
   };
@@ -72,6 +74,7 @@ export function adminSettingsRow(overrides: Partial<AdminSettings> = {}): AdminS
     themeColors: null,
     workspaceName: "",
     brandingAvatar: "",
+    archivedRetentionDays: 0,
     updatedAt: new Date(0),
     ...overrides,
   };

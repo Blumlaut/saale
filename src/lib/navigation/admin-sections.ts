@@ -99,6 +99,13 @@ export const ADMIN_SECTIONS: Readonly<Record<string, readonly AdminSection[]>> =
       action: "settings",
     },
     {
+      id: "chats",
+      href: "/admin/settings/chats",
+      label: "Chats",
+      description: "How long archived conversations are kept",
+      action: "settings",
+    },
+    {
       id: "coder",
       href: "/admin/settings/coder",
       label: "Projects",

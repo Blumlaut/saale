@@ -90,6 +90,12 @@ import {
 } from "@/lib/integrations/github-source";
 import { CODER_TOOL_DEFAULTS } from "@/lib/pi/coder-tools";
 import { DEFAULT_ATTRIBUTION_LINE, MAX_ATTRIBUTION_LENGTH } from "@/lib/pi/commit-attribution";
+import {
+  clampAutoArchiveDays,
+  clampRetentionDays,
+  MAX_AUTO_ARCHIVE_DAYS,
+  MAX_RETENTION_DAYS,
+} from "@/lib/chat/archive-settings";
 import { ALL_TOOL_INFOS, type ToolPolicy } from "@/lib/pi/tool-infos";
 import { getAllPurposes } from "@/lib/pi/purposes";
 import { normalizeToolExposure } from "@/lib/pi/tool-exposure-rules";
@@ -268,6 +274,7 @@ interface ModelRefObject {
 
 const GROUP = {
   appearance: "appearance",
+  chat: "chat",
   models: "models",
   agent: "agent",
   tools: "tools",
@@ -424,6 +431,32 @@ const SCALAR_PROPERTIES: UserProperty[] = [
     write: (_row, value) => ({
       emailWritingStyle: value === null ? null : String(value),
     }),
+  },
+  {
+    key: "chat.autoArchiveDays",
+    group: GROUP.chat,
+    label: "Archive idle chats after",
+    description:
+      "Days a chat may sit without a message before it archives itself. An archived chat leaves the lists and stays searchable. Pinned chats are never archived this way. 0 turns it off.",
+    columns: ["autoArchiveDays"],
+    apply: "none",
+    scope: "user",
+    schema: z.number().int().min(0).max(MAX_AUTO_ARCHIVE_DAYS),
+    read: (row) => row.autoArchiveDays,
+    write: (_row, value) => ({ autoArchiveDays: clampAutoArchiveDays(value) }),
+  },
+  {
+    key: "chat.archivedRetentionDays",
+    group: GROUP.chat,
+    label: "Delete archived chats after",
+    description:
+      "Days an archived chat is kept before it is deleted for good, along with its messages and attachments. 0 follows the instance's window. Never longer than the instance allows.",
+    columns: ["archivedRetentionDays"],
+    apply: "none",
+    scope: "user",
+    schema: z.number().int().min(0).max(MAX_RETENTION_DAYS),
+    read: (row) => row.archivedRetentionDays,
+    write: (_row, value) => ({ archivedRetentionDays: clampRetentionDays(value) }),
   },
   {
     key: "github.source",
@@ -769,6 +802,19 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     write: (_row, value) => ({
       commitAttributionText: typeof value === "string" ? value.trim() : "",
     }),
+  },
+  {
+    key: "admin.archivedRetentionDays",
+    group: GROUP.chat,
+    label: "Longest an archived chat is kept",
+    description:
+      "The window accounts get unless they pick a shorter one, and the longest they may pick. Days after archiving before the chat is deleted for good. 0 leaves the window to each account.",
+    columns: ["archivedRetentionDays"],
+    apply: "none",
+    scope: "admin",
+    schema: z.number().int().min(0).max(MAX_RETENTION_DAYS),
+    read: (row) => row.archivedRetentionDays,
+    write: (_row, value) => ({ archivedRetentionDays: clampRetentionDays(value) }),
   },
   {
     key: "admin.signupsEnabled",
