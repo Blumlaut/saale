@@ -42,9 +42,3 @@ export function resolveRetentionDays(account: number, instance: number): number 
   if (own === 0) return ceiling;
   return ceiling === 0 ? own : Math.min(own, ceiling);
 }
-
-/** A window in words, for a settings row or a list subtitle. */
-export function retentionLabel(days: number): string {
-  if (days <= 0) return "Kept forever";
-  return days === 1 ? "Deleted after 1 day" : `Deleted after ${days} days`;
-}
