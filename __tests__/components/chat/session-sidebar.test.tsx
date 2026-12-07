@@ -11,8 +11,8 @@ import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
 import { LONG_PRESS_MS } from "@/hooks/use-long-press";
 
 /**
- * The sidebar keeps recent chats in the open and folds idle ones (>5 days)
- * into a card, so a long history never buries the chats you are actually in.
+ * The sidebar keeps recent chats in the open and puts the archived ones behind
+ * a fold at the bottom, so a long history never buries the chats you are in.
  */
 
 const { routerMock, toastError } = vi.hoisted(() => ({
@@ -44,6 +44,9 @@ function session(id: string, title: string, daysAgo: number, watcherCount = 0, p
     createdAt: iso(daysAgo + 1),
     updatedAt: iso(daysAgo),
     lastActivityAt: iso(daysAgo),
+    // What the list answers for a chat that is live and not in a project.
+    archived: false,
+    canUnarchive: true,
   };
 }
 
@@ -271,6 +274,34 @@ describe("SessionSidebar archive", () => {
     );
   });
 
+  it("hands back the list when the project chat it was reading is archived", async () => {
+    mockSessions(
+      [coderChat("s-live", "Fix the sidebar", { canUnarchive: false })],
+      undefined,
+      PROJECT,
+    );
+    await renderProjectSidebar("s-live");
+
+    await revealRowActions("Fix the sidebar");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
+
+    // Nothing is left for it to run in, so the conversation cannot stay open.
+    await waitFor(() => expect(routerMock.push).toHaveBeenCalledWith("/dashboard/coder/project-1"));
+  });
+
+  it("leaves the open conversation where it is for an ordinary chat", async () => {
+    await renderSidebar("s-fresh");
+
+    await revealRowActions("Fresh chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/chat/sessions/archive", expect.anything()),
+    );
+    // A message brings it back, so there is nothing to leave behind.
+    expect(routerMock.push).not.toHaveBeenCalled();
+  });
+
   it("brings an archived chat back from the fold", async () => {
     mockSessions(SESSIONS, undefined, undefined, [
       { ...session("s-old", "Old chat", 30), archived: true, canUnarchive: true },
@@ -325,17 +356,13 @@ describe("SessionSidebar archive", () => {
     await revealRowActions("Fresh chat");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
 
-    // The box explains why the chat stayed, and the row is still here.
+    // The box names the reason and what the click throws away, in one go.
     expect(
       await screen.findByText(/The branch has commits that exist nowhere else/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/discarding this chat's uncommitted changes/)).toBeInTheDocument();
     expect(screen.getByText("Fresh chat")).toBeInTheDocument();
 
-    // Asking again is what offers the discard.
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    expect(
-      await screen.findByText(/discarding this chat's uncommitted changes/),
-    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
 
     await waitFor(() =>
