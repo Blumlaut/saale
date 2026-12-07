@@ -1212,7 +1212,7 @@ export function ChatInterface({
           />
 
           {archivedReadOnly ? (
-            <div className="border-border/40 bg-muted/40 mx-3 mb-3 rounded-xl border px-4 py-3 md:mx-4">
+            <div className="border-border bg-muted mx-3 mb-3 rounded-xl border px-4 py-3 md:mx-4">
               <p className="text-sm font-medium">This chat is archived</p>
               <p className="text-muted-foreground mt-1 text-xs">
                 Archiving removed its checkout, so it cannot answer any more. The conversation stays
