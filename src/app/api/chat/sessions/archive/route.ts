@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { setChatsArchived } from "@/lib/chat/archive";
 
-/** A batch this large is a client bug, not a workflow. refuse before the loop. */
+/** A batch this large is a client bug. refuse before the loop. */
 const MAX_BATCH = 100;
 
 const bodySchema = z.object({
@@ -18,8 +18,8 @@ const bodySchema = z.object({
  *
  * Archiving a project chat removes its checkout, so a chat holding work that
  * exists nowhere else is refused with `worktree-kept` and the caller asks again
- * with `force`. Every chat is resolved per user here, and one that is not the
- * user's comes back as a failure rather than a silent no-op.
+ * with `force`. Every chat is resolved per user here, and one the user does not
+ * own comes back as a failure.
  */
 export async function POST(request: NextRequest) {
   const authResult = await requireSession();
