@@ -3,25 +3,25 @@
  *
  * Auto-archive takes chats nobody has said anything in for a while; retention
  * deletes the ones that have sat in the archive past the account's window. Both
- * run from the worker, one pass per account with the setting turned on.
+ * run from the worker as one pass over every account.
  *
  * Neither forces anything. A project chat whose checkout holds work that exists
- * nowhere else is refused by the same rule a delete follows, and it simply stays
- * in the list until someone deals with it. That is why the pass logs nothing for
- * a refusal: a chat kept is the expected answer, not a failure.
+ * nowhere else is refused by the same rule a delete follows, so it stays where
+ * it is until someone deals with it.
  */
 
 import { prisma } from "@/lib/db";
 import { getActiveSessions } from "@/lib/redis";
 import { CoderCleanupError } from "@/lib/coder/worktree-removal";
-import { DEFAULT_AUTO_ARCHIVE_DAYS } from "./archive-settings";
-import { archiveChat, accountRetentionDays, idleChatWhere } from "./archive";
+import { DEFAULT_AUTO_ARCHIVE_DAYS, resolveRetentionDays } from "./archive-settings";
+import { readInstanceRetentionDays } from "./archive-window";
+import { archiveChat, idleChatWhere } from "./archive";
 import { deleteChatSession } from "./delete-session";
 
 /** What one pass over every account did. */
 export interface ArchiveSweep {
   archived: number;
-  /** Chats left alone: busy, refused by git, or a child of one that stayed. */
+  /** Chats left in the list: busy, or refused by git. */
   kept: number;
   purged: number;
 }
@@ -37,7 +37,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
  */
 async function archiveIdleChats(): Promise<{ archived: number; kept: number }> {
   // Every account, not only the ones with a settings row: an account that never
-  // opened the page still gets the default window.
+  // opened the settings page still gets the default window.
   const accounts = await prisma.user.findMany({
     select: { id: true, settings: { select: { autoArchiveDays: true } } },
   });
@@ -84,11 +84,16 @@ async function archiveIdleChats(): Promise<{ archived: number; kept: number }> {
 async function purgeArchivedChats(): Promise<number> {
   // Every account, because an account with no window of its own follows the
   // instance's.
-  const accounts = await prisma.user.findMany({ select: { id: true } });
+  const [accounts, instance] = await Promise.all([
+    prisma.user.findMany({
+      select: { id: true, settings: { select: { archivedRetentionDays: true } } },
+    }),
+    readInstanceRetentionDays(),
+  ]);
   let purged = 0;
 
   for (const account of accounts) {
-    const days = await accountRetentionDays(account.id);
+    const days = resolveRetentionDays(account.settings?.archivedRetentionDays ?? 0, instance);
     if (days <= 0) continue;
 
     const cutoff = new Date(Date.now() - days * MS_PER_DAY);
@@ -105,7 +110,9 @@ async function purgeArchivedChats(): Promise<number> {
         await deleteChatSession(account.id, chat.id);
         purged += 1;
       } catch (err) {
-        console.error(`[chat archive] Could not delete archived chat ${chat.id}, keeping it:`, err);
+        if (!(err instanceof CoderCleanupError)) {
+          console.error(`[chat archive] Could not delete chat ${chat.id}, keeping it:`, err);
+        }
       }
     }
   }

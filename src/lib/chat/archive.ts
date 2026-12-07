@@ -1,26 +1,17 @@
 /**
  * Putting a chat away, and bringing it back.
  *
- * An archived chat leaves every list and stays readable and searchable. Two
- * things make that more than a flag on the row:
+ * An archived chat leaves every list and stays readable and searchable. A
+ * project chat takes its checkout with it, so a checkout holding work that
+ * exists nowhere else refuses and the chat stays where it was. That also means
+ * a project chat never comes back: there is nothing left for it to run in.
  *
- * - a project chat's checkout goes with it, exactly as a delete would remove it,
- *   so a checkout holding work that exists nowhere else refuses and the chat
- *   stays whole;
- * - a project chat has no checkout left to run in, so it can never come back.
- *
- * The rows are marked only once the checkout is gone, so a refusal leaves the
- * chat where it was.
+ * The rows are marked only once the checkout is gone.
  */
 
 import { prisma } from "@/lib/db";
-import { loadChatCheckout } from "@/lib/coder/checkout";
-import { stopChatProcesses } from "@/lib/coder/processes";
-import { sweepUserOrphanProcesses } from "@/lib/coder/process-sweep";
-import { CoderCleanupError, removeChatWorktree } from "@/lib/coder/worktree-removal";
+import { CoderCleanupError, releaseChatCheckout } from "@/lib/coder/worktree-removal";
 import type { CleanupCode } from "@/lib/coder/force-delete";
-import { resolveRetentionDays } from "./archive-settings";
-import { readInstanceRetentionDays } from "./archive-window";
 
 /** A chat that cannot be moved to or out of the archive. */
 export class ArchiveError extends Error {
@@ -43,21 +34,6 @@ export interface ArchivedChats {
 /** Whether a chat can come back out of the archive. */
 export function canUnarchive(chat: { projectId: string | null }): boolean {
   return chat.projectId === null;
-}
-
-/**
- * The window an account gets, in days, after its own choice and the instance's
- * ceiling. 0 keeps archived chats forever.
- */
-export async function accountRetentionDays(userId: string): Promise<number> {
-  const [settings, instance] = await Promise.all([
-    prisma.appSettings.findUnique({
-      where: { userId },
-      select: { archivedRetentionDays: true },
-    }),
-    readInstanceRetentionDays(),
-  ]);
-  return resolveRetentionDays(settings?.archivedRetentionDays ?? 0, instance);
 }
 
 /**
@@ -95,20 +71,11 @@ export async function archiveChat(
   if (!session) throw new ArchiveError("Chat not found", 404);
   if (session.archivedAt) return;
 
-  if (session.projectId) {
-    // Same rule as a delete: a checkout that holds work nobody else has refuses
-    // until the user says the work can go.
-    const worktree = await removeChatWorktree(userId, sessionId, force);
-    if (!worktree.removed) {
-      // A chat in the project's own checkout has no worktree; that checkout is
-      // shared, so only the commands carrying this chat's id can be told apart.
-      const checkout = await loadChatCheckout(userId, sessionId);
-      if (checkout) await stopChatProcesses(userId, sessionId);
-    }
-  }
+  // Same rule as a delete: a checkout holding work nobody else has refuses
+  // until the user says the work can go.
+  if (session.projectId) await releaseChatCheckout(userId, sessionId, force);
 
-  // The children work in this chat's checkout, and a child of a project chat
-  // could never run again either.
+  // The children work in this chat's checkout, so they go away with it.
   const archivedAt = new Date();
   await prisma.$transaction([
     prisma.chatSession.updateMany({
@@ -120,12 +87,6 @@ export async function archiveChat(
       data: { archivedAt },
     }),
   ]);
-
-  if (session.projectId) {
-    await sweepUserOrphanProcesses(userId).catch((err: unknown) => {
-      console.error(`Failed to sweep what the archived chat ${sessionId} left running:`, err);
-    });
-  }
 }
 
 /**

@@ -8,24 +8,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * coming back without a checkout.
  */
 
-const {
-  mockFindFirst,
-  mockUpdateMany,
-  mockTransaction,
-  mockRemoveWorktree,
-  mockLoadCheckout,
-  mockStopProcesses,
-  mockSweepOrphans,
-} = vi.hoisted(() => ({
+const { mockFindFirst, mockUpdateMany, mockTransaction, mockReleaseCheckout } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
   mockUpdateMany: vi.fn<(args: { where: Record<string, unknown> }) => Promise<{ count: number }>>(
     async () => ({ count: 1 }),
   ),
   mockTransaction: vi.fn(async (operations: unknown[]) => operations),
-  mockRemoveWorktree: vi.fn(),
-  mockLoadCheckout: vi.fn(),
-  mockStopProcesses: vi.fn(),
-  mockSweepOrphans: vi.fn(async () => {}),
+  mockReleaseCheckout: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -39,12 +28,8 @@ vi.mock("@/lib/coder/worktree-removal", async () => {
   const actual = await vi.importActual<typeof import("@/lib/coder/worktree-removal")>(
     "@/lib/coder/worktree-removal",
   );
-  return { ...actual, removeChatWorktree: mockRemoveWorktree };
+  return { ...actual, releaseChatCheckout: mockReleaseCheckout };
 });
-
-vi.mock("@/lib/coder/checkout", () => ({ loadChatCheckout: mockLoadCheckout }));
-vi.mock("@/lib/coder/processes", () => ({ stopChatProcesses: mockStopProcesses }));
-vi.mock("@/lib/coder/process-sweep", () => ({ sweepUserOrphanProcesses: mockSweepOrphans }));
 
 import { CoderCleanupError } from "@/lib/coder/worktree-removal";
 import { canUnarchive, setChatsArchived, unarchiveChat } from "@/lib/chat/archive";
@@ -52,8 +37,7 @@ import { canUnarchive, setChatsArchived, unarchiveChat } from "@/lib/chat/archiv
 beforeEach(() => {
   vi.clearAllMocks();
   mockUpdateMany.mockResolvedValue({ count: 1 });
-  mockLoadCheckout.mockResolvedValue(null);
-  mockSweepOrphans.mockResolvedValue(undefined);
+  mockReleaseCheckout.mockResolvedValue(undefined);
 });
 
 describe("canUnarchive", () => {
@@ -100,16 +84,15 @@ describe("setChatsArchived", () => {
     const result = await setChatsArchived("user-1", ["chat-1"], true);
 
     expect(result.archived).toEqual(["chat-1"]);
-    expect(mockRemoveWorktree).not.toHaveBeenCalled();
+    expect(mockReleaseCheckout).not.toHaveBeenCalled();
   });
 
   it("removes a project chat's checkout before archiving it", async () => {
     mockFindFirst.mockResolvedValue({ projectId: "project-1", archivedAt: null });
-    mockRemoveWorktree.mockResolvedValue({ path: "worktrees/p/c-1", removed: true });
 
     await setChatsArchived("user-1", ["chat-1"], true);
 
-    expect(mockRemoveWorktree).toHaveBeenCalledWith("user-1", "chat-1", false);
+    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", false);
     expect(mockUpdateMany).toHaveBeenCalled();
   });
 
@@ -122,7 +105,7 @@ describe("setChatsArchived", () => {
       409,
       "worktree-kept",
     );
-    mockRemoveWorktree.mockRejectedValue(refusal);
+    mockReleaseCheckout.mockRejectedValue(refusal);
 
     const result = await setChatsArchived("user-1", ["chat-1", "chat-2"], true);
 

@@ -26,11 +26,9 @@ import { renderedImagePaths } from "./tool-meta";
 import { renderedImagesToDelete } from "./rendered-images";
 import { keepAutoDeletedSession, type AutoDeleteKeepReason } from "./auto-delete";
 import { getProvisioning } from "@/lib/coder/provisioning";
-import { loadChatCheckout } from "@/lib/coder/checkout";
-import { stopChatProcesses } from "@/lib/coder/processes";
 import { sweepUserOrphanProcesses } from "@/lib/coder/process-sweep";
 import { getPoolKey, getSessionDir, remove } from "@/lib/pi/agent-pool";
-import { removeChatWorktree } from "@/lib/coder/worktree-removal";
+import { releaseChatCheckout } from "@/lib/coder/worktree-removal";
 
 /** The deleted chat's title, for a confirmation message. */
 export interface DeletedChat {
@@ -108,16 +106,7 @@ export async function deleteChatSession(
 
   // A coder chat owns a checkout. When git will not let it go, the chat stays:
   // nothing half-deleted, and the work is still where it was.
-  if (session.projectId) {
-    const worktree = await removeChatWorktree(userId, sessionId, force);
-    if (!worktree.removed) {
-      // A chat in the project's own checkout has no worktree whose removal
-      // would have stopped it. That checkout is shared with its siblings, so
-      // only the commands carrying this chat's id can be told apart.
-      const checkout = await loadChatCheckout(userId, sessionId);
-      if (checkout) await stopChatProcesses(userId, sessionId);
-    }
-  }
+  if (session.projectId) await releaseChatCheckout(userId, sessionId, force);
 
   // A subagent is a chat of its own, with a transcript and files of its own. It
   // works in this chat's checkout, so there is nothing of its own in git, and
