@@ -1163,6 +1163,29 @@ async function mockCoderProjects(page: Page) {
   );
 }
 
+/**
+ * A coder project whose chat is refused by the archive, as a checkout holding
+ * work nothing else has is: the row's menu is what opens the second question.
+ */
+async function mockCoderArchiveRefusal(page: Page) {
+  await mockCoderProjects(page);
+  await page.route(/\/api\/chat\/sessions\/archive$/, (route) =>
+    route.fulfill({
+      json: {
+        archived: [],
+        failed: [
+          {
+            sessionId: "e2e-coder-chat",
+            error:
+              "The branch wt/c-1a2b3c4d-with-an-unusually-long-branch-name has commits that exist nowhere else.",
+            code: "worktree-kept",
+          },
+        ],
+      },
+    }),
+  );
+}
+
 /** A documents project, and the folder listing its page reads. */
 async function mockCoderDocsProject(page: Page) {
   const folder = "projects/e2e-quarterly-reviews";
@@ -2357,6 +2380,19 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     open: async (page) => {
       await click(page, '[aria-label^="Actions for A coder chat with a long title"]');
       await click(page, '[role="menuitem"]:has-text("Delete chat")');
+    },
+  },
+  {
+    name: "coder · archive confirmation",
+    path: "/dashboard/coder/e2e-project",
+    sources: [FORCE_DELETE_DIALOG, SESSION_SIDEBAR],
+    mock: mockCoderArchiveRefusal,
+    open: async (page) => {
+      await click(
+        page,
+        '[aria-label="Actions for A coder chat with a long title that has to wrap instead of widen"]',
+      );
+      await click(page, '[role="menuitem"]:has-text("Archive chat")');
     },
   },
   {
