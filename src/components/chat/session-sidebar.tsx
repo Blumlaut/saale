@@ -58,7 +58,7 @@ interface ChatSession {
   worktree?: { branch: string } | null;
   /** How many child chats this one started. */
   subagentCount?: number;
-  /** The chat sits in the archive: it is not in the live list. */
+  /** The chat sits behind the archive's fold. */
   archived?: boolean;
   /** Whether it can come back out. False for a project chat, whose checkout is gone. */
   canUnarchive?: boolean;

@@ -31,11 +31,10 @@ export function clampRetentionDays(value: unknown): number {
 }
 
 /**
- * The window an account actually gets, in days. 0 keeps archived chats forever.
+ * The window an account gets, in days. 0 keeps archived chats forever.
  *
- * An account may shorten the instance's window, never stretch it; 0 of its own
- * follows the instance, and an instance window of 0 leaves the choice to the
- * account.
+ * An account may pick a window shorter than the instance's. Its own 0 follows
+ * the instance, and an instance window of 0 leaves the choice to the account.
  */
 export function resolveRetentionDays(account: number, instance: number): number {
   const own = clampRetentionDays(account);

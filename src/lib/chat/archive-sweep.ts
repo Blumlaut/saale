@@ -36,8 +36,8 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
  * under the agent.
  */
 async function archiveIdleChats(): Promise<{ archived: number; kept: number }> {
-  // Every account, not only the ones with a settings row: an account that never
-  // opened the settings page still gets the default window.
+  // Every account, including the ones with no settings row: an account that
+  // never opened the settings page still gets the default window.
   const accounts = await prisma.user.findMany({
     select: { id: true, settings: { select: { autoArchiveDays: true } } },
   });
