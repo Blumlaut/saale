@@ -23,6 +23,10 @@ export interface CoderProjectSummary {
   chatMode: CoderChatMode;
   worktreeCount: number;
   chatCount: number;
+  /** Chats with activity since the user last saw them, over all chats. */
+  unreadChatCount: number;
+  /** A chat of this project is generating right now, fold or no fold. */
+  isGenerating: boolean;
   lastActivityAt: string | null;
   /** The latest chats, listed under the project on the landing page. */
   chats: CoderProjectChat[];
@@ -35,6 +39,8 @@ export interface CoderProjectChat {
   lastActivityAt: string;
   pinned: boolean;
   isGenerating: boolean;
+  /** Activity since the user last had the chat on screen. */
+  unread: boolean;
   /** The server is removing this chat, so the row is greyed and goes nowhere. */
   deleting: boolean;
   /** Why the last delete of this chat stopped, which the row marks in red. */

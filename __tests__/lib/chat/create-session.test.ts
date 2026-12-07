@@ -62,6 +62,11 @@ describe("createChatSessionRow", () => {
     expect(data.modelProvider).toBe("anthropic");
     expect(data.thinkingLevel).toBe("high");
     expect(data.toolConfig).toEqual({ email: true });
+    // A chat the user opens is born read: no dot before its first message.
+    expect(data.lastSeenAt).toBeInstanceOf(Date);
+    // The same stamp on both columns, or the DB's now() default would make the
+    // chat look unread the moment it exists.
+    expect(data.lastActivityAt).toBe(data.lastSeenAt);
     expect(typeof data.id).toBe("string");
     expect(result).toEqual({
       id: data.id,
@@ -85,6 +90,8 @@ describe("createChatSessionRow", () => {
     expect(data.origin).toBe("watcher");
     expect(data.originId).toBe("w-1");
     expect(data.worktreeBranch).toBe("watch/pr-bot/c-chatbot");
+    // A chat a watcher fired starts unread: the user has not seen it yet.
+    expect(data.lastSeenAt).toBeNull();
   });
 
   it("starts a project chat on its project's categories", async () => {

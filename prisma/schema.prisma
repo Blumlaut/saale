@@ -188,6 +188,10 @@ model ChatSession {
   // touched by tool state, background jobs (memory extraction, title
   // generation), etc. and would make every chat look "active today".
   lastActivityAt      DateTime        @default(now())
+  /// When the user last had the chat on screen. A chat whose lastActivityAt is
+  /// newer is unread and wears a dot in the lists. Null until first seen, so a
+  /// chat a watcher fired shows unread; user-created chats start seen.
+  lastSeenAt          DateTime?
   /// Set for a coder chat: the project it works in. null is a normal chat.
   projectId           String?
   coderWorktree       CoderWorktree?

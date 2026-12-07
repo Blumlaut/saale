@@ -40,6 +40,8 @@ export interface ChatListRowProps {
   accessories?: ReactNode;
   active?: boolean;
   pinned?: boolean;
+  /** Activity since the user last had the chat on screen: a dot before the title. */
+  unread?: boolean;
   /**
    * The server is removing this chat. The row dims and goes nowhere until it
    * is gone, and the row menu's icon becomes the spinner that says so.
@@ -69,6 +71,7 @@ export function ChatListRow({
   accessories,
   active = false,
   pinned = false,
+  unread = false,
   deleting = false,
   deleteError = null,
   onShowDeleteError,
@@ -122,6 +125,14 @@ export function ChatListRow({
       )}
       <span className="flex min-w-0 flex-1 flex-col py-2">
         <span className="flex items-center gap-1.5">
+          {unread && (
+            <span
+              role="img"
+              aria-label="Unread"
+              title="Unread"
+              className="bg-primary inline-block size-1.5 shrink-0 rounded-full"
+            />
+          )}
           <span className="truncate font-medium">{title}</span>
           {accessories}
           {pinned && <Pin className="text-muted-foreground h-3 w-3 shrink-0" />}

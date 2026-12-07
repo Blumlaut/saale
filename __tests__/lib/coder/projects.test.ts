@@ -18,6 +18,7 @@ const {
   mockProjectUpdate,
   mockTransaction,
   mockSessionFindMany,
+  mockQueryRaw,
   mockInitRepo,
   mockCloneRepo,
   mockRunGit,
@@ -56,6 +57,7 @@ const {
     mockProjectUpdate: vi.fn(),
     mockTransaction: vi.fn(),
     mockSessionFindMany: vi.fn(),
+    mockQueryRaw: vi.fn(),
     mockInitRepo: vi.fn(),
     mockCloneRepo: vi.fn(),
     mockRunGit: vi.fn(),
@@ -70,6 +72,7 @@ const {
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: mockTransaction,
+    $queryRaw: mockQueryRaw,
     user: { findUnique: mockUserFindUnique },
     coderProject: {
       findMany: mockProjectFindMany,
@@ -125,6 +128,7 @@ beforeEach(() => {
   });
   mockProjectFindMany.mockResolvedValue([]);
   mockSessionFindMany.mockResolvedValue([]);
+  mockQueryRaw.mockResolvedValue([]);
   mockEnsureGitconfig.mockResolvedValue(`/workspaces/user-${USER}/.gitconfig`);
   mockInitRepo.mockResolvedValue(undefined);
   mockCloneRepo.mockResolvedValue(undefined);
@@ -402,6 +406,7 @@ describe("listProjects", () => {
             id: "c1",
             title: "Fix the build",
             lastActivityAt: NOW,
+            lastSeenAt: new Date("2025-12-31T00:00:00.000Z"),
             pinned: true,
             origin: "user",
             deletingAt: null,
@@ -421,6 +426,8 @@ describe("listProjects", () => {
         chats: [],
       },
     ]);
+
+    mockQueryRaw.mockResolvedValue([{ projectId: "p1", count: BigInt(2) }]);
 
     const projects = await listProjects(USER);
 
@@ -459,12 +466,16 @@ describe("listProjects", () => {
         chatMode: "worktree",
         worktreeCount: 2,
         chatCount: 3,
+        // The row's dot counts every unread chat, not just the folded ones.
+        unreadChatCount: 2,
         lastActivityAt: NOW,
         chats: [
           {
             id: "c1",
             title: "Fix the build",
             lastActivityAt: NOW,
+            // Activity after the last seen: the row wears a dot.
+            unread: true,
             pinned: true,
             origin: "user",
             deleting: false,
@@ -483,6 +494,7 @@ describe("listProjects", () => {
         chatMode: "repo",
         worktreeCount: 0,
         chatCount: 0,
+        unreadChatCount: 0,
         lastActivityAt: null,
         chats: [],
       },
@@ -604,6 +616,7 @@ describe("getProject", () => {
           id: "c1",
           title: "Fix the build",
           lastActivityAt: NOW,
+          lastSeenAt: null,
           prCheckedAt: null,
           deletingAt: null,
           deleteError: null,
@@ -614,6 +627,7 @@ describe("getProject", () => {
           id: "c2",
           title: "New Chat",
           lastActivityAt: NOW,
+          lastSeenAt: NOW,
           prCheckedAt: null,
           deletingAt: null,
           deleteError: null,
@@ -632,6 +646,8 @@ describe("getProject", () => {
         id: "c1",
         title: "Fix the build",
         lastActivityAt: NOW,
+        // Never seen, so every activity is unread.
+        unread: true,
         deleting: false,
         deleteError: null,
         deleteErrorCode: null,
@@ -643,6 +659,8 @@ describe("getProject", () => {
         id: "c2",
         title: "New Chat",
         lastActivityAt: NOW,
+        // Seen at the same moment as the activity: read.
+        unread: false,
         deleting: false,
         deleteError: null,
         deleteErrorCode: null,
@@ -720,12 +738,14 @@ describe("serializeProjectList", () => {
           chatMode: "worktree",
           worktreeCount: 1,
           chatCount: 4,
+          unreadChatCount: 1,
           lastActivityAt: NOW,
           chats: [
             {
               id: "c1",
               title: "Fix the build",
               lastActivityAt: NOW,
+              unread: true,
               pinned: false,
               origin: "watcher",
               deleting: false,
@@ -746,6 +766,7 @@ describe("serializeProjectList", () => {
         id: "c1",
         title: "Fix the build",
         lastActivityAt: NOW.toISOString(),
+        unread: true,
         pinned: false,
         isGenerating: true,
         origin: "watcher",

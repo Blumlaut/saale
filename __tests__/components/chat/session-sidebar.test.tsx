@@ -450,6 +450,31 @@ describe("SessionSidebar watcher mark", () => {
   });
 });
 
+describe("SessionSidebar unread dot", () => {
+  it("dots a chat with activity since it was last seen, and only those", async () => {
+    mockSessions([
+      { ...session("s-unread", "Unread chat", 0.2), unread: true },
+      { ...session("s-read", "Read chat", 0.3), unread: false },
+    ]);
+
+    await renderSidebar(undefined, "Unread chat");
+
+    const dots = screen.getAllByRole("img", { name: "Unread" });
+    expect(dots).toHaveLength(1);
+    expect(rowOf("Unread chat")).toContainElement(dots[0]!);
+    expect(rowOf("Read chat")).not.toContainElement(dots[0]!);
+  });
+
+  it("shows the spinner instead of the dot while the chat is generating", async () => {
+    mockSessions([{ ...session("s-run", "Running chat", 0.2), unread: true, isGenerating: true }]);
+
+    await renderSidebar(undefined, "Running chat");
+
+    expect(screen.queryByRole("img", { name: "Unread" })).not.toBeInTheDocument();
+    expect(document.querySelector("svg[aria-label=Generating]")).not.toBeNull();
+  });
+});
+
 describe("SessionSidebar multi-select", () => {
   it("picks several chats with ctrl-click and deletes them in one request", async () => {
     await renderSidebar();

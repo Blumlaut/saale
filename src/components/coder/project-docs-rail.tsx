@@ -68,6 +68,7 @@ function RailRow({
   name,
   note,
   active,
+  unread,
   onClick,
   href,
   actions,
@@ -76,6 +77,8 @@ function RailRow({
   name: string;
   note?: string;
   active?: boolean;
+  /** Activity since the user last had this row's chat on screen. */
+  unread?: boolean;
   onClick?: () => void;
   href?: string;
   actions?: React.ReactNode;
@@ -95,6 +98,14 @@ function RailRow({
         {icon}
       </span>
       <span className="min-w-0 flex-1 truncate">{name}</span>
+      {unread ? (
+        <span
+          role="img"
+          aria-label="Unread"
+          title="Unread"
+          className="bg-primary inline-block size-1.5 shrink-0 rounded-full"
+        />
+      ) : null}
       {note ? (
         <span className="text-muted-foreground shrink-0 text-[10px] tabular-nums">{note}</span>
       ) : null}
@@ -467,6 +478,7 @@ export function ProjectDocsRail({
               icon={<MessageSquare className="h-3.5 w-3.5" />}
               name={chat.title || "New chat"}
               note={formatRelativeDate(new Date(chat.lastActivityAt))}
+              unread={chat.unread}
               href={chatHref(chat.id)}
             />
           ))}

@@ -42,6 +42,15 @@ export interface Db {
     createMany: (args: { data: Record<string, unknown>[] }) => Promise<{ count: number }>;
     deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
   };
+  chatSession: {
+    create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>;
+    update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
+    deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
+  };
+  coderProject: {
+    create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>;
+    deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
+  };
   emailAccount: {
     upsert: (args: {
       where: { userId_email: { userId: string; email: string } };

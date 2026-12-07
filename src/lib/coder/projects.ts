@@ -73,6 +73,7 @@ const CHAT_ROW_SELECT = {
   id: true,
   title: true,
   lastActivityAt: true,
+  lastSeenAt: true,
   pinned: true,
   origin: true,
   prNumber: true,
@@ -128,6 +129,8 @@ export interface CoderProjectSummary {
   /** Worktrees still checked out, so removed ones do not inflate it. */
   worktreeCount: number;
   chatCount: number;
+  /** Chats with activity since the user last saw them, over ALL chats, not the fold. */
+  unreadChatCount: number;
   /** Newest chat activity, null for a project nothing has run in. */
   lastActivityAt: Date | null;
   /** The latest chats, so the landing page can list them under the project. */
@@ -141,6 +144,8 @@ export interface CoderProjectChat {
   lastActivityAt: Date;
   /** Sticks the row to the top of the chat list. */
   pinned: boolean;
+  /** Activity since the user last had the chat on screen. */
+  unread: boolean;
   /** "user", or "watcher" for a chat a watcher fire opened. */
   origin: string;
   /** The chat is on its way out, so the row is greyed and goes nowhere. */
@@ -397,6 +402,7 @@ type ChatRow = {
   id: string;
   title: string;
   lastActivityAt: Date;
+  lastSeenAt: Date | null;
   pinned: boolean;
   origin: string;
   prNumber: number | null;
@@ -428,6 +434,7 @@ function mapChat(row: ChatRow): CoderProjectChat {
     id: row.id,
     title: row.title,
     lastActivityAt: row.lastActivityAt,
+    unread: row.lastSeenAt === null || row.lastActivityAt > row.lastSeenAt,
     pinned: row.pinned,
     origin: row.origin,
     deleting: row.deletingAt !== null,
@@ -469,6 +476,16 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
     },
   });
 
+  // The fold only carries the latest few chats, so the row's dot counts unread
+  // chats across all of them. Column-vs-column, so Prisma's where cannot say it.
+  const unreadRows = await prisma.$queryRaw<
+    { projectId: string; count: bigint | number }[]
+  >`SELECT "projectId", COUNT(*)::bigint AS count FROM "ChatSession"
+     WHERE "userId" = ${userId} AND "parentSessionId" IS NULL AND "projectId" IS NOT NULL
+       AND ("lastSeenAt" IS NULL OR "lastActivityAt" > "lastSeenAt")
+     GROUP BY "projectId"`;
+  const unreadByProject = new Map(unreadRows.map((row) => [row.projectId, Number(row.count)]));
+
   const summaries = projects.map((project) => ({
     id: project.id,
     name: project.name,
@@ -479,6 +496,7 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
     chatMode: normalizeChatMode(project.chatMode),
     worktreeCount: project.worktrees.length,
     chatCount: project._count.chats,
+    unreadChatCount: unreadByProject.get(project.id) ?? 0,
     lastActivityAt: project.chats[0]?.lastActivityAt ?? null,
     chats: project.chats.map(mapChat),
   }));
@@ -718,8 +736,29 @@ export async function updateProject(
   };
 }
 
+/** Which projects hold a generating chat, from the set of active session ids.
+ *
+ * The fold only carries the latest few chats, so the row's spinner asks the
+ * sessions themselves which projects they belong to.
+ */
+export async function generatingProjectIds(
+  userId: string,
+  generating: ReadonlySet<string>,
+): Promise<Set<string>> {
+  if (generating.size === 0) return new Set();
+  const rows = await prisma.chatSession.findMany({
+    where: { userId, id: { in: [...generating] } },
+    select: { projectId: true },
+  });
+  return new Set(rows.map((row) => row.projectId).filter((id): id is string => id !== null));
+}
+
 /** A summary row as JSON, dates as ISO strings. */
-export function serializeProject(project: CoderProjectSummary, generating: ReadonlySet<string>) {
+export function serializeProject(
+  project: CoderProjectSummary,
+  generating: ReadonlySet<string>,
+  generatingProjects: ReadonlySet<string> = new Set(),
+) {
   return {
     id: project.id,
     name: project.name,
@@ -730,6 +769,8 @@ export function serializeProject(project: CoderProjectSummary, generating: Reado
     chatMode: project.chatMode,
     worktreeCount: project.worktreeCount,
     chatCount: project.chatCount,
+    unreadChatCount: project.unreadChatCount,
+    isGenerating: generatingProjects.has(project.id),
     lastActivityAt: project.lastActivityAt?.toISOString() ?? null,
     chats: project.chats.map((chat) => serializeChat(chat, generating)),
   };
@@ -739,8 +780,11 @@ export function serializeProject(project: CoderProjectSummary, generating: Reado
 export function serializeProjectList(
   projects: CoderProjectSummary[],
   generating: ReadonlySet<string>,
+  generatingProjects: ReadonlySet<string> = new Set(),
 ) {
-  return { projects: projects.map((project) => serializeProject(project, generating)) };
+  return {
+    projects: projects.map((project) => serializeProject(project, generating, generatingProjects)),
+  };
 }
 
 /** The create response body. */
@@ -764,6 +808,7 @@ function serializeChat(chat: CoderProjectChat, generating: ReadonlySet<string>) 
     id: chat.id,
     title: chat.title,
     lastActivityAt: chat.lastActivityAt.toISOString(),
+    unread: chat.unread,
     pinned: chat.pinned,
     isGenerating: generating.has(chat.id),
     origin: chat.origin,

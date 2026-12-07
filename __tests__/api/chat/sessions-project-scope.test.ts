@@ -61,6 +61,7 @@ const STORED_ROW = {
   createdAt: NOW,
   updatedAt: NOW,
   lastActivityAt: NOW,
+  lastSeenAt: NOW,
   _count: { scriptWatchers: 0 },
 };
 
@@ -146,6 +147,26 @@ describe("GET /api/chat/sessions", () => {
     });
     expect(body.sessions[0]?.origin).toBe("watcher");
     expect(body.sessions[0]?.worktree).toEqual({ branch: "wt/chat-1" });
+  });
+
+  it("marks a chat unread when activity landed after the last seen", async () => {
+    mockFindMany.mockResolvedValue([
+      // Seen before the last activity: unread.
+      { ...STORED_ROW, id: "unread", lastSeenAt: new Date("2025-12-31T00:00:00.000Z") },
+      // Never seen: a chat a watcher fired.
+      { ...STORED_ROW, id: "never-seen", lastSeenAt: null },
+      // Seen at or after the last activity: read.
+      { ...STORED_ROW, id: "read" },
+    ]);
+
+    const res = await GET(listRequest());
+    const body = (await res.json()) as { sessions: Array<{ id: string; unread: boolean }> };
+
+    expect(body.sessions.map((s) => [s.id, s.unread])).toEqual([
+      ["unread", true],
+      ["never-seen", true],
+      ["read", false],
+    ]);
   });
 
   it("answers 404 for a project that is not this user's", async () => {

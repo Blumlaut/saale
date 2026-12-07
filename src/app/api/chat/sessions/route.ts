@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
       createdAt: true,
       updatedAt: true,
       lastActivityAt: true,
+      lastSeenAt: true,
       origin: true,
       coderWorktree: { select: { branch: true } },
       // A child the server is already removing is not one the fold offers.
@@ -78,6 +79,8 @@ export async function GET(request: NextRequest) {
       // A chat that started subagents folds them under itself.
       subagentCount: s._count.subagents,
       isGenerating: activeSessionIds.has(s.id),
+      // A chat with activity since the user last had it on screen wears a dot.
+      unread: s.lastSeenAt === null || s.lastActivityAt > s.lastSeenAt,
       // The chat is on its way out: the list greys the row and stops offering it.
       deleting: s.deletingAt !== null,
       // Why the last attempt stopped, for the mark that explains it.

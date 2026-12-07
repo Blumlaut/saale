@@ -6,13 +6,15 @@ import { NextRequest, NextResponse } from "next/server";
  * the open chat reports itself, and the timestamp is keyed by the user.
  */
 
-const { mockRequireChatSessionOwner, mockMarkChatSeen } = vi.hoisted(() => ({
+const { mockRequireChatSessionOwner, mockMarkChatSeen, mockMarkChatRead } = vi.hoisted(() => ({
   mockRequireChatSessionOwner: vi.fn(),
   mockMarkChatSeen: vi.fn(),
+  mockMarkChatRead: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
 vi.mock("@/lib/redis", () => ({ markChatSeen: mockMarkChatSeen }));
+vi.mock("@/lib/chat/mark-read", () => ({ markChatRead: mockMarkChatRead }));
 
 import { POST } from "@/app/api/chat/sessions/[sessionId]/seen/route";
 
@@ -34,6 +36,7 @@ describe("POST /api/chat/sessions/:sessionId/seen", () => {
       session: { id: SESSION_ID },
     });
     mockMarkChatSeen.mockResolvedValue(undefined);
+    mockMarkChatRead.mockResolvedValue(undefined);
   });
 
   it("records the chat as seen for its owner", async () => {
@@ -41,6 +44,8 @@ describe("POST /api/chat/sessions/:sessionId/seen", () => {
 
     expect(mockRequireChatSessionOwner).toHaveBeenCalledWith(SESSION_ID);
     expect(mockMarkChatSeen).toHaveBeenCalledWith(USER_ID, SESSION_ID);
+    // The unread dot clears with the same report.
+    expect(mockMarkChatRead).toHaveBeenCalledWith(USER_ID, SESSION_ID);
     expect(response.status).toBe(204);
   });
 
@@ -54,5 +59,6 @@ describe("POST /api/chat/sessions/:sessionId/seen", () => {
 
     expect(response.status).toBe(404);
     expect(mockMarkChatSeen).not.toHaveBeenCalled();
+    expect(mockMarkChatRead).not.toHaveBeenCalled();
   });
 });

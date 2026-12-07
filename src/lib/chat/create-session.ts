@@ -95,12 +95,16 @@ export async function createChatSessionRow(
         : undefined;
 
   const title = sanitizeChatTitle(input.title);
+  // One stamp for both columns: the DB's now() default lands after this one, and
+  // a lastActivityAt newer than lastSeenAt would light the dot on a brand new chat.
+  const now = new Date();
 
   const chatSession = await prisma.chatSession.create({
     data: {
       id: input.id ?? crypto.randomUUID(),
       userId,
       title,
+      lastActivityAt: now,
       // The placeholder is what a caller with no title sends, so it does not name the chat
       titleSource: title === DEFAULT_CHAT_TITLE ? "default" : "user",
       temporary: input.temporary ?? false,
@@ -109,6 +113,8 @@ export async function createChatSessionRow(
       ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
+      // A chat the user opens starts read; a chat a watcher fires starts unread.
+      lastSeenAt: input.origin === "watcher" ? null : now,
       ...(input.originId ? { originId: input.originId } : {}),
       ...(input.parentSessionId ? { parentSessionId: input.parentSessionId } : {}),
       ...(input.agentRole ? { agentRole: input.agentRole } : {}),

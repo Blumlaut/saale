@@ -48,7 +48,13 @@ const NOW = new Date().toISOString();
 function project(
   id: string,
   name: string,
-  extra: { kind?: "code" | "docs"; chatCount?: number; lastActivityAt?: string | null } = {},
+  extra: {
+    kind?: "code" | "docs";
+    chatCount?: number;
+    lastActivityAt?: string | null;
+    unreadChatCount?: number;
+    isGenerating?: boolean;
+  } = {},
 ) {
   return {
     id,
@@ -60,6 +66,8 @@ function project(
     chatMode: extra.kind === "docs" ? "repo" : "worktree",
     worktreeCount: 0,
     chatCount: extra.chatCount ?? 0,
+    unreadChatCount: extra.unreadChatCount ?? 0,
+    isGenerating: extra.isGenerating ?? false,
     lastActivityAt: extra.lastActivityAt ?? null,
     chats: [],
   };
@@ -88,6 +96,22 @@ describe("ProjectsIndex", () => {
     expect(screen.getByText("projects/saale-web")).toBeInTheDocument();
     expect(screen.getByText("4 chats")).toBeInTheDocument();
     expect(screen.getByText("2 chats")).toBeInTheDocument();
+  });
+
+  it("dots a project with unread chats, and shows a spinner while one generates", async () => {
+    mocks.fetchJson.mockResolvedValue({
+      projects: [
+        project("p-unread", "Unread project", { unreadChatCount: 2 }),
+        project("p-run", "Running project", { isGenerating: true, unreadChatCount: 1 }),
+        project("p-quiet", "Quiet project"),
+      ],
+    });
+
+    render(<ProjectsIndex />);
+
+    await screen.findByText("Unread project");
+    expect(screen.getAllByRole("img", { name: "Unread chats" })).toHaveLength(1);
+    expect(document.querySelector("svg[aria-label=Generating]")).not.toBeNull();
   });
 
   it("opens a project from its row, whichever kind it is", async () => {

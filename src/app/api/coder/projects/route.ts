@@ -8,6 +8,7 @@ import { PROJECT_KINDS } from "@/lib/coder/project-kind";
 import {
   CoderProjectError,
   createProject,
+  generatingProjectIds,
   listProjects,
   reorderProjects,
   serializeCreatedProject,
@@ -63,7 +64,13 @@ export async function GET() {
     ).catch((err: unknown) => {
       console.error(`Failed to refresh the pull requests of ${authResult.user.id}:`, err);
     });
-    return NextResponse.json(serializeProjectList(projects, generating));
+    return NextResponse.json(
+      serializeProjectList(
+        projects,
+        generating,
+        await generatingProjectIds(authResult.user.id, generating),
+      ),
+    );
   } catch (err) {
     console.error("Failed to list coder projects:", err);
     return NextResponse.json({ error: "Failed to list projects" }, { status: 500 });

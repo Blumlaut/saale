@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -270,7 +271,22 @@ export function ProjectsIndex() {
                     <GripVertical className="text-muted-foreground/50 hidden h-4 w-4 shrink-0 cursor-grab md:block" />
                     <Icon className="text-muted-foreground h-4 w-4 shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{project.name}</div>
+                      <div className="flex items-center gap-1.5">
+                        {project.isGenerating ? (
+                          <Spinner
+                            className="text-muted-foreground h-3 w-3 shrink-0"
+                            label="Generating"
+                          />
+                        ) : project.unreadChatCount > 0 ? (
+                          <span
+                            role="img"
+                            aria-label="Unread chats"
+                            title="Unread chats"
+                            className="bg-primary inline-block size-1.5 shrink-0 rounded-full"
+                          />
+                        ) : null}
+                        <span className="truncate text-sm font-medium">{project.name}</span>
+                      </div>
                       <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
                         {project.repoPath}
                       </div>

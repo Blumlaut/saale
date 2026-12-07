@@ -72,11 +72,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   // Count messages for the new session
   const messageCount = sourceMessages.length;
 
+  // One stamp for both columns, so the copy does not start unread: the DB's
+  // now() default for lastActivityAt would otherwise land after lastSeenAt.
+  const now = new Date();
+
   // Create the cloned session with all messages in a transaction
   const clonedSession = await prisma.$transaction(async (tx) => {
     const newSession = await tx.chatSession.create({
       data: {
         userId: authResult.user.id,
+        lastActivityAt: now,
         title: sourceSession.title.slice(0, 47) + (sourceSession.title.length > 47 ? "..." : ""),
         // a copy keeps its title, the title job must not rename it back
         titleSource: "user",
@@ -86,6 +91,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
         thinkingLevel: sourceSession.thinkingLevel,
         toolConfig: sourceSession.toolConfig as Prisma.InputJsonValue,
         messageCount,
+        // The user just copied it, so it starts read like any chat they open.
+        lastSeenAt: now,
         sourceShareToken: token,
         messages: {
           create: sourceMessages.map((m) => ({

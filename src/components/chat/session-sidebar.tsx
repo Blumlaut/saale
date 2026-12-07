@@ -43,6 +43,8 @@ interface ChatSession {
   updatedAt: string;
   lastActivityAt?: string;
   isGenerating?: boolean;
+  /** Activity since the user last had the chat on screen. */
+  unread?: boolean;
   /** The server is removing this chat, so the row is greyed and goes nowhere. */
   deleting?: boolean;
   /** Why the last delete of this chat stopped, which the row marks in red. */
@@ -337,6 +339,8 @@ export function SessionSidebar({
         title={session.title}
         active={session.id === activeSessionId}
         pinned={session.pinned}
+        // The spinner already says this chat is alive; the dot would be noise beside it.
+        unread={Boolean(session.unread) && !session.isGenerating}
         deleting={session.deleting ?? false}
         deleteError={
           session.deleteError

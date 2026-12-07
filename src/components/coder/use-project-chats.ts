@@ -9,11 +9,13 @@ export interface ProjectChat {
   id: string;
   title: string;
   lastActivityAt: string;
+  /** Activity since the user last had the chat on screen. */
+  unread: boolean;
 }
 
 /** What `GET /api/chat/sessions?projectId=` answers, narrowed to the rows. */
 interface SessionListResponse {
-  sessions: { id: string; title: string; lastActivityAt: string }[];
+  sessions: { id: string; title: string; lastActivityAt: string; unread: boolean }[];
 }
 
 /**
@@ -40,6 +42,7 @@ export function useProjectChats(projectId: string, initial: ProjectChat[]): Proj
             id: session.id,
             title: session.title,
             lastActivityAt: session.lastActivityAt,
+            unread: session.unread,
           })),
         );
       })

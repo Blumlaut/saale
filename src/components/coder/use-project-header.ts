@@ -14,7 +14,7 @@ export interface ProjectHeaderInfo {
   kind: ProjectKind;
   chatMode: string;
   /** The project's chats as the project read had them, for the rail's first paint. */
-  chats: { id: string; title: string; lastActivityAt: string }[];
+  chats: { id: string; title: string; lastActivityAt: string; unread: boolean }[];
 }
 
 /** The detail the project endpoints answer with. */
@@ -28,7 +28,7 @@ interface DetailResponse {
     kind?: string;
     chatMode: string;
   };
-  chats: { id: string; title: string; lastActivityAt: string }[];
+  chats: { id: string; title: string; lastActivityAt: string; unread: boolean }[];
 }
 
 /**
