@@ -436,9 +436,9 @@ describe("listProjects", () => {
       orderBy: Array<{ order?: string; updatedAt?: string }>;
       select: {
         worktrees: { where: { status: string } };
-        _count: { select: { chats: { where: { parentSessionId: null } } } };
+        _count: { select: { chats: { where: { parentSessionId: null; archivedAt: null } } } };
         chats: {
-          where: { parentSessionId: null };
+          where: { parentSessionId: null; archivedAt: null };
           take: number;
           orderBy: Array<Record<string, string>>;
         };
@@ -450,10 +450,13 @@ describe("listProjects", () => {
     // The fold: a few, the pinned ones first, newest activity otherwise.
     expect(args.select.chats.take).toBe(CHATS_PER_PROJECT);
     expect(args.select.chats.orderBy).toEqual([{ pinned: "desc" }, { lastActivityAt: "desc" }]);
-    // A subchat belongs to the chat that started it, so neither the fold nor the
-    // count of a project's chats carries one.
-    expect(args.select.chats.where).toEqual({ parentSessionId: null });
-    expect(args.select._count.select.chats.where).toEqual({ parentSessionId: null });
+    // A subchat belongs to the chat that started it, and an archived one sits
+    // behind the archive's fold, so neither the fold nor the count carries either.
+    expect(args.select.chats.where).toEqual({ parentSessionId: null, archivedAt: null });
+    expect(args.select._count.select.chats.where).toEqual({
+      parentSessionId: null,
+      archivedAt: null,
+    });
 
     expect(projects).toEqual([
       {
@@ -598,9 +601,9 @@ describe("getProject", () => {
     await getProject(USER, "p1");
 
     const args = mockProjectFindFirst.mock.calls[0]![0] as {
-      select: { chats: { where: { parentSessionId: null } } };
+      select: { chats: { where: { parentSessionId: null; archivedAt: null } } };
     };
-    expect(args.select.chats.where).toEqual({ parentSessionId: null });
+    expect(args.select.chats.where).toEqual({ parentSessionId: null, archivedAt: null });
   });
 
   it("maps each chat with its worktree state", async () => {

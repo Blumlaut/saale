@@ -13,6 +13,7 @@ import { NextRequest } from "next/server";
 const {
   mockRequireSession,
   mockFindMany,
+  mockCount,
   mockCreate,
   mockGetActiveSessions,
   mockOwnedProjectId,
@@ -20,6 +21,7 @@ const {
 } = vi.hoisted(() => ({
   mockRequireSession: vi.fn(),
   mockFindMany: vi.fn(),
+  mockCount: vi.fn(async () => 0),
   mockCreate: vi.fn(),
   mockGetActiveSessions: vi.fn(),
   mockOwnedProjectId: vi.fn(),
@@ -30,7 +32,7 @@ vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    chatSession: { findMany: mockFindMany, create: mockCreate },
+    chatSession: { findMany: mockFindMany, count: mockCount, create: mockCreate },
     // A coder chat's tool config comes from the user's coder defaults, with the
     // categories its project chose on top.
     appSettings: { findUnique: vi.fn(async () => ({ coderToolConfig: null })) },
@@ -107,8 +109,14 @@ describe("GET /api/chat/sessions", () => {
 
     expect(res.status).toBe(200);
     const args = mockFindMany.mock.calls[0]![0] as { where: Record<string, unknown> };
-    // A subagent is listed under the chat that started it.
-    expect(args.where).toEqual({ userId: USER, projectId: null, parentSessionId: null });
+    // A subagent is listed under the chat that started it, and the archive is
+    // behind its own fold.
+    expect(args.where).toEqual({
+      userId: USER,
+      projectId: null,
+      parentSessionId: null,
+      archivedAt: null,
+    });
     const body = (await res.json()) as { sessions: Array<{ id: string; isGenerating: boolean }> };
     expect(body.sessions).toHaveLength(1);
     expect(body.sessions[0]?.id).toBe("chat-1");
@@ -125,6 +133,7 @@ describe("GET /api/chat/sessions", () => {
       userId: USER,
       projectId: "project-1",
       parentSessionId: null,
+      archivedAt: null,
     });
   });
 
