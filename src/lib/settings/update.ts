@@ -169,14 +169,15 @@ function assertValid(property: Property, value: unknown): void {
 }
 
 /**
- * Keep an account's retention inside the instance's window.
- *
- * The registry cannot do this itself: a user property's `write` reads the
- * account's row and nothing else, so the ceiling is applied here, where both
- * scopes are reachable.
+ * Bring an account's retention inside the instance's window, when the write
+ * carries it. The registry cannot reach the admin row from a user property's
+ * `write`, so the ceiling is applied here.
  */
-async function accountRetentionWithinInstance(days: number): Promise<number> {
-  return resolveRetentionDays(days, await readInstanceRetentionDays());
+async function withinInstanceWindow<T extends object>(data: T): Promise<T> {
+  const days = (data as { archivedRetentionDays?: unknown }).archivedRetentionDays;
+  if (typeof days !== "number") return data;
+  const ceiling = await readInstanceRetentionDays();
+  return { ...data, archivedRetentionDays: resolveRetentionDays(days, ceiling) };
 }
 
 /** Structural equality good enough for change detection (`true` = unchanged). */
@@ -233,15 +234,9 @@ export async function setSetting(
   }
 
   const row = await ensureUserSettings(userId);
-  const data = property.write(row, value);
-  if (property.scope === "user" && property.columns.includes("archivedRetentionDays")) {
-    data.archivedRetentionDays = await accountRetentionWithinInstance(
-      Number(data.archivedRetentionDays ?? 0),
-    );
-  }
   const updated = await prisma.appSettings.update({
     where: { userId },
-    data,
+    data: await withinInstanceWindow(property.write(row, value)),
   });
 
   // A pooled agent session fixes its model, tools and system prompt when it is
@@ -306,13 +301,10 @@ export async function applyUserSettingsPatch(
     if (property.apply === "sessions" && !sameValue(property.read(current), leaf)) evicts = true;
   }
 
-  if (update.archivedRetentionDays !== undefined) {
-    update.archivedRetentionDays = await accountRetentionWithinInstance(
-      Number(update.archivedRetentionDays),
-    );
-  }
-
-  const settings = await prisma.appSettings.update({ where: { userId }, data: update });
+  const settings = await prisma.appSettings.update({
+    where: { userId },
+    data: await withinInstanceWindow(update),
+  });
   // The registry knows the catalog's tools, so a policy stored for an MCP tool
   // is invisible to every property above: the column itself is the evidence.
   if (
