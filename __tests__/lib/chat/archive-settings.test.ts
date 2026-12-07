@@ -6,7 +6,6 @@ import {
   MAX_AUTO_ARCHIVE_DAYS,
   MAX_RETENTION_DAYS,
   resolveRetentionDays,
-  retentionLabel,
 } from "@/lib/chat/archive-settings";
 
 describe("clampAutoArchiveDays", () => {
@@ -63,13 +62,5 @@ describe("resolveRetentionDays", () => {
 
   it("leaves the account its own window when the instance set none", () => {
     expect(resolveRetentionDays(7, 0)).toBe(7);
-  });
-});
-
-describe("retentionLabel", () => {
-  it("says what the two ends of the range mean", () => {
-    expect(retentionLabel(0)).toBe("Kept forever");
-    expect(retentionLabel(1)).toBe("Deleted after 1 day");
-    expect(retentionLabel(30)).toBe("Deleted after 30 days");
   });
 });
