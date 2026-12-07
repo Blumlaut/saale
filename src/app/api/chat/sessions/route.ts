@@ -15,6 +15,10 @@ import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
  * parameter only normal chats are listed, so coder chats never show up in the
  * chat view. With it, the project's coder chats are listed instead, along with
  * the project the list's header names.
+ *
+ * `archived=1` lists the chats that were put away instead, oldest archive first
+ * (most recently archived on top), and the answer counts them so the list can
+ * say how many there are without reading them.
  */
 export async function GET(request: NextRequest) {
   const authResult = await requireSession();
@@ -22,38 +26,57 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const projectId = searchParams.get("projectId");
+  const archived = searchParams.get("archived") === "1";
 
   const project = projectId ? await getProjectSettings(authResult.user.id, projectId) : null;
   if (projectId && !project) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const sessions = await prisma.chatSession.findMany({
-    where: { userId: authResult.user.id, projectId, ...LISTED_CHAT_WHERE },
-    // Sort by real chat activity (messages sent, title edited). NOT
-    // updatedAt, which is bumped by tool state and background jobs. Pinned
-    // chats come first so the cut never drops one off the list.
-    orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
-    take: 50,
-    select: {
-      id: true,
-      title: true,
-      temporary: true,
-      pinned: true,
-      messageCount: true,
-      createdAt: true,
-      updatedAt: true,
-      lastActivityAt: true,
-      lastSeenAt: true,
-      origin: true,
-      coderWorktree: { select: { branch: true } },
-      // A child the server is already removing is not one the fold offers.
-      _count: { select: { scriptWatchers: true, subagents: { where: { deletingAt: null } } } },
-      deletingAt: true,
-      deleteError: true,
-      deleteErrorCode: true,
-    },
-  });
+  const scope = {
+    userId: authResult.user.id,
+    projectId,
+    ...LISTED_CHAT_WHERE,
+    archivedAt: archived ? { not: null } : null,
+  };
+
+  const [sessions, archivedCount] = await Promise.all([
+    prisma.chatSession.findMany({
+      where: scope,
+      // Sort by real chat activity (messages sent, title edited). NOT
+      // updatedAt, which is bumped by tool state and background jobs. Pinned
+      // chats come first so the cut never drops one off the list.
+      orderBy: archived
+        ? [{ archivedAt: "desc" }]
+        : [{ pinned: "desc" }, { lastActivityAt: "desc" }],
+      take: 50,
+      select: {
+        id: true,
+        title: true,
+        temporary: true,
+        pinned: true,
+        messageCount: true,
+        createdAt: true,
+        updatedAt: true,
+        lastActivityAt: true,
+        lastSeenAt: true,
+        origin: true,
+        projectId: true,
+        archivedAt: true,
+        coderWorktree: { select: { branch: true } },
+        // A child the server is already removing is not one the fold offers.
+        _count: { select: { scriptWatchers: true, subagents: { where: { deletingAt: null } } } },
+        deletingAt: true,
+        deleteError: true,
+        deleteErrorCode: true,
+      },
+    }),
+    archived
+      ? Promise.resolve(0)
+      : prisma.chatSession.count({
+          where: { ...scope, archivedAt: { not: null } },
+        }),
+  ]);
 
   // Source of truth: Redis tracks active generations (ephemeral. cleared on crash).
   const activeSessionIds = await getActiveSessions(authResult.user.id);
@@ -69,6 +92,9 @@ export async function GET(request: NextRequest) {
           defaultBranch: project.defaultBranch,
         }
       : null,
+    // How many chats the archive holds, so the list's fold is only offered when
+    // there is something behind it.
+    archivedCount,
     sessions: sessions.map((s) => ({
       id: s.id,
       title: s.title,
@@ -88,6 +114,9 @@ export async function GET(request: NextRequest) {
       deleteErrorCode: s.deleteErrorCode,
       origin: s.origin,
       worktree: s.coderWorktree ? { branch: s.coderWorktree.branch } : null,
+      // An archived project chat lost its checkout, so it cannot come back.
+      archived: s.archivedAt !== null,
+      canUnarchive: s.projectId === null,
       createdAt: s.createdAt.toISOString(),
       updatedAt: s.updatedAt.toISOString(),
       lastActivityAt: s.lastActivityAt.toISOString(),

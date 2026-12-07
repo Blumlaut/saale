@@ -38,3 +38,17 @@ export function forcedRetryError(
 ): ForcedRetryError {
   return Object.assign(new Error(message), { code });
 }
+
+/**
+ * The error a batch of refused chats reports: the first reason, and a retry the
+ * dialog will offer when every failure is one a confirmation gets past.
+ */
+export function refusalError(
+  failed: ReadonlyArray<{ error?: string | undefined; code?: string | undefined }>,
+  fallback: string,
+): Error {
+  const reason = failed[0]?.error ?? fallback;
+  return failed.length > 0 && failed.every((failure) => isForcedRetry(failure.code))
+    ? forcedRetryError(reason)
+    : new Error(reason);
+}

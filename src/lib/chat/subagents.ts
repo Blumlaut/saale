@@ -18,6 +18,13 @@ import { subagentNameFor } from "./subagent-names";
  */
 export const LISTED_CHAT_WHERE = { parentSessionId: null } as const;
 
+/**
+ * The chats a list carries while they are live. An archived chat sits behind the
+ * archive's own fold, so a count, a project's recent chats and its state never
+ * speak for one.
+ */
+export const LIVE_CHAT_WHERE = { parentSessionId: null, archivedAt: null } as const;
+
 /** What a child's run is doing right now. */
 export type SubagentStatus = "running" | "waiting" | "idle";
 

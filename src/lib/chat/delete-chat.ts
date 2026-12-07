@@ -1,6 +1,6 @@
 import { fetchJson, postJson } from "@/lib/http";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
-import { forcedRetryError, isForcedRetry } from "@/lib/coder/force-delete";
+import { refusalError } from "@/lib/coder/force-delete";
 
 /** Answer of the delete endpoint. ids on their way out, ids it could not start. */
 export interface DeleteChatsResponse {
@@ -50,8 +50,5 @@ export async function requestSubagentDelete(sessionId: string): Promise<DeleteCh
  * that into the second question. Anything else is a plain failure.
  */
 export function deleteFailure(failed: DeleteChatsResponse["failed"]): Error {
-  const reason = failed[0]?.error ?? "Could not delete the chat";
-  return failed.every((failure) => isForcedRetry(failure.code))
-    ? forcedRetryError(reason)
-    : new Error(reason);
+  return refusalError(failed, "Could not delete the chat");
 }

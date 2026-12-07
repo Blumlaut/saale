@@ -20,7 +20,7 @@ import { ensureGitconfig, gitIdentityFor } from "./gitconfig";
 import { CHAT_MODES, normalizeChatMode, type ChatMode } from "./checkout";
 import { normalizeProjectKind, type ProjectKind } from "./project-kind";
 import { sparseToolConfig } from "@/lib/pi/coder-tools";
-import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
+import { LIVE_CHAT_WHERE } from "@/lib/chat/subagents";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { CoderProjectError } from "./project-error";
 import {
@@ -466,9 +466,9 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
       chatMode: true,
       kind: true,
       worktrees: { where: { status: WORKTREE_STATUS_ACTIVE }, select: { id: true } },
-      _count: { select: { chats: { where: LISTED_CHAT_WHERE } } },
+      _count: { select: { chats: { where: LIVE_CHAT_WHERE } } },
       chats: {
-        where: LISTED_CHAT_WHERE,
+        where: LIVE_CHAT_WHERE,
         orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
         take: CHATS_PER_PROJECT,
         select: CHAT_ROW_SELECT,
@@ -544,7 +544,7 @@ export async function getProject(
     select: {
       ...SETTINGS_SELECT,
       chats: {
-        where: LISTED_CHAT_WHERE,
+        where: LIVE_CHAT_WHERE,
         orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
         select: CHAT_ROW_SELECT,
       },
