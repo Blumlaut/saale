@@ -322,7 +322,7 @@ export function createShowFileTool(userId: string, sessionId: string) {
 
       return {
         value: { fileName, size, mimeType, kind: typeLabel },
-        text: `${prefix}Shared ${typeLabel} "${fileName}" (${sizeLabel}).`,
+        text: `${prefix}Shared ${typeLabel} "${fileName}" (${sizeLabel}). keep the file in the workspace until the user has downloaded it, deleting it now makes it unavailable again.`,
         details: { fileName, size, mimeType },
       };
     },
