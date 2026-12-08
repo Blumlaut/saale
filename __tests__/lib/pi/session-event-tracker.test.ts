@@ -62,6 +62,7 @@ vi.mock("@/lib/usage/record", async (importOriginal) => ({
 
 import { createSessionEventTracker } from "@/lib/pi/session-event-tracker";
 import { requestSessionAbort, wasSessionAbortRequested } from "@/lib/pi/abort-request";
+import { recordNestedCall } from "@/lib/pi/nested-attachments";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -481,6 +482,73 @@ describe("createSessionEventTracker", () => {
     expect(toolEnd.data.turnId).toBe(toolStart.data.turnId);
     expect(toolEnd.data.result).toBe("found");
     expect(toolEnd.data.isError).toBe(false);
+  });
+
+  it("surfaces a file a script shared, on the stream and in the row", async () => {
+    const { published } = setup();
+    mockSaveAssistantMessage.mockResolvedValue({ id: "msg-1" });
+
+    const session = createFakeSession();
+    createSessionEventTracker({ sessionId: "s1", userId: "u1", session });
+
+    const assistant = {
+      role: "assistant",
+      content: [{ type: "toolCall", id: "tc-1", name: "codemode", arguments: { code: "await 1" } }],
+    };
+    session.emit({ type: "agent_start" });
+    session.emit({ type: "message_update", message: assistant });
+    session.emit({
+      type: "tool_execution_start",
+      toolCallId: "tc-1",
+      toolName: "codemode",
+      args: { code: "await 1" },
+    });
+    // The script shared a file while it ran: Pi tells the extension hooks, and
+    // nothing else, so the call has to become the transcript's own.
+    recordNestedCall("s1", {
+      id: "tc-1/1",
+      name: "show_file",
+      args: { filePath: "out/build.zip" },
+      result: "Shared file",
+      isError: false,
+    });
+    session.emit({
+      type: "tool_execution_end",
+      toolCallId: "tc-1",
+      toolName: "codemode",
+      result: "Script completed",
+      isError: false,
+    });
+
+    await flush();
+
+    const shared = published.filter((event) => event.data.toolCallId === "tc-1/1");
+    expect(shared.map((event) => event.event)).toEqual(["tool_start", "tool_end"]);
+    expect(shared[0]!.data).toMatchObject({
+      toolName: "show_file",
+      args: { filePath: "out/build.zip" },
+      turnId: published.find((event) => event.event === "tool_start")!.data.turnId,
+    });
+    expect(shared[1]!.data).toMatchObject({ result: "Shared file", isError: false });
+
+    session.emit({ type: "turn_end", message: assistant, toolResults: [] });
+    await flush();
+
+    const saved = mockSaveAssistantMessage.mock.calls.at(-1)![0] as {
+      toolCalls: { id: string; name: string }[];
+    };
+    expect(saved.toolCalls.map((call) => call.id)).toEqual(["tc-1", "tc-1/1"]);
+
+    // agent_end writes the same row again, from the assistant message alone: the
+    // shared file has to survive that write too.
+    session.emit({ type: "agent_end", messages: [assistant] });
+    await flush();
+    await flush();
+
+    const final = mockSaveAssistantMessage.mock.calls.at(-1)![0] as {
+      toolCalls: { id: string; name: string }[];
+    };
+    expect(final.toolCalls.map((call) => call.id)).toEqual(["tc-1", "tc-1/1"]);
   });
 
   it("streams text as deltas after the turn's first snapshot", async () => {

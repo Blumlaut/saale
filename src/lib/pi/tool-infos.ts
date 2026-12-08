@@ -47,6 +47,13 @@ export interface ToolInfo {
   /** Default approval policy for new users. */
   defaultPolicy: ToolPolicy;
   /**
+   * The call hands the user something to look at rather than reporting work: a
+   * file the agent shared, a picture it rendered. The transcript shows it on
+   * its own, and a script that reaches the tool still surfaces it (see
+   * `nested-attachments.ts`).
+   */
+  attachment?: true;
+  /**
    * How this tool reaches the model when the user has not changed its category.
    * Omitted means the category's own default (`TOOL_CATEGORIES[].defaultExposure`).
    *
@@ -127,6 +134,7 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     // category. which also keeps it declared rather than behind codemode.
     category: "terminal",
     defaultPolicy: "allow",
+    attachment: true,
   },
 
   // ── Chat ──────────────────────────────────────────────────────────
@@ -529,6 +537,7 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     category: "image",
     // Rendering costs money on every hosted provider, so it asks first.
     defaultPolicy: "ask",
+    attachment: true,
     summaryTemplate: 'Rendering "{prompt}"',
   },
   {
@@ -538,6 +547,7 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     icon: Wand2,
     category: "image",
     defaultPolicy: "ask",
+    attachment: true,
     summaryTemplate: 'Editing "{prompt}"',
   },
 
@@ -921,6 +931,11 @@ export function resolveTemplate(template: string, args: Record<string, unknown>)
 /** Look up a tool's info entry (or `undefined` if not found). */
 export function findToolInfo(toolName: string): ToolInfo | undefined {
   return ALL_TOOL_INFOS.find((t) => t.name === toolName);
+}
+
+/** Whether a tool's call is something the user is meant to look at. */
+export function isAttachmentTool(toolName: string): boolean {
+  return findToolInfo(toolName)?.attachment === true;
 }
 
 /**

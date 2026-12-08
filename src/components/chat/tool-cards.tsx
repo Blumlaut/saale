@@ -12,6 +12,7 @@ import { infraToolDescriptor } from "./tool-descriptors/infra";
 import { subagentDescriptor } from "./tool-descriptors/subagent";
 import { mailToolDescriptor } from "./tool-descriptors/mail";
 import { webToolDescriptor } from "./tool-descriptors/web";
+import { isAttachmentTool } from "@/lib/pi/tool-infos";
 import type { ToolCardModel, ToolDescriptor } from "./tool-card-model";
 import type { ToolCallData } from "./types";
 
@@ -38,11 +39,6 @@ export type ToolCardRenderer = ComponentType<{ toolCall: ToolCallData }>;
 interface ToolCardRoute {
   names?: readonly string[];
   prefixes?: readonly string[];
-  /**
-   * The call hands the user something to look at instead of reporting work.
-   * `ToolCallGroup` renders these open, outside the collapsed run.
-   */
-  attachment?: true;
   /** The family's describe, kept so an icon can be read without rendering. */
   describe?: ToolDescriptor["describe"];
   render: ToolCardRenderer;
@@ -80,8 +76,8 @@ function route(descriptor: ToolDescriptor): ToolCardRoute {
 
 /** First match wins, so the order below is the routing table. */
 const ROUTES: readonly ToolCardRoute[] = [
-  { names: ["show_file"], attachment: true, render: ShowFileCard },
-  { ...route(imageToolDescriptor), attachment: true },
+  { names: ["show_file"], render: ShowFileCard },
+  route(imageToolDescriptor),
   route(webToolDescriptor),
   route(fileToolDescriptor),
   route(mailToolDescriptor),
@@ -136,7 +132,7 @@ export function splitToolCalls(calls: readonly ToolCallData[]): ToolCallSplit {
   const work: ToolCallData[] = [];
 
   for (const call of calls) {
-    if (findRoute(call.name)?.attachment) attachments.push(call);
+    if (isAttachmentTool(call.name)) attachments.push(call);
     else work.push(call);
   }
 

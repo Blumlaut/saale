@@ -11,6 +11,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createUserMcpExtension } from "@/lib/mcp/servers";
 import type { DecisionModelRef } from "./decision-model";
+import { createNestedCallRecorder } from "./nested-attachments";
 import { createRequestHeadersExtension } from "./request-headers-extension";
 import { createToolApprovalExtension } from "./tool-approval-extension";
 import {
@@ -290,6 +291,11 @@ export interface AgentResourceOptions {
    */
   workspace?: SessionWorkspace | undefined;
   /**
+   * The chat the session runs for. Given, a file or a picture a script shared is
+   * kept for the transcript it belongs to (see `nested-attachments.ts`).
+   */
+  sessionId?: string | undefined;
+  /**
    * Which categories this session's tools cover (`mcp` among them). The MCP
    * servers follow the same switches as the tools Saale builds itself.
    */
@@ -331,6 +337,8 @@ export async function createAgentResourceLoader(
   options: AgentResourceOptions,
 ): Promise<ResourceLoader> {
   const extensionFactories = baseExtensionFactories();
+
+  if (options.sessionId) extensionFactories.push(createNestedCallRecorder(options.sessionId));
 
   if (options.interactive) {
     const interactive = options.interactive;

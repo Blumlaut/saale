@@ -43,6 +43,9 @@
  *  - `turn_end { turnId, text?, thinking? }`. turn finalized
  *  - `message_saved { turnId, messageId }`. swap temp ID for the DB ID
  *  - `done {}`. run settled (emitted on agent_settled after all DB saves settle)
+ *
+ * A file or a picture a script shared is published as a `tool_start`/`tool_end`
+ * pair of its own when the script's call ends (see `nested-attachments.ts`).
  */
 
 import crypto from "crypto";
@@ -56,11 +59,12 @@ import { ACTIVE_SESSION_HEARTBEAT_MS, registerActiveSession } from "@/lib/redis"
 import { clearSessionAbort, wasSessionAbortRequested } from "./abort-request";
 import { readContextUsage } from "./context-usage";
 import { normalizeToolResult } from "./message-replay";
+import { takeNestedCalls, type NestedCall } from "./nested-attachments";
 import { extractProviderError, type ProviderErrorSource } from "./provider-error";
 import { publishSessionEvent, resetSessionEvents } from "./session-events";
 import { buildFinalAssistantMessage } from "./stream-logic";
 import { nextTextStep } from "./streamed-text";
-import { saveAssistantMessage } from "./stream-helpers";
+import { saveAssistantMessage, type SavedToolCall } from "./stream-helpers";
 import { buildTurnStats, imageRenderCost, type TurnStats } from "./turn-stats";
 import { recordUsage, usageFromSession, type UsageKind } from "@/lib/usage/record";
 
@@ -156,6 +160,26 @@ export function createSessionEventTracker(
 
   // Tool call results tracking
   const toolCallResults = new Map<string, ToolCallResult>();
+
+  // What a script shared while it ran, with the call it was nested in. A row's
+  // calls come from the assistant message, which never holds a nested one, so
+  // these ride along with the turn they happened in.
+  const nestedCalls: { parentId: string; call: NestedCall }[] = [];
+
+  /** A turn's calls, plus the files and pictures a script shared during it. */
+  const withNestedCalls = (calls: SavedToolCall[]): SavedToolCall[] => {
+    const ids = new Set(calls.map((call) => call.id));
+    const shared = nestedCalls
+      .filter((entry) => ids.has(entry.parentId))
+      .map(({ call }) => ({
+        id: call.id,
+        name: call.name,
+        args: call.args,
+        result: call.result,
+        isError: call.isError,
+      }));
+    return shared.length > 0 ? [...calls, ...shared] : calls;
+  };
 
   // Arguments already announced for a call the model is still writing, keyed by
   // toolCallId. Pi re-sends the whole assistant message on every delta, so this
@@ -419,6 +443,7 @@ export function createSessionEventTracker(
       //    runs are never replayed. The counter survives (see clearBuffer).
       case "agent_start": {
         agentEndPersisted = false;
+        nestedCalls.length = 0;
         // Any stop request from before this run is stale. it must not be able
         // to swallow this run's real failures (see abort-request.ts).
         clearSessionAbort(userId, sessionId);
@@ -599,6 +624,35 @@ export function createSessionEventTracker(
           console.error("Failed to publish tool_end:", err);
         });
 
+        // What the call's script shared: a call of its own in the transcript, so
+        // a file arrives on the stream the moment the script let go of it. The
+        // two events travel in one chain, or the end could overtake the start.
+        const shared = takeNestedCalls(sessionId, event.toolCallId);
+        if (shared.length > 0) {
+          const turnId = currentTurnId ?? startTurn();
+          for (const call of shared) {
+            nestedCalls.push({ parentId: event.toolCallId, call });
+            void publishSessionEvent(sessionId, "tool_start", {
+              turnId,
+              toolCallId: call.id,
+              toolName: call.name,
+              args: call.args,
+            })
+              .then(() =>
+                publishSessionEvent(sessionId, "tool_end", {
+                  turnId,
+                  toolCallId: call.id,
+                  toolName: call.name,
+                  result: call.result,
+                  isError: call.isError,
+                }),
+              )
+              .catch((err) => {
+                console.error(`Failed to publish the shared call ${call.id}:`, err);
+              });
+          }
+        }
+
         // Clear active tool from DB
         prisma.chatSession
           .update({
@@ -649,16 +703,18 @@ export function createSessionEventTracker(
                 (c as Record<string, unknown>).type === "toolCall",
             ) as Record<string, unknown>[])
           : [];
-        const turnToolCalls = toolCallBlocks.map((tc) => {
-          const result = toolCallResults.get(tc.id as string);
-          return {
-            id: tc.id as string,
-            name: tc.name as string,
-            args: tc.arguments as unknown as Record<string, unknown>,
-            result: result?.result,
-            isError: result?.isError,
-          };
-        });
+        const turnToolCalls = withNestedCalls(
+          toolCallBlocks.map((tc) => {
+            const result = toolCallResults.get(tc.id as string);
+            return {
+              id: tc.id as string,
+              name: tc.name as string,
+              args: tc.arguments as unknown as Record<string, unknown>,
+              result: result?.result,
+              isError: result?.isError,
+            };
+          }),
+        );
 
         // Save to DB, then notify clients with the real ID. Store the save
         // promise so agent_end can await it (avoids a duplicate create).
@@ -853,6 +909,7 @@ export function createSessionEventTracker(
               lastAssistant.content,
               toolCallResults,
             );
+            const allToolCalls = withNestedCalls(toolCalls);
             const errorMessage = extractProviderError(lastAssistant as ProviderErrorSource);
             const turnId = currentTurnId ?? crypto.randomUUID();
 
@@ -873,7 +930,7 @@ export function createSessionEventTracker(
                     sessionId,
                     content: text,
                     thinking: thinking || undefined,
-                    toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+                    toolCalls: allToolCalls.length > 0 ? allToolCalls : undefined,
                     messageId: existingMessageId,
                     errorMessage,
                     createdAt: currentTurnStartedAt ?? undefined,

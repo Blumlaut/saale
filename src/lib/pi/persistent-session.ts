@@ -134,6 +134,7 @@ export async function createPersistentSession(options: {
     resourceLoader: await createAgentResourceLoader({
       prompt: options.systemPrompt,
       cwd: options.sessionDir,
+      sessionId: options.sessionId,
       workspace,
       toolConfig: options.toolConfig,
       toolExposure: options.toolExposure,
