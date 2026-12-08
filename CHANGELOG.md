@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.3 - 2026-12-08
+
+- warn not to delete shown files yet (a0541958)
+- show a file a script shared in the transcript (bcc9b69d)
+- dot unread chats in every chat list (6cfc4363)
+
 ## 2026.12.2 - 2026-12-06
 
 - type the fake window navigate mock (cb513272)
