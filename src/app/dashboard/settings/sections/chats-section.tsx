@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   clampAutoArchiveDays,
   clampRetentionDays,
+  clampToInstanceWindow,
   DEFAULT_AUTO_ARCHIVE_DAYS,
   MAX_AUTO_ARCHIVE_DAYS,
   MAX_RETENTION_DAYS,
@@ -70,8 +71,9 @@ export function ChatsSection() {
               <div className="min-w-0">
                 <Label htmlFor="auto-archive">Archive idle chats</Label>
                 <p className="text-muted-foreground mt-1 text-sm">
-                  Archives a chat nobody wrote in for the number of days below. A pinned chat, and
-                  one whose checkout holds work that exists nowhere else, stays where it is.
+                  Archives a chat nobody wrote in for the number of days below. Pinned chats stay
+                  where they are, and so does one whose checkout holds work that exists nowhere
+                  else.
                 </p>
               </div>
               <span className="flex shrink-0 items-center gap-2 pt-1">
@@ -90,7 +92,9 @@ export function ChatsSection() {
               <div className="min-w-0">
                 <Label htmlFor="auto-archive-days">Days without a message</Label>
                 <p className="text-muted-foreground mt-1 text-sm">
-                  {archiving ? "Counted from the chat's last message." : "Archiving is off."}
+                  {archiving
+                    ? "The days are counted from the chat's last message."
+                    : "Archiving is off."}
                 </p>
               </div>
               <Input
@@ -124,7 +128,9 @@ export function ChatsSection() {
                 inputMode="numeric"
                 min={0}
                 max={instanceCeiling > 0 ? instanceCeiling : MAX_RETENTION_DAYS}
-                value={retentionDraft ?? String(retentionDays)}
+                value={
+                  retentionDraft ?? String(clampToInstanceWindow(retentionDays, instanceCeiling))
+                }
                 disabled={!settings}
                 onChange={(event) => setRetentionDraft(event.target.value)}
                 onBlur={saveRetentionDays}

@@ -15,7 +15,7 @@
 import { prisma } from "@/lib/db";
 import { Prisma, type AdminSettings, type AppSettings } from "@prisma/client";
 import { evictAllSessions, evictUserSessions } from "@/lib/pi/agent-pool";
-import { resolveRetentionDays } from "@/lib/chat/archive-settings";
+import { clampToInstanceWindow } from "@/lib/chat/archive-settings";
 import { readInstanceRetentionDays } from "@/lib/chat/archive-window";
 import { isAdminUser } from "@/lib/permissions/check";
 import { normalizeFeatureOverrides, type FeatureOverrides } from "@/lib/permissions/features";
@@ -171,13 +171,13 @@ function assertValid(property: Property, value: unknown): void {
 /**
  * Bring an account's retention inside the instance's window, when the write
  * carries it. The registry cannot reach the admin row from a user property's
- * `write`, so the ceiling is applied here.
+ * `write`, so the ceiling is applied here. A 0 stays 0: it follows the instance.
  */
 async function withinInstanceWindow<T extends object>(data: T): Promise<T> {
   const days = (data as { archivedRetentionDays?: unknown }).archivedRetentionDays;
   if (typeof days !== "number") return data;
   const ceiling = await readInstanceRetentionDays();
-  return { ...data, archivedRetentionDays: resolveRetentionDays(days, ceiling) };
+  return { ...data, archivedRetentionDays: clampToInstanceWindow(days, ceiling) };
 }
 
 /** Structural equality good enough for change detection (`true` = unchanged). */

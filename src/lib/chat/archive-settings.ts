@@ -31,14 +31,25 @@ export function clampRetentionDays(value: unknown): number {
 }
 
 /**
+ * An account's own window, cut down to the instance's.
+ *
+ * A 0 stays a 0: the account follows the instance instead of naming a number,
+ * which is what keeps it on a window the admin raises later.
+ */
+export function clampToInstanceWindow(own: number, instance: number): number {
+  const days = clampRetentionDays(own);
+  const ceiling = clampRetentionDays(instance);
+  if (days === 0 || ceiling === 0) return days;
+  return Math.min(days, ceiling);
+}
+
+/**
  * The window an account gets, in days. 0 keeps archived chats forever.
  *
  * An account may pick a window shorter than the instance's. Its own 0 follows
  * the instance, and an instance window of 0 leaves the choice to the account.
  */
 export function resolveRetentionDays(account: number, instance: number): number {
-  const own = clampRetentionDays(account);
-  const ceiling = clampRetentionDays(instance);
-  if (own === 0) return ceiling;
-  return ceiling === 0 ? own : Math.min(own, ceiling);
+  const own = clampToInstanceWindow(account, instance);
+  return own === 0 ? clampRetentionDays(instance) : own;
 }

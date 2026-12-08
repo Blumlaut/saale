@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   clampAutoArchiveDays,
   clampRetentionDays,
+  clampToInstanceWindow,
   DEFAULT_AUTO_ARCHIVE_DAYS,
   MAX_AUTO_ARCHIVE_DAYS,
   MAX_RETENTION_DAYS,
@@ -40,6 +41,22 @@ describe("clampRetentionDays", () => {
     expect(clampRetentionDays(7)).toBe(7);
     expect(clampRetentionDays(-7)).toBe(0);
     expect(clampRetentionDays(MAX_RETENTION_DAYS + 5)).toBe(MAX_RETENTION_DAYS);
+  });
+});
+
+describe("clampToInstanceWindow", () => {
+  it("cuts an account's window down to the instance's", () => {
+    expect(clampToInstanceWindow(400, 90)).toBe(90);
+    expect(clampToInstanceWindow(7, 90)).toBe(7);
+  });
+
+  it("leaves a 0 meaning 'follow the instance'", () => {
+    expect(clampToInstanceWindow(0, 90)).toBe(0);
+    expect(clampToInstanceWindow(0, 0)).toBe(0);
+  });
+
+  it("leaves the account its own window when the instance set none", () => {
+    expect(clampToInstanceWindow(7, 0)).toBe(7);
   });
 });
 
