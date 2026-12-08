@@ -88,11 +88,14 @@ test.describe("chat archive", () => {
 
   test.beforeAll(async () => {
     userId = await e2eUserId();
+    // A run that died left its project, and the slug is taken.
+    await withDb((db) => db.coderProject.deleteMany({ where: { userId, slug: PROJECT_SLUG } }));
   });
 
   test.afterEach(async ({ request }) => {
     await discardChatSessions(request, seeded.splice(0, seeded.length));
-    // Only what this test made: a sibling is working in its own project.
+    // A project takes its chats with it, so only what this test made goes: a
+    // sibling is working in its own project.
     const gone = projects.splice(0, projects.length);
     if (gone.length > 0) {
       await withDb((db) => db.coderProject.deleteMany({ where: { id: { in: gone } } }));
@@ -124,9 +127,11 @@ test.describe("chat archive", () => {
       await openRowMenu(page, KEPT_CHAT);
       await page.getByRole("menuitem", { name: "Unarchive chat" }).click();
 
-      // Back in the list, and the fold has nothing left behind it.
-      await expect(fold(page)).toHaveCount(0, { timeout: 20_000 });
-      await expect(row(page, KEPT_CHAT)).toBeVisible();
+      // Read afresh, so the fold starts shut and only the list itself can put
+      // the row on screen. Siblings archive chats of their own in parallel, so
+      // the fold's own count says nothing about this one.
+      await gotoAndSettle(page, "/dashboard/chat");
+      await expect(row(page, KEPT_CHAT)).toBeVisible({ timeout: 20_000 });
     } finally {
       await ctx.close();
     }
@@ -134,7 +139,6 @@ test.describe("chat archive", () => {
 
   test("reads an archived project chat and offers no way back", async ({ browser }) => {
     const { projectId, chatId } = await seedArchivedProjectChat(userId);
-    seeded.push(chatId);
     projects.push(projectId);
 
     const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 900 } });
@@ -153,7 +157,7 @@ test.describe("chat archive", () => {
       await row(page, PROJECT_CHAT).locator("a").first().click();
       await page.waitForURL(`**/dashboard/coder/${projectId}/${chatId}`);
       await expect(page.getByText("This chat is archived")).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByRole("textbox")).toHaveCount(0);
+      await expect(page.getByPlaceholder("Message Saale...")).toHaveCount(0);
     } finally {
       await ctx.close();
     }
@@ -170,8 +174,8 @@ test.describe("chat archive", () => {
       });
 
       await gotoAndSettle(page, "/dashboard/chat");
-      // Phones keep the list behind the sheet's trigger.
-      await page.locator('[data-slot="sheet-trigger"]:visible').first().click();
+      // Phones keep the list behind the drawer's trigger.
+      await page.getByRole("button", { name: "Open navigation" }).click();
       await fold(page).click();
       await expect(row(page, PHONE_CHAT)).toBeVisible({ timeout: 20_000 });
 

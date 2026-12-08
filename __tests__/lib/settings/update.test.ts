@@ -153,6 +153,14 @@ describe("setSetting", () => {
     expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 90 });
   });
 
+  it("stores 0 as the account following the instance, not as the ceiling", async () => {
+    mocks.findAdminSettings.mockResolvedValue({ archivedRetentionDays: 90 });
+
+    await setSetting(USER_ID, "chat.archivedRetentionDays", 0);
+
+    expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 0 });
+  });
+
   it("evicts pooled sessions for a setting that feeds them", async () => {
     await setSetting(USER_ID, "tools.category.email.enabled", false);
 
@@ -213,12 +221,14 @@ describe("applyUserSettingsPatch", () => {
     expect(lastArgs(mocks.updateUserSettings).data).toEqual({ theme: "dark" });
   });
 
-  it("gives an account that asks for no window the instance's", async () => {
+  it("keeps a 0 as the account following the instance", async () => {
     mocks.findAdminSettings.mockResolvedValue({ archivedRetentionDays: 90 });
 
     await applyUserSettingsPatch(USER_ID, { archivedRetentionDays: 0 });
 
-    expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 90 });
+    // Following it, not copying it: a window the instance raises later reaches
+    // this account too.
+    expect(lastArgs(mocks.updateUserSettings).data).toEqual({ archivedRetentionDays: 0 });
   });
 
   it("leaves a window shorter than the instance's alone", async () => {
