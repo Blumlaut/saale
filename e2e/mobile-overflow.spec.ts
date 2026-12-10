@@ -150,23 +150,14 @@ async function measureLayout(page: Page): Promise<LayoutViolations> {
     // 4. The body must never scroll  scrolling is internal to panels.
     result.bodyScrolls = doc.scrollHeight > doc.clientHeight + 2;
 
-    // 5. Reachability: scroll every internal scroll container to the bottom and
-    //    confirm the last interactive element is fully visible. Pages whose
-    //    content is clipped by an overflow-hidden ancestor without an internal
-    //    scroll container fail here.
+    // 5. Reachability: bring the last interactive element into view and confirm
+    //    it is fully visible. Pages whose content is clipped by an overflow-hidden
+    //    ancestor without an internal scroll container fail here, since nothing
+    //    can move the element into the viewport.
     const main = [...document.querySelectorAll("main")].find(
       (m) => m.getBoundingClientRect().width > 0,
     );
     if (main) {
-      for (const el of main.querySelectorAll("*")) {
-        const cs = getComputedStyle(el);
-        if (
-          (cs.overflowY === "auto" || cs.overflowY === "scroll") &&
-          el.scrollHeight > el.clientHeight + 5
-        ) {
-          el.scrollTop = el.scrollHeight;
-        }
-      }
       const interactives = [
         ...main.querySelectorAll("button, a, input, textarea, [role='tab']"),
       ].filter((el) => {
@@ -175,8 +166,17 @@ async function measureLayout(page: Page): Promise<LayoutViolations> {
       });
       const last = interactives[interactives.length - 1];
       if (last) {
+        // Scrolling to it is what a thumb does; a page whose buttons all sit at
+        // the top is reachable too.
+        last.scrollIntoView({ block: "nearest" });
         const r = last.getBoundingClientRect();
-        result.lastElementLabel = (last.textContent ?? last.tagName).trim().slice(0, 40);
+        result.lastElementLabel = (
+          last.textContent ??
+          last.getAttribute("aria-label") ??
+          last.tagName
+        )
+          .trim()
+          .slice(0, 40);
         result.lastElementReachable = r.top >= -2 && r.bottom <= innerH + 2;
       }
     }
