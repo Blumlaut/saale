@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  FILES_CHANGED_EVENT,
-  broadcastFilesChangedAfterTool,
-} from "@/lib/files/events";
+import { FILES_CHANGED_EVENT, broadcastFilesChangedAfterTool } from "@/lib/files/events";
 
 /**
  * A tool that writes a file tells the open views while the turn is still
