@@ -67,6 +67,9 @@ services:
       - VAPID_SUBJECT=${VAPID_SUBJECT:-}
       - TELEGRAM_OIDC_CLIENT_ID=${TELEGRAM_OIDC_CLIENT_ID:-}
       - TELEGRAM_OIDC_CLIENT_SECRET=${TELEGRAM_OIDC_CLIENT_SECRET:-}
+      # Pi runs two codemode scripts per process by default, shared by every
+      # session in it, so a busy web process queues them. Eight is headroom.
+      - PI_CODEMODE_MAX_WORKERS=${PI_CODEMODE_MAX_WORKERS:-8}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -110,6 +113,7 @@ services:
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
       - VAPID_SUBJECT=${VAPID_SUBJECT:-}
+      - PI_CODEMODE_MAX_WORKERS=${PI_CODEMODE_MAX_WORKERS:-8}
       - WORKER_APP_URL=http://web:3000
     depends_on:
       migrate:
