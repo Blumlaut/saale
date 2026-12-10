@@ -1,17 +1,20 @@
 import { describe, it, expect } from "vitest";
 import {
-  DEFAULT_TOOL_SEARCH_LIMIT,
   createDiscoveryGlobals,
+  discoveryCatalog,
   toolSample,
-  tokenize,
   type DiscoverableTool,
 } from "@/lib/pi/codemode-discovery";
 
+/** Matches `searchTools()` returns when the script does not say: Pi's own default. */
+const DEFAULT_TOOL_SEARCH_LIMIT = 8;
+
 /**
  * These are the helpers a watcher script gets from Saale's own sandbox, standing
- * in for the ones Pi registers in a chat's  so what is pinned here is the
- * surface a script sees (`searchTools`, `describeTool`, `describeNamespace`,
- * their arguments and their errors), not the sandbox around it.
+ * in for the ones Pi registers in a chat's, so what is pinned here is the
+ * surface a script sees (`api`, `searchTools`, `describeTool`,
+ * `describeNamespace`, their arguments and their errors) and the catalog those
+ * helpers answer from, not the sandbox around it.
  */
 
 function tool(overrides: Partial<DiscoverableTool> & { name: string }): DiscoverableTool {
@@ -47,7 +50,7 @@ const TOOLS: DiscoverableTool[] = [
   tool({ name: "my-tool", description: "A tool whose name is not an identifier" }),
   tool({
     name: "docs_search",
-    description: "Search the documentation server",
+    description: "Look up a page",
     namespace: {
       name: "mcp__docs",
       // What Pi's MCP extension sets: the server's own name, for `describeNamespace("docs")`.
@@ -62,14 +65,11 @@ const TOOLS: DiscoverableTool[] = [
 const SAMPLES = new Map(TOOLS.map((candidate) => [candidate.name, toolSample(candidate)]));
 
 /**
- * Call a global the way a script does: spread arguments, over one tool set  the
+ * Call a global the way a script does: spread arguments, over one tool set, the
  * same pairing `runner.ts` builds for the sandbox.
  */
 function callWith(tools: readonly DiscoverableTool[]) {
-  const globals = createDiscoveryGlobals(
-    tools,
-    new Map(tools.map((candidate) => [candidate.name, toolSample(candidate)])),
-  );
+  const globals = createDiscoveryGlobals(tools);
   return async (name: string, ...args: unknown[]): Promise<unknown> => {
     const global = globals.find((candidate) => candidate.name === name);
     if (!global) throw new Error(`No global named ${name}`);
@@ -79,19 +79,52 @@ function callWith(tools: readonly DiscoverableTool[]) {
 
 const call = callWith(TOOLS);
 
-describe("tokenize", () => {
-  it("splits at camelCase and non-alphanumerics and stems plurals", () => {
-    expect(tokenize("InfraExec: issues on prod-1")).toEqual([
-      "infra",
-      "exec",
-      "issue",
-      "prod",
-      "1",
+describe("createDiscoveryGlobals", () => {
+  it("registers the four lookups a script can call", () => {
+    expect(createDiscoveryGlobals(TOOLS).map((global) => global.name)).toEqual([
+      "api",
+      "searchTools",
+      "describeTool",
+      "describeNamespace",
+    ]);
+  });
+});
+
+describe("discoveryCatalog", () => {
+  it("carries a tool's declaration, its namespace by name, and the namespace itself", () => {
+    const catalog = discoveryCatalog(TOOLS);
+
+    expect(catalog.tools.find((entry) => entry.name === "docs_search")?.namespace).toBe(
+      "mcp__docs",
+    );
+    expect(catalog.namespaces).toEqual([
+      {
+        name: "mcp__docs",
+        description: "The documentation server",
+        instructions: "Call docs_search before writing about the API.",
+        aliases: ["docs"],
+      },
     ]);
   });
 
-  it("drops stop words", () => {
-    expect(tokenize("search the mail for a subject")).toEqual(["search", "mail", "subject"]);
+  it("carries a tool's prompt guidelines, as a chat's catalog does", () => {
+    const [entry] = discoveryCatalog([
+      tool({
+        name: "infra_read",
+        description: "Read a file on a machine",
+        promptGuidelines: ["Pass the machine id, never a host name."],
+      }),
+    ]).tools;
+
+    expect(entry?.description).toBe(
+      "Read a file on a machine\n\n- Pass the machine id, never a host name.",
+    );
+  });
+
+  it("says a tool without an output schema resolves to text", () => {
+    const catalog = discoveryCatalog([tool({ name: "plain", description: "Plain" })]);
+
+    expect(catalog.tools[0]?.outputSchema).toEqual({ type: "string" });
   });
 });
 
@@ -101,6 +134,34 @@ describe("toolSample", () => {
 
     expect(sample).toContain("Send an email from the user's mailbox");
     expect(sample).toContain("mail_send(args");
+  });
+});
+
+describe("api", () => {
+  it("answers with a tool's declaration when asked for it by name", async () => {
+    const answer = (await call("api", "mail_send")) as string;
+
+    expect(answer).toContain("Send an email from the user's mailbox");
+    expect(answer).toContain("subject");
+  });
+
+  it("names a tool in another spelling", async () => {
+    const answer = (await call("api", "mail.send")) as string;
+
+    expect(answer).toContain("mail_send");
+  });
+
+  it("answers a namespace with its tools", async () => {
+    const answer = (await call("api", "docs")) as string;
+
+    expect(answer).toContain("mcp__docs");
+    expect(answer).toContain("docs_search");
+  });
+
+  it("searches for what a script wants to do", async () => {
+    const answer = (await call("api", { query: "cron expression" })) as string;
+
+    expect(answer).toContain("automation_create");
   });
 });
 
@@ -236,7 +297,7 @@ describe("describeNamespace", () => {
 
 describe("searchTools with a namespace", () => {
   it("searches only the given namespace", async () => {
-    const found = (await call("searchTools", "search docs", { namespace: "mcp__docs" })) as {
+    const found = (await call("searchTools", "docs", { namespace: "mcp__docs" })) as {
       name: string;
     }[];
 
@@ -244,11 +305,41 @@ describe("searchTools with a namespace", () => {
   });
 
   it("takes an alias as the namespace to search", async () => {
-    const found = (await call("searchTools", "search docs", { namespace: "docs" })) as {
+    const found = (await call("searchTools", "docs", { namespace: "docs" })) as {
       name: string;
     }[];
 
     expect(found.map((match) => match.name)).toEqual(["docs_search"]);
+  });
+
+  it("ranks by the tools in it, not by the namespace's own words", async () => {
+    // The namespace's summary and instructions are the same for every tool in
+    // it, so ranking on them would put all of its tools in front of a word of
+    // the server's own description.
+    const server = callWith([
+      tool({
+        name: "radius_members_list",
+        description: "List the members of a workspace",
+        namespace: {
+          name: "mcp__radius",
+          description: "Radius handles billing invoices and payments",
+        },
+      }),
+      tool({
+        name: "radius_invoices_list",
+        description: "List the invoices of a workspace",
+        namespace: {
+          name: "mcp__radius",
+          description: "Radius handles billing invoices and payments",
+        },
+      }),
+    ]);
+
+    const found = (await server("searchTools", "members", { namespace: "radius" })) as {
+      name: string;
+    }[];
+
+    expect(found.map((match) => match.name)).toEqual(["radius_members_list"]);
   });
 
   it("finds nothing in a namespace no tool belongs to", async () => {

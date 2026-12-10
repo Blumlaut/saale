@@ -5,10 +5,10 @@
  * The sandbox is the same one `codemode` uses in a chat (`CodemodeSandbox`
  * QuickJS in a worker thread, no timers, no `fetch`, no `require`), so a script
  * written in a conversation runs here unchanged: it sees `tools.<name>(args)`,
- * `text()`, `console.*`, `store()`/`load()`, the discovery helpers
- * `searchTools()`/`describeTool()`/`describeNamespace()` (which a chat's sandbox
- * gets from Pi's extension, and this one from `codemode-discovery.ts`), and
- * returns a value.
+ * `text()`, `console.*`, `store()`/`load()`, the discovery helpers `api()`,
+ * `searchTools()`, `describeTool()` and `describeNamespace()` (which a chat's
+ * sandbox gets from Pi's extension, and this one from `codemode-discovery.ts`),
+ * and returns a value.
  *
  * Two differences from the chat path, both because there is nobody watching:
  *
@@ -142,7 +142,7 @@ export async function runWatcherScript(options: {
 
   const sandbox = new CodemodeSandbox({
     tools: toSandboxTools(options.tools, samples),
-    globals: createDiscoveryGlobals(options.tools, samples),
+    globals: createDiscoveryGlobals(options.tools),
     timeoutMs: TICK_TIMEOUT_MS,
     memoryLimitBytes: TICK_MEMORY_LIMIT_BYTES,
   });
