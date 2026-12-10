@@ -277,8 +277,14 @@ the script.
 - One tool per category is listed in the catalog the model reads: its list tool
   when it has one. The catalog is the model's map of what exists, not a
   reference. setters, updaters and the narrower reads behind a list are
-  reachable but unlisted, found with `searchTools` (`ToolInfo.defaultExposure`,
+  reachable but unlisted, found with `api()` (`ToolInfo.defaultExposure`,
   enforced by `__tests__/lib/pi/tool-catalog-drift.test.ts`).
+- Pi writes the catalog into the `codemode` section of the system prompt: the
+  tool names with their declarations, and one line per namespace. It builds that
+  from `getAllTools()` and each tool's exposure. Its `codemode` tool description
+  is fixed, so nothing in Saale restates the catalog. `CODEMODE_INLINE_BUDGET`
+  (`tool-categories.ts`) is the declaration budget; a tool past it is still
+  named, and `api("<name>")` shows its parameters.
 
 - The extension comes from `createAgentResourceLoader()`; the tool is registered
   inactive and `startSessionExtensions()` activates it.
@@ -722,7 +728,7 @@ panel's list) reads the same rows and subscribes through one hook,
 | Omitting `settingsManager` from `createAgentSession`                               | Pi then reads the _host's_ `~/.pi/agent/settings.json`: thinking level, compaction budget, retries, image blocking, proxy, and a `packages` list it resolves (npm install!) on every session creation                                                     | Pass `createSessionSettings()` (`src/lib/pi/settings.ts`)                                                                                   |
 | Passing `authStorage`/`modelRegistry` to `createAgentSession`                      | Deprecated API (pre-0.80.8)                                                                                                                                                                                                                               | Use `modelRuntime` instead                                                                                                                  |
 | Returning `null` exit code from custom `BashOperations` for killed/failed commands | pi v0.86 treats null as failure ("Command terminated without an exit code"), not partial success                                                                                                                                                          | Throw `Error("aborted")` / `Error("timeout:<secs>")` for abort/timeout; keep null only when no exit code exists (e.g. container cleaned up) |
-| Letting Saale's codemode discovery port drift from Pi                              | A watcher runs in Saale's own sandbox, so `codemode-discovery.ts` re-implements Pi's discovery helpers; a script moved from a chat must see one surface. Pi v1.2.0 dropped the suffix heuristic for `namespace.aliases`, so a stale port stops matching   | Re-port `isNamespaceName()` from Pi's `extensions/codemode/execute.js`                                                                      |
+| Re-implementing a Pi helper from memory or from a port                             | `codemode-discovery.ts` used to carry a hand-ported BM25, tokenizer and namespace matcher, and it drifted: Pi v1.9.0 fixed `searchTools` ranking on a namespace's own words, which the port still did                                                     | Build the catalog and call Pi's `discover()` (`@earendil-works/pi-codemode/discovery`)                                                      |
 
 ## Custom BashOperations (Open Terminal)
 
