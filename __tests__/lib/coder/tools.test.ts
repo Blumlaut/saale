@@ -15,6 +15,8 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 const mocks = vi.hoisted(() => ({
   findProject: vi.fn(),
   findProjects: vi.fn(),
+  /** The unread count of `project_list`, which a column-vs-column filter needs raw SQL for. */
+  queryRaw: vi.fn(),
   findChat: vi.fn(),
   updateProject: vi.fn(),
   findWorktrees: vi.fn(),
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $queryRaw: mocks.queryRaw,
     user: { findUnique: vi.fn() },
     chatSession: { findFirst: mocks.findChat },
     coderProject: {
@@ -136,6 +139,8 @@ beforeEach(async () => {
 
   mocks.findChat.mockResolvedValue({ projectId: PROJECT_ID });
   mocks.findProject.mockResolvedValue(row());
+  // Nothing unread unless a case says so.
+  mocks.queryRaw.mockResolvedValue([]);
   mocks.findWorktrees.mockResolvedValue([]);
   mocks.updateProject.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
     Promise.resolve(row(data)),
@@ -257,6 +262,8 @@ describe("project_list", () => {
 
   it("reports every project and which one this chat is in", async () => {
     mocks.findProjects.mockResolvedValue([projectRow()]);
+    // Prisma hands a COUNT back as a bigint.
+    mocks.queryRaw.mockResolvedValue([{ projectId: PROJECT_ID, count: BigInt(2) }]);
 
     const value = await runValue<{
       count: number;
