@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readScriptToolReferences } from "@/lib/pi/codemode-script";
+import { readScriptToolReferences, resolveReferencedTools } from "@/lib/pi/codemode-script";
 
 /**
  * Reading a script is what the transcript card and the approval gate both do,
@@ -29,6 +29,33 @@ describe("readScriptToolReferences", () => {
   it("tolerates the whitespace JavaScript allows around the access", () => {
     expect(readScriptToolReferences("await tools . mail_list ()").keys).toEqual(["mail_list"]);
     expect(readScriptToolReferences('await tools [ "mail_list" ] ()').keys).toEqual(["mail_list"]);
+  });
+
+  it("reads a namespace and its member as the tool Pi joins them to", () => {
+    // `tools.mcp__radius.members_list()` and `tools.mcp.radius.members_list()`
+    // both call `mcp__radius__members_list`.
+    expect(readScriptToolReferences("await tools.mcp__radius.members_list({})").keys).toEqual([
+      "mcp__radius__members_list",
+    ]);
+    expect(readScriptToolReferences("await tools.mcp.radius.members_list({})").keys).toEqual([
+      "mcp__radius__members_list",
+    ]);
+  });
+
+  it("reports a computed member of a namespace as dynamic", () => {
+    expect(readScriptToolReferences("await tools.mcp__radius[name]({})").dynamic).toBe(true);
+    expect(readScriptToolReferences('await tools.mcp__radius["members" + kind]({})').dynamic).toBe(
+      true,
+    );
+  });
+
+  it("reads a namespace member in its bracket form too", () => {
+    expect(readScriptToolReferences('await tools["mcp__docs"]["lookup"]({})').keys).toEqual([
+      "mcp__docs__lookup",
+    ]);
+    expect(readScriptToolReferences('await tools.mcp__docs["lookup"]({})').keys).toEqual([
+      "mcp__docs__lookup",
+    ]);
   });
 
   it("counts a reference the script calls later through a variable", () => {
@@ -64,5 +91,32 @@ describe("readScriptToolReferences", () => {
     expect(readScriptToolReferences("")).toEqual({ keys: [], dynamic: false });
     // `tools` only appears as part of another identifier.
     expect(readScriptToolReferences("return toolshed.size;").keys).toEqual([]);
+    // Looking a tool up reaches nothing by itself.
+    expect(readScriptToolReferences('return await api("mail_send");').dynamic).toBe(false);
+  });
+});
+
+describe("resolveReferencedTools", () => {
+  const CALLABLE = ["mail_send", "my-tool", "mcp__docs__search"];
+
+  it("resolves a key to the tool, its identifier or its raw name", () => {
+    expect(resolveReferencedTools(["mail_send"], CALLABLE)).toEqual(["mail_send"]);
+    expect(resolveReferencedTools(["my_tool"], CALLABLE)).toEqual(["my-tool"]);
+    expect(resolveReferencedTools(["my-tool"], CALLABLE)).toEqual(["my-tool"]);
+  });
+
+  it("resolves a namespace and member to the tool it names", () => {
+    expect(resolveReferencedTools(["mcp__docs__search"], CALLABLE)).toEqual(["mcp__docs__search"]);
+  });
+
+  it("resolves a spelling that differs only in case and punctuation", () => {
+    // Pi calls the one tool such a name fits, and models write `tools.Bash`.
+    expect(resolveReferencedTools(["Mail_Send"], CALLABLE)).toEqual(["mail_send"]);
+    expect(resolveReferencedTools(["MCP__Docs__Search"], CALLABLE)).toEqual(["mcp__docs__search"]);
+  });
+
+  it("resolves nothing for a key no tool answers to", () => {
+    expect(resolveReferencedTools(["mcp__docs"], CALLABLE)).toEqual([]);
+    expect(resolveReferencedTools(["nope"], CALLABLE)).toEqual([]);
   });
 });

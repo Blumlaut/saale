@@ -488,6 +488,50 @@ describe("tool approval gate", () => {
       );
     });
 
+    it("covers a tool the script calls through its namespace", async () => {
+      // Pi 1.9 lets a script write `tools.mcp__radius.members_list()`, which
+      // calls `mcp__radius__members_list`. One card has to cover it, or the call
+      // the user just approved asks again.
+      const { call } = setup({
+        tools: [
+          ...REGISTRY,
+          {
+            name: "mcp__radius__members_list",
+            namespace: { name: "mcp__radius", aliases: ["radius"] },
+          },
+        ],
+      });
+
+      for (const script of [
+        "await tools.mcp__radius.members_list({})",
+        "await tools.mcp.radius.members_list({})",
+      ]) {
+        await call({
+          toolName: "codemode",
+          toolCallId: uniqueId("script"),
+          input: { code: script },
+        });
+      }
+
+      expect(mockRequestToolApproval).toHaveBeenCalledTimes(2);
+      expect(mockRequestToolApproval).toHaveBeenCalledWith(
+        expect.objectContaining({
+          batch: { tools: ["mcp__radius__members_list"], dynamic: false },
+        }),
+      );
+    });
+
+    it("covers a tool the script spells in another case or punctuation", async () => {
+      const { call } = setup({ tools: REGISTRY });
+      await call({
+        toolName: "codemode",
+        input: { code: "await tools.Mail_Send({ to: 'a' })" },
+      });
+      expect(mockRequestToolApproval).toHaveBeenCalledWith(
+        expect.objectContaining({ batch: { tools: ["mail_send"], dynamic: false } }),
+      );
+    });
+
     it("leaves a call the script picked by name to ask for itself", async () => {
       const { call, sessionId } = setup({ tools: REGISTRY });
       const toolCallId = uniqueId("script");
