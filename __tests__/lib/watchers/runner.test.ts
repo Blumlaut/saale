@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import type { JsonValue } from "@earendil-works/pi-ai";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { applyStoreWrites, isFiring, runWatcherScript } from "@/lib/watchers/runner";
+import { STARTER_SCRIPT } from "@/lib/watchers/starter-script";
 
 /**
  * The runner is the one place a watcher script actually executes, and it runs
@@ -177,6 +178,72 @@ describe("runWatcherScript", () => {
     // The discovery helpers are globals: finding a tool is not a call on it.
     expect(result.callCount).toBe(1);
     expect(result.output).toContain("Send an email from the user's mailbox");
+  });
+
+  it("looks a tool up with api(), as a chat's sandbox does", async () => {
+    const result = await runWatcherScript({
+      script: [
+        'const docs = await api("mail_send");',
+        'const found = await api({ query: "send an email" });',
+        "return { docs: docs.length, found: found.includes('mail_send') };",
+      ].join("\n"),
+      tools: [
+        echoTool("mail_list"),
+        echoTool("mail_send", "Send an email from the user's mailbox"),
+      ],
+      store: {},
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.value).toEqual({ docs: expect.any(Number), found: true });
+    expect(result.callCount).toBe(0);
+  });
+
+  it("runs the script a new automation starts from", async () => {
+    // The dialog's starter is the first script a user meets, so it has to work
+    // against the shape mail_list answers with.
+    const mails = {
+      count: 2,
+      total: 2,
+      hasMore: false,
+      emails: [
+        {
+          id: "m1",
+          from: "a@example.com",
+          subject: "Invoice",
+          date: "2026-02-01T10:00:00.000Z",
+          read: false,
+          folder: "INBOX",
+        },
+        {
+          id: "m2",
+          from: "b@example.com",
+          subject: "Lunch",
+          date: "2026-02-01T11:00:00.000Z",
+          read: false,
+          folder: "INBOX",
+        },
+      ],
+    };
+    const first = await runWatcherScript({
+      script: STARTER_SCRIPT,
+      tools: [valueTool("mail_list", mails)],
+      store: {},
+    });
+
+    expect(first.error).toBeUndefined();
+    expect(first.value).toEqual({ count: 2, subjects: ["Invoice", "Lunch"] });
+    expect(first.storeWrites.set).toEqual({ seen: ["m1", "m2"] });
+
+    // The next tick has seen both, so there is no news to wake anyone for.
+    const second = await runWatcherScript({
+      script: STARTER_SCRIPT,
+      tools: [valueTool("mail_list", mails)],
+      store: applyStoreWrites({}, first.storeWrites),
+    });
+
+    expect(second.error).toBeUndefined();
+    expect(isFiring(second.value)).toBe(false);
   });
 
   it("refuses a script that can never settle rather than hanging the tick", async () => {

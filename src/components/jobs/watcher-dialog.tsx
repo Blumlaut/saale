@@ -27,6 +27,7 @@ import { fetchJson, patchJson, postJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { formatModelReference, splitModelReference } from "@/lib/pi/model-ref";
 import { getCronLabel } from "@/lib/jobs/cron-label";
+import { STARTER_SCRIPT } from "@/lib/watchers/starter-script";
 import { THINKING_LEVEL_OPTIONS } from "@/lib/pi/thinking-levels";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { ModelPicker } from "@/components/shared/model-picker";
@@ -115,16 +116,6 @@ const THINKING_OPTIONS = THINKING_LEVEL_OPTIONS.map((option) => ({
   value: option.id,
   label: option.label,
 }));
-
-const STARTER_SCRIPT = `const seen = load('seen') ?? [];
-const mails = await tools.mail_list({ folder: 'INBOX', limit: 20 });
-
-const fresh = mails.filter((m) => !seen.includes(m.uid));
-store('seen', [...seen, ...fresh.map((m) => m.uid)].slice(-200));
-
-// Returning nothing means "no news". nobody is woken.
-if (fresh.length === 0) return undefined;
-return { count: fresh.length, subjects: fresh.map((m) => m.subject) };`;
 
 /** What a test run says it would do, in words. */
 const TEST_STATUS_LABELS: Record<string, string> = {
