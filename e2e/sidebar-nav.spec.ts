@@ -230,7 +230,8 @@ test.describe("sidebar customization", () => {
     // Same layout on a phone: the drawer drops the item and keeps the order.
     const mobile = await sessionContext(browser, { viewport: MOBILE });
     const mobilePage = await mobile.newPage();
-    await mobilePage.goto("/dashboard/chat", { waitUntil: "domcontentloaded" });
+    // Settled first: a click before hydration is swallowed and the drawer never opens.
+    await gotoAndSettle(mobilePage, "/dashboard/chat");
     await mobilePage.getByRole("button", { name: "Open navigation" }).click();
 
     // Admins get the Admin item appended to the drawer  it's not part of the layout.
