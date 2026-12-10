@@ -116,9 +116,11 @@ custom instructions + tool config.
 One-shot jobs (email drafts, queue jobs) that set a bespoke prompt should use
 `createSystemPromptLoader(bespokePrompt, cwd)` as well.
 
-The final prompt the model sees is the custom prompt (preamble section) plus a
-small `<cwd>` section — no tools/rules/docs sections, since a custom prompt
-replaces them.
+The final prompt the model sees is the custom prompt as the `preamble`, then Pi's
+own sections: `<model>` names the model the request goes to, `<cwd>` the working
+directory, and `codemode`/`mcp_servers` follow when those tools are on. Pi's
+default `tools`, `rules` and `docs` sections only fill a prompt with no
+`preamble`.
 
 ### Prompt conventions by feature
 
