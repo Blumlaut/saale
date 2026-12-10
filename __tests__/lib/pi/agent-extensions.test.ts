@@ -63,6 +63,25 @@ async function buildSession(customTools: ToolDefinition[] = [], prompt = "You ar
   return session;
 }
 
+/**
+ * The system prompt sections a run carries, as Pi writes them for a request.
+ *
+ * `systemPrompt` holds the preamble alone. The sections an extension adds, the
+ * codemode catalog among them, are built while a run starts, on `_prepareRun`
+ * (the SDK exposes no accessor for them).
+ */
+async function preparedSections(session: Awaited<ReturnType<typeof buildSession>>) {
+  const prepare = (
+    session as unknown as {
+      _prepareRun: (
+        trigger: unknown,
+      ) => Promise<Array<{ role: string; sections?: Record<string, string> }>>;
+    }
+  )._prepareRun;
+  const messages = await prepare.call(session, { messageType: "user", prompt: "hi" });
+  return messages.find((message) => message.role === "system")?.sections ?? {};
+}
+
 describe("agent extensions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -141,8 +160,9 @@ describe("agent extensions", () => {
 
   it("keeps our custom prompt and adds no Pi default sections", async () => {
     // Pi treats a custom prompt differently: the custom text becomes the
-    // preamble and the tools/rules/docs sections are skipped. Hidden tools must
-    // therefore be reachable through codemode's own declaration instead.
+    // preamble and the tools/rules/docs sections are skipped. The codemode
+    // catalog is separate, written by Pi's codemode extension, so the tools a
+    // chat hides are still named there.
     const session = await buildSession([customTool("codemode_tool", "codemode")], "You are Saale.");
     try {
       await startSessionExtensions(session);
@@ -155,9 +175,8 @@ describe("agent extensions", () => {
       expect(prompt).not.toContain("<docs>");
       expect(prompt).toContain("<cwd>");
 
-      // The codemode declaration the request carries lists what scripts reach.
-      const codemode = session.agent.state.tools.find((tool) => tool.name === "codemode");
-      expect(codemode?.description).toContain("codemode_tool");
+      const sections = await preparedSections(session);
+      expect(sections.codemode).toContain("codemode_tool");
     } finally {
       session.dispose();
     }

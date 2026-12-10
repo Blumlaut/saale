@@ -3,7 +3,6 @@ import {
   createCodemodeExtension,
   type ExtensionAPI,
   type ToolDefinition,
-  type ToolLoadout,
 } from "@earendil-works/pi-coding-agent";
 import { ALL_TOOL_INFOS, CODEMODE_TOOL_NAME, findToolInfo } from "@/lib/pi/tool-infos";
 import {
@@ -211,9 +210,9 @@ function defaultExposureOf(name: string): ToolExposure {
 /**
  * The tools codemode lists to the model, rendered by Pi's own catalog.
  *
- * Pi builds that description in `prepareLoadout`, which a session calls whenever
- * the active tools change, so the check runs the real renderer  including its
- * token budget  rather than a re-implementation of it that could not fail.
+ * Pi writes the `codemode` section of the system prompt in its
+ * `before_agent_start` handler, from `getAllTools()` and the session's exposure,
+ * so the check runs the real renderer, token budget included.
  */
 async function listedToolNames(tools?: ToolDefinition[]): Promise<Set<string>> {
   const exposureOf = defaultExposureOf;
@@ -221,34 +220,39 @@ async function listedToolNames(tools?: ToolDefinition[]): Promise<Set<string>> {
     tools ?? (await implementedTools()).filter((t) => exposureOf(t.name) !== "direct");
 
   let registered: ToolDefinition | undefined;
+  let startHandler: ((event: unknown) => void) | undefined;
   createCodemodeExtension({ inlineBudget: CODEMODE_INLINE_BUDGET })({
-    // Registration reads only these members; the rest of ExtensionAPI is never
-    // reached, so the stub stands in for a session that will never exist here.
+    // These members are all the extension reads; the rest of ExtensionAPI is
+    // never reached, so the stub stands in for a session that will not exist here.
     registerTool: (tool: ToolDefinition) => {
       registered = tool;
     },
+    on: (event: string, handler: (event: unknown) => void) => {
+      if (event === "before_agent_start") startHandler = handler;
+    },
     getSettings: () => ({}),
-    getAllTools: () => [],
+    // Active: the section is written only while the tool itself is.
+    getActiveTools: () => [CODEMODE_TOOL_NAME],
+    getAllTools: () =>
+      callable.map((tool) => ({
+        name: tool.name,
+        label: tool.name,
+        description: tool.description,
+        parameters: tool.parameters,
+        exposure: exposureOf(tool.name),
+      })),
     appendEntry: () => {},
   } as unknown as ExtensionAPI);
 
-  if (!registered?.prepareLoadout) throw new Error("codemode registered no loadout hook");
+  if (!registered || !startHandler) throw new Error("codemode registered no prompt section");
 
-  const loadout: ToolLoadout = {
-    // No declared tools: the catalog lists what is reachable from a script, and
-    // the declared ones are excluded from it by exposure either way.
-    declared: [],
-    callable: callable as unknown as ToolLoadout["callable"],
-    registered: callable as unknown as ToolLoadout["registered"],
-    getExposure: (name) => exposureOf(name),
-    getNamespace: () => undefined,
-    getPromptGuidelines: () => [],
-  };
+  const sections: Record<string, string> = {};
+  startHandler({ systemPromptOptions: { sections } });
+  const section = sections[CODEMODE_TOOL_NAME];
+  if (!section) throw new Error("codemode rendered no catalog");
 
-  const description = registered.prepareLoadout(loadout)?.descriptions?.[CODEMODE_TOOL_NAME];
-  if (!description) throw new Error("codemode rendered no catalog");
-
-  return new Set(
-    [...description.matchAll(/^### `([A-Za-z0-9_]+)`/gm)].map((match) => match[1] ?? ""),
-  );
+  // A tool is listed when it is named, with or without its declaration.
+  const named = [...section.matchAll(/^### `([A-Za-z0-9_]+)`/gm)].map((match) => match[1] ?? "");
+  const callableLine = /^Tools scripts can call: (.+)$/m.exec(section)?.[1] ?? "";
+  return new Set([...named, ...callableLine.split(", ").filter(Boolean)]);
 }

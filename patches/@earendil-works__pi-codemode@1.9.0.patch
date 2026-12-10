@@ -1,7 +1,7 @@
 diff --git a/package.json b/package.json
 --- a/package.json
 +++ b/package.json
-@@ -9,32 +9,38 @@
+@@ -9,37 +9,44 @@
  		".": {
  			"source": "./src/index.ts",
  			"types": "./dist/index.d.ts",
@@ -15,6 +15,13 @@ diff --git a/package.json b/package.json
 -			"import": "./dist/declarations.js"
 +			"import": "./dist/declarations.js",
 +			"default": "./dist/declarations.js"
+ 		},
+ 		"./discovery": {
+ 			"source": "./src/discovery.ts",
+ 			"types": "./dist/discovery.d.ts",
+-			"import": "./dist/discovery.js"
++			"import": "./dist/discovery.js",
++			"default": "./dist/discovery.js"
  		},
  		"./source": {
  			"source": "./src/source.ts",
