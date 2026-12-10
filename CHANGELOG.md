@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026.12.4 - 2026-12-10
+
+- Bump css-what from 8.0.0 to 8.1.0 (8b19ffd4)
+- Bump the production-dependencies group across 1 directory with 24 updates (a0592968)
+- tidy the files event import (fcdbff63)
+- settle the phone before opening its drawer (7e31df3a)
+- measure the last control where it sits in the mobile guard (219e64c9)
+- mock the unread count in the project_list tests (1ce47586)
+- carry the codemode worker limit in prod compose (f7edd61d)
+- fix the automation starter script for the list shape (cf68f6b4)
+- note pi's codemode section in the pi skill (8476d5c2)
+- point the tool prompt at the codemode section (abdbe75c)
+- read namespace members and loose names in scripts (0d6af1aa)
+- call pi's discovery helpers in the watcher sandbox (ed7671bc)
+- bump pi to 1.9.0 (5c4c0e98)
+
 ## 2026.12.3 - 2026-12-08
 
 - warn not to delete shown files yet (a0541958)
