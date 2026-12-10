@@ -25,12 +25,13 @@ describe("buildAgentSystemPrompt", () => {
   });
 
   it("tells the model how to reach hidden tools", () => {
-    // The codemode tool description carries the script mechanics; the prompt
-    // must say the tools live behind it and are found with searchTools.
+    // Pi's codemode section names the tools and carries the script mechanics;
+    // the prompt has to say where to look for the rest.
     for (const config of [undefined, {}, { terminal: false, memory: false }]) {
       const prompt = buildAgentSystemPrompt(config ? { toolConfig: config } : {});
       expect(prompt).toContain("Tool use:");
-      expect(prompt).toContain("searchTools");
+      expect(prompt).toContain("`codemode` section");
+      expect(prompt).toContain("api(");
     }
   });
 
@@ -38,7 +39,7 @@ describe("buildAgentSystemPrompt", () => {
     const prompt = buildAgentSystemPrompt({ codemodeTools: false });
 
     expect(prompt).not.toContain("Tool use:");
-    expect(prompt).not.toContain("searchTools");
+    expect(prompt).not.toContain("`codemode` section");
     // The tools the session does have are still described.
     expect(prompt).toContain("A Terminal runs commands");
   });

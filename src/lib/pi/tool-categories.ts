@@ -255,15 +255,15 @@ export function resolveCategoryExposure(
 }
 
 /**
- * How many tokens of the codemode catalog the model is given.
+ * How many tokens of the codemode catalog the model is given with their
+ * declarations.
  *
- * Pi's default is 3000, and it fills cheapest-first by cost, so a catalog left
- * to grow spends the budget on whichever tools happened to be worded shortest
- * and drops the longest ones. which were the entry points (`mail_search`,
- * `watcher_list`). One list tool per area is listed now (see
- * `ToolInfo.defaultExposure`) and costs about 2400 tokens; the rest of the
- * budget is headroom for the tools an MCP server connects with, which a script
- * finds with `searchTools` when they do not fit.
+ * Pi spends this cheapest-first, and names the tools it does not cover, so a
+ * tool past the budget is still listed and costs a script an `api()` call to
+ * learn its parameters. Pi's own default is 0 for that reason. Saale buys the
+ * declarations of its entry points: one list tool per area (see
+ * `ToolInfo.defaultExposure`), about 2400 tokens, and the rest is headroom for
+ * the tools an MCP server connects with.
  * `tool-catalog-drift.test.ts` fails if a newly listed tool no longer fits.
  */
 export const CODEMODE_INLINE_BUDGET = 4000;

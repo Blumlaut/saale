@@ -53,15 +53,14 @@ Guidelines:
 /**
  * Capability: reaching the tools that are not declared directly.
  *
- * Only what the `codemode` tool description (in every request, since codemode
- * is a declared tool) does not say: the mechanics of calling a tool, reading
- * its result, `store`/`load` and `searchTools` are all in that description.
- * This adds that most tools live behind codemode and must be looked for, that
- * independent calls batch into one script, and that a result pasted into the
- * script text stops it parsing.
+ * Pi writes the `codemode` section of the prompt, which names the tools a script
+ * can call and lists their namespaces, and its `codemode` tool description
+ * covers the script mechanics (`api()`, `store`/`load`, `text()`). What is left
+ * is the habit: look a tool up rather than guess its arguments, batch
+ * independent calls into one script, and keep a result in a variable.
  */
 export const TOOLS_PROMPT = `Tool use:
-Most of your tools are not declared to you. Before you act in an area you cannot see, or tell the user you cannot do something, look for the tool: \`await searchTools("what you need")\` in a \`codemode\` script finds anything not listed, MCP tools included. Batch independent calls into one script. Keep a result in a variable or \`store(key, value)\`; never paste a result into the script text, where it stops the script parsing.`;
+The \`codemode\` section of this prompt names the tools a script can call, and their namespaces. \`api("tool_name")\` answers with a tool's parameters, and \`api({ query: "what you need" })\` searches the ones the section leaves out. Batch independent calls into one script. Keep a result in a variable or \`store(key, value)\`; never paste a result into the script text, where it stops the script parsing.`;
 
 /**
  * Capability: shell + files via the terminal tool.
