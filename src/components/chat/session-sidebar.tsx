@@ -724,12 +724,13 @@ export function SessionSidebar({
           </span>
           <Button
             variant="ghost"
-            size="icon-sm"
-            className="shrink-0"
+            size="sm"
+            className="h-8 shrink-0"
             aria-label={`Archive ${selectedCount} selected ${selectedCount === 1 ? "chat" : "chats"}`}
             onClick={() => void archiveChats(selectedSessions)}
           >
             <Archive />
+            Archive
           </Button>
           <Button
             variant="destructive"
