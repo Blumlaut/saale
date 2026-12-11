@@ -326,7 +326,7 @@ export async function headSha(userId: string, dir: string): Promise<string> {
 }
 
 /**
- * The branch a checkout is on, which costs one `rev-parse`.
+ * The branch a checkout is on, which costs one question of git.
  *
  * `readable` says whether git could read the checkout at all, so a caller
  * deciding what a directory holds never has to walk its files to find out.
@@ -335,16 +335,17 @@ export async function readCheckoutBranch(
   userId: string,
   dir: string,
 ): Promise<{ readable: boolean; branch: string }> {
+  // Answers both questions at once, and keeps answering for a repo with no
+  // commits yet, where `rev-parse HEAD` cannot.
   const result = await runGit(userId, {
     cwd: dir,
-    args: ["rev-parse", "--abbrev-ref", "HEAD"],
+    args: ["branch", "--show-current"],
     allowFailure: true,
   });
-  const name = result.stdout.trim();
   return {
     readable: result.exitCode === 0,
-    // A detached HEAD is not a branch anything can be pushed from.
-    branch: name === "HEAD" ? "" : name,
+    // Empty for a detached HEAD, which is not a branch anything can be pushed from.
+    branch: result.stdout.trim(),
   };
 }
 
