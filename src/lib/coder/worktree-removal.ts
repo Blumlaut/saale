@@ -25,7 +25,8 @@ import {
   deleteWorktreeDirectory,
   GitError,
   isBranchPushed,
-  readStatus,
+  isCheckoutClean,
+  readCheckoutBranch,
   removeWorktree,
 } from "./git";
 import { loadChatCheckout } from "./checkout";
@@ -69,8 +70,6 @@ interface ChatCheckout {
   currentBranch: string;
   /** Whether git could read the checkout at all. */
   readable: boolean;
-  /** Whether the checkout holds changes git would refuse to throw away. */
-  dirty: boolean;
 }
 
 /**
@@ -96,8 +95,10 @@ async function readChatCheckout(userId: string, sessionId: string): Promise<Chat
   const repoPath = project?.repoPath ?? null;
   const repoExists = repoPath !== null && (await workspaceDirectoryExists(userId, repoPath));
   const checkoutExists = await workspaceDirectoryExists(userId, worktree.path);
-  const status = checkoutExists
-    ? await readStatus(userId, worktree.path).catch((err: unknown) => {
+  // One cheap question here. Whether the files are dirty walks the whole tree,
+  // which only the refusal needs, so it waits until then.
+  const probe = checkoutExists
+    ? await readCheckoutBranch(userId, worktree.path).catch((err: unknown) => {
         console.error(`Failed to read the checkout ${worktree.path}:`, err);
         return null;
       })
@@ -109,9 +110,8 @@ async function readChatCheckout(userId: string, sessionId: string): Promise<Chat
     repoPath,
     repoExists,
     checkoutExists,
-    currentBranch: status?.branch ?? "",
-    readable: status !== null,
-    dirty: (status?.files.length ?? 0) > 0,
+    currentBranch: probe?.branch ?? "",
+    readable: probe?.readable ?? false,
   };
 }
 
@@ -142,38 +142,49 @@ export async function releaseChatCheckout(
  * to lose, so it never blocks a delete.
  */
 async function keptWorkReason(userId: string, checkout: ChatCheckout): Promise<string | null> {
-  if (checkout.repoExists && checkout.repoPath !== null) {
-    const branches = new Set([checkout.branch]);
-    if (checkout.currentBranch) branches.add(checkout.currentBranch);
-
-    for (const branch of branches) {
-      const pushed = await isBranchPushed(userId, checkout.repoPath, branch).catch(
-        (err: unknown) => {
-          console.error(`Failed to read the branch ${branch} of ${checkout.repoPath}:`, err);
+  const repoPath = checkout.repoPath;
+  if (checkout.repoExists && repoPath !== null) {
+    const branches = [...new Set([checkout.branch, checkout.currentBranch])].filter(Boolean);
+    const pushed = await Promise.all(
+      branches.map((branch) =>
+        isBranchPushed(userId, repoPath, branch).catch((err: unknown) => {
+          console.error(`Failed to read the branch ${branch} of ${repoPath}:`, err);
           return false;
-        },
-      );
-      if (!pushed) {
-        return `The branch ${branch} has commits that exist nowhere else. Push them, or delete the checkout anyway.`;
-      }
+        }),
+      ),
+    );
+    const loose = branches[pushed.indexOf(false)];
+    if (loose) {
+      return `The branch ${loose} has commits that exist nowhere else. Push them, or delete the checkout anyway.`;
     }
   }
 
-  if (checkout.checkoutExists && (!checkout.repoExists || checkout.repoPath === null)) {
+  if (checkout.checkoutExists && (!checkout.repoExists || repoPath === null)) {
     return `The repo for ${checkout.path} is gone, so its files may be the only copy. Delete them by hand if you are sure.`;
   }
 
+  if (!checkout.checkoutExists) return null;
+
   // A directory git does not know is a checkout whose registration went (a
   // pruned worktree, a re-cloned repo). What is in it is all that is left.
-  if (checkout.checkoutExists && !checkout.readable) {
-    return `The checkout ${checkout.path} is not a git worktree any more, so its files may be the only copy. Delete the checkout anyway.`;
-  }
+  if (!checkout.readable) return notAWorktree(checkout);
 
-  if (checkout.checkoutExists && checkout.dirty) {
+  const clean = await isCheckoutClean(userId, checkout.path).catch((err: unknown) => {
+    console.error(`Failed to read the checkout ${checkout.path}:`, err);
+    return null;
+  });
+  if (clean === null) return notAWorktree(checkout);
+
+  if (!clean) {
     return `The checkout ${checkout.path} has changes that were never committed. Commit them, or delete the checkout anyway.`;
   }
 
   return null;
+}
+
+/** The refusal for a directory whose files are the only copy. */
+function notAWorktree(checkout: ChatCheckout): string {
+  return `The checkout ${checkout.path} is not a git worktree any more, so its files may be the only copy. Delete the checkout anyway.`;
 }
 
 /**

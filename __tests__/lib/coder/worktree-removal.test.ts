@@ -32,7 +32,8 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const mockStatus = vi.fn();
+const mockBranch = vi.fn();
+const mockClean = vi.fn();
 const mockPushed = vi.fn();
 const mockRemoveWorktree = vi.fn();
 const mockDeleteBranch = vi.fn();
@@ -42,7 +43,8 @@ vi.mock("@/lib/coder/git", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/coder/git")>();
   return {
     ...actual,
-    readStatus: (...args: unknown[]) => mockStatus(...args),
+    readCheckoutBranch: (...args: unknown[]) => mockBranch(...args),
+    isCheckoutClean: (...args: unknown[]) => mockClean(...args),
     isBranchPushed: (...args: unknown[]) => mockPushed(...args),
     removeWorktree: (...args: unknown[]) => mockRemoveWorktree(...args),
     deleteBranch: (...args: unknown[]) => mockDeleteBranch(...args),
@@ -101,7 +103,8 @@ beforeEach(() => {
   state.worktree = { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" };
   state.repoExists = true;
   state.checkoutExists = true;
-  mockStatus.mockResolvedValue({ branch: "wt/c-1", files: [] });
+  mockBranch.mockResolvedValue({ readable: true, branch: "wt/c-1" });
+  mockClean.mockResolvedValue(true);
   mockPushed.mockResolvedValue(true);
   mockRemoveWorktree.mockResolvedValue(undefined);
   mockDeleteBranch.mockResolvedValue(undefined);
@@ -143,7 +146,7 @@ describe("releaseChatCheckout", () => {
   });
 
   it("refuses a checkout holding work the user did not agree to lose", async () => {
-    mockStatus.mockResolvedValue({ branch: "wt/c-1", files: ["?? notes.md"] });
+    mockClean.mockResolvedValue(false);
 
     await expect(releaseChatCheckout(USER, CHAT)).rejects.toBeInstanceOf(CoderCleanupError);
     expect(mockRemoveWorktree).not.toHaveBeenCalled();
@@ -163,10 +166,13 @@ describe("refuseChatWorktreeDelete", () => {
     expect(err?.code).toBe(WORKTREE_KEPT_CODE);
     expect(err?.message).toContain("wt/c-1");
     expect(err?.message).toContain("exist nowhere else");
+    // Reading every file of the checkout is the slow question, and the branch
+    // already answered.
+    expect(mockClean).not.toHaveBeenCalled();
   });
 
   it("asks about the branch the checkout was switched to as well", async () => {
-    mockStatus.mockResolvedValue({ branch: "wt/reviewed", files: [] });
+    mockBranch.mockResolvedValue({ readable: true, branch: "wt/reviewed" });
     mockPushed.mockImplementation(async (_user: string, _repo: string, branch: string) => {
       return branch !== "wt/reviewed";
     });
@@ -178,7 +184,7 @@ describe("refuseChatWorktreeDelete", () => {
   });
 
   it("keeps uncommitted changes", async () => {
-    mockStatus.mockResolvedValue({ branch: "wt/c-1", files: [{ path: "src/a.ts" }] });
+    mockClean.mockResolvedValue(false);
 
     const err = await refusal();
 
@@ -187,7 +193,7 @@ describe("refuseChatWorktreeDelete", () => {
   });
 
   it("keeps a checkout git no longer knows, whose files are all that is left", async () => {
-    mockStatus.mockRejectedValue(new Error("fatal: not a git repository"));
+    mockBranch.mockResolvedValue({ readable: false, branch: "" });
 
     const err = await refusal();
 
@@ -208,7 +214,7 @@ describe("refuseChatWorktreeDelete", () => {
     state.session = { projectId: null };
 
     expect(await refusal()).toBeNull();
-    expect(mockStatus).not.toHaveBeenCalled();
+    expect(mockBranch).not.toHaveBeenCalled();
   });
 
   it("has nothing to ask about a chat whose checkout is already gone", async () => {
@@ -220,7 +226,7 @@ describe("refuseChatWorktreeDelete", () => {
 
 describe("removeChatWorktree", () => {
   it("refuses before stopping anything the chat left running", async () => {
-    mockStatus.mockResolvedValue({ branch: "wt/c-1", files: [{ path: "src/a.ts" }] });
+    mockClean.mockResolvedValue(false);
 
     await expect(removeChatWorktree(USER, CHAT)).rejects.toThrow(/never committed/);
     // Nothing was killed for a delete that did not happen.
@@ -228,8 +234,14 @@ describe("removeChatWorktree", () => {
     expect(mockRemoveWorktree).not.toHaveBeenCalled();
   });
 
+  it("takes a confirmed checkout away without asking what it holds", async () => {
+    await removeChatWorktree(USER, CHAT, true);
+
+    expect(mockClean).not.toHaveBeenCalled();
+  });
+
   it("removes a checkout git does not know once the user confirmed", async () => {
-    mockStatus.mockRejectedValue(new Error("fatal: not a git repository"));
+    mockBranch.mockResolvedValue({ readable: false, branch: "" });
 
     const result = await removeChatWorktree(USER, CHAT, true);
 

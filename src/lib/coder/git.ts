@@ -325,6 +325,43 @@ export async function headSha(userId: string, dir: string): Promise<string> {
   return result.exitCode === 0 ? result.stdout.trim() : "";
 }
 
+/**
+ * The branch a checkout is on, which costs one `rev-parse`.
+ *
+ * `readable` says whether git could read the checkout at all, so a caller
+ * deciding what a directory holds never has to walk its files to find out.
+ */
+export async function readCheckoutBranch(
+  userId: string,
+  dir: string,
+): Promise<{ readable: boolean; branch: string }> {
+  const result = await runGit(userId, {
+    cwd: dir,
+    args: ["rev-parse", "--abbrev-ref", "HEAD"],
+    allowFailure: true,
+  });
+  const name = result.stdout.trim();
+  return {
+    readable: result.exitCode === 0,
+    // A detached HEAD is not a branch anything can be pushed from.
+    branch: name === "HEAD" ? "" : name,
+  };
+}
+
+/**
+ * Whether a checkout holds nothing git would refuse to throw away.
+ *
+ * Walking the whole tree is the expensive part, so this is asked last, after
+ * the cheap questions have said the checkout has nothing else against it.
+ */
+export async function isCheckoutClean(userId: string, dir: string): Promise<boolean> {
+  const { stdout } = await runGit(userId, {
+    cwd: dir,
+    args: ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+  });
+  return stdout.trim() === "";
+}
+
 /** Branch, position and changed files for a checkout. */
 export async function readStatus(userId: string, dir: string): Promise<GitStatus> {
   const [status, head] = await Promise.all([

@@ -25,7 +25,8 @@ const mocks = vi.hoisted(() => ({
   isRepoFullyPushed: vi.fn(),
   isBranchPushed: vi.fn(),
   deleteBranch: vi.fn(),
-  readStatus: vi.fn(),
+  readCheckoutBranch: vi.fn(),
+  isCheckoutClean: vi.fn(),
   runInWorkspace: vi.fn(),
   pooledEntry: vi.fn(),
   removePooled: vi.fn(),
@@ -73,7 +74,8 @@ vi.mock("@/lib/coder/git", () => ({
   isRepoFullyPushed: mocks.isRepoFullyPushed,
   isBranchPushed: mocks.isBranchPushed,
   deleteBranch: mocks.deleteBranch,
-  readStatus: mocks.readStatus,
+  readCheckoutBranch: mocks.readCheckoutBranch,
+  isCheckoutClean: mocks.isCheckoutClean,
   runInWorkspace: mocks.runInWorkspace,
   shellQuote: (value: string) => `'${value}'`,
 }));
@@ -102,7 +104,8 @@ beforeEach(async () => {
   mocks.findChat.mockResolvedValue({ projectId: "project-1" });
   mocks.isBranchPushed.mockResolvedValue(true);
   mocks.deleteBranch.mockResolvedValue(undefined);
-  mocks.readStatus.mockResolvedValue({ files: [], branch: "wt/c-1a2b3c4d" });
+  mocks.readCheckoutBranch.mockResolvedValue({ readable: true, branch: "wt/c-1a2b3c4d" });
+  mocks.isCheckoutClean.mockResolvedValue(true);
   mocks.findProject.mockResolvedValue({ repoPath: "projects/saale", name: "saale" });
   mocks.findWorktree.mockResolvedValue({
     sessionId: SESSION,
@@ -255,7 +258,7 @@ describe("removeChatWorktree", () => {
   it("asks the branch the run left the checkout on", async () => {
     // A review that checked the pull request out holds that branch, not the one
     // the chat was opened on.
-    mocks.readStatus.mockResolvedValue({ files: [], branch: "fix-login" });
+    mocks.readCheckoutBranch.mockResolvedValue({ readable: true, branch: "fix-login" });
     mocks.isBranchPushed.mockImplementation(
       async (_user: string, _dir: string, branch: string) => branch !== "fix-login",
     );
@@ -265,7 +268,7 @@ describe("removeChatWorktree", () => {
   });
 
   it("still drops the chat's own branch when the checkout moved on", async () => {
-    mocks.readStatus.mockResolvedValue({ files: [], branch: "" });
+    mocks.readCheckoutBranch.mockResolvedValue({ readable: true, branch: "" });
 
     await removeChatWorktree(USER, SESSION);
 
