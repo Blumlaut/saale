@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { requireWorkerKey } from "@/lib/auth/worker-key";
 import { sweepOrphanProcesses } from "@/lib/coder/process-sweep";
 import { isConfigured, listContainers } from "@/lib/sandbox/client";
 
@@ -22,11 +23,8 @@ async function runningIdentities(): Promise<Set<string>> {
  * no processes, so it is left alone rather than started for a look.
  */
 export async function POST(request: NextRequest) {
-  const workerApiKey = process.env.WORKER_API_KEY ?? "";
-  const key = request.headers.get("x-worker-key");
-  if (!workerApiKey || key !== workerApiKey) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = requireWorkerKey(request);
+  if (denied) return denied;
 
   try {
     if (!isConfigured()) return NextResponse.json({ success: true, processes: idle });
