@@ -32,6 +32,7 @@ export function ForceDeleteDialog({
   description,
   discard,
   actionLabel = "Delete",
+  actionIcon = <Trash2 />,
   startsForced = false,
   onDelete,
 }: {
@@ -43,6 +44,8 @@ export function ForceDeleteDialog({
   discard: ReactNode;
   /** The verb on the button, for a path that removes a checkout without deleting. */
   actionLabel?: string;
+  /** The mark beside it, which follows the verb. */
+  actionIcon?: ReactNode;
   /** Open in the discard state: the attempt already refused. */
   startsForced?: boolean;
   /** Runs the delete. Throw to keep the box open with the reason shown. */
@@ -98,7 +101,7 @@ export function ForceDeleteDialog({
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           {/* A plain button: the box closes here, once the delete has landed. */}
           <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
-            {busy ? <Loader2 className="animate-spin" /> : <Trash2 />}
+            {busy ? <Loader2 className="animate-spin" /> : actionIcon}
             {forcePending ? `${actionLabel} anyway` : actionLabel}
           </Button>
         </AlertDialogFooter>

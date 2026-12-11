@@ -23,6 +23,7 @@ import { archiveFailure, requestChatArchive } from "@/lib/chat/archive-chat";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
 import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
 import {
+  Archive,
   Trash2,
   Loader2,
   Ghost,
@@ -736,6 +737,7 @@ export function SessionSidebar({
         open={pendingArchive !== null}
         onOpenChange={(open) => !open && setPendingArchive(null)}
         actionLabel="Archive"
+        actionIcon={<Archive />}
         startsForced
         title={`Archive ${pendingArchive?.title ?? "this chat"}?`}
         description={pendingArchive?.reason}
