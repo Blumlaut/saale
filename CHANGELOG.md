@@ -1,5 +1,35 @@
 # Changelog
 
+## 2026.12.5 - 2026-12-11
+
+- label the bar's archive button (58360715)
+- read a checkout's branch without a commit to point at (f6736baa)
+- cover archiving a selection (2a1a3d1a)
+- archive the picked chats, not just delete them (544e7140)
+- ask what a checkout holds only when the answer matters (c97fe614)
+- cover the archive endpoints (e139d584)
+- mark the archive button as one (eceef3c2)
+- keep an emptied window field from saving 0 (84ceb7fb)
+- share the worker key check (6bbf0c82)
+- keep next-env.d.ts as main has it (ade9d667)
+- keep a 0 retention window following the instance (7e520a46)
+- drop the unused retention label (c5ca42af)
+- say the archive rules plainly (c780f5f6)
+- cover chat archiving end to end (930b580c)
+- keep a retention window inside the instance one (526add15)
+- ask once before archiving a kept checkout (3a9d97cc)
+- let a chat go the way a delete does (4bf9e6ae)
+- sweep every account, not only the ones with settings (20dc99e9)
+- draw the archived notice on a panel card (79ef3f83)
+- mark archived chats in chat search (9a27c19a)
+- sweep idle chats into the archive daily (2a796c43)
+- close archived project chats to runs (d962ab36)
+- archive chats from the sidebar (f88f1f7d)
+- archive chats over the api (9fd2cdcf)
+- add chat archiving settings and columns (a6b5e4e4)
+- note the model section in the pi skill (75a6ccca)
+- bump pi to 1.9.1 (b121ca83)
+
 ## 2026.12.4 - 2026-12-10
 
 - Bump css-what from 8.0.0 to 8.1.0 (8b19ffd4)
