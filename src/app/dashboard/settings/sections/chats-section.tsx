@@ -39,6 +39,12 @@ export function ChatsSection() {
 
   const saveIdleDays = () => {
     if (idleDraft === null) return;
+    // An empty field is someone mid-edit, and reading it as 0 would turn
+    // archiving off when they look away.
+    if (idleDraft.trim() === "") {
+      setIdleDraft(null);
+      return;
+    }
     const days = clampAutoArchiveDays(idleDraft);
     setIdleDraft(null);
     if (days !== autoArchiveDays) update({ autoArchiveDays: days });
@@ -46,6 +52,10 @@ export function ChatsSection() {
 
   const saveRetentionDays = () => {
     if (retentionDraft === null) return;
+    if (retentionDraft.trim() === "") {
+      setRetentionDraft(null);
+      return;
+    }
     const days = clampRetentionDays(retentionDraft);
     setRetentionDraft(null);
     if (days !== retentionDays) update({ archivedRetentionDays: days });
