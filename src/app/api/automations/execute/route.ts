@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { requireWorkerKey } from "@/lib/auth/worker-key";
 import { prisma } from "@/lib/db";
 import { unscheduleWatcher } from "@/lib/queue";
 import { runWatcherTick } from "@/lib/watchers/tick";
@@ -14,12 +15,8 @@ import { runWatcherTick } from "@/lib/watchers/tick";
  * and the tick skipped, rather than retrying forever.
  */
 export async function POST(request: NextRequest) {
-  const WORKER_API_KEY = process.env.WORKER_API_KEY ?? "";
-  const key = request.headers.get("x-worker-key");
-
-  if (key !== WORKER_API_KEY || !WORKER_API_KEY) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = requireWorkerKey(request);
+  if (denied) return denied;
 
   const body = (await request.json()) as { watcherId?: string };
   const { watcherId } = body;

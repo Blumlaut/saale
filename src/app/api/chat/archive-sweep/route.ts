@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { requireWorkerKey } from "@/lib/auth/worker-key";
 import { sweepChatArchive } from "@/lib/chat/archive-sweep";
 
 /**
@@ -10,11 +11,8 @@ import { sweepChatArchive } from "@/lib/chat/archive-sweep";
  * than their account keeps them.
  */
 export async function POST(request: NextRequest) {
-  const workerApiKey = process.env.WORKER_API_KEY ?? "";
-  const key = request.headers.get("x-worker-key");
-  if (!workerApiKey || key !== workerApiKey) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = requireWorkerKey(request);
+  if (denied) return denied;
 
   try {
     const result = await sweepChatArchive();
