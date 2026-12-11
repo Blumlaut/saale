@@ -53,10 +53,10 @@ export interface ChatListRowProps {
   /** Activity since the user last had the chat on screen: a dot before the title. */
   unread?: boolean;
   /**
-   * The server is removing this chat. The row dims and goes nowhere until it
-   * is gone, and the row menu's icon becomes the spinner that says so.
+   * What the server is doing to this chat. The row dims and goes nowhere until
+   * it is gone, and the row menu's icon becomes the spinner that says so.
    */
-  deleting?: boolean;
+  busy?: "delete" | "archive" | null;
   /** Why the last delete of this chat stopped, which the row marks in red. */
   deleteError?: ChatDeleteError | null;
   onShowDeleteError?: () => void;
@@ -86,7 +86,7 @@ export function ChatListRow({
   active = false,
   pinned = false,
   unread = false,
-  deleting = false,
+  busy = null,
   deleteError = null,
   onShowDeleteError,
   selection,
@@ -163,11 +163,11 @@ export function ChatListRow({
   return (
     <div
       data-slot="session-row"
-      aria-busy={deleting || undefined}
+      aria-busy={busy ? true : undefined}
       className={cn(
         "group relative flex items-center gap-1 rounded-lg text-sm transition-colors duration-150 select-none",
         !selection?.selecting && "pr-1",
-        deleting
+        busy
           ? "pointer-events-none opacity-60"
           : selection?.selected
             ? "bg-primary/10"
@@ -191,7 +191,7 @@ export function ChatListRow({
       </Link>
       {/* A chat whose delete stopped says so, outside the row's link so the
           mark is its own target. */}
-      {deleteError && !deleting && (
+      {deleteError && !busy && (
         <DeleteErrorMark title={title} onClick={() => onShowDeleteError?.()} />
       )}
       {/* Delete lives behind the row menu: a permanent one-tap delete next to
@@ -200,7 +200,7 @@ export function ChatListRow({
         <ChatRowMenu
           title={title}
           pinned={pinned}
-          deleting={deleting}
+          busy={busy}
           selection={selection}
           onTogglePin={onTogglePin}
           onArchive={onArchive}
@@ -222,7 +222,7 @@ export function ChatListRow({
 export function ChatRowMenu({
   title,
   pinned = false,
-  deleting = false,
+  busy = null,
   selection,
   onTogglePin,
   onArchive,
@@ -233,7 +233,8 @@ export function ChatRowMenu({
 }: {
   title: string;
   pinned?: boolean | undefined;
-  deleting?: boolean | undefined;
+  /** What the server is doing to the chat, which the trigger spells out. */
+  busy?: "delete" | "archive" | null;
   selection?: ChatRowSelection | undefined;
   onTogglePin?: (() => void) | undefined;
   onArchive?: (() => void) | undefined;
@@ -254,7 +255,11 @@ export function ChatRowMenu({
             aria-label={`Actions for ${title}`}
             {...triggerProps}
           >
-            {deleting ? <Spinner label="Deleting" /> : <MoreVertical />}
+            {busy ? (
+              <Spinner label={busy === "archive" ? "Archiving" : "Deleting"} />
+            ) : (
+              <MoreVertical />
+            )}
           </Button>
         )}
       />
@@ -272,24 +277,28 @@ export function ChatRowMenu({
           </DropdownMenuItem>
         )}
         {onArchive && (
-          <DropdownMenuItem disabled={deleting} onClick={onArchive}>
+          <DropdownMenuItem disabled={busy !== null} onClick={onArchive}>
             <Archive />
             Archive chat
           </DropdownMenuItem>
         )}
         {onUnarchive && (
-          <DropdownMenuItem disabled={deleting} onClick={onUnarchive}>
+          <DropdownMenuItem disabled={busy !== null} onClick={onUnarchive}>
             <ArchiveRestore />
             Unarchive chat
           </DropdownMenuItem>
         )}
         {subagents && (
-          <DropdownMenuItem variant="destructive" disabled={deleting} onClick={subagents.onDelete}>
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={busy !== null}
+            onClick={subagents.onDelete}
+          >
             <Trash2 />
             Delete {subagents.count} {subagents.count === 1 ? "subagent" : "subagents"}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem variant="destructive" disabled={deleting} onClick={onDelete}>
+        <DropdownMenuItem variant="destructive" disabled={busy !== null} onClick={onDelete}>
           <Trash2 />
           {deleteLabel}
         </DropdownMenuItem>

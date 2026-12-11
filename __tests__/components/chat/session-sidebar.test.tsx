@@ -302,6 +302,32 @@ describe("SessionSidebar archive", () => {
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 
+  it("greys the row while the archive is still on its way", async () => {
+    await renderSidebar();
+    let land: (answer: Response) => void = () => {};
+    const slow = new Promise<Response>((resolve) => {
+      land = resolve;
+    });
+    const answer = fetchMock.getMockImplementation() as unknown as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === "/api/chat/sessions/archive" ? slow : answer(url, init),
+    );
+
+    await revealRowActions("Fresh chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
+
+    // Removing a checkout takes a while, and a row that says nothing looks stuck.
+    await waitFor(() => expect(rowOf("Fresh chat")).toHaveAttribute("aria-busy", "true"));
+    expect(document.querySelector('svg[aria-label="Archiving"]')).not.toBeNull();
+
+    land(new Response(JSON.stringify({ archived: ["s-fresh"], failed: [] }), { status: 200 }));
+
+    await waitFor(() => expect(document.querySelector('svg[aria-label="Archiving"]')).toBeNull());
+  });
+
   it("brings an archived chat back from the fold", async () => {
     mockSessions(SESSIONS, undefined, undefined, [
       { ...session("s-old", "Old chat", 30), archived: true, canUnarchive: true },
@@ -727,6 +753,81 @@ describe("SessionSidebar multi-select", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.getByText("Conversations")).toBeInTheDocument();
+  });
+
+  it("archives the picked chats in one request and ends the selection", async () => {
+    await renderSidebar();
+
+    fireEvent.click(rowLink("Fresh chat"), { ctrlKey: true });
+    fireEvent.click(rowLink("Recent chat"), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Archive 2 selected chats" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ ids: ["s-fresh", "s-recent"], archived: true }),
+        }),
+      ),
+    );
+    // Both rows are gone, so the toolbar hands the title back.
+    await waitFor(() => expect(screen.queryByText("Fresh chat")).not.toBeInTheDocument());
+    expect(screen.getByText("Conversations")).toBeInTheDocument();
+  });
+
+  it("asks once for a selection whose checkouts hold work", async () => {
+    mockSessions(
+      [coderChat("s-one", "First chat"), coderChat("s-two", "Second chat")],
+      undefined,
+      PROJECT,
+    );
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/chat/sessions/archive") {
+        const body = JSON.parse(String(init?.body)) as { ids: string[]; force?: boolean };
+        return new Response(
+          JSON.stringify(
+            body.force
+              ? { archived: body.ids, failed: [] }
+              : {
+                  archived: [],
+                  failed: [
+                    {
+                      sessionId: "s-one",
+                      error: "The branch has commits that exist nowhere else.",
+                      code: WORKTREE_KEPT_CODE,
+                    },
+                  ],
+                },
+          ),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({ sessions: listSessions, project: PROJECT, archivedCount: 0 }),
+        { status: 200 },
+      );
+    });
+    await renderProjectSidebar(undefined, "First chat");
+
+    fireEvent.click(rowLink("First chat"), { ctrlKey: true });
+    fireEvent.click(rowLink("Second chat"), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Archive 2 selected chats" }));
+
+    // One box for the batch, not one per chat.
+    expect(await screen.findByText("Archive 2 chats?")).toBeInTheDocument();
+    expect(screen.getByText(/discarding their uncommitted changes/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          body: JSON.stringify({ ids: ["s-one", "s-two"], archived: true, force: true }),
+        }),
+      ),
+    );
   });
 
   it("leaves the chat view when the open chat is among the deleted", async () => {

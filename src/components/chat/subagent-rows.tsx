@@ -319,7 +319,7 @@ function SubagentRow({
       </Link>
       <ChatRowMenu
         title={subagent.title}
-        deleting={deleting}
+        busy={deleting ? "delete" : null}
         onDelete={onDelete}
         deleteLabel="Delete subagent"
       />
