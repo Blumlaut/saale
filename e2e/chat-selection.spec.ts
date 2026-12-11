@@ -20,6 +20,8 @@ const ALPHA = "selection alpha";
 const BETA = "selection beta";
 const DELTA = "selection delta";
 const EPSILON = "selection epsilon";
+const ZETA = "selection zeta";
+const ETA = "selection eta";
 
 /** Fixtures arrive through the real API; each test removes what it created. */
 async function createChats(browser: Browser, titles: string[]): Promise<string[]> {
@@ -174,6 +176,32 @@ test.describe("chat multi-select", () => {
         page.locator('[data-slot="session-row"] [aria-pressed="true"]'),
         "a hold at the list's edge picked a chat nobody touched",
       ).toHaveCount(1);
+    } finally {
+      await discard(page, chats);
+      await ctx.close();
+    }
+  });
+
+  test("archiving a selection takes every pick out of the list", async ({ browser }) => {
+    const chats = await createChats(browser, [ZETA, ETA]);
+    const { ctx, page } = await openList(browser);
+
+    try {
+      const zetaBox = await row(page, ZETA).boundingBox();
+      expect(zetaBox, "the held row has no box").not.toBeNull();
+      await holdTouch(page, zetaBox!.x + zetaBox!.width / 2, zetaBox!.y + zetaBox!.height / 2, 700);
+      const etaBox = await row(page, ETA).boundingBox();
+      expect(etaBox, "the tapped row has no box").not.toBeNull();
+      await page.touchscreen.tap(etaBox!.x + etaBox!.width / 2, etaBox!.y + etaBox!.height / 2);
+      await expect(page.getByText("2 selected")).toBeVisible();
+
+      await page.getByRole("button", { name: "Archive 2 selected chats" }).click();
+
+      // Both are out of the list, and the fold says where they went.
+      await expect(row(page, ZETA)).toHaveCount(0);
+      await expect(row(page, ETA)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Show archived chats" })).toBeVisible();
+      await expect(page.getByText(/selected/)).toHaveCount(0);
     } finally {
       await discard(page, chats);
       await ctx.close();
