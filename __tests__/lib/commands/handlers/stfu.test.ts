@@ -7,6 +7,11 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/redis", () => import("../../../helpers/in-memory-redis"));
 
+const mockListSubagents = vi.fn();
+vi.mock("@/lib/chat/subagents", () => ({
+  listSubagents: (...args: unknown[]) => mockListSubagents(...args),
+}));
+
 import { resetMockRedis, getRedis } from "../../../helpers/in-memory-redis";
 import { stfuHandler } from "@/lib/commands/handlers/stfu";
 import { STFU_DURATION_MS } from "@/lib/pi/auto-approve";
@@ -23,6 +28,8 @@ const ctx = (userId: string, sessionId = "session-1") => ({
 describe("/stfu", () => {
   beforeEach(() => {
     resetMockRedis();
+    mockListSubagents.mockReset();
+    mockListSubagents.mockResolvedValue([]);
   });
 
   it("offers a window, a permanent mode and turning off, with 'enable' current while it is off", async () => {
@@ -149,6 +156,28 @@ describe("/stfu", () => {
 
     expect(await wait).toBe("approved");
     expect(await getPendingApprovals("session-1")).toHaveLength(0);
+  });
+
+  it("accepts the card a subagent is waiting on", async () => {
+    mockListSubagents.mockResolvedValue([{ id: "chat-child" }]);
+    const request = {
+      toolCallId: "tool-in-child",
+      toolName: "bash",
+      sessionId: "chat-child",
+      userId: "u1",
+      args: { command: "npm test" },
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 300_000,
+    };
+    const wait = waitForApproval(request);
+    await vi.waitFor(async () => {
+      expect(await getPendingApprovals("chat-child")).toHaveLength(1);
+    });
+
+    await stfuHandler.run(ctx("u1", "session-1"), "on");
+
+    expect(await wait).toBe("approved");
+    expect(mockListSubagents).toHaveBeenCalledWith("u1", "session-1");
   });
 
   it("leaves the card alone in another chat", async () => {

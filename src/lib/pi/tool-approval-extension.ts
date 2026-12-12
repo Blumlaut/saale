@@ -81,6 +81,8 @@ export interface ToolApprovalOptions {
   readOnlyShell?: boolean | undefined;
   /** Where an approval request goes: the web session bus, a Telegram card, … */
   emitApprovalRequest: (request: ApprovalRequest) => void;
+  /** The chat that started this one, when this session is a subagent. */
+  parentSessionId?: string | null | undefined;
   /**
    * The decision model that judges what `auto` would run on its own. Unset, the
    * command checks decide (`classifyCommand`).
@@ -142,8 +144,15 @@ async function decideCall(
     return { block: true, reason: `Tool "${toolName}" is disabled in the user's settings.` };
   }
 
-  // Accepting everything that would ask; `off` never comes back this way.
+  // Accepting everything that would ask; `off` never comes back this way. A
+  // subagent inherits the mode from the chat that handed it the work.
   if (await isAutoApproveActive(options.userId, options.sessionId)) return undefined;
+  if (
+    options.parentSessionId &&
+    (await isAutoApproveActive(options.userId, options.parentSessionId))
+  ) {
+    return undefined;
+  }
 
   // A tool that orchestrates other tools is one decision covering the calls it
   // announces: a script names them in its source, a tool declares them.
@@ -264,6 +273,7 @@ async function ask(options: {
     sessionId: options.gate.sessionId,
     args: options.input,
     emitApprovalRequest: options.gate.emitApprovalRequest,
+    parentSessionId: options.gate.parentSessionId,
     signal: options.signal,
     ...(options.batch ? { batch: options.batch } : {}),
   });

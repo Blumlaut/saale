@@ -5,6 +5,7 @@ import {
   enableAutoApprove,
   getAutoApproveStatus,
 } from "@/lib/pi/auto-approve";
+import { listSubagents } from "@/lib/chat/subagents";
 import { acceptPendingApprovals } from "@/lib/pi/tool-approval-gate";
 import type { CommandHandler } from "../types";
 
@@ -55,8 +56,12 @@ export const stfuHandler: CommandHandler = {
         value === "on" ? STFU_DURATION_MS : null,
       );
       // A card already on screen is waiting for the answer the user just said
-      // to skip, and the run is blocked on it.
+      // to skip, and the run is blocked on it. A subagent's cards are the same
+      // question, asked one chat down.
       await acceptPendingApprovals(ctx.userId, sessionId);
+      for (const subagent of await listSubagents(ctx.userId, sessionId)) {
+        await acceptPendingApprovals(ctx.userId, subagent.id);
+      }
       return { message: enabledMessage(until), tone: "success" };
     }
 

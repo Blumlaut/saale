@@ -47,7 +47,12 @@ export async function createTelegramRunChannel(params: {
         const payload = evt.data as ApprovalPayload | undefined;
         if (!payload?.toolCallId) return;
 
-        sendTelegramApprovalRequest(userId, approvalRequestFrom(userId, sessionId, payload))
+        // A subagent's card reaches this chat's channel too, and it is answered
+        // for the child's session.
+        sendTelegramApprovalRequest(
+          userId,
+          approvalRequestFrom(userId, payload.sessionId ?? sessionId, payload),
+        )
           .then((cardId) => {
             if (!cardId) return;
             // A card that lands after the run ended would sit there for the rest

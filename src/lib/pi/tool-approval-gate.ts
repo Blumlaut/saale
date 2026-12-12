@@ -53,6 +53,12 @@ export interface ApprovalRequest {
   toolName: string;
   sessionId: string;
   userId: string;
+  /**
+   * The chat that started this one, when this is a subagent. Its card goes out
+   * on the parent's channel too: a child runs out of sight, and its question
+   * has to reach whoever is looking at the chat that sent it.
+   */
+  parentSessionId?: string | null;
   args: Record<string, unknown>;
   /**
    * One-line "what is this call about" (ID-only references resolved against
@@ -95,6 +101,8 @@ export interface ApprovalBatch {
 export interface ApprovalPayload {
   toolCallId: string;
   toolName: string;
+  /** The chat the call belongs to, which is the one that resolves it. */
+  sessionId: string;
   args: Record<string, unknown>;
   summary: string | null;
   batch?: ApprovalBatch;
@@ -106,6 +114,7 @@ export function toApprovalPayload(request: ApprovalRequest): ApprovalPayload {
   return {
     toolCallId: request.toolCallId,
     toolName: request.toolName,
+    sessionId: request.sessionId,
     args: request.args,
     summary: request.summary ?? null,
     ...(request.batch ? { batch: request.batch } : {}),
@@ -182,16 +191,23 @@ async function recordDecisionAndNotify(
     console.error("Failed to record approval decision in Redis:", err);
   }
 
-  publishSessionEvent(request.sessionId, "tool_approval_resolved", {
+  const resolution: ApprovalResolutionData = {
     sessionId: request.sessionId,
     toolCallId: request.toolCallId,
     toolName: request.toolName,
     approved: outcome === "approved",
     ...(outcome === "cancelled" ? { cancelled: true } : {}),
     expiresAt: new Date(request.expiresAt).toISOString(),
-  } satisfies ApprovalResolutionData).catch((err) => {
-    console.error("Failed to publish approval resolution event:", err);
-  });
+  };
+  // A subagent's card also stood in its parent's chat, so it goes from there too.
+  const parents = request.parentSessionId
+    ? [request.sessionId, request.parentSessionId]
+    : [request.sessionId];
+  for (const sessionId of parents) {
+    publishSessionEvent(sessionId, "tool_approval_resolved", resolution).catch((err) => {
+      console.error(`Failed to publish approval resolution for chat ${sessionId}:`, err);
+    });
+  }
 }
 
 // ─── Approval Gate ───────────────────────────────────────────────────────────
@@ -437,6 +453,8 @@ export async function requestToolApproval(options: {
   args: Record<string, unknown>;
   emitApprovalRequest: (request: ApprovalRequest) => void;
   signal?: AbortSignal | undefined;
+  /** The chat that started this one, when this is a subagent's call. */
+  parentSessionId?: string | null | undefined;
   /** The calls this one decision covers, when they are more than the call. */
   batch?: ApprovalBatch;
 }): Promise<ApprovalOutcome> {
@@ -454,6 +472,7 @@ export async function requestToolApproval(options: {
     userId,
     args,
     summary,
+    ...(options.parentSessionId ? { parentSessionId: options.parentSessionId } : {}),
     ...(options.batch ? { batch: options.batch } : {}),
     createdAt: Date.now(),
     expiresAt: Date.now() + APPROVAL_TIMEOUT_MS,
@@ -479,14 +498,18 @@ export async function requestToolApproval(options: {
 /**
  * Approval emitter for a chat session: publishes the request on the session
  * event bus, so every connected client. in any process. shows the approval
- * card (the web UI, Telegram, an agent's own channel).
+ * card (the web UI, Telegram, an agent's own channel). A subagent's request
+ * goes out on its parent's bus as well. that chat is where the work was
+ * handed out, and the only place the user is watching.
  */
 export function createChatApprovalEmitter(sessionId: string): (request: ApprovalRequest) => void {
   return (request) => {
-    publishSessionEvent(sessionId, "tool_approval_request", toApprovalPayload(request)).catch(
-      (err) => {
-        console.error("Failed to publish approval request:", err);
-      },
-    );
+    const payload = toApprovalPayload(request);
+    const channels = request.parentSessionId ? [sessionId, request.parentSessionId] : [sessionId];
+    for (const channel of channels) {
+      publishSessionEvent(channel, "tool_approval_request", payload).catch((err) => {
+        console.error(`Failed to publish approval request for chat ${channel}:`, err);
+      });
+    }
   };
 }

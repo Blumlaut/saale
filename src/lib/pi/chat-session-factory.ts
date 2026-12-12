@@ -283,6 +283,7 @@ export async function createChatAgentSession(
     mcpScope: chatSession.projectId ? "coder" : "chat",
     ...(chatSession.projectId ? { commandScope: "workspace" as const } : {}),
     ...(role?.readOnlyShell ? { readOnlyShell: true } : {}),
+    parentSessionId: chatSession.parentSessionId,
     systemPrompt: await buildSessionPrompt({
       userId,
       projectId: chatSession.projectId,

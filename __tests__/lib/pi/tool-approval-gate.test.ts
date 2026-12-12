@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { publishSessionEvent } from "@/lib/pi/session-events";
+import { publishSessionEvent, subscribeSessionEvents } from "@/lib/pi/session-events";
 
 // The approval gate persists requests in Redis and coordinates cross-process
 // resolution over Redis pub/sub. Replace the real (ioredis-backed) module
@@ -26,6 +26,7 @@ import {
   waitForApproval,
   resolveApproval,
   acceptPendingApprovals,
+  createChatApprovalEmitter,
   getPendingApprovals,
   APPROVAL_TIMEOUT_MS,
   type ApprovalRequest,
@@ -306,6 +307,45 @@ describe("tool-approval-gate", () => {
 
     it("has nothing to accept in a chat that is not waiting", async () => {
       expect(await acceptPendingApprovals("user-1", "session-accept-idle")).toBe(0);
+    });
+  });
+
+  // ─── A subagent's card ───────────────────────────────────────────────
+
+  describe("a subagent's card", () => {
+    /** A request from a child chat, as the gate builds it. */
+    const makeChildRequest = () => {
+      const request = makeRequest();
+      return { ...request, parentSessionId: `${request.sessionId}-parent` };
+    };
+
+    it("is announced on the parent chat's channel too", async () => {
+      const request = makeChildRequest();
+      const events: string[] = [];
+      const unsubscribe = await subscribeSessionEvents(request.parentSessionId, (event) => {
+        events.push(event.event);
+      });
+
+      createChatApprovalEmitter(request.sessionId)(request);
+
+      await vi.waitFor(() => expect(events).toContain("tool_approval_request"));
+      unsubscribe();
+    });
+
+    it("clears the parent's card when the child's call is decided", async () => {
+      const request = makeChildRequest();
+      const events: string[] = [];
+      const unsubscribe = await subscribeSessionEvents(request.parentSessionId, (event) => {
+        events.push(event.event);
+      });
+      const wait = waitForApproval(request);
+      await stored(request);
+
+      await resolveApproval(request.sessionId, request.toolCallId, true);
+
+      expect(await wait).toBe("approved");
+      await vi.waitFor(() => expect(events).toContain("tool_approval_resolved"));
+      unsubscribe();
     });
   });
 

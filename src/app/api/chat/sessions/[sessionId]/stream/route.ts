@@ -37,6 +37,7 @@ import {
   type PreparedChatRun,
 } from "@/lib/chat/run-prompt";
 import { getPendingApprovals, toApprovalPayload } from "@/lib/pi/tool-approval-gate";
+import { pendingSubagentApprovals } from "@/lib/chat/subagent-approvals";
 import { getPendingPluginUiRequests, toPluginUiPayload } from "@/lib/plugin-ui/requests";
 
 const SSE_HEADERS = {
@@ -500,12 +501,13 @@ export async function GET(
           //    replay. The client replaces its local lists with these, so
           //    cards answered elsewhere (or by a replay it already saw) cannot
           //    linger. live events keep them in sync afterwards.
-          const [pendingApprovals, pendingDialogs] = await Promise.all([
+          const [pendingApprovals, subagentApprovals, pendingDialogs] = await Promise.all([
             getPendingApprovals(sessionId),
+            pendingSubagentApprovals(sessionId),
             getPendingPluginUiRequests(sessionId),
           ]);
           dispatcher.emitLocal(controller, "approvals_snapshot", {
-            approvals: pendingApprovals.map(toApprovalPayload),
+            approvals: [...pendingApprovals, ...subagentApprovals].map(toApprovalPayload),
           });
           dispatcher.emitLocal(controller, "plugin_ui_snapshot", {
             dialogs: pendingDialogs.map(toPluginUiPayload),

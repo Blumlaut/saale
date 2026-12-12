@@ -4,6 +4,7 @@ import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ApprovalMessage } from "@/components/chat/approval-message";
 import type { ApprovalData } from "@/components/chat/types";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 
 function makeApproval(overrides: Partial<ApprovalData> = {}): ApprovalData {
   return {
@@ -172,6 +173,32 @@ describe("ApprovalMessage", () => {
     });
     await waitFor(() => expect(onResolved).toHaveBeenCalledWith("tc-1"));
     await waitFor(() => expect(screen.getByText("Approved")).toBeInTheDocument());
+  });
+
+  it("answers a subagent's card for the child's chat, and says whose it is", async () => {
+    const onResolved = vi.fn();
+    const childId = "cs-child";
+    render(
+      <ApprovalMessage
+        sessionId="cs-1"
+        approval={makeApproval({ sessionId: childId })}
+        onResolved={onResolved}
+      />,
+    );
+
+    expect(
+      screen.getByText(`${subagentNameFor(childId)} asked for this in its own chat.`),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Approve"));
+
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/chat/sessions/${childId}/approve-tool`,
+        expect.objectContaining({ method: "POST" }),
+      );
+    });
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith("tc-1"));
   });
 
   it("posts a denial on deny", async () => {

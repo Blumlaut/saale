@@ -71,6 +71,8 @@ export async function createPersistentSession(options: {
   commandScope?: "workspace" | undefined;
   /** A read-only subagent: its shell runs reads and asks about the rest. */
   readOnlyShell?: boolean | undefined;
+  /** The chat that started this one, when this session is a subagent. */
+  parentSessionId?: string | null | undefined;
   /** Where the session runs, so only the servers switched on for it connect. */
   mcpScope: McpScope;
   mcp?: boolean;
@@ -148,6 +150,7 @@ export async function createPersistentSession(options: {
               mcpScope: options.mcpScope,
               ...(options.commandScope ? { commandScope: options.commandScope } : {}),
               ...(options.readOnlyShell ? { readOnlyShell: true } : {}),
+              parentSessionId: options.parentSessionId,
               emitApprovalRequest: options.emitApprovalRequest,
             },
           }

@@ -39,6 +39,11 @@ export interface AttachmentData {
 export interface ApprovalData {
   toolCallId: string;
   toolName: string;
+  /**
+   * The chat the call belongs to, which is the one that resolves it. A
+   * subagent's card shows in the chat that started it, and is answered there.
+   */
+  sessionId?: string;
   args: Record<string, unknown>;
   /**
    * One-line "what is this call about", resolved server-side (ID-only

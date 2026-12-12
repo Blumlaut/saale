@@ -10,6 +10,7 @@ import {
   findToolInfo,
   toolIcon,
 } from "@/lib/pi/tool-infos";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 import { formatToolArgs } from "./tool-args";
 import type { ApprovalBatchData, ApprovalData } from "./types";
 
@@ -28,6 +29,10 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
   // shortly after, but for a beat the badge is visible.
   const [decision, setDecision] = useState<boolean | null>(null);
 
+  // A subagent's card is answered for that chat, and says whose call it is.
+  const askerSessionId = approval.sessionId ?? sessionId;
+  const subagentName = askerSessionId !== sessionId ? subagentNameFor(askerSessionId) : null;
+
   // Sync with external resolved state (e.g., after DB reload)
   useEffect(() => {
     if (approval.resolved) {
@@ -38,7 +43,7 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
   const handleAction = async (approved: boolean) => {
     setStatus(approved ? "approving" : "denying");
     try {
-      const res = await fetch(`/api/chat/sessions/${sessionId}/approve-tool`, {
+      const res = await fetch(`/api/chat/sessions/${askerSessionId}/approve-tool`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -127,6 +132,11 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
       {/* Expanded: what it does, how, and the decision */}
       {expanded && (
         <div className="border-border/30 border-t">
+          {subagentName && (
+            <div className="text-muted-foreground px-3 pt-2 text-[11px]">
+              {subagentName} asked for this in its own chat.
+            </div>
+          )}
           {headline && <div className="px-3 pt-2 text-sm leading-snug">{headline}</div>}
 
           {/* What the one click covers, before how it does it */}

@@ -319,6 +319,8 @@ export interface AgentResourceOptions {
     commandScope?: "workspace" | undefined;
     /** Set for a read-only subagent: its shell runs reads and asks about the rest. */
     readOnlyShell?: boolean | undefined;
+    /** The chat that started this one, when this session is a subagent. */
+    parentSessionId?: string | null | undefined;
     emitApprovalRequest: (request: ApprovalRequest) => void;
     /** The decision model that judges what `auto` would run (see `decision-model.ts`). */
     decisionModel?: DecisionModelRef | null | undefined;
@@ -366,6 +368,7 @@ export async function createAgentResourceLoader(
           ? { commandScope: { root: options.workspace.root, cwd: options.workspace.cwd } }
           : {}),
         ...(interactive.readOnlyShell ? { readOnlyShell: true } : {}),
+        parentSessionId: interactive.parentSessionId,
         emitApprovalRequest: interactive.emitApprovalRequest,
         ...(interactive.decisionModel ? { decisionModel: interactive.decisionModel } : {}),
       }),
