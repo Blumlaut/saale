@@ -9,11 +9,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockFindFirst = vi.fn();
 const mockFindMany = vi.fn();
+const mockFindMessage = vi.fn();
 vi.mock("@/lib/db", () => ({
   prisma: {
     chatSession: {
       findFirst: (...args: unknown[]) => mockFindFirst(...args),
       findMany: (...args: unknown[]) => mockFindMany(...args),
+    },
+    chatMessage: {
+      findFirst: (...args: unknown[]) => mockFindMessage(...args),
     },
   },
 }));
@@ -28,7 +32,12 @@ vi.mock("@/lib/pi/tool-approval-gate", () => ({
   getPendingApprovals: (...args: unknown[]) => mockGetPendingApprovals(...args),
 }));
 
-import { listSubagents, subagentStatus } from "@/lib/chat/subagents";
+import {
+  hasWorkingSubagent,
+  listSubagents,
+  readSubagents,
+  subagentStatus,
+} from "@/lib/chat/subagents";
 import { subagentNameFor } from "@/lib/chat/subagent-names";
 
 const USER_ID = "user-1";
@@ -133,5 +142,70 @@ describe("listSubagents", () => {
 
     expect(await listSubagents(USER_ID, PARENT_ID)).toEqual([]);
     expect(mockFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("readSubagents", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindFirst.mockResolvedValue({ projectId: "project-1" });
+    mockFindMany.mockResolvedValue([child({ id: "child-a" }), child({ id: "child-b" })]);
+    mockGetActiveSessions.mockResolvedValue(new Set<string>());
+    mockGetPendingApprovals.mockResolvedValue([]);
+    mockFindMessage.mockResolvedValue({ content: " The lock is taken twice. " });
+  });
+
+  it("carries the answer each child last gave", async () => {
+    const readings = await readSubagents(USER_ID, PARENT_ID);
+
+    expect(readings.map((reading) => reading.reply)).toEqual([
+      "The lock is taken twice.",
+      "The lock is taken twice.",
+    ]);
+    expect(mockFindMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ sessionId: "child-a", role: "assistant" }),
+      }),
+    );
+  });
+
+  it("reads one child, and nothing else", async () => {
+    const readings = await readSubagents(USER_ID, PARENT_ID, { sessionId: "child-b" });
+
+    expect(readings.map((reading) => reading.id)).toEqual(["child-b"]);
+    expect(mockFindMessage).toHaveBeenCalledTimes(1);
+    expect(mockFindMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ sessionId: "child-b" }) }),
+    );
+  });
+
+  it("reports no answer for a child that has not written one", async () => {
+    mockFindMessage.mockResolvedValue(null);
+
+    const [reading] = await readSubagents(USER_ID, PARENT_ID, { sessionId: "child-a" });
+
+    expect(reading?.reply).toBe("");
+  });
+});
+
+describe("hasWorkingSubagent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetActiveSessions.mockResolvedValue(new Set<string>());
+  });
+
+  it("says yes while a child is running, so silence is no stall", async () => {
+    mockFindMany.mockResolvedValue([{ id: "child-a" }, { id: "child-b" }]);
+    mockGetActiveSessions.mockResolvedValue(new Set(["child-b"]));
+
+    expect(await hasWorkingSubagent(USER_ID, PARENT_ID)).toBe(true);
+  });
+
+  it("says no when every child has stopped, or there is none", async () => {
+    mockFindMany.mockResolvedValue([{ id: "child-a" }]);
+    expect(await hasWorkingSubagent(USER_ID, PARENT_ID)).toBe(false);
+
+    mockFindMany.mockResolvedValue([]);
+    expect(await hasWorkingSubagent(USER_ID, PARENT_ID)).toBe(false);
   });
 });

@@ -23,7 +23,7 @@ import { createTelegramTools } from "./tools/telegram-tools";
 import { createInfraTools } from "./tools/infra-tools";
 import { createSettingsTools } from "@/lib/settings/tools";
 import { createProjectTools } from "@/lib/coder/tools";
-import { createSubagentTools } from "./tools/subagent-tools";
+import { createSubagentReadTool, createSubagentTools } from "./tools/subagent-tools";
 
 // ─── Tool Factory Registry ───────────────────────────────────────────────────
 
@@ -91,7 +91,10 @@ const TOOL_FACTORIES: Record<ToolCategoryKey, ToolFactory> = {
   watchers: (userId, sessionId) => createAutomationTools(userId, sessionId),
   infra: (userId) => createInfraTools(userId),
   coder: (userId, sessionId) => createProjectTools(userId, sessionId),
-  subagent: (userId, sessionId) => createSubagentTools(userId, sessionId),
+  subagent: (userId, sessionId) => [
+    createSubagentTools(userId, sessionId),
+    createSubagentReadTool(userId, sessionId),
+  ],
   settings: (userId, sessionId) => createSettingsTools(userId, sessionId),
   // MCP tools are registered by Pi's MCP extension when the session starts.
   mcp: () => [],

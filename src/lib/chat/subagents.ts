@@ -107,3 +107,62 @@ export async function listSubagents(
     }),
   );
 }
+
+/** How much of a child's answer one read carries. Its chat holds all of it. */
+const MAX_READ_REPLY = 4000;
+
+/** A child, with the answer it last gave. */
+export interface SubagentReading extends SubagentSummary {
+  reply: string;
+}
+
+/**
+ * A chat's subagents with their latest answer, or the one `sessionId` names.
+ *
+ * A child that outlived the call that started it (a codemode script that hit
+ * its deadline) is read from here: its chat holds the answer whether or not
+ * anything was listening when it arrived.
+ */
+export async function readSubagents(
+  userId: string,
+  parentSessionId: string,
+  options: { sessionId?: string | undefined } = {},
+): Promise<SubagentReading[]> {
+  const subagents = await listSubagents(userId, parentSessionId);
+  const wanted = options.sessionId
+    ? subagents.filter((subagent) => subagent.id === options.sessionId)
+    : subagents;
+
+  return Promise.all(
+    wanted.map(async (subagent) => ({
+      ...subagent,
+      reply: await lastAnswerOf(subagent.id),
+    })),
+  );
+}
+
+/** The child's latest assistant text; a tool round of it does not count. */
+async function lastAnswerOf(sessionId: string): Promise<string> {
+  const message = await prisma.chatMessage.findFirst({
+    where: { sessionId, role: "assistant", content: { not: "" } },
+    orderBy: { createdAt: "desc" },
+    select: { content: true },
+  });
+  const content = message?.content.trim() ?? "";
+  return content.length > MAX_READ_REPLY ? `${content.slice(0, MAX_READ_REPLY - 1)}…` : content;
+}
+
+/** Whether the chat has a child working right now, so its silence is no stall. */
+export async function hasWorkingSubagent(
+  userId: string,
+  parentSessionId: string,
+): Promise<boolean> {
+  const children = await prisma.chatSession.findMany({
+    where: { parentSessionId, userId, deletingAt: null },
+    select: { id: true },
+  });
+  if (children.length === 0) return false;
+
+  const running = await getActiveSessions(userId);
+  return children.some((child) => running.has(child.id));
+}

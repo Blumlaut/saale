@@ -28,6 +28,11 @@ vi.mock("@/lib/chat/respond-in-chat", () => ({
   respondInChat: (...args: unknown[]) => mockRespondInChat(...args),
 }));
 
+const mockReadSubagents = vi.fn();
+vi.mock("@/lib/chat/subagents", () => ({
+  readSubagents: (...args: unknown[]) => mockReadSubagents(...args),
+}));
+
 const mockDeliver = vi.fn();
 const mockTrack = vi.fn();
 vi.mock("@/lib/chat/subagent-report", () => ({
@@ -38,7 +43,7 @@ vi.mock("@/lib/chat/subagent-report", () => ({
   },
 }));
 
-import { createSubagentTools } from "@/lib/pi/tools/subagent-tools";
+import { createSubagentReadTool, createSubagentTools } from "@/lib/pi/tools/subagent-tools";
 import { subagentNameFor } from "@/lib/chat/subagent-names";
 
 const USER_ID = "user-1";
@@ -79,6 +84,7 @@ describe("the subagent tool", () => {
     mockCreateChild.mockResolvedValue(CHILD);
     mockRespondInChat.mockResolvedValue({ reply: "The lock is taken twice.", error: null });
     mockDeliver.mockResolvedValue(undefined);
+    mockReadSubagents.mockResolvedValue([]);
   });
 
   it("starts a scout in this chat's checkout and returns its report", async () => {
@@ -186,9 +192,97 @@ describe("the subagent tool", () => {
     });
   });
 
+  it("hands a cut-off child's report to the chat when the caller gives up", async () => {
+    // A codemode script that reaches its deadline aborts the calls it made.
+    const controller = new AbortController();
+    let finishChild: (reply: string) => void = () => {};
+    mockRespondInChat.mockReturnValue(
+      new Promise((resolve) => {
+        finishChild = (reply: string) => resolve({ reply, error: null });
+      }),
+    );
+
+    const call = (
+      tool().execute as unknown as (
+        id: string,
+        params: unknown,
+        signal: AbortSignal | undefined,
+      ) => Promise<{ content: Array<{ type: string; text?: string }> }>
+    )("call-2", { role: "scout", task: "look" }, controller.signal);
+
+    // The script hit its deadline while the child was still working.
+    controller.abort();
+    const result = await call;
+    expect(result.content.map((block) => block.text ?? "").join("\n")).toContain(
+      "The call was cut off",
+    );
+
+    finishChild("The lock is taken twice.");
+
+    // The work was done either way, so it lands in the chat as a message.
+    await vi.waitFor(() => {
+      expect(mockDeliver).toHaveBeenCalledWith(
+        expect.objectContaining({ parentSessionId: SESSION_ID, body: "The lock is taken twice." }),
+      );
+    });
+  });
+
   it("fails the call when the child's turn ends in an error", async () => {
     mockRespondInChat.mockResolvedValue({ reply: "", error: "rate limited" });
 
     await expect(callExecute({ role: "scout", task: "look" })).rejects.toThrow("rate limited");
+  });
+});
+
+describe("the subagent read tool", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockReadSubagents.mockResolvedValue([]);
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const readTool = () => createSubagentReadTool(USER_ID, SESSION_ID) as any;
+
+  const read = async (params: Record<string, unknown>) =>
+    readTool().execute("call-1", params, undefined, undefined, {}) as Promise<{
+      content?: Array<{ type: string; text?: string }>;
+    }>;
+
+  const READING = {
+    id: "chat-child",
+    name: subagentNameFor("chat-child"),
+    title: "Check the lock order",
+    role: "scout",
+    roleLabel: "Scout",
+    status: "idle" as const,
+    activeToolName: null,
+    messageCount: 4,
+    lastActivityAt: "2026-11-29T10:00:00.000Z",
+    href: "/dashboard/coder/project-1/chat-child",
+    reply: "The lock is taken twice.",
+  };
+
+  it("lists this chat's subagents with the answer each last gave", async () => {
+    mockReadSubagents.mockResolvedValue([READING]);
+
+    const result = await read({});
+
+    expect(mockReadSubagents).toHaveBeenCalledWith(USER_ID, SESSION_ID, {});
+    const text = (result.content ?? []).map((block) => block.text ?? "").join("\n");
+    expect(text).toContain("Check the lock order");
+    expect(text).toContain("sessionId: chat-child");
+    expect(text).toContain("The lock is taken twice.");
+  });
+
+  it("reads the one asked for, and says so when there is none", async () => {
+    mockReadSubagents.mockResolvedValue([]);
+
+    const result = await read({ sessionId: "chat-missing" });
+
+    expect(mockReadSubagents).toHaveBeenCalledWith(USER_ID, SESSION_ID, {
+      sessionId: "chat-missing",
+    });
+    const text = (result.content ?? []).map((block) => block.text ?? "").join("\n");
+    expect(text).toContain("started no subagent with that id");
   });
 });

@@ -671,6 +671,26 @@ creature` ("Brisk Otter"), so it needs no column and a child from before the
   that sleeps or polls for the child produces.
 - **Progress reaches the card through `onUpdate`**, built with `toToolResult`
   so a partial result and a final one carry the same `_saaleSubagentMeta` block.
+- **A child's approval card lands in the chat that started it.** The request
+  carries `parentSessionId` (`requestToolApproval`), `createChatApprovalEmitter`
+  publishes it on both session buses, and `pendingSubagentApprovals` puts a
+  child's open requests in the parent's `approvals_snapshot` so a reload cannot
+  drop the card the run is blocked on. `ApprovalPayload.sessionId` is what the
+  client answers over, and `recordDecisionAndNotify` clears the parent's copy.
+  `/stfu` in the parent accepts and covers its children's calls: a subagent
+  inherits the mode from the chat that handed it the work.
+- **A call that is cut off still reports.** The blocking path races the child's
+  run against the call's abort signal, which a codemode script's deadline fires
+  (`finish()` aborts every pending call). When the child outlives the call, its
+  report goes into the parent with `deliverSubagentReport`, the same path a
+  background child takes: the work was done either way.
+- **`subagent_read` reads a child later.** It lists this chat's children with
+  the answer each last gave (`readSubagents` in `src/lib/chat/subagents.ts`), so
+  a model whose call never returned finds the child again by name. A child
+  cannot call it, since a role never opens its own category.
+- **A working child is not a stall.** `ensureChatAgent` passes `keepWaiting:
+hasWorkingSubagent` to the idle timeout, so ten minutes without a session
+  event while a child works re-arms the window instead of aborting the parent.
 - **A child stays out of the top-level chat list, phone notifications and memory
   extraction.** A new per-chat scan of `ChatSession` needs the same
   `parentSessionId: null` / skip.

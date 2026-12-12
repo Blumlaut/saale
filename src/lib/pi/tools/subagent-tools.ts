@@ -9,6 +9,10 @@
  *
  * The call waits for the child's turn. A chat that stops waits too: its children
  * are work of its own, and only they can be stopped from their own chat.
+ *
+ * The wait can be cut short. a codemode script that reaches its deadline stops
+ * every call it made. so a child that outlives the call hands its report to the
+ * chat as a message instead, and `subagent_read` reads its answer at any time.
  */
 
 import { Type } from "typebox";
@@ -88,6 +92,28 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/**
+ * The caller's wait ending early: a codemode script hit its deadline, or the run
+ * was stopped. The tool call is gone; the child is not.
+ */
+function abandonment(signal: AbortSignal | undefined): {
+  promise: Promise<null>;
+  dispose: () => void;
+} {
+  let dispose = () => {};
+  const promise = new Promise<null>((resolve) => {
+    if (!signal) return;
+    if (signal.aborted) {
+      resolve(null);
+      return;
+    }
+    const onAbort = () => resolve(null);
+    signal.addEventListener("abort", onAbort, { once: true });
+    dispose = () => signal.removeEventListener("abort", onAbort);
+  });
+  return { promise, dispose };
+}
+
 export function createSubagentTools(userId: string, sessionId: string) {
   return defineStructuredTool({
     name: "subagent",
@@ -99,7 +125,9 @@ export function createSubagentTools(userId: string, sessionId: string) {
       "files. Use it for a second opinion, a focused search, or a piece of work you " +
       "do not want in this conversation. The call waits for the child's report, or " +
       'returns at once with `background`. Every child is given a name ("Brisk Otter") ' +
-      "to refer to it by, in this chat and in its report.",
+      "to refer to it by, in this chat and in its report. A call a script makes has " +
+      "to finish before that script's deadline: one that does not hands its report " +
+      "to the chat as a message, and `subagent_read` finds it either way.",
     parameters: Type.Object({
       role: Type.Union(
         SUBAGENT_ROLE_IDS.map((id) => Type.Literal(id)),
@@ -125,7 +153,7 @@ export function createSubagentTools(userId: string, sessionId: string) {
     execute: async (
       _toolCallId: string,
       params: { role: SubagentRoleId; task: string; background?: boolean },
-      _signal: AbortSignal | undefined,
+      signal: AbortSignal | undefined,
       onUpdate: ((result: ReturnType<typeof toToolResult>) => void) | undefined,
     ) => {
       const role = resolveSubagentRole(params.role);
@@ -219,35 +247,44 @@ export function createSubagentTools(userId: string, sessionId: string) {
         ),
       );
 
-      if (params.background) {
-        const { deliverSubagentReport, trackDetachedSubagent } =
-          await import("@/lib/chat/subagent-report");
-        trackDetachedSubagent(
-          runChild({ userId, parent, child, role, task })
-            .then((reply) =>
-              deliverSubagentReport({
-                userId,
-                parentSessionId: parent.id,
-                roleLabel: role.label,
-                name,
-                title: child.title,
-                body: reply,
-                href,
+      /** Run the child and post what it finds into this chat, whenever it lands. */
+      const reportLater = (run: Promise<string>) => {
+        void (async () => {
+          const { deliverSubagentReport, trackDetachedSubagent } =
+            await import("@/lib/chat/subagent-report");
+          trackDetachedSubagent(
+            run
+              .then((reply) =>
+                deliverSubagentReport({
+                  userId,
+                  parentSessionId: parent.id,
+                  roleLabel: role.label,
+                  name,
+                  title: child.title,
+                  body: reply,
+                  href,
+                }),
+              )
+              .catch(async (err: unknown) => {
+                console.error(`The ${role.label} of chat ${parent.id} failed:`, err);
+                await deliverSubagentReport({
+                  userId,
+                  parentSessionId: parent.id,
+                  roleLabel: role.label,
+                  name,
+                  title: child.title,
+                  body: `It stopped without a report: ${errorMessage(err)}`,
+                  href,
+                });
               }),
-            )
-            .catch(async (err: unknown) => {
-              console.error(`The background ${role.label} of chat ${parent.id} failed:`, err);
-              await deliverSubagentReport({
-                userId,
-                parentSessionId: parent.id,
-                roleLabel: role.label,
-                name,
-                title: child.title,
-                body: `It stopped without a report: ${errorMessage(err)}`,
-                href,
-              });
-            }),
-        );
+          );
+        })().catch((err: unknown) => {
+          console.error(`Failed to queue the report of ${role.label} "${name}":`, err);
+        });
+      };
+
+      if (params.background) {
+        reportLater(runChild({ userId, parent, child, role, task }));
 
         return answer({
           reply: "",
@@ -259,7 +296,23 @@ export function createSubagentTools(userId: string, sessionId: string) {
         });
       }
 
-      const reply = await runChild({ userId, parent, child, role, task });
+      const run = runChild({ userId, parent, child, role, task });
+      const waited = abandonment(signal);
+      const reply = await Promise.race([run, waited.promise]);
+      waited.dispose();
+
+      if (reply === null) {
+        // Nothing is left to answer, so the child's answer goes to the chat.
+        reportLater(run);
+        return answer({
+          reply: "",
+          text:
+            `The call was cut off before ${role.label} "${name}" finished: a codemode ` +
+            "script reached its deadline, or the run was stopped. The child keeps " +
+            "working, and its report arrives in this chat as a message when it is done. " +
+            `Its chat is ${href}, and subagent_read reads its answer there.`,
+        });
+      }
 
       return answer({
         reply,
@@ -267,6 +320,94 @@ export function createSubagentTools(userId: string, sessionId: string) {
           `${role.label} "${name}" replied:\n\n${reply || "(no reply)"}\n\n` +
           "Its transcript is in that chat if you need more.",
       });
+    },
+  });
+}
+
+/** What one read of a child reports: its row, and the answer it last gave. */
+const SUBAGENT_READ_OUTPUT_SCHEMA = Type.Object({
+  subagents: Type.Array(
+    Type.Object({
+      sessionId: Type.String(),
+      name: Type.String(),
+      role: Type.String(),
+      roleLabel: Type.String(),
+      title: Type.String(),
+      /** `running`, `waiting` on a card, or `idle`. */
+      status: Type.String(),
+      activeToolName: Type.Union([Type.String(), Type.Null()]),
+      href: Type.String(),
+      /** The child's latest answer, bounded. Empty while it has none. */
+      reply: Type.String(),
+    }),
+  ),
+});
+
+/**
+ * `subagent_read`: what a child chat answered, and what it is doing now.
+ *
+ * The launch returns its child's report inside the call, which a call that was
+ * cut short never delivers. This reads the child itself: its chat holds the
+ * answer whether or not anything was listening for it.
+ */
+export function createSubagentReadTool(userId: string, sessionId: string) {
+  return defineStructuredTool({
+    name: "subagent_read",
+    label: "Read Subagent",
+    description:
+      "Read this chat's subagents: the answer each last gave, and what it is doing " +
+      "now. Omit `sessionId` to list them all. Use it after a call that never " +
+      "returned (a codemode script that reached its deadline), or to check on a " +
+      "child you started in the background.",
+    parameters: Type.Object({
+      sessionId: Type.Optional(
+        Type.String({
+          description: "The child to read, as `sessionId` of the list. Omit it to list them all.",
+        }),
+      ),
+    }),
+    outputSchema: SUBAGENT_READ_OUTPUT_SCHEMA,
+    execute: async (_toolCallId: string, params: { sessionId?: string }) => {
+      const { readSubagents } = await import("@/lib/chat/subagents");
+      const readings = await readSubagents(userId, sessionId, {
+        ...(params.sessionId ? { sessionId: params.sessionId } : {}),
+      });
+
+      const value = {
+        subagents: readings.map((reading) => ({
+          sessionId: reading.id,
+          name: reading.name,
+          role: reading.role,
+          roleLabel: reading.roleLabel,
+          title: reading.title,
+          status: reading.status,
+          activeToolName: reading.activeToolName,
+          href: reading.href,
+          reply: reading.reply,
+        })),
+      };
+
+      const text =
+        readings.length === 0
+          ? params.sessionId
+            ? "This chat started no subagent with that id. Read without one to list them."
+            : "This chat has not started a subagent."
+          : readings
+              .map((reading) => {
+                const doing = reading.activeToolName
+                  ? `${reading.status}, running ${reading.activeToolName}`
+                  : reading.status;
+                return [
+                  `${reading.name} (${reading.roleLabel.toLowerCase()}) on: ${reading.title}`,
+                  `status: ${doing}`,
+                  `sessionId: ${reading.id}`,
+                  `chat: ${reading.href}`,
+                  `answer: ${reading.reply || "(it has not answered yet)"}`,
+                ].join("\n");
+              })
+              .join("\n\n");
+
+      return { value, text };
     },
   });
 }

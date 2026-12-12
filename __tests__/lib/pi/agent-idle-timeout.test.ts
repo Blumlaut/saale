@@ -118,6 +118,28 @@ describe("createAgentIdleTimeout", () => {
     expect(onTimeout).not.toHaveBeenCalled();
   });
 
+  it("keeps waiting while the chat has work in flight", async () => {
+    const session = createMockSession();
+    const onTimeout = vi.fn();
+    let working = true;
+    createAgentIdleTimeout({
+      session,
+      timeoutMs: 10_000,
+      label: "test",
+      keepWaiting: async () => working,
+      onTimeout,
+    });
+
+    // A subagent working on the chat's behalf says nothing here, and the tool
+    // call waiting for it is not a stall.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onTimeout).not.toHaveBeenCalled();
+
+    working = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+  });
+
   it("noteActivity() resets the window manually", () => {
     const session = createMockSession();
     const onTimeout = vi.fn();

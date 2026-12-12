@@ -36,6 +36,7 @@ import {
 import { submitDeferringToCompaction } from "@/lib/pi/compaction-defer";
 import { clearActiveToolState } from "@/lib/chat/active-tool-state";
 import { endChatRun, markChatRunInFlight } from "@/lib/chat/run-record";
+import { hasWorkingSubagent } from "@/lib/chat/subagents";
 import { notifyChatFinished } from "@/lib/notifications/chat-finished";
 import type { UsageKind } from "@/lib/usage/record";
 
@@ -203,6 +204,9 @@ export async function dispatchChatRun(options: {
     session: entry.session,
     timeoutMs: DEFAULT_AGENT_IDLE_TIMEOUT_MS,
     label: `chat:${options.sessionId}`,
+    // A child working on this chat's behalf says nothing here, and the tool
+    // call that waits for it is not a stall.
+    keepWaiting: () => hasWorkingSubagent(options.userId, options.sessionId),
     onTimeout: () => {
       // Not awaited: a session that will not settle must not hold the timeout.
       void Promise.resolve(entry.session.abort()).catch((err) => {

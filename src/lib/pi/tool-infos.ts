@@ -851,6 +851,14 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultPolicy: "ask",
     summaryTemplate: "{role} subagent: {task}",
   },
+  {
+    name: "subagent_read",
+    label: "Read Subagent",
+    description: "Read a subagent's latest answer and what it is doing now",
+    category: "subagent",
+    // Reading a child this chat started costs nothing and changes nothing.
+    defaultPolicy: "allow",
+  },
 
   // ── Settings ──────────────────────────────────────────────────────
   {
@@ -974,6 +982,7 @@ export function formatToolSummary(toolName: string, args: Record<string, unknown
  */
 export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
   subagent: { role: "Role", task: "Task", background: "In the background" },
+  subagent_read: { sessionId: "Subagent" },
   read: { path: "File" },
   write: { path: "File", content: "Content" },
   edit: { path: "File", edits: "Edits" },

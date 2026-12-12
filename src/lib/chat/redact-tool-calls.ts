@@ -213,6 +213,7 @@ const SUMMARY_RULES: Record<string, SummaryRule> = {
   },
   project_chat_start: { text: "Started a coding chat" },
   subagent: { text: "Asked a subagent" },
+  subagent_read: { text: "Read a subagent" },
 };
 
 const UNKNOWN_TOOL_SUMMARY: SummaryRule = { text: "Ran a tool" };

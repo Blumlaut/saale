@@ -44,6 +44,12 @@ export interface CreateAgentIdleTimeoutOptions {
   /** Label used in log output, e.g. `telegram:${runId}`. */
   label: string;
   /**
+   * Work the session cannot report yet, asked when the window runs out: a
+   * subagent of this chat still working is silence with a reason. A true answer
+   * re-arms the window instead of calling `onTimeout`.
+   */
+  keepWaiting?: (() => Promise<boolean>) | undefined;
+  /**
    * Called exactly once when the session has produced no events for
    * `timeoutMs`. The helper has already detached its own listener; the
    * caller performs its own cleanup (unsubscribe, abort, reject).
@@ -55,6 +61,7 @@ export function createAgentIdleTimeout({
   session,
   timeoutMs,
   label,
+  keepWaiting,
   onTimeout,
 }: CreateAgentIdleTimeoutOptions): AgentIdleTimeout {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -65,13 +72,30 @@ export function createAgentIdleTimeout({
     if (stopped) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      stopped = true;
-      resetUnsub?.();
-      resetUnsub = undefined;
-      console.error(
-        `${label}: no session events for ${Math.round(timeoutMs / 1000)}s. treating run as stalled`,
-      );
-      onTimeout();
+      const stall = async () => {
+        if (keepWaiting) {
+          const waiting = await keepWaiting().catch((err: unknown) => {
+            console.error(`${label}: failed to check for work in flight:`, err);
+            return false;
+          });
+          if (stopped) return;
+          if (waiting) {
+            console.error(
+              `${label}: silent for ${Math.round(timeoutMs / 1000)}s, but a subagent is working. waiting`,
+            );
+            arm();
+            return;
+          }
+        }
+        stopped = true;
+        resetUnsub?.();
+        resetUnsub = undefined;
+        console.error(
+          `${label}: no session events for ${Math.round(timeoutMs / 1000)}s. treating run as stalled`,
+        );
+        onTimeout();
+      };
+      void stall();
     }, timeoutMs);
   };
 
