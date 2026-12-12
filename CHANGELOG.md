@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.6 - 2026-12-12
+
+- keep a subagent's answer when its call is cut off (cc01e503)
+- show a subagent's approval in its parent chat (d0f391b6)
+- bump pi to 1.10.0 (9fcaa296)
+
 ## 2026.12.5 - 2026-12-11
 
 - label the bar's archive button (58360715)
