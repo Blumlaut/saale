@@ -18,7 +18,7 @@
  * never happens.
  */
 
-import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
+import { comparableName, toCodemodeIdentifier } from "@earendil-works/pi-codemode/names";
 
 /**
  * One name the script reads off `tools`: `.<key>` or `["<key>"]`, with the
@@ -72,16 +72,6 @@ export function readScriptToolReferences(code: string): ScriptToolReferences {
 }
 
 /**
- * A key as a script may spell it: lowercase and without punctuation, so
- * `Mail_Send`, `mail-send` and `mail_send` are one key. Pi calls the one tool a
- * name differs from only in case and punctuation, and models write names the way
- * other harnesses spell them.
- */
-function looseName(key: string): string {
-  return key.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-/**
  * Tool names the script's keys name.
  *
  * A key is the tool's codemode identifier (`mail_send`, `mcp__docs__search`),
@@ -103,7 +93,7 @@ export function resolveReferencedTools(
 ): string[] {
   const namesByKey = new Map<string, string[]>();
   for (const name of callable) {
-    for (const key of new Set([name, toCodemodeIdentifier(name), looseName(name)])) {
+    for (const key of new Set([name, toCodemodeIdentifier(name), comparableName(name)])) {
       const names = namesByKey.get(key);
       if (!names) namesByKey.set(key, [name]);
       else if (!names.includes(name)) names.push(name);
@@ -112,7 +102,7 @@ export function resolveReferencedTools(
 
   const resolved = new Set<string>();
   for (const key of keys) {
-    for (const spelling of new Set([key, looseName(key)])) {
+    for (const spelling of new Set([key, comparableName(key)])) {
       for (const name of namesByKey.get(spelling) ?? []) resolved.add(name);
     }
   }

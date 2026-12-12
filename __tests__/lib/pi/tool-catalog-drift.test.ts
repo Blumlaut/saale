@@ -227,6 +227,7 @@ async function listedToolNames(tools?: ToolDefinition[]): Promise<Set<string>> {
     registerTool: (tool: ToolDefinition) => {
       registered = tool;
     },
+    getPendingNamespaces: () => [],
     on: (event: string, handler: (event: unknown) => void) => {
       if (event === "before_agent_start") startHandler = handler;
     },
