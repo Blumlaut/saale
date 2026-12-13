@@ -408,7 +408,7 @@ function CandidateRow({
           <Badge variant="secondary" className="rounded-full px-1.5 text-[10px]">
             linked
           </Badge>
-          {inherited && onConnect && entry.methods.length > 0 && (
+          {inherited && !entry.custom && entry.methods.length > 0 && onConnect && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={(triggerProps) => (
