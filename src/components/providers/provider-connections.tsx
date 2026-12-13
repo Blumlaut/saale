@@ -24,6 +24,7 @@ import {
   ProviderLoginSheet,
   type ProviderLoginTarget,
 } from "@/components/providers/provider-login-sheet";
+import { ProviderOwnAccountItems } from "@/components/providers/provider-own-account-items";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -210,10 +211,15 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
     }, OVERLAY_EXIT_MS);
   };
 
+  /** Start a sign-in right away, from a row on the page itself. */
+  const openLogin = (entry: ProviderCatalogView, authType: ProviderAuthType) => {
+    setLoginTarget({ providerId: entry.id, providerName: entry.name, authType });
+  };
+
   const handleConnect = (entry: ProviderCatalogView, authType: ProviderAuthType) => {
     setAddOpen(false);
     sheetExitTimer.current = setTimeout(() => {
-      setLoginTarget({ providerId: entry.id, providerName: entry.name, authType });
+      openLogin(entry, authType);
     }, OVERLAY_EXIT_MS);
   };
 
@@ -362,7 +368,8 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
               <div key={entry.id}>
                 <ProviderRow
                   entry={entry}
-                  readOnly={scope === "user" && entry.isGlobal}
+                  inherited={scope === "user" && entry.isGlobal}
+                  onConnect={openLogin}
                   onConfigureEndpoint={() => openEndpointForm(entry.id)}
                   onDisconnect={requestDisconnect}
                   onDetect={() => void handleDetectCapabilities(entry.id)}
@@ -465,8 +472,9 @@ function methodLabel(entry: ProviderCatalogView): string {
 
 interface ProviderRowProps {
   entry: ProviderCatalogView;
-  /** Whether the caller may change this row (an inherited credential is read-only). */
-  readOnly: boolean;
+  /** Reaches the caller through the admin's account: their own sign-in replaces it. */
+  inherited: boolean;
+  onConnect: (entry: ProviderCatalogView, authType: ProviderAuthType) => void;
   /** Saale's own endpoint is configured in the add sheet, not by signing in. */
   onConfigureEndpoint: () => void;
   onDisconnect: (provider: string) => void;
@@ -476,12 +484,16 @@ interface ProviderRowProps {
 
 function ProviderRow({
   entry,
-  readOnly,
+  inherited,
+  onConnect,
   onConfigureEndpoint,
   onDisconnect,
   onDetect,
   detecting,
 }: ProviderRowProps) {
+  // A provider Pi signs in to can be claimed with a credential of the caller's own.
+  const canSignIn = inherited && !entry.custom && entry.methods.length > 0;
+
   return (
     <div className="group hover:bg-accent/60 flex items-center gap-3 px-4 py-3 transition-colors duration-150">
       <div className="min-w-0 flex-1">
@@ -493,7 +505,7 @@ function ProviderRow({
             </Badge>
           )}
           <Badge variant="secondary" className="rounded-full px-1.5 text-[10px]">
-            {readOnly ? "global" : methodLabel(entry)}
+            {inherited ? "admin account" : methodLabel(entry)}
           </Badge>
         </div>
         <span className="text-muted-foreground block truncate text-xs">
@@ -502,7 +514,7 @@ function ProviderRow({
         </span>
       </div>
 
-      {!readOnly && (
+      {(canSignIn || !inherited) && (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={(triggerProps) => (
@@ -513,26 +525,31 @@ function ProviderRow({
             )}
           />
           <DropdownMenuContent align="end">
-            {entry.custom && (
+            {canSignIn && <ProviderOwnAccountItems entry={entry} onConnect={onConnect} />}
+            {!inherited && (
               <>
-                <DropdownMenuItem onClick={onConfigureEndpoint}>
-                  <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
-                  Endpoint settings
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={onDetect} disabled={detecting}>
-                  {detecting ? (
-                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <ScanEye className="mr-2 h-3.5 w-3.5" />
-                  )}
-                  Detect model limits
+                {entry.custom && (
+                  <>
+                    <DropdownMenuItem onClick={onConfigureEndpoint}>
+                      <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+                      Endpoint settings
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={onDetect} disabled={detecting}>
+                      {detecting ? (
+                        <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ScanEye className="mr-2 h-3.5 w-3.5" />
+                      )}
+                      Detect model limits
+                    </DropdownMenuItem>
+                  </>
+                )}
+                <DropdownMenuItem variant="destructive" onClick={() => onDisconnect(entry.id)}>
+                  <Trash2 className="mr-2 h-3.5 w-3.5" />
+                  Disconnect
                 </DropdownMenuItem>
               </>
             )}
-            <DropdownMenuItem variant="destructive" onClick={() => onDisconnect(entry.id)}>
-              <Trash2 className="mr-2 h-3.5 w-3.5" />
-              Disconnect
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}

@@ -30,6 +30,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { ProviderOwnAccountItems } from "@/components/providers/provider-own-account-items";
 import type { ProviderCatalogView } from "@/lib/providers/catalog";
 import { CUSTOM_PROVIDER_ID, CUSTOM_PROVIDER_LABEL } from "@/lib/providers/config";
 import { PI_DEFAULT_CONTEXT_WINDOW, PI_DEFAULT_MAX_OUTPUT_TOKENS } from "@/lib/providers/limits";
@@ -223,6 +224,8 @@ export function ProviderAddSheet({
                         <CandidateRow
                           entry={entry}
                           canManage={!(scope === "user" && entry.isGlobal)}
+                          inherited={scope === "user" && entry.isGlobal}
+                          onConnect={onConnect}
                           onConfigureEndpoint={() => onConfigureEndpoint(entry)}
                           onDisconnect={() => onDisconnect(entry)}
                         />
@@ -366,6 +369,8 @@ interface CandidateRowProps {
   onConfigureEndpoint?: () => void;
   /** Whether this scope may unlink or reconfigure the provider (not inherited ones). */
   canManage?: boolean;
+  /** Configured by an admin: the caller can still sign in to their own account. */
+  inherited?: boolean;
   onDisconnect?: () => void;
 }
 
@@ -374,6 +379,7 @@ function CandidateRow({
   onConnect,
   onConfigureEndpoint,
   canManage,
+  inherited,
   onDisconnect,
 }: CandidateRowProps) {
   return (
@@ -388,6 +394,7 @@ function CandidateRow({
           )}
         </div>
         <span className="text-muted-foreground block truncate text-xs">
+          {inherited && "admin account. "}
           {entry.custom && !entry.configured
             ? "Any server that speaks the OpenAI API"
             : `${entry.modelCount} ${entry.modelCount === 1 ? "model" : "models"}${
@@ -401,6 +408,21 @@ function CandidateRow({
           <Badge variant="secondary" className="rounded-full px-1.5 text-[10px]">
             linked
           </Badge>
+          {inherited && onConnect && entry.methods.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={(triggerProps) => (
+                  <Button variant="ghost" size="icon-sm" className="shrink-0" {...triggerProps}>
+                    <MoreVertical className="h-3.5 w-3.5" />
+                    <span className="sr-only">Actions for {entry.name}</span>
+                  </Button>
+                )}
+              />
+              <DropdownMenuContent align="end">
+                <ProviderOwnAccountItems entry={entry} onConnect={onConnect} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {canManage && (
             <DropdownMenu>
               <DropdownMenuTrigger
