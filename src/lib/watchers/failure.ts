@@ -13,6 +13,7 @@
 
 import { prisma } from "@/lib/db";
 import { appendChatMessage } from "@/lib/chat/append-message";
+import { ChatRunFailedError, respondInChat } from "@/lib/chat/respond-in-chat";
 import { notifyUser } from "@/lib/notifications/notify";
 import { appendSessionNote } from "@/lib/pi/session-notes";
 import { publishSessionEvent } from "@/lib/pi/session-events";
@@ -86,8 +87,11 @@ export async function announceTickFailure(options: {
 }
 
 /**
- * Write the failure into the chat: a card the user sees, and a note the agent
- * reads. The two are separate stores, and the failure belongs in both.
+ * Write the failure into the chat and let its agent answer, so the report that
+ * went missing is picked up in the conversation it belonged to.
+ *
+ * A chat that cannot run right now still gets the notice as a card, plus a note
+ * in its transcript: the agent reads it on its next turn.
  */
 async function noteInChat(watcher: FailureTarget, text: string): Promise<void> {
   const sessionId = watcher.sessionId ?? watcher.originSessionId;
@@ -100,6 +104,18 @@ async function noteInChat(watcher: FailureTarget, text: string): Promise<void> {
   if (!own) {
     console.error(`Automation ${watcher.id} reports into a chat that is not its owner's`);
     return;
+  }
+
+  try {
+    await respondInChat({ userId: watcher.userId, sessionId, role: "system", message: text });
+    return;
+  } catch (err) {
+    if (err instanceof ChatRunFailedError) {
+      // The notice is posted and the agent has read it; only the answer is lost.
+      console.error(`Chat ${sessionId} did not answer automation ${watcher.id}'s failure:`, err);
+      return;
+    }
+    console.error(`Failed to tell chat ${sessionId} about automation ${watcher.id}:`, err);
   }
 
   await appendChatMessage({ sessionId, userId: watcher.userId, role: "system", content: text });

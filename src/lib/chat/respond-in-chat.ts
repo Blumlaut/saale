@@ -39,14 +39,29 @@ import { chatUsageKind } from "@/lib/usage/record";
  */
 export class ChatBusyError extends Error {}
 
+/**
+ * The message reached the chat, but its agent did not finish the turn.
+ *
+ * A caller that only wanted the message to land (an automation's failure
+ * notice) treats this as nothing left to do; one that wanted an answer does
+ * not.
+ */
+export class ChatRunFailedError extends Error {}
+
 export interface RespondInChatOptions {
   userId: string;
   /** The chat to post into. */
   sessionId: string;
   /** The caller's own chat. it may not answer itself. */
   callerSessionId?: string | null;
-  /** The message to post as the user. */
+  /** The message to post. */
   message: string;
+  /**
+   * How the message is recorded: the user's own words, or a notice the app
+   * wrote. A notice is what the chat's agent gets to answer, and the user reads
+   * it as an alert rather than as their own message.
+   */
+  role?: "user" | "system";
   /** The caller's run signal; aborting the caller aborts this run too. */
   signal?: AbortSignal | undefined;
 }
@@ -113,7 +128,7 @@ export async function respondInChat(options: RespondInChatOptions): Promise<Resp
     const userMessage = await appendChatMessage({
       sessionId: chatSession.id,
       userId,
-      role: "user",
+      role: options.role ?? "user",
       content: message,
     });
     entry.lastPromptedMessageId = userMessage.id;
@@ -151,7 +166,7 @@ export async function respondInChat(options: RespondInChatOptions): Promise<Resp
     }
   }
 
-  if (!settled) throw new Error(`Chat "${chatSession.title}" failed to respond`);
+  if (!settled) throw new ChatRunFailedError(`Chat "${chatSession.title}" failed to respond`);
 
   // The tracker publishes `done` only after its pending DB writes settle, so
   // waiting for teardown guarantees the turn is readable below.

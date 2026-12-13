@@ -1,14 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockCreateMessage, mockUpdateSession, mockFindSession, mockNotify, mockNote, mockPublish } =
-  vi.hoisted(() => ({
+const {
+  mockCreateMessage,
+  mockUpdateSession,
+  mockFindSession,
+  mockNotify,
+  mockNote,
+  mockPublish,
+  mockRespond,
+  MockChatBusyError,
+  MockChatRunFailedError,
+} = vi.hoisted(() => {
+  class MockChatBusyError extends Error {}
+  class MockChatRunFailedError extends Error {}
+  return {
     mockCreateMessage: vi.fn(),
     mockUpdateSession: vi.fn(),
     mockFindSession: vi.fn(),
     mockNotify: vi.fn(),
     mockNote: vi.fn(),
     mockPublish: vi.fn(),
-  }));
+    mockRespond: vi.fn(),
+    MockChatBusyError,
+    MockChatRunFailedError,
+  };
+});
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -19,6 +35,11 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/notifications/notify", () => ({ notifyUser: mockNotify }));
 vi.mock("@/lib/pi/session-notes", () => ({ appendSessionNote: mockNote }));
 vi.mock("@/lib/pi/session-events", () => ({ publishSessionEvent: mockPublish }));
+vi.mock("@/lib/chat/respond-in-chat", () => ({
+  respondInChat: mockRespond,
+  ChatBusyError: MockChatBusyError,
+  ChatRunFailedError: MockChatRunFailedError,
+}));
 
 const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -92,9 +113,37 @@ describe("announceTickFailure", () => {
     mockNote.mockResolvedValue(undefined);
     mockPublish.mockResolvedValue(undefined);
     mockNotify.mockResolvedValue(undefined);
+    mockRespond.mockResolvedValue({});
   });
 
-  it("puts the failure in the chat the fire was meant for", async () => {
+  it("hands the failure to the chat's agent, which answers it in the conversation", async () => {
+    await announceTickFailure({ watcher, outcome: outcome() });
+
+    expect(mockRespond).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "chat-1",
+      role: "system",
+      message: failureText(watcher.name, outcome().reason!),
+    });
+    // The run posted the notice itself, so there is no second copy to write.
+    expect(mockCreateMessage).not.toHaveBeenCalled();
+    expect(mockNote).not.toHaveBeenCalled();
+  });
+
+  it("leaves the notice in place when the run failed after posting it", async () => {
+    mockRespond.mockRejectedValue(new MockChatRunFailedError('Chat "Watch" failed to respond'));
+
+    await announceTickFailure({ watcher, outcome: outcome() });
+
+    expect(mockCreateMessage).not.toHaveBeenCalled();
+    expect(mockNote).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    expect(mockNotify).toHaveBeenCalled();
+  });
+
+  it("posts the card and the note when the chat cannot run now", async () => {
+    mockRespond.mockRejectedValue(new MockChatBusyError('Chat "Watch" is busy'));
+
     await announceTickFailure({ watcher, outcome: outcome() });
 
     const text = failureText(watcher.name, outcome().reason!);
@@ -106,6 +155,12 @@ describe("announceTickFailure", () => {
       // A message also brings an archived chat back to the lists.
       data: { lastActivityAt: expect.any(Date), messageCount: { increment: 1 }, archivedAt: null },
     });
+    expect(mockNote).toHaveBeenCalledWith({
+      userId: "user-1",
+      sessionId: "chat-1",
+      type: AUTOMATION_FAILURE_NOTE_TYPE,
+      text,
+    });
     expect(mockPublish).toHaveBeenCalledWith("chat-1", "messages_changed", {});
   });
 
@@ -114,20 +169,10 @@ describe("announceTickFailure", () => {
 
     await announceTickFailure({ watcher, outcome: outcome() });
 
+    expect(mockRespond).not.toHaveBeenCalled();
     expect(mockCreateMessage).not.toHaveBeenCalled();
     expect(consoleErrorSpy).toHaveBeenCalled();
     expect(mockNotify).toHaveBeenCalled();
-  });
-
-  it("notes it in the transcript the agent reads", async () => {
-    await announceTickFailure({ watcher, outcome: outcome() });
-
-    expect(mockNote).toHaveBeenCalledWith({
-      userId: "user-1",
-      sessionId: "chat-1",
-      type: AUTOMATION_FAILURE_NOTE_TYPE,
-      text: failureText(watcher.name, outcome().reason!),
-    });
   });
 
   it("rings the bell, whether or not push reaches a device", async () => {
@@ -151,9 +196,7 @@ describe("announceTickFailure", () => {
       where: { id: "chat-0", userId: "user-1" },
       select: { id: true },
     });
-    expect(mockCreateMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ sessionId: "chat-0" }) }),
-    );
+    expect(mockRespond).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "chat-0" }));
   });
 
   it("writes no chat when the automation has neither", async () => {
@@ -162,6 +205,7 @@ describe("announceTickFailure", () => {
       outcome: outcome(),
     });
 
+    expect(mockRespond).not.toHaveBeenCalled();
     expect(mockCreateMessage).not.toHaveBeenCalled();
     expect(mockNote).not.toHaveBeenCalled();
     // The user is still the one who has to know.
@@ -169,6 +213,7 @@ describe("announceTickFailure", () => {
   });
 
   it("still rings the bell when the chat could not be written", async () => {
+    mockRespond.mockRejectedValue(new MockChatBusyError('Chat "Watch" is busy'));
     mockCreateMessage.mockRejectedValue(new Error("db down"));
 
     await expect(announceTickFailure({ watcher, outcome: outcome() })).resolves.toBeUndefined();

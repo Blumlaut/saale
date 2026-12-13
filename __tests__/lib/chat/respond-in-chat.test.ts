@@ -65,7 +65,7 @@ vi.mock("@/lib/chat/agent-run", () => ({
   dispatchChatRun: (...args: unknown[]) => mockDispatchChatRun(...args),
 }));
 
-import { respondInChat } from "@/lib/chat/respond-in-chat";
+import { ChatRunFailedError, respondInChat } from "@/lib/chat/respond-in-chat";
 
 const USER_ID = "user-1";
 const TARGET = "chat-2";
@@ -153,6 +153,26 @@ describe("respondInChat", () => {
       answered: true,
       error: null,
     });
+  });
+
+  it("posts a notice as a system message when the app wrote it", async () => {
+    await respondInChat({
+      userId: USER_ID,
+      sessionId: TARGET,
+      role: "system",
+      message: 'Automation "Watch" failed: the script threw.',
+    });
+
+    expect(mockMessageCreate).toHaveBeenCalledWith({
+      data: {
+        sessionId: TARGET,
+        role: "system",
+        content: 'Automation "Watch" failed: the script threw.',
+      },
+    });
+    expect(mockDispatchChatRun).toHaveBeenCalledWith(
+      expect.objectContaining({ content: 'Automation "Watch" failed: the script threw.' }),
+    );
   });
 
   it("reads the turn this run wrote, not an earlier reply", async () => {
@@ -255,7 +275,7 @@ describe("respondInChat", () => {
 
     await expect(
       respondInChat({ userId: USER_ID, sessionId: TARGET, message: "hi" }),
-    ).rejects.toThrow("failed to respond");
+    ).rejects.toThrow(ChatRunFailedError);
 
     // The chat must not look busy after a failed run.
     expect(entry.promptInFlight).toBe(false);
