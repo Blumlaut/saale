@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026.12.7 - 2026-12-13
+
+- skip the sign-in menu on an inherited endpoint (69ccc7b1)
+- let users sign in to an admin's provider themselves (d2cca2b8)
+- run the agent on an automation failure notice (2e05c864)
+
 ## 2026.12.6 - 2026-12-12
 
 - keep a subagent's answer when its call is cut off (cc01e503)
