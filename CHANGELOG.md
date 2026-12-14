@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.8 - 2026-12-14
+
+- spin only the row whose work is in flight (64791562)
+
 ## 2026.12.7 - 2026-12-13
 
 - skip the sign-in menu on an inherited endpoint (69ccc7b1)
