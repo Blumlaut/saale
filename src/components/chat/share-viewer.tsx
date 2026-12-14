@@ -234,7 +234,8 @@ function ShareAssistantGroup({ messages }: { messages: Message[] }) {
               key={block.key}
               reasoning={[]}
               toolCalls={block.steps.flatMap((step) => step.work)}
-              isActive={false}
+              isThinking={false}
+              isWorking={false}
               renderCall={RedactedToolCall}
               markOf={shareToolMark}
             />

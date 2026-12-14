@@ -49,7 +49,7 @@ import { isStreamingMessage, messageKey } from "@/lib/chat/message-factories";
 import { formatFileSize, cn } from "@/lib/utils";
 import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { UserAvatar } from "@/components/profile/user-avatar";
-import type { ApprovalData, Message, AttachmentData } from "./types";
+import type { ApprovalData, Message, AttachmentData, ToolCallData } from "./types";
 import {
   Loader2,
   CheckCircle,
@@ -1052,6 +1052,14 @@ const AssistantMessageBody = memo(function AssistantMessageBody({
   );
 });
 
+/** A call whose args are still being written or whose tool is still running. */
+const isCallInFlight = (call: ToolCallData) =>
+  call.status === "pending" || call.status === "running";
+
+/** The message is still in its reasoning phase: no call in flight, no prose yet. */
+const isThinkingNow = (message: Message) =>
+  !message.content?.trim() && !(message.toolCalls?.some(isCallInFlight) ?? false);
+
 /** Whether two group message lists hold the same message objects. */
 const sameMessages = (a: readonly Message[], b: readonly Message[]) =>
   a.length === b.length && a.every((message, index) => message === b[index]);
@@ -1123,13 +1131,17 @@ function AssistantGroupImpl({
   const shownMessages = visibleMessages.slice(foldStart);
   const foldedSteps = foldStart;
 
-  // The turn the run is working on, if any. Only its rows report progress, and
-  // the flag is turn-scoped rather than per token. otherwise it drops every
-  // time a step pauses to run a tool, and the row blinks. Held as the turn's
-  // render key, like the steps it is matched against.
+  // The turn the run is working on, if any. Held as the turn's render key,
+  // like the steps it is matched against.
   const lastTurn = visibleMessages[visibleMessages.length - 1];
   const activeTurn = isBusy && lastTurn ? messageKey(lastTurn) : null;
   const isActiveTurn = (message: Message) => messageKey(message) === activeTurn;
+
+  // Each row spins only while its own work is in flight: the thinking row
+  // while the model reasons, the tools row while a call is in flight.
+  const activeMessage = activeTurn ? lastTurn : undefined;
+  const activeWorking = activeMessage?.toolCalls?.some(isCallInFlight) ?? false;
+  const activeThinking = !!activeMessage && isThinkingNow(activeMessage);
 
   return (
     <div className="group/message flex gap-3">
@@ -1155,7 +1167,8 @@ function AssistantGroupImpl({
                 key={block.key}
                 reasoning={block.steps.flatMap((step) => (step.thinking ? [step.thinking] : []))}
                 toolCalls={block.steps.flatMap((step) => step.work)}
-                isActive={block.steps.some((step) => step.id === activeTurn)}
+                isThinking={block.steps.some((step) => step.id === activeTurn) && activeThinking}
+                isWorking={block.steps.some((step) => step.id === activeTurn) && activeWorking}
                 renderCall={ToolCallView}
                 markOf={toolMark}
               />
@@ -1203,7 +1216,7 @@ function AssistantGroupImpl({
                       <span className="text-muted-foreground text-xs font-medium">
                         {isActiveTurn(message) ? "Thinking..." : "Thought process"}
                       </span>
-                      {isActiveTurn(message) && (
+                      {isActiveTurn(message) && isThinkingNow(message) && (
                         <Loader2 className="text-muted-foreground h-3 w-3 animate-spin" />
                       )}
                       {!expandedThinking.has(messageKey(message)) &&

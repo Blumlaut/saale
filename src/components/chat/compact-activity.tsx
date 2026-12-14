@@ -21,10 +21,9 @@ import type { ToolCallData } from "./types";
  * The count and the icons update in place rather than appending, which is what
  * keeps the transcript from growing while the turn is still running.
  *
- * Both lines report progress from the *turn*, not from the tokens arriving: the
- * turn is active from the moment it starts until its final reply begins, tools
- * included. A per-token flag would drop every time a step paused to run a tool,
- * which is a blink.
+ * Each line spins only while its own work is in flight: the thinking line while
+ * the model is still reasoning, the tools line while a call is pending or
+ * running.
  *
  * The leaf renderer and the mark are injected, so the share page gets the same
  * row with redacted leaves and category marks without any owner card. or the
@@ -46,11 +45,10 @@ export interface CompactActivityProps {
   reasoning: readonly string[];
   /** The work those steps did, in call order. */
   toolCalls: readonly ToolCallData[];
-  /**
-   * The turn this run belongs to is still being worked on. true across its tool
-   * runs, false once its final reply starts (that reply is its own block).
-   */
-  isActive: boolean;
+  /** The model is writing reasoning right now. */
+  isThinking: boolean;
+  /** A call in the run is pending or running right now. */
+  isWorking: boolean;
   /** How one call in the run renders. the owner's card, or the redacted one. */
   renderCall: ToolCallRenderer;
   /** How a call is marked in the sliding window. */
@@ -60,17 +58,18 @@ export interface CompactActivityProps {
 export function CompactActivity({
   reasoning,
   toolCalls,
-  isActive,
+  isThinking,
+  isWorking,
   renderCall,
   markOf,
 }: CompactActivityProps) {
   return (
     <div className="space-y-1">
-      {reasoning.length > 0 && <ReasoningRow reasoning={reasoning} isActive={isActive} />}
+      {reasoning.length > 0 && <ReasoningRow reasoning={reasoning} isThinking={isThinking} />}
       {toolCalls.length > 0 && (
         <ToolsRow
           toolCalls={toolCalls}
-          isActive={isActive}
+          isWorking={isWorking}
           renderCall={renderCall}
           markOf={markOf}
         />
@@ -89,10 +88,10 @@ export function CompactActivity({
  */
 function ReasoningRow({
   reasoning,
-  isActive,
+  isThinking,
 }: {
   reasoning: readonly string[];
-  isActive: boolean;
+  isThinking: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // The step the row is currently showing is the newest one. so a replacement
@@ -124,7 +123,7 @@ function ReasoningRow({
         >
           {snippet}
         </span>
-        {isActive && <Loader2 className="text-muted-foreground size-3 shrink-0 animate-spin" />}
+        {isThinking && <Loader2 className="text-muted-foreground size-3 shrink-0 animate-spin" />}
       </Button>
 
       {open && (
@@ -138,15 +137,15 @@ function ReasoningRow({
   );
 }
 
-/** "Used 7 tools". a running count, a sliding window of marks, a spinner while the turn works. */
+/** "Used 7 tools". a running count, a sliding window of marks, a spinner while a call runs. */
 function ToolsRow({
   toolCalls,
-  isActive,
+  isWorking,
   renderCall: RenderCall,
   markOf,
 }: {
   toolCalls: readonly ToolCallData[];
-  isActive: boolean;
+  isWorking: boolean;
   renderCall: ToolCallRenderer;
   markOf: (toolCall: ToolCallData) => ToolMark;
 }) {
@@ -196,7 +195,7 @@ function ToolsRow({
           ))}
         </span>
 
-        {isActive && (
+        {isWorking && (
           <Loader2 className="text-muted-foreground ml-auto size-3 shrink-0 animate-spin" />
         )}
       </Button>
