@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.9 - 2026-12-15
+
+- let a working subagent run past 30 minutes (e317f6c0)
+
 ## 2026.12.8 - 2026-12-14
 
 - spin only the row whose work is in flight (64791562)
