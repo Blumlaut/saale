@@ -30,9 +30,6 @@ import {
 /** How many children one chat may have running at once. */
 const MAX_CONCURRENT_SUBAGENTS = 3;
 
-/** How long a child gets before its run is stopped. */
-const SUBAGENT_TIMEOUT_MS = 30 * 60_000;
-
 /** How much of the child's report the card carries. The chat holds all of it. */
 const MAX_META_REPLY = 1200;
 
@@ -51,7 +48,10 @@ function titleForTask(task: string, fallback: string): string {
   return line || fallback;
 }
 
-/** The child's run, with the timeout that stops it going on forever. */
+/**
+ * The child's run. A child that goes silent is stopped by the run's own idle
+ * timeout, the one every chat has.
+ */
 async function runChild(options: {
   userId: string;
   parent: { id: string };
@@ -62,30 +62,16 @@ async function runChild(options: {
   // Dynamic for the same reason as the launch's imports: the run builder reaches
   // back through `tool-registry`, which built this tool.
   const { respondInChat } = await import("@/lib/chat/respond-in-chat");
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SUBAGENT_TIMEOUT_MS);
-  try {
-    const result = await respondInChat({
-      userId: options.userId,
-      sessionId: options.child.id,
-      callerSessionId: options.parent.id,
-      message: options.task,
-      signal: controller.signal,
-    });
-    if (result.error) {
-      throw new Error(`${options.role.label} stopped with an error: ${result.error}`);
-    }
-    return result.reply;
-  } catch (err) {
-    if (controller.signal.aborted) {
-      throw new Error(
-        `${options.role.label} ran past ${Math.round(SUBAGENT_TIMEOUT_MS / 60_000)} minutes and was stopped.`,
-      );
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
+  const result = await respondInChat({
+    userId: options.userId,
+    sessionId: options.child.id,
+    callerSessionId: options.parent.id,
+    message: options.task,
+  });
+  if (result.error) {
+    throw new Error(`${options.role.label} stopped with an error: ${result.error}`);
   }
+  return result.reply;
 }
 
 function errorMessage(err: unknown): string {
