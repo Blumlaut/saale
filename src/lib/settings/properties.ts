@@ -87,7 +87,7 @@ import {
   GITHUB_SOURCE_VALUES,
   GITHUB_TOKEN_PRECEDENCE_DEFAULT,
   GITHUB_TOKEN_PRECEDENCES,
-} from "@/lib/integrations/github-source";
+} from "@/lib/github/source";
 import { CODER_TOOL_DEFAULTS } from "@/lib/pi/coder-tools";
 import { DEFAULT_ATTRIBUTION_LINE, MAX_ATTRIBUTION_LENGTH } from "@/lib/pi/commit-attribution";
 import {

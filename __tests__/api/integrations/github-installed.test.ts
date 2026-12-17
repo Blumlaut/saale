@@ -7,7 +7,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 const app = vi.hoisted(() => ({ forgetGithubInstallationSync: vi.fn() }));
-vi.mock("@/lib/integrations/github-app", () => app);
+vi.mock("@/lib/github/app", () => app);
 
 import { GET } from "@/app/api/integrations/github/installed/route";
 

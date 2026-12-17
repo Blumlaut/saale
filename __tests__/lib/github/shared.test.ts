@@ -4,7 +4,7 @@ import {
   findDeviceCode,
   missingGithubAppPermissions,
   parseGithubHosts,
-} from "@/lib/integrations/github";
+} from "@/lib/github/shared";
 
 /** A `gh auth status --json hosts` answer, as gh 2.103 prints it. */
 function hostsJson(entry: Record<string, unknown>, host = "github.com"): string {

@@ -4,15 +4,15 @@ const coder = vi.hoisted(() => ({ loadCoderSession: vi.fn() }));
 vi.mock("@/lib/coder/changes", () => coder);
 
 const credentials = vi.hoisted(() => ({ readStoredGithubSource: vi.fn() }));
-vi.mock("@/lib/integrations/github-credentials", () => credentials);
+vi.mock("@/lib/github/credentials", () => credentials);
 
 const app = vi.hoisted(() => ({
   githubInstallationForOwner: vi.fn(),
   mintGithubInstallationToken: vi.fn(),
 }));
-vi.mock("@/lib/integrations/github-app", () => app);
+vi.mock("@/lib/github/app", () => app);
 
-import { repositoryFromRemote, resolveGithubSessionEnv } from "@/lib/integrations/github-session";
+import { repositoryFromRemote, resolveGithubSessionEnv } from "@/lib/github/session";
 
 /** The warning that explains a push GitHub will refuse. */
 const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

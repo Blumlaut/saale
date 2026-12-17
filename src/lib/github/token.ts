@@ -8,9 +8,9 @@
  * public GitHub API still works without a token.
  */
 
-import { GITHUB_HOST } from "@/lib/integrations/github";
+import { GITHUB_HOST } from "./shared";
 import { canExec } from "@/lib/sandbox/client";
-import { runInWorkspace } from "./git";
+import { runInWorkspace } from "@/lib/coder/git";
 
 /** gh answers at once; a stuck command must not hold a GitHub read open. */
 const TOKEN_TIMEOUT_SECONDS = 15;

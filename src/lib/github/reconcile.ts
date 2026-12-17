@@ -14,11 +14,11 @@
  * a remote command each force one immediately.
  */
 
-import { githubCliLogin } from "@/lib/coder/github";
+import { githubCliLogin } from "./cli";
 import { ensureAdminSettings, setSetting } from "@/lib/settings/update";
 import { getRedis } from "@/lib/redis";
-import { readGithubAppCredentials, readGithubAppStatus } from "./github-app";
-import { applyGithubSource, readStoredGithubSource } from "./github-credentials";
+import { readGithubAppCredentials, readGithubAppStatus } from "./app";
+import { applyGithubSource, readStoredGithubSource } from "./credentials";
 import {
   GITHUB_METHOD_DEFAULT,
   decideGithubSource,
@@ -26,7 +26,7 @@ import {
   type GithubMethod,
   type GithubSourceDecision,
   type GithubSourceFacts,
-} from "./github-source";
+} from "./source";
 
 /** How long a reconcile is trusted before the next read does it again. */
 const RECONCILE_TTL_SECONDS = 60;

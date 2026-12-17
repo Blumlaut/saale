@@ -30,7 +30,7 @@ import type { Prisma } from "@prisma/client";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { getRedis } from "@/lib/redis";
-import { missingGithubAppPermissions, type GithubAppPermission } from "./github";
+import { missingGithubAppPermissions, type GithubAppPermission } from "./shared";
 import {
   GithubApiError,
   createAppJwt,
@@ -48,7 +48,7 @@ import {
   type GithubInstallationSummary,
   type GithubTokenScope,
   type GithubUserTokens,
-} from "./github-app-client";
+} from "./app-client";
 
 /** The single row that holds this instance's app. */
 const GITHUB_APP_ID = "global";

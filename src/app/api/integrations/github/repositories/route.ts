@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { GithubApiError } from "@/lib/integrations/github-app-client";
-import { GithubAppError, readGithubInstallationRepositories } from "@/lib/integrations/github-app";
+import { GithubApiError } from "@/lib/github";
+import { GithubAppError, readGithubInstallationRepositories } from "@/lib/github";
 
 /**
  * Which repositories one installation covers.

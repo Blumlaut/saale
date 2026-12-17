@@ -7,7 +7,7 @@ import {
   type GithubSourceFacts,
   type GithubSourceInput,
   type GithubSourceNoticeCode,
-} from "@/lib/integrations/github-source";
+} from "@/lib/github/source";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

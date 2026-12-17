@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { GithubRepoError } from "@/lib/coder/github-issues";
+import { GithubRepoError } from "@/lib/github";
 import { isThreadKind, parseThreadNumber } from "@/lib/coder/issue-path";
 import { loadProjectThread } from "@/lib/coder/project-issues";
 

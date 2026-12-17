@@ -18,7 +18,7 @@ const lib = vi.hoisted(() => {
     readGithubInstallationRepositories: vi.fn(),
   };
 });
-vi.mock("@/lib/integrations/github-app", () => lib);
+vi.mock("@/lib/github/app", () => lib);
 
 const client = vi.hoisted(() => {
   class GithubApiError extends Error {
@@ -32,7 +32,7 @@ const client = vi.hoisted(() => {
   }
   return { GithubApiError };
 });
-vi.mock("@/lib/integrations/github-app-client", () => client);
+vi.mock("@/lib/github/app-client", () => client);
 
 import { GET } from "@/app/api/integrations/github/repositories/route";
 

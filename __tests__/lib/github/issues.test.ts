@@ -22,7 +22,7 @@ vi.mock("@/lib/redis", () => ({
   getRedis: () => ({ get: mocks.get, setex: mocks.setex }),
 }));
 
-vi.mock("@/lib/integrations/github-credentials", () => ({
+vi.mock("@/lib/github/credentials", () => ({
   resolveGithubCommandEnv: mocks.commandEnv,
   resolveGithubUserEnv: mocks.userEnv,
 }));
@@ -31,11 +31,11 @@ vi.mock("@/lib/sandbox/env", () => ({
   resolveSandboxEnvVar: mocks.envVar,
 }));
 
-vi.mock("@/lib/coder/github-token", () => ({
+vi.mock("@/lib/github/token", () => ({
   readGithubCliToken: mocks.cliToken,
 }));
 
-import { getRepoThread, GithubRepoError, listRepoThreads } from "@/lib/coder/github-issues";
+import { getRepoThread, GithubRepoError, listRepoThreads } from "@/lib/github/issues";
 
 const REPO = { owner: "acme", name: "saale", url: "https://github.com/acme/saale" };
 const USER = "user-1";

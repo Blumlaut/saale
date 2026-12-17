@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cli = vi.hoisted(() => ({ githubCliLogin: vi.fn() }));
-vi.mock("@/lib/coder/github", () => cli);
+vi.mock("@/lib/github/cli", () => cli);
 
 const settings = vi.hoisted(() => ({ ensureAdminSettings: vi.fn(), setSetting: vi.fn() }));
 vi.mock("@/lib/settings/update", () => settings);
@@ -34,15 +34,15 @@ const app = vi.hoisted(() => {
     readGithubAppStatus: vi.fn(),
   };
 });
-vi.mock("@/lib/integrations/github-app", () => app);
+vi.mock("@/lib/github/app", () => app);
 
 const credentials = vi.hoisted(() => ({
   applyGithubSource: vi.fn(),
   readStoredGithubSource: vi.fn(),
 }));
-vi.mock("@/lib/integrations/github-credentials", () => credentials);
+vi.mock("@/lib/github/credentials", () => credentials);
 
-import { reconcileGithubSource } from "@/lib/integrations/github-reconcile";
+import { reconcileGithubSource } from "@/lib/github/reconcile";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 

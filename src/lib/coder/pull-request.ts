@@ -13,10 +13,7 @@ import { checkoutOf } from "./checkout";
 import { loadCoderSession } from "./changes";
 import { GitError, runInWorkspace, shellQuote } from "./git";
 import { prisma } from "@/lib/db";
-import {
-  resolveGithubCommandEnv,
-  resolveGithubUserEnv,
-} from "@/lib/integrations/github-credentials";
+import { resolveGithubCommandEnv, resolveGithubUserEnv } from "@/lib/github";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
 
 /** A question about a branch: short, and the panel can ask again later. */

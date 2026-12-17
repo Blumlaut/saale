@@ -12,7 +12,7 @@ import {
   readUserLogin,
   refreshUserTokens,
   requestDeviceCode,
-} from "@/lib/integrations/github-app-client";
+} from "@/lib/github/app-client";
 
 // ─── A real key pair, so the JWT is actually signed ──────────────────────────
 

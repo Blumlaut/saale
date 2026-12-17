@@ -24,7 +24,7 @@ import { normalizeToolExposure } from "./tool-exposure";
 import { loadUserMcpServers } from "@/lib/mcp/servers";
 import type { ChatMode } from "@/lib/coder/checkout";
 import { promptSearchSources } from "@/lib/web/prompt";
-import { readStoredGithubSource } from "@/lib/integrations/github-credentials";
+import { readStoredGithubSource } from "@/lib/github";
 import { isBuiltinSkillName, VISUALS_SKILL } from "@/lib/skills/builtin";
 import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";

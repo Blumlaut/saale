@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/sandbox/client", () => ({ canExec: mocks.canExec }));
 vi.mock("@/lib/coder/git", () => ({ runInWorkspace: mocks.runInWorkspace }));
 
-import { readGithubCliToken } from "@/lib/coder/github-token";
+import { readGithubCliToken } from "@/lib/github/token";
 
 const USER = "user-1";
 

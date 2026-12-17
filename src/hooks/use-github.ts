@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { fetchJson, postJson } from "@/lib/http";
-import type { GithubAppSection, GithubStatus } from "@/lib/integrations/github";
+import type { GithubAppSection, GithubStatus } from "@/lib/github/shared";
 
 export type { GithubAppSection };
 

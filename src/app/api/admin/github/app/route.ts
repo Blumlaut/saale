@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { readGithubTokenPrecedence } from "@/lib/integrations/github-credentials";
-import { GITHUB_TOKEN_PRECEDENCES } from "@/lib/integrations/github-source";
+import { readGithubTokenPrecedence } from "@/lib/github";
+import { GITHUB_TOKEN_PRECEDENCES } from "@/lib/github";
 import { setSetting } from "@/lib/settings/update";
 import { getPublicUrl } from "@/lib/public-url";
 import {
@@ -14,7 +14,7 @@ import {
   readGithubAppSummaryFresh,
   saveGithubApp,
   setGithubAppEnabled,
-} from "@/lib/integrations/github-app";
+} from "@/lib/github";
 
 /**
  * The instance's GitHub App.

@@ -133,7 +133,7 @@ export function parseGithubHosts(stdout: string): GithubProbe {
  *
  * Declared here because the route assembles it and the hook reads it: a field
  * added on one side has to appear on the other, and a second copy is how the two
- * drift apart. `src/lib/integrations/github.ts` imports nothing, so the hook can
+ * drift apart. `src/lib/github/shared.ts` imports nothing, so the hook can
  * pull it into the browser bundle.
  */
 export interface GithubAppSection {

@@ -7,8 +7,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createSandboxOperations } from "@/lib/sandbox/operations";
 import { builtinSkillsDir } from "@/lib/skills/builtin";
-import { githubCredentialPolicy } from "@/lib/integrations/github-credentials";
-import { resolveGithubSessionEnv } from "@/lib/integrations/github-session";
+import { githubCredentialPolicy } from "@/lib/github";
+import { resolveGithubSessionEnv } from "@/lib/github";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";

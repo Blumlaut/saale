@@ -1,9 +1,9 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { githubStatus, signOutGithub, startGithubLogin } from "@/lib/coder/github";
-import type { GithubAppSection } from "@/lib/integrations/github";
-import { reconcileGithubSource } from "@/lib/integrations/github-reconcile";
+import { githubStatus, signOutGithub, startGithubLogin } from "@/lib/github";
+import type { GithubAppSection } from "@/lib/github";
+import { reconcileGithubSource } from "@/lib/github";
 import {
   GithubAppError,
   forgetGithubAppLogin,
@@ -13,7 +13,7 @@ import {
   readGithubAppStatus,
   signOutGithubApp,
   startGithubAppLogin,
-} from "@/lib/integrations/github-app";
+} from "@/lib/github";
 
 /**
  * The GitHub connection of one account, in both forms it can take.

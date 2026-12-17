@@ -28,12 +28,12 @@ import {
   withoutCredentialHelper,
 } from "@/lib/coder/gitconfig";
 import { prisma } from "@/lib/db";
-import { GITHUB_HOST_URL } from "./github";
+import { GITHUB_HOST_URL } from "./shared";
 import { isNotFoundError } from "@/lib/files/errors";
 import { writeWorkspaceFile } from "@/lib/sandbox/workspace";
-import { signOutGithub, pointGitAtGh } from "@/lib/coder/github";
+import { signOutGithub, pointGitAtGh } from "./cli";
 import { ensureAdminSettings, ensureUserSettings } from "@/lib/settings/update";
-import { GithubAppError, readGithubUserAccess } from "./github-app";
+import { GithubAppError, readGithubUserAccess } from "./app";
 import {
   GITHUB_SOURCE_NONE,
   GITHUB_TOKEN_PRECEDENCE_DEFAULT,
@@ -41,7 +41,7 @@ import {
   isGithubTokenPrecedence,
   type GithubSource,
   type GithubTokenPrecedence,
-} from "./github-source";
+} from "./source";
 
 /** The helper script, relative to the workspace root (`$HOME` in the container). */
 export const GITHUB_HELPER_FILE = ".local/bin/saale-git-credential";

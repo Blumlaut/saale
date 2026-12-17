@@ -63,12 +63,12 @@ const client = vi.hoisted(() => ({
   createInstallationToken: vi.fn(),
 }));
 
-vi.mock("@/lib/integrations/github-app-client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/integrations/github-app-client")>();
+vi.mock("@/lib/github/app-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/github/app-client")>();
   return { ...actual, ...client };
 });
 
-import { GithubApiError } from "@/lib/integrations/github-app-client";
+import { GithubApiError } from "@/lib/github/app-client";
 import {
   GithubAppError,
   deleteGithubApp,
@@ -84,7 +84,7 @@ import {
   signOutGithubApp,
   startGithubAppLogin,
   syncGithubInstallations,
-} from "@/lib/integrations/github-app";
+} from "@/lib/github/app";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 

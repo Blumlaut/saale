@@ -13,7 +13,7 @@ const { db } = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
 const credentials = vi.hoisted(() => ({ readGithubTokenPrecedence: vi.fn() }));
-vi.mock("@/lib/integrations/github-credentials", () => credentials);
+vi.mock("@/lib/github/credentials", () => credentials);
 
 const settings = vi.hoisted(() => ({ setSetting: vi.fn() }));
 vi.mock("@/lib/settings/update", () => settings);
@@ -35,7 +35,7 @@ const app = vi.hoisted(() => {
   };
 });
 
-vi.mock("@/lib/integrations/github-app", () => ({
+vi.mock("@/lib/github/app", () => ({
   GithubAppError: app.GithubAppError,
   readGithubAppSummary: app.readGithubAppSummary,
   readGithubAppSummaryFresh: app.readGithubAppSummaryFresh,

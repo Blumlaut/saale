@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveGithubUserEnv } from "@/lib/integrations/github-credentials";
+import { resolveGithubUserEnv } from "@/lib/github/credentials";
 
 /**
  * The token a call that is *attributed* uses.
@@ -21,8 +21,8 @@ vi.mock("@/lib/settings/update", () => ({
   ensureUserSettings: mocks.ensureUserSettings,
   ensureAdminSettings: mocks.ensureAdminSettings,
 }));
-vi.mock("@/lib/integrations/github-app", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/integrations/github-app")>()),
+vi.mock("@/lib/github/app", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/app")>()),
   readGithubUserAccess: mocks.readGithubUserAccess,
 }));
 

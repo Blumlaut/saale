@@ -25,7 +25,7 @@ import {
   isVariableTokenSource,
   missingGithubAppPermissions,
   type GithubCredential,
-} from "@/lib/integrations/github";
+} from "@/lib/github/shared";
 import { SetupSteps } from "@/components/shared/setup-steps";
 import { IntegrationBox, type IntegrationBoxInfo } from "./integration-box";
 import {
@@ -38,7 +38,7 @@ import {
   installationSettingsUrl,
   manageInstallationsUrl,
   type InstallationLinkSource,
-} from "@/lib/integrations/github-links";
+} from "@/lib/github/links";
 
 /** Where GitHub hosts the install page for one app. */
 /**

@@ -20,7 +20,7 @@ import { checkoutOf } from "./checkout";
 import { loadCoderSession } from "./changes";
 import { headSha, readStatus, runGit, runInWorkspace, shellQuote, type GitResult } from "./git";
 import { withLockRetry, withRepoLock } from "./lock";
-import { resolveGithubCommandEnv } from "@/lib/integrations/github-credentials";
+import { resolveGithubCommandEnv } from "@/lib/github";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
 
 /** A remote command may legitimately take minutes, and none should be cut short. */

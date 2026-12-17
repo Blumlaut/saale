@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { GithubRepoError } from "@/lib/coder/github-issues";
+import { GithubRepoError } from "@/lib/github";
 import { parseThreadNumber, THREAD_KINDS } from "@/lib/coder/issue-path";
 import { setProjectThreadPin } from "@/lib/coder/project-issues";
 

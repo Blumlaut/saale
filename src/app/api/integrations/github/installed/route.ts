@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { forgetGithubInstallationSync } from "@/lib/integrations/github-app";
+import { forgetGithubInstallationSync } from "@/lib/github";
 import { getRequestPublicUrl } from "@/lib/public-url";
 
 /**

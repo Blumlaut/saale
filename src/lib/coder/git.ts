@@ -14,7 +14,7 @@
  */
 
 import { exec as sandboxExec } from "@/lib/sandbox/client";
-import { resolveGithubCommandEnv } from "@/lib/integrations/github-credentials";
+import { resolveGithubCommandEnv } from "@/lib/github";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
 import { userIdentity } from "@/lib/sandbox/identity";
 import {

@@ -28,8 +28,8 @@
 
 import { loadCoderSession } from "@/lib/coder/changes";
 import { githubRepoFromRemote } from "@/lib/coder/remote-url";
-import { githubInstallationForOwner, mintGithubInstallationToken } from "./github-app";
-import { readStoredGithubSource } from "./github-credentials";
+import { githubInstallationForOwner, mintGithubInstallationToken } from "./app";
+import { readStoredGithubSource } from "./credentials";
 
 /** What a coder chat may do on the repositories the installation covers. */
 const CHAT_PERMISSIONS = {

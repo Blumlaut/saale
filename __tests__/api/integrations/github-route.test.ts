@@ -11,7 +11,7 @@ const cli = vi.hoisted(() => ({
   startGithubLogin: vi.fn(),
   signOutGithub: vi.fn(),
 }));
-vi.mock("@/lib/coder/github", () => cli);
+vi.mock("@/lib/github/cli", () => cli);
 
 const app = vi.hoisted(() => {
   class GithubAppError extends Error {
@@ -31,7 +31,7 @@ const app = vi.hoisted(() => {
     startGithubAppLogin: vi.fn(),
   };
 });
-vi.mock("@/lib/integrations/github-app", () => app);
+vi.mock("@/lib/github/app", () => app);
 
 // The GET reconciles first, and the reconcile claims its minute in Redis. CI has
 // no Redis, so a real connection would spend the test's budget on retries.

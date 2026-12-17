@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  appInstallUrl,
-  installationSettingsUrl,
-  manageInstallationsUrl,
-} from "@/lib/integrations/github-links";
+import { appInstallUrl, installationSettingsUrl, manageInstallationsUrl } from "@/lib/github/links";
 
 const person = {
   installationId: "180537571",

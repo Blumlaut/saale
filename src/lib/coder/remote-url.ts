@@ -1,4 +1,4 @@
-import { GITHUB_HOST, GITHUB_HOST_URL } from "@/lib/integrations/github";
+import { GITHUB_HOST, GITHUB_HOST_URL } from "@/lib/github/shared";
 
 /**
  * A remote's https address, for links the panel opens.

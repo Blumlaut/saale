@@ -35,7 +35,7 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/coder/issue-triage", () => ({ startTriage: mocks.startTriage }));
 
-vi.mock("@/lib/coder/github-issues", () => {
+vi.mock("@/lib/github/issues", () => {
   class GithubRepoError extends Error {
     constructor(
       message: string,
@@ -52,7 +52,7 @@ vi.mock("@/lib/coder/github-issues", () => {
   };
 });
 
-import { GithubRepoError } from "@/lib/coder/github-issues";
+import { GithubRepoError } from "@/lib/github/issues";
 import type { RepoThreadDetail, RepoThreadSummary } from "@/lib/coder/issue-types";
 import { CoderProjectError } from "@/lib/coder/project-error";
 import {

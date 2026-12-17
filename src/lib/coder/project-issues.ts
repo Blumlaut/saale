@@ -13,7 +13,7 @@ import {
   GithubRepoError,
   listRepoThreads,
   type ThreadStateFilter,
-} from "./github-issues";
+} from "@/lib/github";
 import type { ThreadKind } from "./issue-path";
 import { startTriage } from "./issue-triage";
 import { matchesTriageLabels, triageNeeded, triageStateFromRow } from "./issue-triage-rules";

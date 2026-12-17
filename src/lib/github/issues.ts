@@ -10,20 +10,17 @@
  */
 
 import { getRedis } from "@/lib/redis";
-import {
-  resolveGithubCommandEnv,
-  resolveGithubUserEnv,
-} from "@/lib/integrations/github-credentials";
+import { resolveGithubCommandEnv, resolveGithubUserEnv } from "./credentials";
 import { resolveSandboxEnvVar } from "@/lib/sandbox/env";
-import { readGithubCliToken } from "./github-token";
-import type { GithubRepoRef } from "./remote-url";
+import { readGithubCliToken } from "./token";
+import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import {
   THREAD_LIST_PAGE_SIZE,
   type RepoThreadComment,
   type RepoThreadDetail,
   type RepoThreadSummary,
-} from "./issue-types";
-import type { ThreadKind } from "./issue-path";
+} from "@/lib/coder/issue-types";
+import type { ThreadKind } from "@/lib/coder/issue-path";
 
 const API_BASE = "https://api.github.com";
 

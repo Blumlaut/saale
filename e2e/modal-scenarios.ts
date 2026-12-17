@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
-import type { GithubAppSection, GithubStatus } from "@/lib/integrations/github";
-import type { GithubAppSummary } from "@/lib/integrations/github-app";
+import type { GithubAppSection, GithubStatus } from "@/lib/github/shared";
+import type { GithubAppSummary } from "@/lib/github/app";
 
 import { gotoAndSettle, DESKTOP_VIEWPORT } from "./utils";
 import { settingsSection, type SettingsSectionId } from "@/lib/navigation/settings-nav";

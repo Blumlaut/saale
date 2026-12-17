@@ -19,13 +19,13 @@ import {
   parseGithubHosts,
   type GithubProbe,
   type GithubStatus,
-} from "@/lib/integrations/github";
+} from "./shared";
 import { exec as sandboxExec, kill as killExec } from "@/lib/sandbox/client";
 import { resolveSandboxEnvVar } from "@/lib/sandbox/env";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { ensureWorkspace } from "@/lib/sandbox/workspace";
-import { runInWorkspace, type GitResult } from "./git";
-import { resolveCoderPath } from "./paths";
+import { runInWorkspace, type GitResult } from "@/lib/coder/git";
+import { resolveCoderPath } from "@/lib/coder/paths";
 
 /** gh prints the code within a second; a request waits this long before giving up on it. */
 const CODE_WAIT_MS = 15_000;

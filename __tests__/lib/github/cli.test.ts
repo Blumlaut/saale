@@ -25,7 +25,7 @@ vi.mock("@/lib/coder/git", async (importOriginal) => ({
   runInWorkspace: mocks.runInWorkspace,
 }));
 
-const { githubCliLogin } = await import("@/lib/coder/github");
+const { githubCliLogin } = await import("@/lib/github/cli");
 
 const USER = "user-1";
 

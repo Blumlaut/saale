@@ -27,7 +27,7 @@ import {
   GITHUB_APP_PERMISSIONS,
   permissionLevelLabel,
   type GithubAppPermission,
-} from "@/lib/integrations/github";
+} from "@/lib/github/shared";
 import { deleteJson, fetchJson, patchJson, putJson } from "@/lib/http";
 
 /** The app as the API serializes it: identity and state, never the secrets. */

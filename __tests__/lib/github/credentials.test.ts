@@ -12,8 +12,8 @@ import {
   githubGhShimScript,
   githubHelperCommand,
   githubHelperScript,
-} from "@/lib/integrations/github-credentials";
-import { GITHUB_HOST_URL } from "@/lib/integrations/github";
+} from "@/lib/github/credentials";
+import { GITHUB_HOST_URL } from "@/lib/github/shared";
 import { userIdentity } from "@/lib/sandbox/identity";
 
 const USER = "user-1";
@@ -241,11 +241,16 @@ describe("githubHelperScript", () => {
     return script;
   }
 
-  const ask = (script: string) =>
-    execFileSync("sh", [script, "get"], {
+  // The script prefers $GH_TOKEN, and an agent running the suite has one of its own.
+  const ask = (script: string) => {
+    const env = { ...process.env };
+    delete env.GH_TOKEN;
+    return execFileSync("sh", [script, "get"], {
       input: "protocol=https\nhost=github.com\n\n",
       encoding: "utf8",
+      env,
     });
+  };
 
   it("answers git with the token it finds", async () => {
     const script = await install("ghs_installation_token");
