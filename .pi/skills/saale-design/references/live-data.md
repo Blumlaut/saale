@@ -53,7 +53,7 @@ so a file list passes `poll: false` and takes the broadcast and the focus.
 
 A page with a folder and a list of chats subscribes to both signals. The
 documents rail (`src/components/coder/project-docs-rail.tsx`) is the reference:
-`useFilesChanged` for the folder, `useProjectChats` for the chat rows beside it.
+`useFilesChanged` for the folder, the shared chat list (`useChatSessionList`) for the chat rows beside it.
 
 ## Guarded
 

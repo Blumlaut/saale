@@ -39,16 +39,46 @@ export const GITHUB_PROJECT = {
   triageLabels: [],
 };
 
-const FOLDED_CHAT = {
-  id: GITHUB_CHAT_ID,
-  title: "Fix uploads",
-  lastActivityAt: NOW,
-  pinned: false,
-  isGenerating: false,
-  origin: "user",
+/**
+ * One project chat as the rail's sessions endpoint answers it.
+ *
+ * A project chat sits in a checkout, so archiving it removes that checkout and
+ * `canUnarchive` stays false: it never comes back out of the archive.
+ */
+export function githubChat(
+  id: string,
+  title: string,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    id,
+    title,
+    temporary: false,
+    pinned: false,
+    messageCount: 1,
+    watcherCount: 0,
+    isGenerating: false,
+    unread: false,
+    deleting: false,
+    archiving: false,
+    deleteError: null,
+    deleteErrorCode: null,
+    origin: "user",
+    worktree: { branch: `wt/${id}` },
+    subagentCount: 0,
+    archived: false,
+    canUnarchive: false,
+    createdAt: NOW,
+    updatedAt: NOW,
+    lastActivityAt: NOW,
+    ...extra,
+  };
+}
+
+const FOLDED_CHAT = githubChat(GITHUB_CHAT_ID, "Fix uploads", {
   worktree: { path: GITHUB_WORKTREE, branch: "wt/fix-uploads", status: "active" },
   pullRequest: null,
-};
+});
 
 const ISSUE = {
   number: 4,
@@ -57,9 +87,18 @@ const ISSUE = {
   state: "open",
   draft: false,
   author: "ann",
+  avatarUrl: null,
   labels: ["bug"],
-  commentCount: 1,
-  body: "A dropped chunk is never retried.",
+  commentCount: 2,
+  body: [
+    "A dropped chunk is never retried.",
+    "",
+    "<details>",
+    "<summary>Release notes</summary>",
+    '<p>Sourced from <a href="https://github.com/acme/saale/releases">the release page</a>.</p>',
+    "<ul><li>Retries are counted per chunk.</li></ul>",
+    "</details>",
+  ].join("\n"),
   updatedAt: NOW,
   url: "https://github.com/acme/saale/issues/4",
 };
@@ -71,6 +110,7 @@ const PULL = {
   state: "open",
   draft: false,
   author: "bob",
+  avatarUrl: null,
   labels: [],
   commentCount: 0,
   body: "Fixes it.",
@@ -105,7 +145,26 @@ const TRIAGE_PENDING = {
 const COMMENT = {
   id: "c1",
   author: "bob",
+  avatarUrl: null,
   body: "Same on mobile data.",
+  createdAt: NOW,
+};
+
+const COMMENT_TWO = {
+  id: "c2",
+  author: "charlie",
+  avatarUrl: null,
+  body: [
+    "What I ran on the branch:",
+    "",
+    "- `pnpm install --frozen-lockfile` passes",
+    "- `pnpm run check` passes",
+    "",
+    "<details>",
+    "<summary>More detail</summary>",
+    "<p>All green on the retry path.</p>",
+    "</details>",
+  ].join("\n"),
   createdAt: NOW,
 };
 
@@ -116,6 +175,12 @@ export interface GithubProjectMockOptions {
   triageLabels?: string[];
   /** The issue's own labels. */
   issueLabels?: string[];
+  /** The project's chats the sessions endpoint answers. Defaults to one chat. */
+  chats?: Array<Record<string, unknown>>;
+  /** The chats the archive fold holds. */
+  archivedChats?: Array<Record<string, unknown>>;
+  /** The children a chat in the list folds under its row. */
+  subagents?: Array<Record<string, unknown>>;
 }
 
 /** The stubbed endpoints a GitHub-backed code project reads. */
@@ -131,6 +196,8 @@ export async function mockGithubProject(
   const messages: Array<{ content?: string }> = [];
   const triagePosts: Array<Record<string, unknown>> = [];
   const pins: Array<{ kind: "issue" | "pr"; number: number; title: string }> = [];
+  let liveChats = options.chats ?? [FOLDED_CHAT];
+  let archivedChats = options.archivedChats ?? [];
   let triageStarted = false;
 
   const enabled = triageMode !== "off";
@@ -196,7 +263,7 @@ export async function mockGithubProject(
       return route.fulfill({
         json: {
           repo: GITHUB_REPO,
-          thread: { ...base, comments: isPr ? [] : [COMMENT] },
+          thread: { ...base, comments: isPr ? [] : [COMMENT, COMMENT_TWO] },
           triage: triageFor(isPr),
           triageSettings: settings,
           error: null,
@@ -238,11 +305,17 @@ export async function mockGithubProject(
     },
   );
 
-  await page.route(/\/api\/chat\/sessions(\?projectId=[^&]*)?$/, (route) => {
-    if (route.request().method() === "POST") {
+  await page.route(/\/api\/chat\/sessions(\?.*)?$/, (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname !== "/api/chat/sessions") return route.fallback();
+    if (request.method() === "POST") {
       return route.fulfill({ json: { session: { id: GITHUB_NEW_CHAT_ID } } });
     }
-    if (route.request().method() !== "GET") return route.fallback();
+    if (request.method() !== "GET") return route.fallback();
+    if (url.searchParams.get("archived") === "1") {
+      return route.fulfill({ json: { sessions: archivedChats } });
+    }
     return route.fulfill({
       json: {
         project: {
@@ -251,23 +324,53 @@ export async function mockGithubProject(
           slug: GITHUB_PROJECT.slug,
           defaultBranch: "main",
         },
-        sessions: [
-          {
-            id: GITHUB_CHAT_ID,
-            title: FOLDED_CHAT.title,
-            temporary: false,
-            pinned: false,
-            messageCount: 1,
-            watcherCount: 0,
-            isGenerating: false,
-            origin: "user",
-            createdAt: NOW,
-            updatedAt: NOW,
-            lastActivityAt: NOW,
-          },
-        ],
+        sessions: liveChats,
+        archivedCount: archivedChats.length,
       },
     });
+  });
+
+  // Archiving a project chat removes its checkout, so it moves into the fold
+  // and never comes back. The rail's fold reads the archive from the same rows.
+  await page.route(/\/api\/chat\/sessions\/archive$/, (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const body = route.request().postDataJSON() as { ids: string[]; archived: boolean };
+    for (const id of body.ids) {
+      if (body.archived) {
+        const row = liveChats.find((chat) => chat.id === id);
+        if (row) {
+          liveChats = liveChats.filter((chat) => chat.id !== id);
+          archivedChats = [...archivedChats, { ...row, archived: true, worktree: null }];
+        }
+      } else {
+        const row = archivedChats.find((chat) => chat.id === id);
+        if (row) {
+          archivedChats = archivedChats.filter((chat) => chat.id !== id);
+          liveChats = [...liveChats, { ...row, archived: false }];
+        }
+      }
+    }
+    return route.fulfill({ json: { archived: body.ids, failed: [] } });
+  });
+
+  await page.route(/\/api\/chat\/sessions\/delete$/, (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const body = route.request().postDataJSON() as { ids: string[] };
+    liveChats = liveChats.filter((chat) => !body.ids.includes(String(chat.id)));
+    archivedChats = archivedChats.filter((chat) => !body.ids.includes(String(chat.id)));
+    return route.fulfill({ json: { queued: body.ids, failed: [] } });
+  });
+
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const id = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+    // Pinning rides on the chat's own PATCH; everything else on a row path is
+    // another route's.
+    if (request.method() !== "PATCH") return route.fallback();
+    const body = request.postDataJSON() as { pinned?: boolean };
+    liveChats = liveChats.map((chat) => (chat.id === id ? { ...chat, pinned: body.pinned } : chat));
+    return route.fulfill({ json: { session: { id, pinned: body.pinned } } });
   });
 
   await page.route(new RegExp(`/api/chat/sessions/${GITHUB_NEW_CHAT_ID}/messages$`), (route) => {
@@ -331,7 +434,7 @@ export async function mockGithubProject(
   );
 
   await page.route(/\/api\/chat\/sessions\/[^/]+\/subagents$/, (route) =>
-    route.fulfill({ json: { subagents: [] } }),
+    route.fulfill({ json: { subagents: options.subagents ?? [] } }),
   );
 
   await page.route(/\/api\/settings$/, (route) =>

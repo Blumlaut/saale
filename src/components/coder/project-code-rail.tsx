@@ -1,19 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import {
-  ChevronLeft,
-  CircleDot,
-  GitPullRequest,
-  MessageSquare,
-  PinOff,
-  RefreshCw,
-} from "lucide-react";
+import { ChevronLeft, CircleDot, GitPullRequest, PinOff, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import {
+  ChatSelectionBar,
+  ChatSessionDialogs,
+  ChatSessionRows,
+  useChatSessionList,
+} from "@/components/chat/chat-session-list";
 import { createChatSession } from "@/lib/chat-session";
-import { formatRelativeDate } from "@/lib/format";
 import {
   threadListLabels,
   threadListQuery,
@@ -32,7 +30,6 @@ import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import { cn } from "@/lib/utils";
 import { GroupHeading, RailRow } from "./rail";
 import { threadStateChip } from "./thread-state";
-import { useProjectChats } from "./use-project-chats";
 import { setThreadPin, useProjectIssues } from "./use-project-issues";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
@@ -54,6 +51,7 @@ export function ProjectCodeRail({
   repo,
   activeThread,
   activeList,
+  activeSessionId,
   className,
 }: {
   project: ProjectHeaderInfo;
@@ -62,11 +60,17 @@ export function ProjectCodeRail({
   activeThread: ThreadRef | null;
   /** The issues or pull requests list the URL carries. */
   activeList: ThreadListKind | null;
+  /** The chat the URL carries, highlighted in the list. */
+  activeSessionId?: string | undefined;
   className?: string;
 }) {
   const router = useRouter();
   const { data, error, refreshing, refresh } = useProjectIssues(project.id);
-  const chats = useProjectChats(project.id, project.chats);
+  const chats = useChatSessionList({
+    projectId: project.id,
+    activeSessionId,
+    initialSessions: project.chats,
+  });
 
   const threads: RepoThreadWithTriage[] = data?.threads ?? [];
   const pins = data?.pins ?? [];
@@ -217,25 +221,21 @@ export function ProjectCodeRail({
 
         <GroupHeading
           label="Chats"
-          count={chats.length}
+          count={chats.sessions.length}
           action={{ label: "New chat", onClick: () => void startChat() }}
         />
-        {chats.map((chat) => (
-          <RailRow
-            key={chat.id}
-            icon={<MessageSquare className="h-3.5 w-3.5" />}
-            name={chat.title || "New chat"}
-            note={formatRelativeDate(new Date(chat.lastActivityAt))}
-            unread={chat.unread}
-            href={chatHref(chat.id)}
-          />
-        ))}
-        {chats.length === 0 && (
-          <p className="text-muted-foreground px-2 py-2 text-xs">
-            No chats yet. One works in a checkout of this repo.
-          </p>
-        )}
+        <ChatSessionRows
+          list={chats}
+          empty={
+            <p className="text-muted-foreground px-2 py-2 text-xs">
+              No chats yet. One works in a checkout of this repo.
+            </p>
+          }
+        />
       </div>
+
+      <ChatSelectionBar list={chats} />
+      <ChatSessionDialogs list={chats} />
     </GlassPanel>
   );
 }

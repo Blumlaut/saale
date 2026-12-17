@@ -7,7 +7,6 @@ import {
   ChevronRight,
   FileText,
   Folder,
-  MessageSquare,
   MoreVertical,
   Plus,
   Table2,
@@ -25,6 +24,12 @@ import { FileDeleteDialog } from "@/components/files/file-delete-dialog";
 import { FileMoveDialog } from "@/components/files/file-move-dialog";
 import { FILE_PROMPT_COPY, FilePromptSheet } from "@/components/files/file-prompt-sheet";
 import { FileManageMenuItems } from "@/components/files/file-row-menu";
+import {
+  ChatSelectionBar,
+  ChatSessionDialogs,
+  ChatSessionRows,
+  useChatSessionList,
+} from "@/components/chat/chat-session-list";
 import { useFolderUpload } from "@/components/files/use-folder-upload";
 import { fetchJson, postJson } from "@/lib/http";
 import { useFileDrop } from "@/hooks/use-file-drop";
@@ -38,7 +43,6 @@ import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
 import { NewDocumentDialog } from "./new-document-dialog";
 import { GroupHeading, RailRow } from "./rail";
-import { useProjectChats } from "./use-project-chats";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /** How a folder's contents are grouped, by extension. */
@@ -67,11 +71,14 @@ function groupFor(entry: FileEntry): "docs" | "data" | "other" {
 export function ProjectDocsRail({
   project,
   activeDoc,
+  activeSessionId,
   className,
 }: {
   project: ProjectHeaderInfo;
   /** The document the URL carries, highlighted in the list. */
   activeDoc: string | null;
+  /** The chat the URL carries, highlighted in the list. */
+  activeSessionId?: string | undefined;
   className?: string;
 }) {
   const router = useRouter();
@@ -117,7 +124,14 @@ export function ProjectDocsRail({
   const { upload, uploadProgress } = useFolderUpload({ target: "user", dir });
   // The chats under the folder: a chat started here, a title the server gave a
   // new one, a rename in the chat beside the rail all land without a reload.
-  const chats = useProjectChats(project.id, project.chats);
+  const chatHref = (chatId: string) =>
+    `/dashboard/coder/${project.id}/${chatId}${docQuery(activeDoc)}`;
+  const chats = useChatSessionList({
+    projectId: project.id,
+    activeSessionId,
+    initialSessions: project.chats,
+    chatHref,
+  });
   const { isDragging, dropZoneProps } = useFileDrop((files) => void upload(files));
 
   const entries = useMemo(
@@ -227,10 +241,6 @@ export function ProjectDocsRail({
         </DropdownMenuContent>
       </DropdownMenu>
     ) : null;
-
-  /** A chat's page, with the document that is open going into its panel. */
-  const chatHref = (chatId: string) =>
-    `/dashboard/coder/${project.id}/${chatId}${docQuery(activeDoc)}`;
 
   const startChat = async () => {
     try {
@@ -366,25 +376,21 @@ export function ProjectDocsRail({
 
           <GroupHeading
             label="Chats"
-            count={chats.length}
+            count={chats.sessions.length}
             action={{ label: "New chat", onClick: () => void startChat() }}
           />
-          {chats.map((chat) => (
-            <RailRow
-              key={chat.id}
-              icon={<MessageSquare className="h-3.5 w-3.5" />}
-              name={chat.title || "New chat"}
-              note={formatRelativeDate(new Date(chat.lastActivityAt))}
-              unread={chat.unread}
-              href={chatHref(chat.id)}
-            />
-          ))}
-          {chats.length === 0 && (
-            <p className="text-muted-foreground px-2 py-2 text-xs">
-              No chats yet. One reads and writes this folder.
-            </p>
-          )}
+          <ChatSessionRows
+            list={chats}
+            empty={
+              <p className="text-muted-foreground px-2 py-2 text-xs">
+                No chats yet. One reads and writes this folder.
+              </p>
+            }
+          />
         </div>
+
+        <ChatSelectionBar list={chats} />
+        <ChatSessionDialogs list={chats} />
       </GlassPanel>
 
       {isDragging && (

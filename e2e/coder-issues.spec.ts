@@ -2,10 +2,12 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { gotoAndSettle, sessionContext } from "./utils";
 import {
+  GITHUB_CHAT_ID,
   GITHUB_NEW_CHAT_ID,
   GITHUB_PROJECT,
   GITHUB_PROJECT_ID,
   GITHUB_REPO,
+  githubChat,
   mockGithubProject,
   type GithubProjectMockOptions,
 } from "./coder-issues-mocks";
@@ -60,7 +62,26 @@ test.describe("code project github rail", () => {
       page.getByRole("heading", { name: "Uploads fail on a flaky connection" }),
     ).toBeVisible();
     await expect(page.getByText("A dropped chunk is never retried.")).toBeVisible();
-    await expect(page.getByText("Same on mobile data.")).toBeVisible();
+    // GitHub HTML renders as elements, never as raw tags.
+    await expect(page.getByText("<details>")).toHaveCount(0);
+    await page.getByText("Release notes").click();
+    await expect(page.getByText("Retries are counted per chunk.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "the release page" })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/saale/releases",
+    );
+
+    // Comments read as chat messages, each named by its author, with markdown.
+    const bob = page.getByRole("article", { name: "Comment by bob" });
+    await expect(bob).toBeVisible();
+    await expect(bob.getByText("Same on mobile data.")).toBeVisible();
+    const charlie = page.getByRole("article", { name: "Comment by charlie" });
+    await expect(charlie).toBeVisible();
+    await expect(charlie.locator("ul li")).toHaveCount(2);
+    await expect(charlie.getByText("All green on the retry path.")).toBeHidden();
+    await charlie.getByText("More detail").click();
+    await expect(charlie.getByText("All green on the retry path.")).toBeVisible();
+
     await expect(
       page.getByText("The upload client gives up after the first dropped chunk."),
     ).toBeVisible();
@@ -138,6 +159,108 @@ test.describe("code project github rail", () => {
     expect(triagePosts[0]).toEqual({ kind: "issue" });
     await expect(page.getByText("Saale is reading this issue…")).toBeVisible();
 
+    await context.close();
+  });
+
+  test("spins a generating chat in the rail without an unread dot", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${GITHUB_PROJECT_ID}`, {
+      chats: [
+        githubChat(GITHUB_CHAT_ID, "Fix uploads", { isGenerating: true, unread: true }),
+        githubChat("e2e-github-unread", "Ship the panel", { unread: true }),
+      ],
+    });
+    const rowFor = (title: string) =>
+      page.locator('[data-slot="session-row"]:visible').filter({ hasText: title });
+
+    const running = rowFor("Fix uploads");
+    await expect(running).toBeVisible();
+    await expect(running.locator('svg[aria-label="Generating"]')).toBeVisible();
+    // The spinner already says the chat is alive, so the dot would be noise.
+    await expect(running.locator('[role="img"][aria-label="Unread"]')).toHaveCount(0);
+    await expect(
+      rowFor("Ship the panel").locator('[role="img"][aria-label="Unread"]'),
+    ).toBeVisible();
+
+    await context.close();
+  });
+
+  test("picks chats in the rail and archives them behind its fold", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${GITHUB_PROJECT_ID}`, {
+      chats: [
+        githubChat(GITHUB_CHAT_ID, "Fix uploads"),
+        githubChat("e2e-github-second", "Ship the panel"),
+      ],
+    });
+    const rowFor = (title: string) =>
+      page.locator('[data-slot="session-row"]:visible').filter({ hasText: title });
+
+    await rowFor("Fix uploads")
+      .locator("a")
+      .click({ modifiers: ["ControlOrMeta"] });
+    await rowFor("Ship the panel")
+      .locator("a")
+      .click({ modifiers: ["ControlOrMeta"] });
+    await expect(page.getByText("2 selected")).toBeVisible();
+
+    await page.getByRole("button", { name: "Archive 2 selected chats" }).click();
+
+    // Both rows left the list, and the fold says where they went.
+    await expect(rowFor("Fix uploads")).toHaveCount(0);
+    await expect(rowFor("Ship the panel")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Show archived chats" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Show archived chats" }).click();
+    const archived = rowFor("Fix uploads");
+    await expect(archived).toBeVisible();
+    // A project chat lost its checkout with the archive, so there is no way
+    // back out of the fold for it.
+    await archived.getByRole("button", { name: "Actions for Fix uploads" }).click();
+    await expect(page.getByRole("menuitem", { name: "Unarchive chat" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Delete chat" })).toBeVisible();
+
+    await context.close();
+  });
+
+  test("archives a chat from its row menu in the rail", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${GITHUB_PROJECT_ID}`);
+    const row = page
+      .locator('[data-slot="session-row"]:visible')
+      .filter({ hasText: "Fix uploads" });
+
+    await row.getByRole("button", { name: "Actions for Fix uploads" }).click();
+    await page.getByRole("menuitem", { name: "Archive chat" }).click();
+
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Show archived chats" })).toBeVisible();
+    await context.close();
+  });
+
+  test("folds a chat's subagents under its row in the rail", async ({ browser }) => {
+    const { context, page } = await open(browser, `/dashboard/coder/${GITHUB_PROJECT_ID}`, {
+      chats: [githubChat(GITHUB_CHAT_ID, "Fix uploads", { subagentCount: 2 })],
+      subagents: [
+        {
+          id: "e2e-github-subagent",
+          title: "Check the lock order",
+          name: "Brisk Otter",
+          role: "scout",
+          roleLabel: "Scout",
+          status: "idle",
+          activeToolName: null,
+          messageCount: 2,
+          lastActivityAt: "2026-01-01T09:00:00.000Z",
+          href: `/dashboard/coder/${GITHUB_PROJECT_ID}/e2e-github-subagent`,
+        },
+      ],
+    });
+
+    await page.getByRole("button", { name: "Show 2 subagents" }).click();
+    const child = page.getByRole("link", { name: /Check the lock order/ }).first();
+    await expect(child).toBeVisible();
+    await expect(child).toHaveAttribute(
+      "href",
+      `/dashboard/coder/${GITHUB_PROJECT_ID}/e2e-github-subagent`,
+    );
     await context.close();
   });
 

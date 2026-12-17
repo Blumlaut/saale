@@ -36,7 +36,7 @@ interface DetailResponse {
  *
  * The project's own fields change when the user edits them, so a read per visit
  * is enough. Its chat rows move while the rail is open, and that list follows
- * through `useProjectChats`.
+ * through the shared chat list's own read.
  */
 export function useProjectHeader(projectId: string | null): {
   project: ProjectHeaderInfo | null;

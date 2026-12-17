@@ -1,0 +1,868 @@
+"use client";
+
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
+import { PinnedChatGroup, ChatListRow, WatcherChatBadge } from "@/components/chat/chat-list";
+import { SubagentRows } from "@/components/chat/subagent-rows";
+import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
+import { useOnResume } from "@/hooks/use-on-resume";
+import { useDeletingPoll } from "@/hooks/use-deleting-poll";
+import { useChatsChanged } from "@/hooks/use-chats-changed";
+import { useFeature } from "@/components/providers/features-provider";
+import { fetchJson } from "@/lib/http";
+import { saveChatPin } from "@/lib/chat/pin";
+import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
+import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/chat/delete-chat";
+import { archiveFailure, requestChatArchive } from "@/lib/chat/archive-chat";
+import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
+import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
+import { Archive, Trash2, Loader2, Ghost, GitBranch, ChevronRight, Radar, X } from "lucide-react";
+
+/**
+ * A chat list, the same in the chat view and in a coder project's rail.
+ *
+ * The two read the same endpoint (a project's chats are the same rows, with a
+ * `projectId`), so a row opens, pins, picks, archives and deletes the same way
+ * in both. The hook holds the list, its dialogs and its selection; the pieces
+ * here draw them, and each host places its own header around them.
+ */
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  temporary?: boolean;
+  pinned?: boolean;
+  messageCount?: number;
+  watcherCount?: number;
+  updatedAt?: string;
+  lastActivityAt?: string;
+  isGenerating?: boolean;
+  /** Activity since the user last had the chat on screen. */
+  unread?: boolean;
+  /** The server is removing this chat, so the row is greyed and goes nowhere. */
+  deleting?: boolean;
+  /** An archive request is in flight for this chat, which greys it the same way. */
+  archiving?: boolean;
+  /** Why the last delete of this chat stopped, which the row marks in red. */
+  deleteError?: string | null;
+  deleteErrorCode?: string | null;
+  forkedFromSessionId?: string;
+  /** "watcher" for a chat a watcher fire opened. */
+  origin?: string;
+  /** The checkout a coder chat runs in. */
+  worktree?: { branch: string } | null;
+  /** How many child chats this one started. */
+  subagentCount?: number;
+  /** The chat sits behind the archive's fold. */
+  archived?: boolean;
+  /** Whether it can come back out. False for a project chat, whose checkout is gone. */
+  canUnarchive?: boolean;
+}
+
+/** The project a coder chat list belongs to, as its header names it. */
+export interface ChatProjectHeader {
+  id: string;
+  name: string;
+  slug: string;
+  defaultBranch: string;
+}
+
+/** A delete waiting for the user's answer. */
+export type PendingDelete =
+  { kind: "chats"; ids: string[] } | { kind: "subagents"; sessionId: string; count: number };
+
+/** An archive stopped by a checkout holding work nobody else has. */
+export interface PendingArchive {
+  ids: string[];
+  title: string;
+  reason: string;
+}
+
+export interface ChatSessionListOptions {
+  /** Set for a coder project's chats. */
+  projectId?: string | undefined;
+  /** The chat on screen, marked and re-read when it changes. */
+  activeSessionId?: string | undefined;
+  /** Rows the page already had, so a rail's first paint is not empty. */
+  initialSessions?: readonly ChatSession[] | undefined;
+  /** A row's page, for a rail that carries its own query string. */
+  chatHref?: ((id: string) => string) | undefined;
+}
+
+/** Everything the list's rows, selection bar and dialogs draw from. */
+export interface ChatSessionList {
+  activeSessionId?: string | undefined;
+  sessions: ChatSession[];
+  header: ChatProjectHeader | null;
+  loading: boolean;
+  pinned: ChatSession[];
+  unpinned: ChatSession[];
+  hrefFor: (id: string) => string;
+  archivedCount: number;
+  archivedSessions: ChatSession[];
+  archivedOpen: boolean;
+  archivedLoading: boolean;
+  openArchived: (open: boolean) => void;
+  selecting: boolean;
+  selectedIds: ReadonlySet<string>;
+  selectedSessions: ChatSession[];
+  toggleSelect: (id: string) => void;
+  startSelect: (id: string) => void;
+  clearSelection: () => void;
+  togglePin: (id: string, pinned: boolean) => void;
+  archiveChats: (chats: ChatSession[]) => void;
+  unarchiveChat: (session: ChatSession) => void;
+  askDelete: (ids: string[]) => void;
+  askDeleteSubagents: (sessionId: string, count: number) => void;
+  setSubagentCount: (sessionId: string, count: number) => void;
+  pendingDelete: PendingDelete | null;
+  dismissDelete: () => void;
+  confirmDeleteChats: (force: boolean) => Promise<void>;
+  confirmDeleteSubagents: () => Promise<void>;
+  pendingArchive: PendingArchive | null;
+  dismissArchive: () => void;
+  confirmArchive: (force: boolean) => Promise<void>;
+  deleteError: (ChatDeleteError & { id: string }) | null;
+  showDeleteError: (session: ChatSession) => void;
+  dismissDeleteError: () => void;
+  retryDelete: (force: boolean) => void;
+}
+
+/** How many children a chat started, which is what its fold and menu count. */
+function subagentCountOf(session: ChatSession): number {
+  return session.subagentCount ?? 0;
+}
+
+/** The same list with these rows marked (or unmarked) as on their way out. */
+function markPending(
+  sessions: ChatSession[],
+  ids: ReadonlySet<string>,
+  patch: Pick<ChatSession, "deleting" | "archiving">,
+): ChatSession[] {
+  return sessions.map((session) => (ids.has(session.id) ? { ...session, ...patch } : session));
+}
+
+function watcherLabel(count: number): string {
+  return `${count} ${count === 1 ? "watcher" : "watchers"} attached`;
+}
+
+function formatDate(dateStr: string) {
+  const date = new Date(dateStr);
+  const now = new Date();
+  // a fresh chat can carry a timestamp a second ahead of this clock
+  const diff = Math.max(0, now.getTime() - date.getTime());
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return date.toLocaleDateString();
+}
+
+/**
+ * One user's chat list, kept live.
+ *
+ * A rename, a pin, an archive, a delete, a watcher, a chat that started a
+ * child: every write to a chat row ends in one broadcast, and this list reads
+ * again. The poll behind the subscription is what carries the ones no client
+ * can see.
+ */
+export function useChatSessionList({
+  projectId,
+  activeSessionId,
+  initialSessions,
+  chatHref,
+}: ChatSessionListOptions = {}): ChatSessionList {
+  const router = useRouter();
+  const [sessions, setSessions] = useState<ChatSession[]>(() => [...(initialSessions ?? [])]);
+  const [header, setHeader] = useState<ChatProjectHeader | null>(null);
+  const [loading, setLoading] = useState(initialSessions === undefined);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
+  // The archive behind the fold at the bottom of the list. It is read when the
+  // fold is first opened: a list of every chat ever archived is not worth
+  // carrying to show a row nobody asked for.
+  const [archivedSessions, setArchivedSessions] = useState<ChatSession[]>([]);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const [archivedLoading, setArchivedLoading] = useState(false);
+  const archivedLoaded = useRef(false);
+  // The delete waiting for an answer: chats, one from the row menu or several
+  // from the selection bar, or every child of one chat.
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  // An archive a checkout refused, which the box asks about again.
+  const [pendingArchive, setPendingArchive] = useState<PendingArchive | null>(null);
+  // The chat a red mark was clicked on, and what stopped its delete.
+  const [deleteError, setDeleteError] = useState<(ChatDeleteError & { id: string }) | null>(null);
+
+  const listUrl = projectId
+    ? `/api/chat/sessions?projectId=${encodeURIComponent(projectId)}`
+    : "/api/chat/sessions";
+  const archivedUrl = `${listUrl}${listUrl.includes("?") ? "&" : "?"}archived=1`;
+
+  // No separate mode flag: a selection exists exactly as long as chats are
+  // picked, so dropping the last one leaves the list back in its normal state.
+  const selecting = selectedIds.size > 0;
+
+  const fetchSessions = useCallback(async () => {
+    try {
+      const data = await fetchJson<{
+        sessions: ChatSession[];
+        project?: ChatProjectHeader | null;
+        archivedCount?: number;
+      }>(listUrl);
+      setSessions(data.sessions);
+      setHeader(data.project ?? null);
+      setArchivedCount(data.archivedCount ?? 0);
+    } catch (err) {
+      console.error("Failed to load chat sessions:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [listUrl]);
+
+  const fetchArchived = useCallback(async () => {
+    setArchivedLoading(true);
+    try {
+      const data = await fetchJson<{ sessions: ChatSession[] }>(archivedUrl);
+      setArchivedSessions(data.sessions);
+      archivedLoaded.current = true;
+    } catch (err) {
+      console.error("Failed to load the archived chats:", err);
+    } finally {
+      setArchivedLoading(false);
+    }
+  }, [archivedUrl]);
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions, activeSessionId]); // refetch when active session changes
+
+  // A suspended app comes back to whatever the list looked like when it was
+  // last on screen. anything said or finished elsewhere is new.
+  useOnResume(() => {
+    void fetchSessions();
+  });
+
+  const refreshLists = useCallback(() => {
+    void fetchSessions();
+    if (archivedLoaded.current) void fetchArchived();
+  }, [fetchSessions, fetchArchived]);
+  useChatsChanged(refreshLists);
+
+  // Escape is the keyboard way out, next to the selection bar's ✕.
+  useEffect(() => {
+    if (!selecting) return;
+    const handler = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedIds(new Set());
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [selecting]);
+
+  // A chat on its way out leaves the list when the server has removed it, not
+  // when the request lands, so the row is asked about until it is gone. That
+  // row can be in the archive as well as in the list.
+  useDeletingPoll(
+    sessions.some((session) => session.deleting) ||
+      archivedSessions.some((session) => session.deleting),
+    refreshLists,
+  );
+
+  const hrefFor = useCallback(
+    (id: string) => {
+      if (chatHref) return chatHref(id);
+      return projectId ? `/dashboard/coder/${projectId}/${id}` : `/dashboard/chat/${id}`;
+    },
+    [chatHref, projectId],
+  );
+
+  // One delete for one or many: the endpoint takes a list, and a failed single
+  // delete reports like a failed batch.
+  const deleteChats = async (ids: string[], force: boolean) => {
+    // The rows grey as the user says so, and come back if the delete does not
+    // start: a plain chat is gone before a refetch could ever mark it.
+    const asked = new Set(ids);
+    // A chat can be deleted from the archive's fold as well as from the list.
+    const mark = (value: boolean, which: ReadonlySet<string>) => {
+      const patch = { deleting: value };
+      setSessions((prev) => markPending(prev, which, patch));
+      setArchivedSessions((prev) => markPending(prev, which, patch));
+    };
+    mark(true, asked);
+
+    const result = await requestChatDelete(ids, force).catch((err: unknown) => {
+      mark(false, asked);
+      throw err;
+    });
+
+    const going = new Set(result.queued);
+    mark(false, new Set(result.failed.map((f) => f.sessionId)));
+
+    const survivors = result.failed.map((failure) => failure.sessionId);
+    // Whatever survived stays picked, and stays in the box, so the retry that
+    // confirms the discard targets only the chats still there.
+    setSelectedIds(new Set(survivors));
+    setPendingDelete(survivors.length > 0 ? { kind: "chats", ids: survivors } : null);
+    if (activeSessionId && going.has(activeSessionId)) {
+      router.push(projectId ? `/dashboard/coder/${projectId}` : "/dashboard/chat");
+    }
+    if (result.failed.length === 0) return;
+
+    const reason = result.failed[0]?.error ?? "Could not delete the chat";
+    if (result.queued.length > 0) {
+      toast.error(
+        `Deleting ${result.queued.length} of ${ids.length} chats. the rest are still selected: ${reason}`,
+      );
+    }
+    // The box shows the reason, and asks again when a confirmation overrides it.
+    throw deleteFailure(result.failed);
+  };
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const startSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => new Set(prev).add(id));
+  }, []);
+
+  const clearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
+  // The row moves the moment the pin is clicked. a failed request puts it back,
+  // so the list never claims a pin the server did not keep.
+  const togglePin = useCallback(async (id: string, pinned: boolean) => {
+    const apply = (value: boolean) =>
+      setSessions((prev) =>
+        prev.map((session) => (session.id === id ? { ...session, pinned: value } : session)),
+      );
+
+    apply(pinned);
+    try {
+      await saveChatPin(id, pinned);
+    } catch (err) {
+      console.error(`Failed to ${pinned ? "pin" : "unpin"} chat ${id}:`, err);
+      apply(!pinned);
+      toast.error(pinned ? "Could not pin the chat" : "Could not unpin the chat");
+    }
+  }, []);
+
+  // Pinned chats sit at the top, where a long list never buries them.
+  const { pinned, unpinned } = useMemo(() => {
+    const pinnedRows: ChatSession[] = [];
+    const unpinnedRows: ChatSession[] = [];
+    for (const session of sessions) (session.pinned ? pinnedRows : unpinnedRows).push(session);
+    return { pinned: pinnedRows, unpinned: unpinnedRows };
+  }, [sessions]);
+
+  const setArchivedRows = useCallback(
+    async (ids: readonly string[], value: boolean, force: boolean = false) => {
+      const result = await requestChatArchive(ids, { archived: value, force });
+      if (result.failed.length > 0) throw archiveFailure(result.failed);
+    },
+    [],
+  );
+
+  // A project chat cannot answer any more, so the conversation that was open
+  // hands back the list its archive fold lives in.
+  const leaveArchivedChat = useCallback(
+    (id: string) => {
+      if (activeSessionId !== id) return;
+      router.push(projectId ? `/dashboard/coder/${projectId}` : "/dashboard/chat");
+    },
+    [activeSessionId, projectId, router],
+  );
+
+  // One archive for a row and for a selection: only the notice counts them.
+  const archiveChats = useCallback(
+    async (chats: ChatSession[]) => {
+      if (chats.length === 0) return;
+      const ids = chats.map((chat) => chat.id);
+      const single = chats.length === 1;
+      const label = single ? "Chat" : `${chats.length} chats`;
+      const back = () => setSelectedIds(new Set());
+
+      const notice = () =>
+        chats.every((chat) => chat.canUnarchive)
+          ? toast(single ? "Chat archived" : `${label} archived`, {
+              action: {
+                label: "Undo",
+                onClick: () => {
+                  setArchivedRows(ids, false).catch((err: unknown) => {
+                    console.error(`Failed to undo the archive of ${ids.join(", ")}:`, err);
+                    toast.error(
+                      single ? "Could not unarchive the chat" : "Could not unarchive the chats",
+                    );
+                  });
+                },
+              },
+            })
+          : toast(
+              single
+                ? "Chat archived. Its checkout was removed, so it stays in the archive."
+                : `${label} archived. Their checkouts were removed, so they stay in the archive.`,
+            );
+
+      // A checkout is removed before the answer comes, and that wait is long
+      // enough to need saying: the rows grey until it lands.
+      const archiving = new Set(ids);
+      const mark = (value: boolean) => {
+        const patch = { archiving: value };
+        setSessions((prev) => markPending(prev, archiving, patch));
+        setArchivedSessions((prev) => markPending(prev, archiving, patch));
+      };
+      mark(true);
+
+      try {
+        await setArchivedRows(ids, true);
+        // A project chat cannot answer any more, so an open one hands back the list.
+        for (const chat of chats) if (!chat.canUnarchive) leaveArchivedChat(chat.id);
+        back();
+        mark(false);
+        notice();
+      } catch (err) {
+        mark(false);
+        // A checkout holding work that exists nowhere else asks first, the same
+        // way a delete does.
+        if (!isForcedRetryRefusal(err)) {
+          toast.error(err instanceof Error ? err.message : "Could not archive the chat");
+          return;
+        }
+        setPendingArchive({
+          ids,
+          title: single ? chats[0]!.title : label,
+          reason: err instanceof Error ? err.message : "The checkout was kept",
+        });
+      }
+    },
+    [setArchivedRows, leaveArchivedChat],
+  );
+
+  const unarchiveChat = useCallback(
+    async (session: ChatSession) => {
+      try {
+        await setArchivedRows([session.id], false);
+        toast("Chat unarchived");
+      } catch (err) {
+        console.error(`Failed to unarchive chat ${session.id}:`, err);
+        toast.error(err instanceof Error ? err.message : "Could not unarchive the chat");
+      }
+    },
+    [setArchivedRows],
+  );
+
+  // Every child of one chat goes in a single request. The row's count drops as
+  // they are queued, so a fold with nothing left under it goes with them.
+  const deleteSubagents = async (sessionId: string) => {
+    const result = await requestSubagentDelete(sessionId);
+    const going = new Set(result.queued);
+    if (activeSessionId && going.has(activeSessionId)) router.push(hrefFor(sessionId));
+    if (going.size > 0) {
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === sessionId
+            ? { ...session, subagentCount: Math.max(0, subagentCountOf(session) - going.size) }
+            : session,
+        ),
+      );
+    }
+    if (result.failed.length > 0) throw deleteFailure(result.failed);
+  };
+
+  const setSubagentCount = useCallback((sessionId: string, count: number) => {
+    setSessions((prev) => {
+      const row = prev.find((candidate) => candidate.id === sessionId);
+      if (!row || row.subagentCount === count) return prev;
+      return prev.map((candidate) =>
+        candidate.id === sessionId ? { ...candidate, subagentCount: count } : candidate,
+      );
+    });
+  }, []);
+
+  const askDelete = useCallback((ids: string[]) => setPendingDelete({ kind: "chats", ids }), []);
+
+  const askDeleteSubagents = useCallback(
+    (sessionId: string, count: number) => setPendingDelete({ kind: "subagents", sessionId, count }),
+    [],
+  );
+
+  const selectedSessions = useMemo(
+    () => sessions.filter((session) => selectedIds.has(session.id)),
+    [sessions, selectedIds],
+  );
+
+  const confirmPendingChats = (force: boolean): Promise<void> =>
+    pendingDelete?.kind === "chats" ? deleteChats(pendingDelete.ids, force) : Promise.resolve();
+
+  const confirmPendingSubagents = (): Promise<void> =>
+    pendingDelete?.kind === "subagents"
+      ? deleteSubagents(pendingDelete.sessionId)
+      : Promise.resolve();
+
+  const confirmPendingArchive = async (force: boolean): Promise<void> => {
+    const pending = pendingArchive;
+    if (!pending) return;
+    await setArchivedRows(pending.ids, true, force);
+    setPendingArchive(null);
+    setSelectedIds(new Set());
+    for (const id of pending.ids) leaveArchivedChat(id);
+    toast(
+      pending.ids.length > 1
+        ? `${pending.ids.length} chats archived. Their checkouts were removed, so they stay in the archive.`
+        : "Chat archived. Its checkout was removed, so it stays in the archive.",
+    );
+  };
+
+  return {
+    activeSessionId,
+    sessions,
+    header: header?.id === projectId ? header : null,
+    loading,
+    pinned,
+    unpinned,
+    hrefFor,
+    archivedCount,
+    archivedSessions,
+    archivedOpen,
+    archivedLoading,
+    openArchived: (open: boolean) => {
+      setArchivedOpen(open);
+      if (open && !archivedLoaded.current) void fetchArchived();
+    },
+    selecting,
+    selectedIds,
+    selectedSessions,
+    toggleSelect,
+    startSelect,
+    clearSelection,
+    togglePin: (id: string, pinnedValue: boolean) => void togglePin(id, pinnedValue),
+    archiveChats: (chats: ChatSession[]) => void archiveChats(chats),
+    unarchiveChat: (session: ChatSession) => void unarchiveChat(session),
+    askDelete,
+    askDeleteSubagents,
+    setSubagentCount,
+    pendingDelete,
+    dismissDelete: () => setPendingDelete(null),
+    confirmDeleteChats: confirmPendingChats,
+    confirmDeleteSubagents: confirmPendingSubagents,
+    pendingArchive,
+    dismissArchive: () => setPendingArchive(null),
+    confirmArchive: confirmPendingArchive,
+    deleteError,
+    showDeleteError: (session: ChatSession) => {
+      if (!session.deleteError) return;
+      setDeleteError({
+        id: session.id,
+        title: session.title,
+        message: session.deleteError,
+        code: session.deleteErrorCode,
+      });
+    },
+    dismissDeleteError: () => setDeleteError(null),
+    retryDelete: (force: boolean) => {
+      const id = deleteError?.id;
+      setDeleteError(null);
+      if (!id) return;
+      deleteChats([id], force).catch((err: unknown) => {
+        console.error(`Failed to retry the delete of chat ${id}:`, err);
+      });
+    },
+  };
+}
+
+/** One chat's row, with the children it started folded under it. */
+function ChatSessionRow({ list, session }: { list: ChatSessionList; session: ChatSession }) {
+  const hasSubagents = useFeature("subagents");
+  const inArchive = session.archived === true;
+  const subagentCount = subagentCountOf(session);
+  const date = session.lastActivityAt ?? session.updatedAt;
+
+  return (
+    <Fragment>
+      <ChatListRow
+        title={session.title}
+        active={session.id === list.activeSessionId}
+        pinned={session.pinned ?? false}
+        // The spinner already says this chat is alive; the dot would be noise beside it.
+        unread={Boolean(session.unread) && !session.isGenerating}
+        busy={session.deleting ? "delete" : session.archiving ? "archive" : null}
+        deleteError={
+          session.deleteError
+            ? {
+                title: session.title,
+                message: session.deleteError,
+                code: session.deleteErrorCode,
+              }
+            : null
+        }
+        onShowDeleteError={() => list.showDeleteError(session)}
+        accessories={
+          <>
+            {session.isGenerating && (
+              <Spinner className="text-muted-foreground -ml-0.5 h-3 w-3" label="Generating" />
+            )}
+            {session.forkedFromSessionId && (
+              <GitBranch className="text-muted-foreground h-3 w-3 shrink-0" />
+            )}
+            {session.temporary && <Ghost className="text-muted-foreground h-3 w-3 shrink-0" />}
+            {session.origin === "watcher" && <WatcherChatBadge />}
+            {(session.watcherCount ?? 0) > 0 && (
+              // Watchers go when the chat goes, and are otherwise only visible
+              // inside the conversation, so the list has to own up to them.
+              <span
+                role="img"
+                title={watcherLabel(session.watcherCount ?? 0)}
+                aria-label={watcherLabel(session.watcherCount ?? 0)}
+                className="text-muted-foreground flex shrink-0 items-center"
+              >
+                <Radar className="h-3.5 w-3.5" />
+              </span>
+            )}
+          </>
+        }
+        subtitle={
+          <>
+            {date ? <span className="shrink-0">{formatDate(date)}</span> : null}
+            {/* A branch tells two chats of one project apart. */}
+            {session.worktree && (
+              <span className="min-w-0 truncate">{session.worktree.branch}</span>
+            )}
+            {session.forkedFromSessionId && <span className="shrink-0">fork</span>}
+            {session.temporary && <span className="shrink-0">auto-delete</span>}
+            {inArchive && <span className="shrink-0">archived</span>}
+          </>
+        }
+        // An archived chat is not a list to pick from or pin in: it has one
+        // row of its own and the way out of the archive.
+        {...(inArchive
+          ? {}
+          : {
+              selection: {
+                selecting: list.selecting,
+                selected: list.selectedIds.has(session.id),
+                toggle: () => list.toggleSelect(session.id),
+                start: () => list.startSelect(session.id),
+              },
+              onTogglePin: () => list.togglePin(session.id, !session.pinned),
+              onArchive: () => list.archiveChats([session]),
+            })}
+        {...(inArchive && session.canUnarchive
+          ? { onUnarchive: () => list.unarchiveChat(session) }
+          : {})}
+        href={list.hrefFor(session.id)}
+        onDelete={() => list.askDelete([session.id])}
+        subagents={
+          !inArchive && hasSubagents && subagentCount > 0
+            ? {
+                count: subagentCount,
+                onDelete: () => list.askDeleteSubagents(session.id, subagentCount),
+              }
+            : undefined
+        }
+      />
+      {hasSubagents && subagentCount > 0 ? (
+        <SubagentRows
+          sessionId={session.id}
+          count={subagentCount}
+          activeSessionId={list.activeSessionId}
+          parentHref={list.hrefFor(session.id)}
+          onCountChange={(count) => list.setSubagentCount(session.id, count)}
+        />
+      ) : null}
+    </Fragment>
+  );
+}
+
+/** The archive behind the fold at the bottom of the list. */
+function ChatArchivedFold({ list }: { list: ChatSessionList }) {
+  if (list.archivedCount === 0) return null;
+
+  return (
+    <Collapsible
+      open={list.archivedOpen}
+      onOpenChange={list.openArchived}
+      className="border-border/40 mt-1 border-t pt-1"
+    >
+      <CollapsibleTrigger
+        aria-label={list.archivedOpen ? "Hide archived chats" : "Show archived chats"}
+        className="group text-muted-foreground hover:bg-accent/60 hover:text-foreground flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs transition-colors duration-150"
+      >
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90" />
+        <span className="min-w-0 flex-1 truncate font-medium">Archived chats</span>
+        <Badge variant="secondary" className="tabular-nums">
+          {list.archivedCount}
+        </Badge>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        {list.archivedLoading && list.archivedSessions.length === 0 ? (
+          <div className="flex items-center justify-center py-3">
+            <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
+          </div>
+        ) : (
+          list.archivedSessions.map((session) => (
+            <ChatSessionRow key={session.id} list={list} session={session} />
+          ))
+        )}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/**
+ * The list's rows: pinned chats on top, the rest under them, and the archive
+ * behind its fold. `empty` is what a list with nothing to show says instead.
+ */
+export function ChatSessionRows({ list, empty }: { list: ChatSessionList; empty?: ReactNode }) {
+  const renderRow = (session: ChatSession) => (
+    <ChatSessionRow key={session.id} list={list} session={session} />
+  );
+
+  if (list.sessions.length === 0 && list.archivedCount === 0) return <>{empty ?? null}</>;
+
+  return (
+    <PinnedChatGroup
+      pinned={list.pinned}
+      renderRows={(items) => items.map(renderRow)}
+      hasRest={list.unpinned.length > 0 || list.archivedCount > 0}
+    >
+      {list.unpinned.map(renderRow)}
+      <ChatArchivedFold list={list} />
+    </PinnedChatGroup>
+  );
+}
+
+/**
+ * The selection bar: counts what is picked and hands the list its two actions.
+ *
+ * Pinned below the list, not above it: a row that jumps out from under the
+ * finger would hand the click that follows a hold to a neighbour, and select a
+ * chat nobody touched. Out of reach of a sheet's own close button in the
+ * panel's top corner, too.
+ */
+export function ChatSelectionBar({ list }: { list: ChatSessionList }) {
+  if (!list.selecting) return null;
+  const count = list.selectedIds.size;
+
+  return (
+    <div className="border-border/30 flex h-11 shrink-0 items-center gap-1 border-t px-2 md:px-4">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Cancel selection"
+        onClick={list.clearSelection}
+      >
+        <X />
+      </Button>
+      <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{count} selected</span>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-8 shrink-0"
+        aria-label={`Archive ${count} selected ${count === 1 ? "chat" : "chats"}`}
+        onClick={() => list.archiveChats(list.selectedSessions)}
+      >
+        <Archive />
+        Archive
+      </Button>
+      <Button
+        variant="destructive"
+        size="icon-sm"
+        className="shrink-0"
+        aria-label={`Delete ${count} selected ${count === 1 ? "chat" : "chats"}`}
+        onClick={() => list.askDelete([...list.selectedIds])}
+      >
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}
+
+/** The boxes a chat list opens: delete, archive's retry, and the reason a delete stopped. */
+export function ChatSessionDialogs({ list }: { list: ChatSessionList }) {
+  const pendingChats = list.pendingDelete?.kind === "chats" ? list.pendingDelete.ids : null;
+  const pendingSubagents = list.pendingDelete?.kind === "subagents" ? list.pendingDelete : null;
+  const pendingCount = pendingChats?.length ?? pendingSubagents?.count ?? 0;
+  const pendingWatcherCount = (pendingChats ?? []).reduce(
+    (count, id) => count + (list.sessions.find((s) => s.id === id)?.watcherCount ?? 0),
+    0,
+  );
+
+  return (
+    <>
+      {/* One confirmation for both delete paths. Watchers ride along with the
+          chat (the DB cascade removes them), so the box says so when any are
+          attached. otherwise the user loses scheduled jobs without a trace. */}
+      <ForceDeleteDialog
+        open={pendingChats !== null}
+        onOpenChange={(open) => !open && list.dismissDelete()}
+        title={`Delete ${pendingCount} ${pendingCount === 1 ? "chat" : "chats"}?`}
+        description={
+          <>
+            This removes {pendingCount === 1 ? "the chat" : "the chats"}, along with{" "}
+            {pendingCount === 1 ? "its" : "their"} messages and attachments.
+            {pendingWatcherCount > 0 && (
+              <>
+                {" "}
+                This also deletes {pendingWatcherCount}{" "}
+                {pendingWatcherCount === 1 ? "watcher" : "watchers"}. their scheduled checks stop
+                immediately.
+              </>
+            )}{" "}
+            This cannot be undone.
+          </>
+        }
+        discard={
+          pendingCount === 1
+            ? "this chat's uncommitted changes"
+            : "these chats' uncommitted changes"
+        }
+        onDelete={(force) => list.confirmDeleteChats(force)}
+      />
+
+      {/* Archiving a project chat removes its checkout, so a chat holding work
+          nobody else has asks here before the work goes. */}
+      <ForceDeleteDialog
+        open={list.pendingArchive !== null}
+        onOpenChange={(open) => !open && list.dismissArchive()}
+        actionLabel="Archive"
+        actionIcon={<Archive />}
+        startsForced
+        title={`Archive ${list.pendingArchive?.title ?? "this chat"}?`}
+        description={list.pendingArchive?.reason}
+        discard={
+          list.pendingArchive && list.pendingArchive.ids.length > 1
+            ? "their uncommitted changes"
+            : "this chat's uncommitted changes"
+        }
+        onDelete={(force) => list.confirmArchive(force)}
+      />
+
+      {/* The other delete a row can start: every child of one chat. */}
+      <SubagentDeleteDialog
+        count={pendingSubagents?.count ?? 0}
+        open={pendingSubagents !== null}
+        onOpenChange={(open) => !open && list.dismissDelete()}
+        onDelete={() => list.confirmDeleteSubagents()}
+      />
+
+      {/* Why a chat is still here. The retry is the same delete with the answer
+          the refusal asked for; the row says how it went. */}
+      <DeleteErrorDialog
+        error={list.deleteError}
+        onClose={list.dismissDeleteError}
+        onRetry={list.retryDelete}
+      />
+    </>
+  );
+}

@@ -262,7 +262,7 @@ const SANDBOX_ENV_CARD = "src/components/integrations/sandbox-env-card.tsx";
 const SHARED_MCP_SECTION = "src/components/admin/admin-settings/shared-mcp-section.tsx";
 const SHARED_PROMPTS_SECTION = "src/components/admin/admin-settings/shared-prompts-section.tsx";
 const CONFIRM_DIALOG = "src/components/shared/confirm-dialog.tsx";
-const SESSION_SIDEBAR = "src/components/chat/session-sidebar.tsx";
+const CHAT_SESSION_LIST = "src/components/chat/chat-session-list.tsx";
 const CODER_PROJECTS_INDEX = "src/components/coder/projects-index.tsx";
 const CODER_NEW_DOCUMENT = "src/components/coder/new-document-dialog.tsx";
 const DELETE_CHAT_DIALOG = "src/components/coder/delete-chat-dialog.tsx";
@@ -1621,7 +1621,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "chat · delete selected chats",
     path: "/dashboard/chat",
-    sources: [FORCE_DELETE_DIALOG, SESSION_SIDEBAR],
+    sources: [FORCE_DELETE_DIALOG, CHAT_SESSION_LIST],
     open: async (page) => {
       // At phone widths the session list only exists inside the sheet, so the
       // selection has to be started from there.
@@ -1643,7 +1643,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "chat · delete a subagent confirmation",
     path: "/dashboard/chat",
-    sources: [FORCE_DELETE_DIALOG, SUBAGENT_DELETE_DIALOG, SESSION_SIDEBAR],
+    sources: [FORCE_DELETE_DIALOG, SUBAGENT_DELETE_DIALOG, CHAT_SESSION_LIST],
     mock: mockSubagentFold,
     open: async (page) => {
       await click(page, `[aria-label="Actions for ${SUBAGENT_PARENT_TITLE}"]`);
@@ -2385,7 +2385,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "coder · archive confirmation",
     path: "/dashboard/coder/e2e-project",
-    sources: [FORCE_DELETE_DIALOG, SESSION_SIDEBAR],
+    sources: [FORCE_DELETE_DIALOG, CHAT_SESSION_LIST],
     mock: mockCoderArchiveRefusal,
     open: async (page) => {
       await click(

@@ -220,6 +220,7 @@ export default function CoderLayout() {
       <ProjectDocsRail
         project={header.project}
         activeDoc={activeDoc}
+        activeSessionId={sessionId ?? undefined}
         className="min-h-0 w-full flex-1"
       />
     ) : githubProject && githubRepo && header.project ? (
@@ -228,6 +229,7 @@ export default function CoderLayout() {
         repo={githubRepo}
         activeThread={activeThread}
         activeList={activeList}
+        activeSessionId={sessionId ?? undefined}
         className="min-h-0 w-full flex-1"
       />
     ) : (
