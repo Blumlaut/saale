@@ -84,6 +84,7 @@ function issue(number: number, overrides: Partial<RepoThreadSummary> = {}): Repo
     state: "open",
     draft: false,
     author: "ann",
+    avatarUrl: null,
     labels: [],
     commentCount: 1,
     body: "Broken.",
@@ -115,7 +116,9 @@ function triageRow(number: number, overrides: Record<string, unknown> = {}) {
 
 const DETAIL: RepoThreadDetail = {
   ...issue(4),
-  comments: [{ id: "c1", author: "bob", body: "Also on mobile.", createdAt: UPDATED }],
+  comments: [
+    { id: "c1", author: "bob", avatarUrl: null, body: "Also on mobile.", createdAt: UPDATED },
+  ],
 };
 
 beforeEach(() => {

@@ -20,6 +20,8 @@ export interface RepoThreadSummary {
   state: string;
   draft: boolean;
   author: string | null;
+  /** The author's GitHub avatar, when GitHub names one. */
+  avatarUrl: string | null;
   labels: string[];
   commentCount: number;
   /** The issue's own text, trimmed. The list carries it so triage needs no second read. */
@@ -33,6 +35,7 @@ export interface RepoThreadSummary {
 export interface RepoThreadComment {
   id: string;
   author: string | null;
+  avatarUrl: string | null;
   body: string;
   createdAt: string;
 }

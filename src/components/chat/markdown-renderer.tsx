@@ -6,7 +6,9 @@ import type { ExtraProps } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import type { PluggableList } from "unified";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import type { Pluggable, PluggableList } from "unified";
 import { streamBlocks } from "@/lib/chat/stream-blocks";
 import { cn } from "@/lib/utils";
 import { CodeBlock } from "./code-block";
@@ -29,6 +31,11 @@ interface MarkdownRendererProps {
    * line structure and stays on the default.
    */
   hardBreaks?: boolean;
+  /**
+   * Parse raw HTML in the markdown after sanitizing it, the way GitHub renders
+   * an issue or a comment. GitHub bodies carry details, summary and br tags.
+   */
+  allowHtml?: boolean;
   /**
    * Where an image `src` points. A file preview resolves a relative reference
    * against the file it sits in; a chat has no file to be relative to.
@@ -59,14 +66,32 @@ const REMARK_PLUGINS_HARD_BREAKS: PluggableList = [
   loneFormulaIsDisplay,
   githubAlert,
 ];
-const REHYPE_PLUGINS: PluggableList = [
-  [rehypeHighlight, { detect: true, ignoreMissing: true, placeholderLanguage: "text" }],
+const HIGHLIGHT_PLUGIN: Pluggable = [
+  rehypeHighlight,
+  { detect: true, ignoreMissing: true, placeholderLanguage: "text" },
+];
+const REHYPE_PLUGINS: PluggableList = [HIGHLIGHT_PLUGIN];
+/** GitHub's own HTML, with the few attributes its markdown emits. */
+const GITHUB_HTML_SCHEMA = {
+  ...defaultSchema,
+  attributes: {
+    ...defaultSchema.attributes,
+    a: [...(defaultSchema.attributes?.a ?? []), "title"],
+    details: [...(defaultSchema.attributes?.details ?? []), "open"],
+    img: [...(defaultSchema.attributes?.img ?? []), "alt", "title", "width", "height"],
+  },
+};
+const REHYPE_HTML_PLUGINS: PluggableList = [
+  rehypeRaw,
+  [rehypeSanitize, GITHUB_HTML_SCHEMA],
+  HIGHLIGHT_PLUGIN,
 ];
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
   content,
   className,
   hardBreaks = false,
+  allowHtml = false,
   resolveImageSrc,
   resolveLinkHref,
   onNavigateLink,
@@ -76,6 +101,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       <MarkdownDocument
         content={content}
         hardBreaks={hardBreaks}
+        allowHtml={allowHtml}
         resolveImageSrc={resolveImageSrc}
         resolveLinkHref={resolveLinkHref}
         onNavigateLink={onNavigateLink}
@@ -88,6 +114,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
 const MarkdownDocument = memo(function MarkdownDocument({
   content,
   hardBreaks = false,
+  allowHtml = false,
   rich = true,
   resolveImageSrc,
   resolveLinkHref,
@@ -109,10 +136,10 @@ const MarkdownDocument = memo(function MarkdownDocument({
     const base = hardBreaks ? REMARK_PLUGINS_HARD_BREAKS : REMARK_PLUGINS;
     return math ? [...base, ...math.remark] : base;
   }, [hardBreaks, math]);
-  const rehypePlugins = useMemo(
-    () => (math ? [...REHYPE_PLUGINS, ...math.rehype] : REHYPE_PLUGINS),
-    [math],
-  );
+  const rehypePlugins = useMemo(() => {
+    const base = allowHtml ? REHYPE_HTML_PLUGINS : REHYPE_PLUGINS;
+    return math ? [...base, ...math.rehype] : base;
+  }, [allowHtml, math]);
   return (
     <ReactMarkdown
       remarkPlugins={remarkPlugins}

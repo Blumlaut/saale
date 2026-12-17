@@ -24,7 +24,9 @@ describe("triagePrompt", () => {
       author: "ann",
       url: "https://github.com/acme/saale/issues/4",
       updatedAt: UPDATED,
-      comments: [{ id: "c", author: "bob", body: "Also on Windows.", createdAt: UPDATED }],
+      comments: [
+        { id: "c", author: "bob", avatarUrl: null, body: "Also on Windows.", createdAt: UPDATED },
+      ],
     });
 
     expect(prompt).toContain("Issue #4: Crash on save");

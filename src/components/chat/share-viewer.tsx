@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Bot, User } from "lucide-react";
 import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { Button } from "@/components/ui/button";
-import { MarkdownRenderer } from "./markdown-renderer";
+import { MarkdownBubble } from "./markdown-bubble";
 import { CompactActivity } from "./compact-activity";
 import { compactBlocks, type CompactSplit } from "./compact-blocks";
 import { CompactionMessage } from "./compaction-message";
@@ -187,11 +187,7 @@ function ShareUserMessage({ message }: { message: Message }) {
         <User className="h-4 w-4" />
       </div>
       <div className="max-w-[85%] min-w-0">
-        {displayContent && (
-          <div className="bg-muted border-border rounded-2xl border px-4 py-3">
-            <MarkdownRenderer content={displayContent} hardBreaks />
-          </div>
-        )}
+        {displayContent && <MarkdownBubble content={displayContent} hardBreaks />}
         <div className="mt-1 text-right text-xs">
           <span className="text-muted-foreground">{formatTime(message.createdAt)}</span>
         </div>
@@ -278,11 +274,7 @@ function formatTime(isoString: string): string {
 function ShareMessageBody({ message }: { message: Message }) {
   return (
     <>
-      {message.content && (
-        <div className="bg-muted border-border w-fit max-w-full rounded-2xl border px-4 py-3">
-          <MarkdownRenderer content={message.content} />
-        </div>
-      )}
+      {message.content && <MarkdownBubble content={message.content} className="w-fit max-w-full" />}
       {message.errorMessage && <ProviderErrorNotice error={message.errorMessage} />}
     </>
   );

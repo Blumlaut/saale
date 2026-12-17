@@ -11,6 +11,7 @@ const THREAD: RepoThreadDetail = {
   state: "open",
   draft: false,
   author: "ann",
+  avatarUrl: null,
   labels: ["bug", "upload"],
   commentCount: 1,
   body: "A dropped chunk is never retried.",
@@ -20,6 +21,7 @@ const THREAD: RepoThreadDetail = {
     {
       id: "1",
       author: "bob",
+      avatarUrl: null,
       body: "Same on mobile data.",
       createdAt: "2026-01-02T01:00:00.000Z",
     },
@@ -60,6 +62,7 @@ describe("issueChatPrompt", () => {
     const comments = Array.from({ length: 25 }, (_, index) => ({
       id: String(index),
       author: "ann",
+      avatarUrl: null,
       body: `comment ${index}`,
       createdAt: "2026-01-02T00:00:00.000Z",
     }));

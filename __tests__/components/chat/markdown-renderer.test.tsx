@@ -177,6 +177,46 @@ describe("MarkdownRenderer DOM", () => {
   });
 });
 
+describe("MarkdownRenderer HTML", () => {
+  const GITHUB_BODY = [
+    "<details open>",
+    "<summary>Release notes</summary>",
+    '<p>Sourced from <a href="https://github.com/acme/saale/releases">the release page</a>.</p>',
+    "<ul><li>Retries are counted per chunk.</li></ul>",
+    "</details>",
+    "<script>alert('script')</script>",
+    '<img src="https://example.com/a.png" alt="Diagram" onerror="alert(1)">',
+  ].join("\n");
+
+  it("renders sanitized GitHub HTML when allowHtml is set", () => {
+    render(<MarkdownRenderer content={GITHUB_BODY} allowHtml />);
+
+    const details = document.querySelector("details");
+    expect(details).not.toBeNull();
+    expect(details).toHaveAttribute("open");
+    expect(details!.querySelector("summary")).toHaveTextContent("Release notes");
+    expect(details!.querySelector("ul li")).toHaveTextContent("Retries are counted per chunk.");
+    expect(screen.getByRole("link", { name: "the release page" })).toHaveAttribute(
+      "href",
+      "https://github.com/acme/saale/releases",
+    );
+    expect(document.querySelector("script")).toBeNull();
+    expect(document.body.textContent).not.toContain("script");
+    const image = document.querySelector("img");
+    expect(image).toHaveAttribute("src", "https://example.com/a.png");
+    expect(image).toHaveAttribute("alt", "Diagram");
+    expect(image).not.toHaveAttribute("onerror");
+  });
+
+  it("leaves raw HTML as text without allowHtml", () => {
+    render(<MarkdownRenderer content={GITHUB_BODY} />);
+
+    expect(document.querySelector("details")).toBeNull();
+    expect(document.querySelector("script")).toBeNull();
+    expect(document.body.textContent).toContain("<details open>");
+  });
+});
+
 describe("MarkdownRenderer links", () => {
   const RESOLUTION = (href: string) =>
     href === "q2-review.md" ? "/dashboard/coder/p/c?doc=q2-review.md" : null;

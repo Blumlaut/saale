@@ -12,17 +12,18 @@ import {
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
-import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import { MarkdownBubble } from "@/components/chat/markdown-bubble";
 import { postJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { startChatSession } from "@/lib/chat-session";
 import { issueChatPrompt, issueChatTitle } from "@/lib/coder/issue-chat";
 import type { ThreadRef } from "@/lib/coder/issue-path";
 import { matchesTriageLabels } from "@/lib/coder/issue-triage-rules";
-import type { IssueTriageResult } from "@/lib/coder/issue-types";
+import type { IssueTriageResult, RepoThreadComment } from "@/lib/coder/issue-types";
 import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import { formatModelId } from "@/lib/pi/model-ref";
 import { cn } from "@/lib/utils";
@@ -47,6 +48,33 @@ function SectionTitle({ label, note }: { label: string; note?: string | null }) 
       <span className="console-label text-muted-foreground">{label}</span>
       {note ? <span className="text-muted-foreground truncate text-[10px]">{note}</span> : null}
     </div>
+  );
+}
+
+/** The letter an author's avatar shows while its picture is absent. */
+function authorInitial(author: string | null): string {
+  return (author?.trim().charAt(0) || "?").toUpperCase();
+}
+
+/** One comment as a chat-style message, so its author is the first thing seen. */
+function CommentPost({ comment }: { comment: RepoThreadComment }) {
+  const author = comment.author ?? "someone";
+  return (
+    <article aria-label={`Comment by ${author}`} className="flex gap-3" data-slot="issue-comment">
+      <Avatar className="bg-secondary hidden h-8 w-8 shrink-0 md:flex">
+        {comment.avatarUrl ? <AvatarImage src={comment.avatarUrl} alt="" /> : null}
+        <AvatarFallback className="bg-transparent text-xs font-medium">
+          {authorInitial(comment.author)}
+        </AvatarFallback>
+      </Avatar>
+      <div className="max-w-full min-w-0 space-y-1.5 md:max-w-[85%]">
+        <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+          <span className="text-foreground font-medium">{author}</span>
+          <span>{formatRelativeDate(new Date(comment.createdAt))}</span>
+        </div>
+        <MarkdownBubble content={comment.body} hardBreaks allowHtml />
+      </div>
+    </article>
   );
 }
 
@@ -224,7 +252,7 @@ export function ProjectIssuePane({
 
             {item.kind === "issue" && (
               <section
-                className="bg-muted/40 flex flex-col gap-2 rounded-xl border p-3"
+                className="bg-muted border-border flex flex-col gap-2 rounded-xl border p-3"
                 aria-label="Triage"
               >
                 <SectionTitle
@@ -270,26 +298,24 @@ export function ProjectIssuePane({
             )}
 
             <section className="flex flex-col gap-2" aria-label="Description">
+              <SectionTitle label="Description" />
               {item.body.trim() ? (
-                <MarkdownRenderer content={item.body} />
+                <MarkdownBubble
+                  content={item.body}
+                  hardBreaks
+                  allowHtml
+                  className="max-w-full md:max-w-[85%]"
+                />
               ) : (
                 <p className="text-muted-foreground text-xs">No description.</p>
               )}
             </section>
 
             {item.comments.length > 0 && (
-              <section className="flex flex-col gap-3" aria-label="Comments">
-                <SectionTitle label="Comments" />
+              <section className="flex flex-col gap-4" aria-label="Comments">
+                <SectionTitle label="Comments" note={String(item.comments.length)} />
                 {item.comments.map((comment) => (
-                  <div key={comment.id} className="flex flex-col gap-1">
-                    <div className="text-muted-foreground flex items-center gap-2 text-[11px]">
-                      <span className="text-foreground font-medium">
-                        {comment.author ?? "someone"}
-                      </span>
-                      <span>{formatRelativeDate(new Date(comment.createdAt))}</span>
-                    </div>
-                    <MarkdownRenderer content={comment.body} />
-                  </div>
+                  <CommentPost key={comment.id} comment={comment} />
                 ))}
               </section>
             )}

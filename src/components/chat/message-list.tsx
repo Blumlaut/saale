@@ -16,7 +16,7 @@ import { ChatWelcome } from "./chat-empty-state";
 import { Textarea } from "@/components/ui/textarea";
 import { downloadFile } from "@/lib/download";
 import { isSendKey } from "@/lib/chat/enter-to-send";
-import { MarkdownRenderer, StreamingMarkdown } from "./markdown-renderer";
+import { MarkdownBubble } from "./markdown-bubble";
 import { LightboxImage } from "./image-lightbox";
 import { ApprovalMessage } from "./approval-message";
 import { CompactionMessage } from "./compaction-message";
@@ -920,11 +920,7 @@ function UserMessageItem({
         )}
 
         {/* Text content (only when there's text) */}
-        {displayContent && (
-          <div className="bg-muted border-border rounded-2xl border px-4 py-3" data-quoteable>
-            <MarkdownRenderer content={displayContent} hardBreaks />
-          </div>
-        )}
+        {displayContent && <MarkdownBubble content={displayContent} hardBreaks />}
         {/* Timestamp + edit button */}
         <div className="flex items-center justify-end gap-2 text-xs">
           <span className="text-muted-foreground">
@@ -1025,16 +1021,7 @@ const AssistantMessageBody = memo(function AssistantMessageBody({
     <>
       {/* Message bubble (only when there's text) */}
       {message.content && (
-        <div
-          className={`bg-muted border-border rounded-2xl border px-4 py-3 ${bubble}`}
-          data-quoteable
-        >
-          {isStreaming ? (
-            <StreamingMarkdown content={message.content} />
-          ) : (
-            <MarkdownRenderer content={message.content} />
-          )}
-        </div>
+        <MarkdownBubble content={message.content} streaming={isStreaming} className={bubble} />
       )}
 
       {/* Provider error (failed turn) */}
