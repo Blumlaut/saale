@@ -2,7 +2,7 @@
  * What "one source at a time" means on disk.
  *
  * Two sources exist — the GitHub CLI's own login and this instance's GitHub App
- * (see `github-source.ts`) — and a workspace carries exactly one of them. What
+ * (see `source.ts`) — and a workspace carries exactly one of them. What
  * that comes to in the workspace is this module:
  *
  * - `~/.gitconfig` holds one credential helper for `github.com`: the app's when
@@ -32,22 +32,17 @@ import { GITHUB_HOST_URL } from "./shared";
 import { isNotFoundError } from "@/lib/files/errors";
 import { writeWorkspaceFile } from "@/lib/sandbox/workspace";
 import { signOutGithub, pointGitAtGh } from "./cli";
-import { ensureAdminSettings, ensureUserSettings } from "@/lib/settings/update";
 import { GithubAppError, readGithubUserAccess } from "./app";
-import {
-  GITHUB_SOURCE_NONE,
-  GITHUB_TOKEN_PRECEDENCE_DEFAULT,
-  isGithubSourceValue,
-  isGithubTokenPrecedence,
-  type GithubSource,
-  type GithubTokenPrecedence,
-} from "./source";
+import type { GithubSource } from "./source";
 
 /** The helper script, relative to the workspace root (`$HOME` in the container). */
 export const GITHUB_HELPER_FILE = ".local/bin/saale-git-credential";
 
 /** Where the app's helper finds the token for a repository owner. */
 export const GITHUB_CREDENTIAL_FILE = ".saale/github.json";
+
+/** Where `gh auth login` keeps the token of a CLI login, relative to the workspace root. */
+export const GITHUB_CLI_HOSTS_FILE = ".config/gh/hosts.yml";
 
 /**
  * A `gh` that talks as the app, earlier on the PATH than the real one.
@@ -59,73 +54,6 @@ export const GITHUB_CREDENTIAL_FILE = ".saale/github.json";
  * called it or the model did.
  */
 export const GITHUB_GH_SHIM_FILE = ".local/bin/gh";
-
-/**
- * The source this account stored, as the settings row says.
- *
- * Read here rather than through the settings registry so the caller cannot
- * confuse a stale value with a missing one: anything unrecognised means "not
- * linked", which is the safe default.
- */
-export async function readStoredGithubSource(userId: string): Promise<GithubSource | ""> {
-  const settings = await ensureUserSettings(userId).catch((err: unknown) => {
-    console.error(`Failed to read the GitHub source of ${userId}:`, err);
-    return null;
-  });
-  const stored = settings?.githubSource ?? GITHUB_SOURCE_NONE;
-  return isGithubSourceValue(stored) ? stored : GITHUB_SOURCE_NONE;
-}
-
-/**
- * What an instance does when the app is the source *and* the account keeps its
- * own `GH_TOKEN` in the sandbox variables.
- *
- * One credential is always used, never both; this is only about which.
- */
-export async function readGithubTokenPrecedence(): Promise<GithubTokenPrecedence> {
-  const admin = await ensureAdminSettings().catch((err: unknown) => {
-    console.error("Failed to read the GitHub token precedence of this instance:", err);
-    return null;
-  });
-  const stored = admin?.githubTokenPrecedence ?? GITHUB_TOKEN_PRECEDENCE_DEFAULT;
-  return isGithubTokenPrecedence(stored) ? stored : GITHUB_TOKEN_PRECEDENCE_DEFAULT;
-}
-
-/** What a command may carry, and what has to be taken away from it. */
-export interface GithubCredentialPolicy {
-  /** Whether the app's token may be put into a command's environment. */
-  injectAppToken: boolean;
-  /** Whether a `GH_TOKEN` the account set is removed from that environment. */
-  stripUserToken: boolean;
-}
-
-/**
- * The one credential a command carries, from the source and the instance's
- * precedence rule.
- *
- * Pure, because this is the whole "never two credentials" guarantee: while the
- * app is the source, `app` precedence delivers the app's token and drops the
- * account's own variable, and `variable` precedence delivers nothing and leaves
- * that variable alone. With any other source this module has no opinion.
- */
-export function credentialPolicyFor(
-  source: GithubSource | "",
-  precedence: GithubTokenPrecedence,
-): GithubCredentialPolicy {
-  if (source !== "app") return { injectAppToken: false, stripUserToken: false };
-  return precedence === "variable"
-    ? { injectAppToken: false, stripUserToken: false }
-    : { injectAppToken: true, stripUserToken: true };
-}
-
-/** The same decision, read from the database. */
-export async function githubCredentialPolicy(userId: string): Promise<GithubCredentialPolicy> {
-  const [source, precedence] = await Promise.all([
-    readStoredGithubSource(userId),
-    readGithubTokenPrecedence(),
-  ]);
-  return credentialPolicyFor(source, precedence);
-}
 
 /** Sign the workspace's GitHub CLI out, so nothing answers beside our helper. */
 async function signOutGithubCli(userId: string): Promise<void> {
@@ -251,7 +179,7 @@ exec /usr/bin/gh "$@"
 `;
 
 /** Where the app's token is written, absolute (the helper needs it inlined). */
-function credentialPath(userId: string): string {
+export function credentialPath(userId: string): string {
   return path.join(coderWorkspaceRoot(userId), GITHUB_CREDENTIAL_FILE);
 }
 
@@ -265,28 +193,35 @@ export function githubHelperScript(userId: string): string {
   return HELPER_SCRIPT.replace("\${CREDENTIAL_FILE}", credentialPath(userId));
 }
 
+/**
+ * Write one script and mark it executable, whoever owns the workspace.
+ *
+ * A script that already says what it would say is left alone: a reconcile runs
+ * before commands too, and rewriting an unchanged file every minute is work for
+ * nothing.
+ */
+async function installScript(userId: string, relative: string, body: string): Promise<void> {
+  const target = path.join(coderWorkspaceRoot(userId), relative);
+  const existing = await fs.readFile(target, "utf8").catch((err: unknown) => {
+    if (isNotFoundError(err)) return null;
+    throw err;
+  });
+  if (existing === body) return;
+
+  const absolute = await writeWorkspaceFile(userId, relative, Buffer.from(body, "utf8"));
+  await fs.chmod(absolute, 0o755).catch((err: unknown) => {
+    console.error(`Failed to make ${absolute} executable:`, err);
+  });
+}
+
 /** Write the helper and mark it executable, whoever owns the workspace. */
 async function installHelperScript(userId: string): Promise<void> {
-  const absolute = await writeWorkspaceFile(
-    userId,
-    GITHUB_HELPER_FILE,
-    Buffer.from(githubHelperScript(userId), "utf8"),
-  );
-  await fs.chmod(absolute, 0o755).catch((err: unknown) => {
-    console.error(`Failed to make the GitHub credential helper executable (${absolute}):`, err);
-  });
+  await installScript(userId, GITHUB_HELPER_FILE, githubHelperScript(userId));
 }
 
 /** Write the shim that runs the real `gh` with the app's token. */
 async function installGhShim(userId: string): Promise<void> {
-  const absolute = await writeWorkspaceFile(
-    userId,
-    GITHUB_GH_SHIM_FILE,
-    Buffer.from(githubGhShimScript(userId), "utf8"),
-  );
-  await fs.chmod(absolute, 0o755).catch((err: unknown) => {
-    console.error(`Failed to make the gh shim executable (${absolute}):`, err);
-  });
+  await installScript(userId, GITHUB_GH_SHIM_FILE, githubGhShimScript(userId));
 }
 
 /** Take the shim away, so the real gh runs as the CLI login again. */
@@ -305,6 +240,24 @@ async function writeCredential(userId: string, token: string): Promise<void> {
     GITHUB_CREDENTIAL_FILE,
     Buffer.from(`${JSON.stringify({ token })}\n`, "utf8"),
   );
+}
+
+/**
+ * Keep the token file in step with the freshest user token.
+ *
+ * The shim and the git helper read this file when a command carries no
+ * `GH_TOKEN` of its own, so a refreshed token has to land here too.
+ */
+export async function writeGithubCredentialFile(userId: string, token: string): Promise<void> {
+  const absolute = credentialPath(userId);
+  const wanted = `${JSON.stringify({ token })}\n`;
+  const existing = await fs.readFile(absolute, "utf8").catch((err: unknown) => {
+    if (!isNotFoundError(err)) {
+      console.error(`Failed to read the GitHub credential file of ${userId}:`, err);
+    }
+    return null;
+  });
+  if (existing !== wanted) await writeCredential(userId, token);
 }
 
 /** Take the token away; the helper then falls back to the CLI. */
@@ -348,9 +301,11 @@ export async function applyGithubSource(
 
   await installHelperScript(userId);
   await installGhShim(userId);
-  await writeCredential(userId, access.accessToken);
+  await writeGithubCredentialFile(userId, access.accessToken);
   await applyGithubHelper(userId, "app");
-  await signOutGithubCli(userId);
+  // `cliLogin` null means the probe found no CLI login to sign out of; callers
+  // that pass no value at all get the unconditional sign-out.
+  if (options.cliLogin !== null) await signOutGithubCli(userId);
   await applyGitIdentity(userId, { login: access.login });
 }
 
@@ -377,71 +332,4 @@ async function applyGitIdentity(userId: string, author: { login: string } | null
   await ensureGitconfig(userId, gitIdentityFor(user, author)).catch((err: unknown) => {
     console.error(`Failed to write the commit identity of ${userId}:`, err);
   });
-}
-
-/**
- * The token the connected person acts with, for the calls that are attributed.
- *
- * An installation token is the app, so a pull request it opens is authored by
- * the app's bot. Opening one is a single call whose author is read, so it uses
- * the person's own authorization instead — which also carries only what that
- * person may reach. Writes that a chat runs keep the installation's token; this
- * is not a replacement for it.
- *
- * `ownEnv` is the account's own sandbox variables, because
- * `admin.githubTokenPrecedence = "variable"` promises that a `GH_TOKEN` kept
- * there wins over the app. Without one there, the app is the only credential
- * left, so this still answers and the pull request keeps its author.
- */
-export async function resolveGithubUserEnv(
-  userId: string,
-  ownEnv: Record<string, string> = {},
-): Promise<Record<string, string>> {
-  const [source, policy] = await Promise.all([
-    readStoredGithubSource(userId),
-    githubCredentialPolicy(userId),
-  ]);
-  if (source !== "app") return {};
-  if (!policy.injectAppToken && ownEnv.GH_TOKEN) return {};
-
-  const access = await readGithubUserAccess(userId).catch((err: unknown) => {
-    console.error(`Failed to read the GitHub authorization of ${userId} for a command:`, err);
-    return null;
-  });
-  return access ? { GH_TOKEN: access.accessToken } : {};
-}
-
-/**
- * The variables a command that talks to GitHub should carry.
- *
- * While the app is the source this is the app's token, refreshed first, so `gh`
- * and a `git` invocation that goes through `gh` reach GitHub as the account.
- * Otherwise the object is empty and the caller keeps whatever it read from the
- * workspace's own variables — the CLI source and its `GH_TOKEN` stay untouched.
- */
-export async function resolveGithubCommandEnv(userId: string): Promise<Record<string, string>> {
-  const policy = await githubCredentialPolicy(userId);
-  if (!policy.injectAppToken) return {};
-
-  const access = await readGithubUserAccess(userId);
-  if (!access) {
-    console.error(`The GitHub app token of ${userId} is gone, so commands fall back to the CLI.`);
-    return {};
-  }
-
-  // The helper git runs for a push reads the same token from the file, so keep
-  // the two in step here rather than on a schedule of their own.
-  const absolute = credentialPath(userId);
-  const wanted = `${JSON.stringify({ token: access.accessToken })}\n`;
-  const existing = await fs.readFile(absolute, "utf8").catch((err: unknown) => {
-    // A missing file is the normal case on the first command; anything else is
-    // worth a line, because the write below will then have to fix it.
-    if (!isNotFoundError(err)) {
-      console.error(`Failed to read the GitHub credential file of ${userId}:`, err);
-    }
-    return null;
-  });
-  if (existing !== wanted) await writeCredential(userId, access.accessToken);
-
-  return { GH_TOKEN: access.accessToken };
 }

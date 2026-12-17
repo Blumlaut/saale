@@ -38,7 +38,7 @@ vi.mock("@/lib/coder/actions", async (importOriginal) => ({
 }));
 vi.mock("@/lib/coder/changes", () => ({ loadCoderSession: mocks.loadCoderSession }));
 vi.mock("@/lib/sandbox/env", () => ({ resolveSandboxEnv: vi.fn(async () => ({})) }));
-vi.mock("@/lib/github/credentials", () => ({
+vi.mock("@/lib/github/env", () => ({
   resolveGithubCommandEnv: mocks.commandEnv,
   resolveGithubUserEnv: mocks.userEnv,
 }));

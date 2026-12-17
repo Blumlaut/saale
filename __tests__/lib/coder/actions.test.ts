@@ -29,6 +29,9 @@ vi.mock("@/lib/coder/git", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/sandbox/env", () => ({ resolveSandboxEnv: mocks.resolveSandboxEnv }));
+vi.mock("@/lib/github/env", () => ({
+  resolveGithubCommandEnv: vi.fn(async () => ({})),
+}));
 
 import { GitActionNotReadyError, GitActionRefusedError, runGitAction } from "@/lib/coder/actions";
 

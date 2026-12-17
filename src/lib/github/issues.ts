@@ -10,9 +10,8 @@
  */
 
 import { getRedis } from "@/lib/redis";
-import { resolveGithubCommandEnv, resolveGithubUserEnv } from "./credentials";
-import { resolveSandboxEnvVar } from "@/lib/sandbox/env";
-import { readGithubCliToken } from "./token";
+import { GITHUB_API_URL, githubApiFetch } from "./api";
+import { resolveGithubCommandEnv } from "./env";
 import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import {
   THREAD_LIST_PAGE_SIZE,
@@ -21,11 +20,6 @@ import {
   type RepoThreadSummary,
 } from "@/lib/coder/issue-types";
 import type { ThreadKind } from "@/lib/coder/issue-path";
-
-const API_BASE = "https://api.github.com";
-
-/** Neither the list nor a single thread is worth waiting longer for. */
-const REQUEST_TIMEOUT_MS = 10_000;
 
 /** How long a list answer stands; a refresh button skips the cache. */
 const LIST_CACHE_SECONDS = 60;
@@ -47,9 +41,6 @@ const MAX_BODY_CHARS = 12_000;
 
 /** Likewise a single comment. */
 const MAX_COMMENT_CHARS = 4_000;
-
-const USER_AGENT = "saale";
-const API_VERSION = "2022-11-28";
 
 /** Which threads a list read asks for. */
 export const THREAD_STATE_FILTERS = ["open", "closed", "all"] as const;
@@ -207,15 +198,7 @@ async function refusal(response: Response, url: string): Promise<GithubRepoError
 async function requestJson<T>(url: string, token: string | null): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": API_VERSION,
-        "User-Agent": USER_AGENT,
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    response = await githubApiFetch(url, { token });
   } catch (err) {
     console.error(`Failed to reach GitHub at ${url}:`, err);
     throw new GithubRepoError("GitHub could not be reached.", 502);
@@ -235,23 +218,11 @@ async function requestJson<T>(url: string, token: string | null): Promise<T> {
  * login when neither of those answers.
  */
 async function readToken(userId: string): Promise<string | null> {
-  const ownToken = await resolveSandboxEnvVar(userId, "GH_TOKEN").catch((err: unknown) => {
-    console.error(`Failed to read the GitHub token variable for ${userId}:`, err);
-    return null;
+  const commandEnv = await resolveGithubCommandEnv(userId).catch((err: unknown) => {
+    console.error(`Failed to resolve a GitHub token for ${userId}:`, err);
+    return {} as Record<string, string>;
   });
-  const [commandEnv, userEnv] = await Promise.all([
-    resolveGithubCommandEnv(userId).catch((err: unknown) => {
-      console.error(`Failed to resolve a GitHub token for ${userId}:`, err);
-      return {} as Record<string, string>;
-    }),
-    resolveGithubUserEnv(userId, ownToken ? { GH_TOKEN: ownToken } : {}).catch((err: unknown) => {
-      console.error(`Failed to resolve the GitHub user token for ${userId}:`, err);
-      return {} as Record<string, string>;
-    }),
-  ]);
-  const token = commandEnv.GH_TOKEN || userEnv.GH_TOKEN || ownToken;
-  if (token) return token;
-  return readGithubCliToken(userId);
+  return commandEnv.GH_TOKEN ?? null;
 }
 
 async function readCache<T>(key: string): Promise<T | null> {
@@ -296,7 +267,7 @@ async function fetchRepoThreads(
   cacheKey: string,
 ): Promise<RepoThreadList> {
   const token = await readToken(userId);
-  const base = `${API_BASE}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  const base = `${GITHUB_API_URL}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
   // GitHub's issues endpoint lists pull requests too, so the two reads are
   // split here: one asks for the repo's issues, one for its pull requests.
   const [issueItems, pullItems] = await Promise.all([
@@ -371,7 +342,7 @@ async function fetchRepoThread(
   cacheKey: string,
 ): Promise<RepoThreadDetail> {
   const token = await readToken(userId);
-  const base = `${API_BASE}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  const base = `${GITHUB_API_URL}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
   const [item, comments] = await Promise.all([
     requestJson<GithubIssueItem>(
       kind === "pr" ? `${base}/pulls/${number}` : `${base}/issues/${number}`,

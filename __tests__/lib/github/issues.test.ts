@@ -13,26 +13,14 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   setex: vi.fn(),
   commandEnv: vi.fn(),
-  userEnv: vi.fn(),
-  envVar: vi.fn(),
-  cliToken: vi.fn(),
 }));
 
 vi.mock("@/lib/redis", () => ({
   getRedis: () => ({ get: mocks.get, setex: mocks.setex }),
 }));
 
-vi.mock("@/lib/github/credentials", () => ({
+vi.mock("@/lib/github/env", () => ({
   resolveGithubCommandEnv: mocks.commandEnv,
-  resolveGithubUserEnv: mocks.userEnv,
-}));
-
-vi.mock("@/lib/sandbox/env", () => ({
-  resolveSandboxEnvVar: mocks.envVar,
-}));
-
-vi.mock("@/lib/github/token", () => ({
-  readGithubCliToken: mocks.cliToken,
 }));
 
 import { getRepoThread, GithubRepoError, listRepoThreads } from "@/lib/github/issues";
@@ -79,9 +67,6 @@ beforeEach(() => {
   mocks.get.mockResolvedValue(null);
   mocks.setex.mockResolvedValue("OK");
   mocks.commandEnv.mockResolvedValue({});
-  mocks.userEnv.mockResolvedValue({});
-  mocks.envVar.mockResolvedValue(null);
-  mocks.cliToken.mockResolvedValue(null);
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -160,8 +145,8 @@ describe("listRepoThreads", () => {
     );
   });
 
-  it("falls back to the account's GH_TOKEN variable and caches longer without one", async () => {
-    mocks.envVar.mockResolvedValue("ghp_own");
+  it("sends the resolved token and caches longer without one", async () => {
+    mocks.commandEnv.mockResolvedValue({ GH_TOKEN: "ghp_own" });
     answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
 
     await listRepoThreads(USER, REPO);
@@ -173,9 +158,6 @@ describe("listRepoThreads", () => {
     mocks.get.mockResolvedValue(null);
     mocks.setex.mockResolvedValue("OK");
     mocks.commandEnv.mockResolvedValue({});
-    mocks.userEnv.mockResolvedValue({});
-    mocks.envVar.mockResolvedValue(null);
-    mocks.cliToken.mockResolvedValue(null);
     answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
 
     await listRepoThreads(USER, REPO);
@@ -184,32 +166,6 @@ describe("listRepoThreads", () => {
       300,
       expect.any(String),
     );
-  });
-
-  it("reads a private repository with the workspace's gh login token", async () => {
-    mocks.cliToken.mockResolvedValue("gho_cli_login");
-    answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
-
-    await listRepoThreads(USER, REPO);
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer gho_cli_login");
-    expect(mocks.setex).toHaveBeenCalledWith(
-      expect.stringContaining(`${USER}:issues:acme/saale:open`),
-      60,
-      expect.any(String),
-    );
-  });
-
-  it("uses the app's user token when the account connected through the app", async () => {
-    mocks.userEnv.mockResolvedValue({ GH_TOKEN: "ghu_app_user" });
-    answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
-
-    await listRepoThreads(USER, REPO);
-
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer ghu_app_user");
-    expect(mocks.cliToken).not.toHaveBeenCalled();
   });
 
   it("shares one read between views asking at the same time", async () => {

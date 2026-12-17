@@ -2,7 +2,7 @@
  * The state behind the GitHub App: what an admin saved, who authorized it, and
  * which tokens the workspace may use.
  *
- * `github-app-client.ts` is the requests; this is the bookkeeping around them.
+ * `app-client.ts` is the requests; this is the bookkeeping around them.
  *
  * - **The app's own credential** is instance infrastructure, one row, encrypted
  *   at rest (the settings tables carry no secrets, which is why it is a model of

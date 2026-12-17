@@ -1,0 +1,273 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const coder = vi.hoisted(() => ({ loadCoderSession: vi.fn() }));
+vi.mock("@/lib/coder/changes", () => coder);
+
+const settings = vi.hoisted(() => ({
+  ensureUserSettings: vi.fn(),
+  ensureAdminSettings: vi.fn(),
+  setSetting: vi.fn(),
+}));
+vi.mock("@/lib/settings/update", () => settings);
+
+const reconcile = vi.hoisted(() => ({ ensureGithubSource: vi.fn() }));
+vi.mock("@/lib/github/reconcile", () => reconcile);
+
+const app = vi.hoisted(() => ({
+  githubInstallationForOwner: vi.fn(),
+  mintGithubInstallationToken: vi.fn(),
+  readGithubUserAccess: vi.fn(),
+}));
+vi.mock("@/lib/github/app", () => app);
+
+const credentials = vi.hoisted(() => ({
+  GITHUB_CLI_HOSTS_FILE: ".config/gh/hosts.yml",
+  writeGithubCredentialFile: vi.fn(),
+}));
+vi.mock("@/lib/github/credentials", () => credentials);
+
+const sandboxEnv = vi.hoisted(() => ({ resolveSandboxEnvVar: vi.fn() }));
+vi.mock("@/lib/sandbox/env", () => sandboxEnv);
+
+import {
+  repositoryFromRemote,
+  resolveGithubChatEnv,
+  resolveGithubCommandEnv,
+} from "@/lib/github/env";
+
+/** The warning that explains a push GitHub will refuse. */
+const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+// ─── Fixtures ───────────────────────────────────────────────────────────────
+
+const USER = "user-1";
+const SESSION = "session-1";
+
+function installation(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    rowId: "row-1",
+    installationId: "1234",
+    accountLogin: "Acme",
+    accountType: "Organization",
+    repositorySelection: "selected",
+    repositories: ["saale"],
+    suspended: false,
+    ...overrides,
+  };
+}
+
+function coderSession(originUrl: string | null) {
+  return {
+    id: SESSION,
+    projectId: "project-1",
+    project: {
+      id: "project-1",
+      name: "Saale",
+      slug: "saale",
+      repoPath: "projects/saale",
+      chatMode: "worktree",
+      originUrl,
+    },
+    coderWorktree: {
+      path: "worktrees/saale/chat",
+      branch: "wt/x",
+      baseSha: "abc",
+      status: "ready",
+    },
+  };
+}
+
+/** Run a resolver with the account's stored source and the instance's precedence. */
+async function withSources<T>(
+  source: string,
+  run: () => Promise<T>,
+  precedence: "app" | "variable" = "app",
+): Promise<T> {
+  settings.ensureUserSettings.mockResolvedValue({ githubSource: source });
+  settings.ensureAdminSettings.mockResolvedValue({ githubTokenPrecedence: precedence });
+  return run();
+}
+
+beforeEach(() => {
+  for (const fn of [
+    coder.loadCoderSession,
+    app.githubInstallationForOwner,
+    app.mintGithubInstallationToken,
+    app.readGithubUserAccess,
+    credentials.writeGithubCredentialFile,
+    sandboxEnv.resolveSandboxEnvVar,
+    reconcile.ensureGithubSource,
+  ]) {
+    fn.mockReset();
+  }
+  settings.ensureUserSettings.mockResolvedValue({ githubSource: "app" });
+  settings.ensureAdminSettings.mockResolvedValue({ githubTokenPrecedence: "app" });
+  reconcile.ensureGithubSource.mockResolvedValue(undefined);
+  coder.loadCoderSession.mockResolvedValue(coderSession("https://github.com/acme/saale.git"));
+  app.githubInstallationForOwner.mockResolvedValue(installation());
+  app.mintGithubInstallationToken.mockResolvedValue({
+    token: "ghs_one_repo",
+    expiresAt: new Date(Date.now() + 60 * 60_000),
+  });
+  app.readGithubUserAccess.mockResolvedValue({ accessToken: "ghu_person", login: "Blumlaut" });
+  credentials.writeGithubCredentialFile.mockResolvedValue(undefined);
+  sandboxEnv.resolveSandboxEnvVar.mockResolvedValue(null);
+});
+
+// ─── Reading the repository out of a remote ─────────────────────────────────
+
+describe("repositoryFromRemote", () => {
+  it("reads the owner and name from every spelling GitHub uses", () => {
+    expect(repositoryFromRemote("https://github.com/acme/saale.git")).toEqual({
+      owner: "acme",
+      repository: "saale",
+    });
+    expect(repositoryFromRemote("git@github.com:acme/saale.git")).toEqual({
+      owner: "acme",
+      repository: "saale",
+    });
+  });
+
+  it("ignores anything that is not a GitHub repository", () => {
+    expect(repositoryFromRemote(null)).toBeNull();
+    expect(repositoryFromRemote("")).toBeNull();
+    expect(repositoryFromRemote("https://gitlab.com/acme/saale.git")).toBeNull();
+    expect(repositoryFromRemote("https://github.com/acme")).toBeNull();
+    expect(repositoryFromRemote("file:///srv/git/saale.git")).toBeNull();
+  });
+});
+
+// ─── The token a chat's commands carry ──────────────────────────────────────
+
+describe("resolveGithubChatEnv", () => {
+  it("mints the installation's token for the chat's repository owner", async () => {
+    const answer = await resolveGithubChatEnv(USER, SESSION);
+
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          workflows: "write",
+          checks: "read",
+        },
+      },
+    });
+    expect(answer).toEqual({ env: { GH_TOKEN: "ghs_one_repo" }, stripOwnToken: true });
+  });
+
+  it("matches the account name case-insensitively", async () => {
+    coder.loadCoderSession.mockResolvedValue(coderSession("git@github.com:acme/saale.git"));
+
+    await resolveGithubChatEnv(USER, SESSION);
+
+    expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "acme");
+  });
+
+  it("hands the plain chat the person's own authorization", async () => {
+    coder.loadCoderSession.mockResolvedValue(null);
+
+    const answer = await resolveGithubChatEnv(USER, SESSION);
+
+    expect(answer).toEqual({ env: { GH_TOKEN: "ghu_person" }, stripOwnToken: true });
+    expect(app.mintGithubInstallationToken).not.toHaveBeenCalled();
+  });
+
+  it("hands a project with no GitHub remote the person's own authorization", async () => {
+    coder.loadCoderSession.mockResolvedValue(coderSession("https://gitlab.com/acme/saale.git"));
+
+    const answer = await resolveGithubChatEnv(USER, SESSION);
+
+    expect(answer.env).toEqual({ GH_TOKEN: "ghu_person" });
+  });
+
+  it("carries nothing while the CLI is the source", async () => {
+    const answer = await withSources("cli", () => resolveGithubChatEnv(USER, SESSION));
+
+    expect(answer).toEqual({ env: {}, stripOwnToken: false });
+    expect(app.mintGithubInstallationToken).not.toHaveBeenCalled();
+  });
+
+  it("still hands the installation's token for a repository it does not cover", async () => {
+    coder.loadCoderSession.mockResolvedValue(coderSession("https://github.com/acme/other.git"));
+
+    const answer = await resolveGithubChatEnv(USER, SESSION);
+
+    // The chat works in `acme/other`, which is not approved: GitHub refuses a
+    // push there, while the rest of the installation stays reachable.
+    expect(answer.env).toEqual({ GH_TOKEN: "ghs_one_repo" });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("does not cover other"));
+  });
+
+  it("carries no credential when the account has no installation for that owner", async () => {
+    app.githubInstallationForOwner.mockResolvedValue(null);
+
+    const answer = await resolveGithubChatEnv(USER, SESSION);
+
+    expect(answer.env.GH_TOKEN).toBeUndefined();
+    expect(answer.env).toEqual(expect.objectContaining({ GIT_TERMINAL_PROMPT: "0" }));
+    expect(answer.env.SAALE_NO_GITHUB_CREDENTIAL).toBe("1");
+    expect(answer.stripOwnToken).toBe(true);
+    expect(app.mintGithubInstallationToken).not.toHaveBeenCalled();
+  });
+
+  it("carries no credential when the mint is refused", async () => {
+    app.mintGithubInstallationToken.mockRejectedValue(
+      new Error("That GitHub installation is suspended."),
+    );
+
+    const answer = await resolveGithubChatEnv(USER, SESSION);
+
+    expect(answer.env.GH_TOKEN).toBeUndefined();
+    expect(answer.env).toEqual(expect.objectContaining({ GIT_TERMINAL_PROMPT: "0" }));
+  });
+
+  it("lets the account's own variable win when the instance prefers it", async () => {
+    const answer = await withSources(
+      "app",
+      () => resolveGithubChatEnv(USER, SESSION, { GH_TOKEN: "ghp_own" }),
+      "variable",
+    );
+
+    expect(answer).toEqual({ env: {}, stripOwnToken: false });
+    expect(app.mintGithubInstallationToken).not.toHaveBeenCalled();
+  });
+
+  it("answers with the app when the instance prefers the variable and the account has none", async () => {
+    const answer = await withSources(
+      "app",
+      () => resolveGithubChatEnv(USER, SESSION, {}),
+      "variable",
+    );
+
+    expect(answer.env).toEqual({ GH_TOKEN: "ghs_one_repo" });
+  });
+
+  it("keeps the account's own variable when the app has no token to give", async () => {
+    coder.loadCoderSession.mockResolvedValue(null);
+    app.readGithubUserAccess.mockResolvedValue(null);
+
+    const answer = await resolveGithubChatEnv(USER, SESSION, { GH_TOKEN: "ghp_own" });
+
+    expect(answer).toEqual({ env: {}, stripOwnToken: false });
+  });
+});
+
+// ─── The token server-side commands carry ───────────────────────────────────
+
+describe("resolveGithubCommandEnv", () => {
+  it("uses the person's authorization while the app is the source", async () => {
+    expect(await resolveGithubCommandEnv(USER)).toEqual({ GH_TOKEN: "ghu_person" });
+    expect(credentials.writeGithubCredentialFile).toHaveBeenCalledWith(USER, "ghu_person");
+  });
+
+  it("uses the account's own variable when the instance prefers it", async () => {
+    sandboxEnv.resolveSandboxEnvVar.mockResolvedValue("ghp_own");
+
+    const env = await withSources("app", () => resolveGithubCommandEnv(USER), "variable");
+
+    expect(env).toEqual({ GH_TOKEN: "ghp_own" });
+  });
+});

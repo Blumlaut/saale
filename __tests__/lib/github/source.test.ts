@@ -102,8 +102,19 @@ describe("choosing either source", () => {
     expect(decision.notices.map((notice) => notice.code)).toEqual(["adopted-cli"]);
   });
 
-  it("reports a chosen CLI login that disappeared rather than falling back to the app", () => {
+  it("hands a vanished CLI login over to an app that can serve commands", () => {
     const decision = decide({ source: "cli", facts: facts(APP_READY) });
+
+    expect(decision.target).toBe("app");
+    expect(decision.changed).toBe(true);
+    expect(decision.notices.map((notice) => notice.code)).toEqual(["cli-gone", "adopted-app"]);
+  });
+
+  it("reports a vanished CLI login when the app cannot serve commands", () => {
+    const decision = decide({
+      source: "cli",
+      facts: facts({ appConfigured: true, appAuthorized: true, appInstallation: false }),
+    });
 
     expect(decision.target).toBe("");
     expect(decision.changed).toBe(true);

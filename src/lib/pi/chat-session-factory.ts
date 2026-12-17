@@ -205,6 +205,7 @@ async function buildSessionPrompt(options: {
       hasCodemodeCategory(options.toolConfig, options.toolExposure),
     ...(searchSources ? { searchSources } : {}),
     visualsSkill,
+    githubApp: githubSource === "app",
   };
   const role = resolveSubagentRole(options.agentRole);
   const rolePrompt = (prompt: string): string => (role ? `${prompt}\n\n${role.identity}` : prompt);
@@ -216,7 +217,6 @@ async function buildSessionPrompt(options: {
           checkout: options.checkoutMode,
           documents: options.documents ?? false,
           attribution: await readCommitAttributionLine(options.sessionEnv),
-          githubApp: githubSource === "app",
         })
       : buildAgentSystemPrompt(shared),
   );

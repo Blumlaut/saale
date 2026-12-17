@@ -155,7 +155,7 @@ export interface GithubSourceDecision {
  *
  * Pure: the facts come in, a target and notices go out, so the whole table is
  * testable without a database, a container or GitHub. Applying it to the
- * workspace is `github-credentials.ts`'s job.
+ * workspace is `credentials.ts`'s job.
  *
  * The rule underneath every branch: a workspace carries **exactly one**
  * credential. Where the stored state and the workspace disagree the workspace
@@ -228,9 +228,12 @@ function decideEither(input: GithubSourceInput): GithubSourceDecision {
   }
 
   if (source === "cli") {
-    // The account chose the CLI, so a vanished login is reported, not papered
-    // over with the app it also happens to be authorized for.
     if (facts.cli) return finish("cli", source, []);
+    // The chosen login is gone. An app that is authorized and installed is the
+    // one credential left, so it takes over and the loss is still reported.
+    if (appUsable(facts)) {
+      return finish("app", source, [warning("cli-gone"), info("adopted-app")]);
+    }
     return finish("", source, [warning("cli-gone")]);
   }
 

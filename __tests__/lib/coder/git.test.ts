@@ -26,6 +26,12 @@ vi.mock("@/lib/sandbox/env", () => ({
   resolveSandboxEnv: async () => sandboxEnv,
 }));
 
+// The GitHub credential has its own tests; these commands only care what they
+// carry when the resolver hands one in.
+vi.mock("@/lib/github/env", () => ({
+  resolveGithubCommandEnv: vi.fn(async () => ({})),
+}));
+
 import {
   EMPTY_TREE,
   GitError,

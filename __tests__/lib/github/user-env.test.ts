@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveGithubUserEnv } from "@/lib/github/credentials";
+import { resolveGithubUserEnv } from "@/lib/github/env";
 
 /**
  * The token a call that is *attributed* uses.
@@ -15,11 +15,17 @@ const mocks = vi.hoisted(() => ({
   ensureUserSettings: vi.fn(),
   ensureAdminSettings: vi.fn(),
   readGithubUserAccess: vi.fn(),
+  writeGithubCredentialFile: vi.fn(),
+  ensureGithubSource: vi.fn(),
 }));
 
 vi.mock("@/lib/settings/update", () => ({
   ensureUserSettings: mocks.ensureUserSettings,
   ensureAdminSettings: mocks.ensureAdminSettings,
+}));
+vi.mock("@/lib/github/reconcile", () => ({ ensureGithubSource: mocks.ensureGithubSource }));
+vi.mock("@/lib/github/credentials", () => ({
+  writeGithubCredentialFile: mocks.writeGithubCredentialFile,
 }));
 vi.mock("@/lib/github/app", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/github/app")>()),
@@ -42,6 +48,8 @@ describe("resolveGithubUserEnv", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.ensureAdminSettings.mockResolvedValue({ githubTokenPrecedence: "app" });
+    mocks.ensureGithubSource.mockResolvedValue(undefined);
+    mocks.writeGithubCredentialFile.mockResolvedValue(undefined);
   });
 
   it("hands out the connected account's own token", async () => {
@@ -90,6 +98,8 @@ describe("resolveGithubUserEnv", () => {
 describe("resolveGithubUserEnv and the token precedence", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.ensureGithubSource.mockResolvedValue(undefined);
+    mocks.writeGithubCredentialFile.mockResolvedValue(undefined);
     mocks.ensureUserSettings.mockResolvedValue({ githubSource: "app" });
     mocks.readGithubUserAccess.mockResolvedValue({ accessToken: "gho_personal", login: "Juli04" });
   });

@@ -112,9 +112,9 @@ sign-out, and before a command that talks to a remote:
 
 A project's **issue rail and issue triage** read GitHub's API with whichever
 credential the account has: the app's user token when the app is the source, the
-account's own `GH_TOKEN` variable, or the token of the workspace's `gh` login
-through `gh auth token`. A public repository also answers without one; a private
-repository needs one of those credentials to reach it.
+account's own `GH_TOKEN` variable, or the token of the workspace's `gh` login.
+A public repository also answers without one; a private repository needs one of
+those credentials to reach it.
 
 In a **coder chat** Saale mints an installation token with the chat's
 permissions (`contents`, `pull_requests`, `workflows` write, `checks` read) and
@@ -125,11 +125,17 @@ upstream it was forked from, a second repository read on the way — so the ceil
 is whatever GitHub approved for this account, and a push anywhere else is refused
 by GitHub.
 
-Nothing is minted when the account has no app, no installation for the
-repository's owner, or a source that is not the app; the workspace's own
-credential answers as before. A repository the installation does not cover is not
-in the token either — GitHub refuses that push, and Saale writes the reason to the
-log next to it.
+A chat that works outside a GitHub repository — a plain chat, or a project whose
+remote is not on github.com — carries the person's own authorization, which
+reaches every repository the app is installed on. Nothing app-specific is added
+when the account has no app, no installation for the repository's owner, or a
+source that is not the app; the workspace's own credential answers as before. A
+repository the installation does not cover is not in the token either — GitHub
+refuses that push, and Saale writes the reason to the log next to it.
+
+The queries Saale makes itself (the issue rail, the release lookup) and the git
+actions the panel runs ask the same resolver for a token, so they follow the same
+source and precedence.
 
 What that reach costs is worth naming: a chat that reads hostile text — an issue
 body, a pull request comment, a fetched page — can be steered into pushing to any
@@ -164,6 +170,8 @@ is read on every reconcile, so changing it takes effect at the next read.
 | The card says `Not installed on any account yet` | authorization succeeded, installation did not                          | open the install page and pick repositories                  |
 | A push fails with `403` in a chat                | the installation does not cover that repository                        | add it on GitHub, under the installation's repository access |
 | Commands use the old login after switching       | the reconcile is throttled to a minute                                 | read the card again, or wait a minute                        |
+| An organization's repositories are missing       | the app is installed on the account, not on the organization           | an owner installs it on the organization                     |
+| The card says the chosen CLI login is gone       | the account picked the CLI and the workspace has no login              | app authorized and installed takes over; else connect again  |
 
 ## Several accounts on one instance
 

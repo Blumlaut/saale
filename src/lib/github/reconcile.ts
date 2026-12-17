@@ -1,8 +1,8 @@
 /**
  * Making the stored GitHub source true.
  *
- * `github-source.ts` decides, `github-credentials.ts` knows how to write the
- * workspace, and this is the function that walks the three steps between them:
+ * `source.ts` decides, `credentials.ts` knows how to write the workspace, and
+ * this is the function that walks the three steps between them:
  * read what the instance allows and what the account chose, look at what is
  * actually there (the app's authorization, the CLI login in the workspace), and
  * then put the workspace in the state the decision names. The stored source is
@@ -18,7 +18,8 @@ import { githubCliLogin } from "./cli";
 import { ensureAdminSettings, setSetting } from "@/lib/settings/update";
 import { getRedis } from "@/lib/redis";
 import { readGithubAppCredentials, readGithubAppStatus } from "./app";
-import { applyGithubSource, readStoredGithubSource } from "./credentials";
+import { applyGithubSource } from "./credentials";
+import { readStoredGithubSource } from "./policy";
 import {
   GITHUB_METHOD_DEFAULT,
   decideGithubSource,
@@ -107,6 +108,24 @@ export async function reconcileGithubSource(
   }
 
   return { ...decision, error: null };
+}
+
+/**
+ * Bring the workspace in line before a command reads a credential.
+ *
+ * The same minute-long throttle holds here, so the card, a sign-in and the
+ * command paths share one reconcile instead of each running their own. A
+ * failure is logged and never stops the command: the stored source is what the
+ * credential resolver uses either way.
+ */
+export async function ensureGithubSource(userId: string): Promise<void> {
+  const result = await reconcileGithubSource(userId).catch((err: unknown) => {
+    console.error(`Failed to reconcile the GitHub source of ${userId} before a command:`, err);
+    return null;
+  });
+  if (result?.error) {
+    console.error(`The GitHub source of ${userId} was not applied: ${result.error}`);
+  }
 }
 
 /** True when this call may do the work; false while a recent one is trusted. */

@@ -11,9 +11,10 @@
 import { z } from "zod";
 
 import { parseChangelog, SOURCE_REPO, type ChangelogItem } from "@/lib/changelog/parse";
+import { GITHUB_API_URL, githubApiFetch } from "@/lib/github/api";
 import { APP_VERSION, compareVersions } from "@/lib/version";
 
-const RELEASES_URL = `https://api.github.com/repos/${SOURCE_REPO}/releases/latest`;
+const RELEASES_URL = `${GITHUB_API_URL}/repos/${SOURCE_REPO}/releases/latest`;
 const CACHE_MS = 60 * 60 * 1000;
 const FAILED_CACHE_MS = 5 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 5_000;
@@ -63,13 +64,10 @@ function toRelease(payload: unknown): LatestRelease | null {
 
 async function fetchLatestRelease(): Promise<LatestRelease | null> {
   try {
-    const response = await fetch(RELEASES_URL, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        ...(GITHUB_TOKEN ? { Authorization: `Bearer ${GITHUB_TOKEN}` } : {}),
-      },
+    const response = await githubApiFetch(RELEASES_URL, {
+      token: GITHUB_TOKEN || null,
+      timeoutMs: FETCH_TIMEOUT_MS,
       cache: "no-store",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
 
     if (!response.ok) {

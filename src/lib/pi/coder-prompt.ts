@@ -11,7 +11,7 @@
  * app around a folder that only ever holds notes.
  */
 
-import { capabilitySections } from "./processing-state";
+import { GITHUB_APP_PROMPT, capabilitySections } from "./processing-state";
 import type { SearchSources } from "@/lib/web/prompt";
 
 const CODER_IDENTITY_PROMPT = `You are Saale's coding agent. You work in one git worktree that belongs to one project inside the user's workspace.
@@ -106,19 +106,6 @@ End a turn by naming the files you wrote or changed, what you committed and what
 
 /** Added only when the user has a token configured. a name, never a value. */
 const GH_TOKEN_PROMPT = `\`GH_TOKEN\` is set in your environment, so \`gh\` and \`git\` can reach private repositories without asking for credentials.`;
-
-/**
- * What the workspace's GitHub App means for a command in this chat.
- *
- * The token is minted per command and carries the installation's set of
- * repositories at the chat's permissions, so the installation is the boundary,
- * not this chat. An agent steered by a hostile issue text must read a refusal as
- * the boundary it is instead of a fault to work around, and must not go looking
- * for the account's own wider credential.
- */
-const GITHUB_APP_PROMPT = `GitHub:
-- \`GH_TOKEN\` is set for every command you run, so \`git\` and \`gh\` are authenticated: do not run \`gh auth login\`, and never print the token or write it into a file.
-- A refusal from GitHub is a boundary: stop and tell the user what was refused, instead of retrying or looking for another credential.`;
 
 /**
  * Build a coder chat's system prompt.

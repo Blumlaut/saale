@@ -12,8 +12,8 @@ const { db } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
-const credentials = vi.hoisted(() => ({ readGithubTokenPrecedence: vi.fn() }));
-vi.mock("@/lib/github/credentials", () => credentials);
+const policy = vi.hoisted(() => ({ readGithubTokenPrecedence: vi.fn() }));
+vi.mock("@/lib/github/policy", () => policy);
 
 const settings = vi.hoisted(() => ({ setSetting: vi.fn() }));
 vi.mock("@/lib/settings/update", () => settings);
@@ -83,7 +83,7 @@ function allowAdmin() {
 beforeEach(() => {
   mockRequirePermission.mockReset();
   db.githubUserToken.count.mockResolvedValue(0);
-  credentials.readGithubTokenPrecedence.mockResolvedValue("app");
+  policy.readGithubTokenPrecedence.mockResolvedValue("app");
   settings.setSetting.mockResolvedValue(undefined);
   db.githubInstallation.count.mockResolvedValue(0);
   for (const fn of [
@@ -224,7 +224,7 @@ describe("PATCH", () => {
 
   it("sets which credential wins when an account keeps its own token", async () => {
     app.readGithubAppSummary.mockResolvedValue(SUMMARY);
-    credentials.readGithubTokenPrecedence.mockResolvedValue("variable");
+    policy.readGithubTokenPrecedence.mockResolvedValue("variable");
 
     const response = await PATCH(request("PATCH", { tokenPrecedence: "variable" }));
     const body = (await response.json()) as { tokenPrecedence: string };

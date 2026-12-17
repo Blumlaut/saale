@@ -8,11 +8,11 @@ import {
   GITHUB_CREDENTIAL_FILE,
   GITHUB_HELPER_FILE,
   applyGithubHelper,
-  credentialPolicyFor,
   githubGhShimScript,
   githubHelperCommand,
   githubHelperScript,
 } from "@/lib/github/credentials";
+import { credentialPolicyFor } from "@/lib/github/policy";
 import { GITHUB_HOST_URL } from "@/lib/github/shared";
 import { userIdentity } from "@/lib/sandbox/identity";
 

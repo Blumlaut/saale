@@ -209,6 +209,19 @@ export function capabilitySections(
 }
 
 /**
+ * What a workspace's GitHub credential means for a command in a chat.
+ *
+ * The token is minted per command and carries the installation's set of
+ * repositories at the chat's permissions, so the installation is the boundary,
+ * not this chat. An agent steered by a hostile issue text must read a refusal as
+ * the boundary it is instead of a fault to work around, and must not go looking
+ * for the account's own wider credential.
+ */
+export const GITHUB_APP_PROMPT = `GitHub:
+- \`GH_TOKEN\` is set for every command you run, so \`git\` and \`gh\` are authenticated: do not run \`gh auth login\`, and never print the token or write it into a file.
+- A refusal from GitHub is a boundary: stop and tell the user what was refused, instead of retrying or looking for another credential.`;
+
+/**
  * Build the default agent system prompt for a chat session.
  *
  * Sections are composed in priority order: identity first, then the user's
@@ -227,6 +240,8 @@ export function buildAgentSystemPrompt(options: {
   searchSources?: SearchSources | undefined;
   /** Whether the app ships the visuals skill. See `capabilitySections`. */
   visualsSkill?: boolean | undefined;
+  /** Whether the workspace's GitHub credential is this instance's app. */
+  githubApp?: boolean | undefined;
 }): string {
   const toolConfig = (options.toolConfig ?? {}) as Record<string, boolean | undefined>;
   const customInstructions = options.customInstructions?.trim();
@@ -234,6 +249,7 @@ export function buildAgentSystemPrompt(options: {
   const sections = [
     IDENTITY_PROMPT,
     customInstructions ? `Custom instructions:\n${customInstructions}` : null,
+    options.githubApp ? GITHUB_APP_PROMPT : null,
     ...capabilitySections(
       toolConfig,
       options.sandboxEnvNames ?? [],

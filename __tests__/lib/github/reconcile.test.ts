@@ -36,13 +36,13 @@ const app = vi.hoisted(() => {
 });
 vi.mock("@/lib/github/app", () => app);
 
-const credentials = vi.hoisted(() => ({
-  applyGithubSource: vi.fn(),
-  readStoredGithubSource: vi.fn(),
-}));
+const credentials = vi.hoisted(() => ({ applyGithubSource: vi.fn() }));
 vi.mock("@/lib/github/credentials", () => credentials);
 
-import { reconcileGithubSource } from "@/lib/github/reconcile";
+const policy = vi.hoisted(() => ({ readStoredGithubSource: vi.fn() }));
+vi.mock("@/lib/github/policy", () => policy);
+
+import { ensureGithubSource, reconcileGithubSource } from "@/lib/github/reconcile";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
@@ -86,11 +86,11 @@ beforeEach(() => {
   app.readGithubAppCredentials.mockReset();
   app.readGithubAppStatus.mockReset();
   credentials.applyGithubSource.mockReset();
-  credentials.readStoredGithubSource.mockReset();
+  policy.readStoredGithubSource.mockReset();
 
   settings.ensureAdminSettings.mockResolvedValue({ githubMethod: "choice" });
   settings.setSetting.mockResolvedValue(undefined);
-  credentials.readStoredGithubSource.mockResolvedValue("");
+  policy.readStoredGithubSource.mockResolvedValue("");
   credentials.applyGithubSource.mockResolvedValue(undefined);
   app.readGithubAppCredentials.mockResolvedValue(null);
   cli.githubCliLogin.mockResolvedValue(null);
@@ -158,7 +158,7 @@ describe("reconcileGithubSource", () => {
   });
 
   it("does nothing when the stored source already matches", async () => {
-    credentials.readStoredGithubSource.mockResolvedValue("cli");
+    policy.readStoredGithubSource.mockResolvedValue("cli");
     cli.githubCliLogin.mockResolvedValue("octocat");
 
     const result = await reconcileGithubSource(USER);
@@ -201,5 +201,31 @@ describe("reconcile throttle", () => {
     await reconcileGithubSource(USER, { force: true });
 
     expect(cli.githubCliLogin).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ─── Before a command ───────────────────────────────────────────────────────
+
+describe("ensureGithubSource", () => {
+  it("reconciles under the same throttle", async () => {
+    cli.githubCliLogin.mockResolvedValue("octocat");
+
+    await ensureGithubSource(USER);
+    await ensureGithubSource(USER);
+
+    expect(cli.githubCliLogin).toHaveBeenCalledTimes(1);
+    expect(credentials.applyGithubSource).toHaveBeenCalled();
+  });
+
+  it("logs a failed apply and lets the command continue", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    credentials.applyGithubSource.mockRejectedValue(new Error("no authorization"));
+    app.readGithubAppCredentials.mockResolvedValue(APP_ROW);
+    app.readGithubAppStatus.mockResolvedValue(AUTHORIZED);
+
+    await expect(ensureGithubSource(USER)).resolves.toBeUndefined();
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("was not applied"));
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("no authorization"));
+    logged.mockRestore();
   });
 });
