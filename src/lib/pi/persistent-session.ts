@@ -73,6 +73,8 @@ export async function createPersistentSession(options: {
   readOnlyShell?: boolean | undefined;
   /** The chat that started this one, when this session is a subagent. */
   parentSessionId?: string | null | undefined;
+  /** Nobody can answer a card for this chat: a call that would ask is refused. */
+  unattended?: boolean | undefined;
   /** Where the session runs, so only the servers switched on for it connect. */
   mcpScope: McpScope;
   mcp?: boolean;
@@ -150,6 +152,7 @@ export async function createPersistentSession(options: {
               mcpScope: options.mcpScope,
               ...(options.commandScope ? { commandScope: options.commandScope } : {}),
               ...(options.readOnlyShell ? { readOnlyShell: true } : {}),
+              ...(options.unattended ? { unattended: true } : {}),
               parentSessionId: options.parentSessionId,
               emitApprovalRequest: options.emitApprovalRequest,
             },

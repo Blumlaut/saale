@@ -136,6 +136,16 @@ describe("tool approval gate", () => {
       expect(mockRequestToolApproval).not.toHaveBeenCalled();
     });
 
+    it("refuses a call that would ask when nobody can answer for the chat", async () => {
+      const { call, emitApprovalRequest } = setup({
+        gate: { toolPolicies: { mail_send: "ask" }, unattended: true },
+      });
+      const result = await call({ toolName: "mail_send", input: {} });
+      expect(result).toEqual({ block: true, reason: expect.stringContaining("cannot ask") });
+      expect(mockRequestToolApproval).not.toHaveBeenCalled();
+      expect(emitApprovalRequest).not.toHaveBeenCalled();
+    });
+
     it("asks for a tool set to ask and runs it once approved", async () => {
       const { call } = setup({ gate: { toolPolicies: { mail_send: "ask" } } });
       expect(await call({ toolName: "mail_send", input: { to: "a@b.c" } })).toBeUndefined();

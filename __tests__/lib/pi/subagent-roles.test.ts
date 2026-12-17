@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isSubagentRoleId,
+  READ_ONLY_CHECKOUT_TOOL_CONFIG,
   resolveSubagentRole,
   resolveSubagentToolConfig,
   resolveSubagentToolPolicies,
@@ -26,6 +27,17 @@ describe("subagent roles", () => {
     expect(config.write).toBe(undefined);
     expect(config.terminal).toBe(true);
     expect(scout.readOnlyShell).toBe(true);
+    expect(resolveSubagentToolPolicies(scout, null)).toEqual({ write: "off", edit: "off" });
+  });
+
+  it("gives a triage scout the checkout's read tools and nothing else", () => {
+    const scout = resolveSubagentRole("scout")!;
+    const config = resolveSubagentToolConfig(scout, READ_ONLY_CHECKOUT_TOOL_CONFIG);
+
+    expect(config.terminal).toBe(true);
+    expect(config.web).toBe(false);
+    expect(config.subagent).toBe(false);
+    expect(config.memory).toBe(false);
     expect(resolveSubagentToolPolicies(scout, null)).toEqual({ write: "off", edit: "off" });
   });
 

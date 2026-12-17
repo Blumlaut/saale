@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { CHAT_MODES } from "@/lib/coder/checkout";
+import {
+  MAX_TRIAGE_TIMEOUT_MINUTES,
+  MIN_TRIAGE_TIMEOUT_MINUTES,
+} from "@/lib/coder/issue-triage-rules";
 import { removeProject } from "@/lib/coder/cleanup";
 import {
   CoderProjectError,
@@ -57,6 +61,16 @@ const updateProjectSchema = z.object({
   setupScript: z.string().nullable().optional(),
   /** Tool categories by key, sparse: only the ones the panel turned on or off. */
   toolConfig: z.record(z.string(), z.boolean()).optional(),
+  /** Auto-triage new GitHub issues, the model that reads them and its time limit. */
+  triageEnabled: z.boolean().optional(),
+  triageModel: z.string().max(200).nullable().optional(),
+  triageTimeoutMinutes: z
+    .number()
+    .int()
+    .min(MIN_TRIAGE_TIMEOUT_MINUTES)
+    .max(MAX_TRIAGE_TIMEOUT_MINUTES)
+    .optional(),
+  triageLabels: z.array(z.string().max(50)).max(20).optional(),
 });
 
 /** PATCH /api/coder/projects/:projectId: name, branch, chat mode, env files, setup script, tools. */
@@ -78,7 +92,7 @@ export async function PATCH(
     return NextResponse.json(
       {
         error:
-          "Expected { name?, defaultBranch?, chatMode?, envFiles?, setupScript?, toolConfig? }",
+          "Expected { name?, defaultBranch?, chatMode?, envFiles?, setupScript?, toolConfig?, triageEnabled?, triageModel?, triageTimeoutMinutes?, triageLabels? }",
       },
       { status: 400 },
     );

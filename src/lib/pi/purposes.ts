@@ -1,4 +1,11 @@
-import { MessageSquare, Mail, ListTodo, GitBranch, type LucideIcon } from "lucide-react";
+import {
+  MessageSquare,
+  Mail,
+  ListTodo,
+  ListChecks,
+  GitBranch,
+  type LucideIcon,
+} from "lucide-react";
 
 /**
  * A "purpose" is a distinct AI use-case in Saale that can have its own
@@ -44,6 +51,12 @@ export const MODEL_PURPOSES: Record<string, ModelPurpose> = {
     label: "Projects",
     description: "Work in a project chat",
     icon: GitBranch,
+  },
+  issue_triage: {
+    id: "issue_triage",
+    label: "Issue triage",
+    description: "Reading and sorting a project's GitHub issues",
+    icon: ListChecks,
   },
 };
 

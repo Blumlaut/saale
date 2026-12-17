@@ -283,6 +283,23 @@ describe("respondInChat", () => {
     expect(mockWaitTeardown).not.toHaveBeenCalled();
   });
 
+  it("does not start a run when the caller is already stopped", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      respondInChat({
+        userId: USER_ID,
+        sessionId: TARGET,
+        message: "hi",
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(ChatRunFailedError);
+
+    expect(mockEnsureChatAgent).not.toHaveBeenCalled();
+    expect(mockMessageCreate).not.toHaveBeenCalled();
+  });
+
   it("aborts the nested run when the caller is stopped", async () => {
     const controller = new AbortController();
     mockDispatchChatRun.mockImplementation(async () => {

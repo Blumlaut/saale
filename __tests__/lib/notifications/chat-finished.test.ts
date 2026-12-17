@@ -168,6 +168,22 @@ describe("chat finished notifications", () => {
     expect(mockNotifyUser).not.toHaveBeenCalled();
   });
 
+  it("stays quiet for a triage chat, which is removed when its reading lands", async () => {
+    mockChatSession.findFirst.mockResolvedValue({
+      title: "Triage #4: Crash on save",
+      temporary: false,
+      projectId: "project-1",
+      parentSessionId: null,
+      origin: "triage",
+      project: { name: "saale" },
+      messages: [{ content: '{"summary":"It crashes."}' }],
+    });
+
+    await notify();
+
+    expect(mockNotifyUser).not.toHaveBeenCalled();
+  });
+
   it("stays quiet when the chat is gone", async () => {
     mockChatSession.findFirst.mockResolvedValue(null);
 

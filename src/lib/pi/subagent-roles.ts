@@ -40,6 +40,11 @@ export interface SubagentRole {
 /** Reading, searching and the web. No tool that writes a file or another chat. */
 const READ_ONLY_CATEGORIES: readonly ToolCategoryKey[] = ["terminal", "web"];
 
+/** A triage scout's set: the checkout's read tools, without the web. */
+export const READ_ONLY_CHECKOUT_TOOL_CONFIG: Record<ToolCategoryKey, boolean> = categoriesOn([
+  "terminal",
+]);
+
 /** Every category on or off, from the ones a role works with. */
 function categoriesOn(enabled: readonly ToolCategoryKey[]): Record<ToolCategoryKey, boolean> {
   return Object.fromEntries(

@@ -51,6 +51,11 @@ vi.mock("@/lib/chat/run-record", () => ({
     now - run.heartbeatAt.getTime() > 20_000,
 }));
 
+const mockDeleteSession = vi.fn();
+vi.mock("@/lib/chat/delete-session", () => ({
+  deleteChatSession: (...args: unknown[]) => mockDeleteSession(...args),
+}));
+
 const mockPrepare = vi.fn();
 const mockDispatch = vi.fn();
 const mockDrain = vi.fn();
@@ -111,6 +116,7 @@ describe("resumeInterruptedChatRuns", () => {
     mockResolveChatModel.mockResolvedValue({ provider: "anthropic", name: "claude-sonnet-4-5" });
     mockPrepare.mockResolvedValue({ entry: {}, target: TARGET, mode: "continue", images: [] });
     mockDispatch.mockResolvedValue(true);
+    mockDeleteSession.mockResolvedValue({ title: "Triage #4" });
   });
 
   it("picks the interrupted message back up", async () => {
@@ -202,6 +208,17 @@ describe("resumeInterruptedChatRuns", () => {
 
     expect(mockDispatch).not.toHaveBeenCalled();
     expect(report.live).toEqual([SESSION_ID]);
+  });
+
+  it("drops a triage run and removes its chat instead of resuming it", async () => {
+    mockFindSession.mockResolvedValue({ ...CHAT, origin: "triage", projectId: "project-1" });
+
+    const report = await resumeInterruptedChatRuns();
+
+    expect(mockPrepare).not.toHaveBeenCalled();
+    expect(mockDropRun).toHaveBeenCalledWith(RUN);
+    expect(mockDeleteSession).toHaveBeenCalledWith(USER_ID, SESSION_ID);
+    expect(report.dropped).toEqual([SESSION_ID]);
   });
 
   it("drops the record of a chat that no longer exists", async () => {

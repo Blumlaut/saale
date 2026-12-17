@@ -255,39 +255,50 @@ model ChatSession {
 // Both paths are workspace-relative, so a chat is never tied to a mount point.
 
 model CoderProject {
-  id             String          @id @default(cuid())
-  userId         String
-  name           String          @db.VarChar(100)
-  slug           String          @db.VarChar(100)
+  id                   String              @id @default(cuid())
+  userId               String
+  name                 String              @db.VarChar(100)
+  slug                 String              @db.VarChar(100)
   /// Workspace-relative repo dir, e.g. "projects/saale-web".
-  repoPath       String
-  originUrl      String?
-  defaultBranch  String          @default("main")
+  repoPath             String
+  originUrl            String?
+  defaultBranch        String              @default("main")
   /// Files every worktree gets: [{ path, content }]. Worktrees are separate
   /// checkouts, so an untracked .env in the repo never reaches them.
-  envFiles       Json?
+  envFiles             Json?
   /// "code" works in a checkout with branches and pull requests; "docs" is a
   /// folder of documents whose chats share it. A new project is code.
-  kind           String          @default("code") @db.VarChar(16)
+  kind                 String              @default("code") @db.VarChar(16)
   /// Command run in a worktree once it exists, e.g. "npm install".
-  setupScript    String?
+  setupScript          String?
   /// Tool categories this project's chats start with, sparse: only what the
   /// user turned on or off. A chat's own toggles still win.
-  toolConfig     Json?
+  toolConfig           Json?
   /// "worktree" gives every chat a checkout of its own; "repo" runs them all
   /// in the project's checkout.
-  chatMode       String          @default("worktree")
+  chatMode             String              @default("worktree")
   /// When the shared checkout last ran the setup script, null until it has.
-  repoSetupAt    DateTime?
+  repoSetupAt          DateTime?
   /// Manual order in the projects index (smaller = first). Set by the drag
   /// reorder, not by activity; new rows take the smallest order available.
-  order          Int             @default(0)
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  chats          ChatSession[]
-  worktrees      CoderWorktree[]
-  scriptWatchers ScriptWatcher[]
+  order                Int                 @default(0)
+  /// Whether Saale triages new GitHub issues on its own.
+  triageEnabled        Boolean             @default(false)
+  /// Model the triage answers with, as "provider:model". Null follows the
+  /// account's issue triage purpose.
+  triageModel          String?             @db.VarChar(200)
+  /// Minutes one triage reading may run before its run is stopped.
+  triageTimeoutMinutes Int                 @default(15)
+  /// Labels an issue must carry to be auto-triaged. Empty reads every open issue.
+  triageLabels         String[]            @default([])
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chats                ChatSession[]
+  worktrees            CoderWorktree[]
+  scriptWatchers       ScriptWatcher[]
+  triages              CoderIssueTriage[]
+  pinnedThreads        CoderPinnedThread[]
 
   @@unique([userId, slug])
   @@index([userId])
@@ -313,6 +324,54 @@ model CoderWorktree {
 
   @@index([projectId])
   @@map("CoderWorktree")
+}
+
+/// An issue or pull request pinned to a code project's rail.
+///
+/// The title is what it was called when it was pinned, so the rail can draw the
+/// row even when the current list page no longer carries the thread.
+model CoderPinnedThread {
+  id        String       @id @default(cuid())
+  projectId String
+  /// "issue" or "pr".
+  kind      String       @db.VarChar(8)
+  number    Int
+  title     String
+  createdAt DateTime     @default(now())
+  project   CoderProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, kind, number])
+  @@index([projectId])
+  @@map("CoderPinnedThread")
+}
+
+/// Saale's reading of one GitHub issue, keyed by the issue's number.
+///
+/// One row per issue, replaced when the issue changed since the reading. A
+/// pending row is a triage another request or process is running, so a poll
+/// can say so without asking the model again.
+model CoderIssueTriage {
+  id              String       @id @default(cuid())
+  projectId       String
+  /// "issue" or "pr".
+  kind            String       @db.VarChar(8)
+  number          Int
+  /// "pending" | "done" | "error".
+  status          String       @default("pending") @db.VarChar(16)
+  /// GitHub's updated_at of the issue this reading looked at.
+  sourceUpdatedAt DateTime
+  /// The model that answered, as "provider:model".
+  model           String?      @db.VarChar(200)
+  /// { summary, category, severity, files, approach } once it is done.
+  result          Json?
+  error           String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  project         CoderProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, kind, number])
+  @@index([projectId])
+  @@map("CoderIssueTriage")
 }
 
 model ChatMessage {

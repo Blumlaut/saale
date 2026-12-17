@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import { aiResultList, readAiJson } from "@/lib/pi/ai-json";
 import { dispatchAiJob } from "@/lib/queue/job-handler";
 import { titleWordOverlap } from "./_helpers";
@@ -70,6 +71,7 @@ export async function handler(params: {
         AND "messageCount" > 0
         -- a subagent's work is the parent chat's business, not a fact about the user
         AND "parentSessionId" IS NULL
+        AND "origin" <> ${TRIAGE_CHAT_ORIGIN}
         AND ("lastSummarizedAt" IS NULL OR "lastSummarizedAt" < "lastActivityAt")
       ORDER BY "lastActivityAt" DESC
       LIMIT ${maxSessions}

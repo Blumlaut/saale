@@ -68,6 +68,10 @@ function projectRow(overrides: Record<string, unknown> = {}) {
     setupScript: null,
     toolConfig: null,
     chatMode: "worktree",
+    triageEnabled: false,
+    triageModel: null,
+    triageTimeoutMinutes: 15,
+    triageLabels: [],
     ...overrides,
   };
 }
@@ -107,9 +111,74 @@ describe("updateProject", () => {
         setupScript: null,
         toolConfig: {},
         chatMode: "worktree",
+        triageEnabled: false,
+        triageModel: null,
+        triageTimeoutMinutes: 15,
+        triageLabels: [],
       },
       select: expect.any(Object),
     });
+  });
+
+  it("saves the issue triage switch and model", async () => {
+    const project = await updateProject(USER, PROJECT_ID, {
+      triageEnabled: true,
+      triageModel: "anthropic/claude-sonnet-4",
+    });
+
+    expect(mocks.updateProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          triageEnabled: true,
+          triageModel: "anthropic:claude-sonnet-4",
+        }),
+      }),
+    );
+    expect(project.triageModel).toBe("anthropic:claude-sonnet-4");
+  });
+
+  it("saves the triage time limit and refuses one outside the bounds", async () => {
+    const project = await updateProject(USER, PROJECT_ID, { triageTimeoutMinutes: 30 });
+
+    expect(mocks.updateProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ triageTimeoutMinutes: 30 }),
+      }),
+    );
+    expect(project.triageTimeoutMinutes).toBe(30);
+
+    await expect(updateProject(USER, PROJECT_ID, { triageTimeoutMinutes: 0 })).rejects.toThrow(
+      CoderProjectError,
+    );
+    await expect(updateProject(USER, PROJECT_ID, { triageTimeoutMinutes: 121 })).rejects.toThrow(
+      CoderProjectError,
+    );
+    await expect(updateProject(USER, PROJECT_ID, { triageTimeoutMinutes: 1.5 })).rejects.toThrow(
+      CoderProjectError,
+    );
+  });
+
+  it("saves the auto-triage labels trimmed and deduplicated by case", async () => {
+    const project = await updateProject(USER, PROJECT_ID, {
+      triageLabels: [" bug ", "BUG", "", "needs triage"],
+    });
+
+    expect(project.triageLabels).toEqual(["bug", "needs triage"]);
+    await expect(
+      updateProject(USER, PROJECT_ID, {
+        triageLabels: Array.from({ length: 21 }, (_, i) => `l${i}`),
+      }),
+    ).rejects.toThrow(CoderProjectError);
+    await expect(
+      updateProject(USER, PROJECT_ID, { triageLabels: ["x".repeat(51)] }),
+    ).rejects.toThrow(CoderProjectError);
+  });
+
+  it("refuses a triage model without a provider", async () => {
+    await expect(
+      updateProject(USER, PROJECT_ID, { triageModel: "claude-sonnet-4" }),
+    ).rejects.toThrow(CoderProjectError);
+    expect(mocks.updateProject).not.toHaveBeenCalled();
   });
 
   it("refuses a branch name git could not check out", async () => {

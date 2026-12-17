@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { commitWebUrl, remoteHostName, remoteWebUrl, repoWebUrl } from "@/lib/coder/remote-url";
+import {
+  commitWebUrl,
+  githubRepoFromRemote,
+  remoteHostName,
+  remoteWebUrl,
+  repoWebUrl,
+} from "@/lib/coder/remote-url";
 
 /**
  * A remote's browsable address.
@@ -64,5 +70,27 @@ describe("remoteHostName", () => {
 describe("repoWebUrl", () => {
   it("is the remote's own page", () => {
     expect(repoWebUrl("https://github.com/acme/saale.git")).toBe("https://github.com/acme/saale");
+  });
+});
+
+describe("githubRepoFromRemote", () => {
+  it("reads a GitHub remote in both spellings", () => {
+    expect(githubRepoFromRemote("git@github.com:acme/saale.git")).toEqual({
+      owner: "acme",
+      name: "saale",
+      url: "https://github.com/acme/saale",
+    });
+    expect(githubRepoFromRemote("https://github.com/acme/saale.git")).toEqual({
+      owner: "acme",
+      name: "saale",
+      url: "https://github.com/acme/saale",
+    });
+  });
+
+  it("has no repository for another forge, a local path or nothing", () => {
+    expect(githubRepoFromRemote("https://gitlab.com/acme/saale.git")).toBeNull();
+    expect(githubRepoFromRemote("/workspaces/user-1/projects/saale")).toBeNull();
+    expect(githubRepoFromRemote(null)).toBeNull();
+    expect(githubRepoFromRemote("https://github.com/acme")).toBeNull();
   });
 });

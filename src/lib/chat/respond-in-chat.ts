@@ -91,6 +91,9 @@ export async function respondInChat(options: RespondInChatOptions): Promise<Resp
   if (options.callerSessionId && options.callerSessionId === options.sessionId) {
     throw new Error("A chat cannot respond to itself. post into a different chat");
   }
+  if (options.signal?.aborted) {
+    throw new ChatRunFailedError("The run was stopped before it started");
+  }
 
   const chatSession = await prisma.chatSession.findFirst({
     where: { id: options.sessionId, userId },
@@ -212,12 +215,16 @@ function attachAbort(
   signal: AbortSignal | undefined,
   session: { abort: () => Promise<void> },
 ): () => void {
-  if (!signal || signal.aborted) return () => {};
+  if (!signal) return () => {};
   const onAbort = () => {
     void session.abort().catch((err) => {
       console.error("Failed to abort a chat_respond run:", err);
     });
   };
+  if (signal.aborted) {
+    onAbort();
+    return () => {};
+  }
   signal.addEventListener("abort", onAbort, { once: true });
   return () => signal.removeEventListener("abort", onAbort);
 }

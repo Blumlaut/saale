@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,9 +16,18 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
+import { ModelPicker } from "@/components/shared/model-picker";
 import { useFeatures } from "@/components/providers/features-provider";
 import { fetchJson, patchJson } from "@/lib/http";
+import { githubRepoFromRemote } from "@/lib/coder/remote-url";
+import { toPickerModelId, toStoredModelId } from "@/lib/pi/model-ref";
+import { cn } from "@/lib/utils";
 import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import {
+  DEFAULT_TRIAGE_TIMEOUT_MINUTES,
+  MAX_TRIAGE_TIMEOUT_MINUTES,
+  MIN_TRIAGE_TIMEOUT_MINUTES,
+} from "@/lib/coder/issue-triage-rules";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import type { CoderChatMode } from "./use-coder-data";
@@ -41,6 +50,12 @@ interface SettingsResponse {
     envFiles: { path: string; content: string }[];
     chatMode: CoderChatMode;
     toolConfig: Partial<Record<ToolCategoryKey, boolean>>;
+    originUrl: string | null;
+    kind: string;
+    triageEnabled: boolean;
+    triageModel: string | null;
+    triageTimeoutMinutes: number;
+    triageLabels: string[];
   };
 }
 
@@ -73,6 +88,11 @@ export function ProjectSettingsSheet({
   const [ownWorktree, setOwnWorktree] = useState(true);
   const [files, setFiles] = useState<EnvFileDraft[]>([]);
   const [script, setScript] = useState("");
+  const [originUrl, setOriginUrl] = useState<string | null>(null);
+  const [triageEnabled, setTriageEnabled] = useState(false);
+  const [triageModel, setTriageModel] = useState<string | null>(null);
+  const [triageTimeout, setTriageTimeout] = useState(String(DEFAULT_TRIAGE_TIMEOUT_MINUTES));
+  const [triageLabels, setTriageLabels] = useState("");
   /** Only the categories the user changed; the rest follow the coder defaults. */
   const [tools, setTools] = useState<Partial<Record<ToolCategoryKey, boolean>>>({});
   const nextKey = useRef(0);
@@ -95,6 +115,13 @@ export function ProjectSettingsSheet({
         setOwnWorktree(data.project.chatMode !== "repo");
         setScript(data.project.setupScript ?? "");
         setTools(data.project.toolConfig ?? {});
+        setOriginUrl(data.project.originUrl);
+        setTriageEnabled(data.project.triageEnabled ?? false);
+        setTriageModel(data.project.triageModel ?? null);
+        setTriageTimeout(
+          String(data.project.triageTimeoutMinutes ?? DEFAULT_TRIAGE_TIMEOUT_MINUTES),
+        );
+        setTriageLabels((data.project.triageLabels ?? []).join(", "));
         setFiles(
           data.project.envFiles.map((file) => ({
             key: (nextKey.current += 1),
@@ -144,6 +171,13 @@ export function ProjectSettingsSheet({
         })),
         setupScript: script.trim() ? script : null,
         toolConfig: tools,
+        triageEnabled,
+        triageModel,
+        triageTimeoutMinutes: Number(triageTimeout),
+        triageLabels: triageLabels
+          .split(",")
+          .map((label) => label.trim())
+          .filter(Boolean),
       });
       onSaved?.();
       onOpenChange(false);
@@ -167,13 +201,14 @@ export function ProjectSettingsSheet({
           </SheetHeader>
 
           <Tabs defaultValue="general" className="flex min-h-0 flex-1 flex-col gap-0">
-            <div className="border-b px-4 py-2 md:px-6">
+            <div className="overflow-x-auto border-b px-4 py-2 md:px-6">
               <TabsList>
                 <TabsTrigger value="general">General</TabsTrigger>
                 <TabsTrigger value="chats">Chats</TabsTrigger>
                 <TabsTrigger value="tools">Tools</TabsTrigger>
                 <TabsTrigger value="environment">Environment</TabsTrigger>
                 <TabsTrigger value="setup">Setup</TabsTrigger>
+                <TabsTrigger value="github">GitHub</TabsTrigger>
               </TabsList>
             </div>
 
@@ -296,6 +331,100 @@ export function ProjectSettingsSheet({
                     <Button variant="outline" size="sm" className="self-start" onClick={addFile}>
                       <Plus /> Add file
                     </Button>
+                  </TabsContent>
+
+                  <TabsContent value="github" className="flex flex-col gap-4">
+                    {githubRepoFromRemote(originUrl) ? (
+                      <>
+                        <div className="flex items-start justify-between gap-4">
+                          <div className="min-w-0">
+                            <Label htmlFor="project-triage">Auto-triage new issues</Label>
+                            <p className="text-muted-foreground mt-1 text-xs">
+                              Saale reads new issues and proposes a fix. Issues that arrive while
+                              the project is open are read on the next refresh.
+                            </p>
+                          </div>
+                          <Switch
+                            id="project-triage"
+                            className="mt-1"
+                            checked={triageEnabled}
+                            onCheckedChange={setTriageEnabled}
+                          />
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label>Triage model</Label>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <ModelPicker
+                              value={triageModel ? toPickerModelId(triageModel) : ""}
+                              onChange={(next) =>
+                                setTriageModel(next ? toStoredModelId(next) : null)
+                              }
+                              placeholder="Default model"
+                              className={cn(
+                                "dark:bg-input/30 h-8 w-full justify-between rounded-lg border pr-2 pl-2.5 text-sm font-normal",
+                                "sm:w-56",
+                              )}
+                            />
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              className={cn("size-8 shrink-0", !triageModel && "invisible")}
+                              aria-label="Use the default triage model"
+                              tabIndex={triageModel ? 0 : -1}
+                              onClick={() => setTriageModel(null)}
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                          <p className="text-muted-foreground text-xs">
+                            Reads the issues. Empty follows the issue triage model in Settings →
+                            Models.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="project-triage-labels">Only issues labelled</Label>
+                          <Input
+                            id="project-triage-labels"
+                            value={triageLabels}
+                            onChange={(event) => setTriageLabels(event.target.value)}
+                            placeholder="bug, needs triage"
+                            className="h-8 text-sm"
+                          />
+                          <p className="text-muted-foreground text-xs">
+                            Reads an issue when it carries one of these labels. Empty reads every
+                            open issue.
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <Label htmlFor="project-triage-timeout">Time limit</Label>
+                          <div className="flex items-center gap-2">
+                            <Input
+                              id="project-triage-timeout"
+                              type="number"
+                              inputMode="numeric"
+                              min={MIN_TRIAGE_TIMEOUT_MINUTES}
+                              max={MAX_TRIAGE_TIMEOUT_MINUTES}
+                              value={triageTimeout}
+                              onChange={(event) => setTriageTimeout(event.target.value)}
+                              className="h-8 w-24 text-sm"
+                            />
+                            <span className="text-muted-foreground text-xs">minutes</span>
+                          </div>
+                          <p className="text-muted-foreground text-xs">
+                            Stops a triage that reads for longer than this. The reading ends as an
+                            error.
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-muted-foreground text-xs">
+                        This project&apos;s remote is not a GitHub repository, so there are no
+                        issues or pull requests to read.
+                      </p>
+                    )}
                   </TabsContent>
 
                   <TabsContent value="setup" className="flex flex-col gap-2">

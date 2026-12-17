@@ -1,0 +1,341 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ChevronLeft,
+  CircleDot,
+  ExternalLink,
+  GitPullRequest,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { GlassPanel } from "@/components/ui/glass-panel";
+import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import { postJson } from "@/lib/http";
+import { formatRelativeDate } from "@/lib/format";
+import { startChatSession } from "@/lib/chat-session";
+import { issueChatPrompt, issueChatTitle } from "@/lib/coder/issue-chat";
+import type { ThreadRef } from "@/lib/coder/issue-path";
+import { matchesTriageLabels } from "@/lib/coder/issue-triage-rules";
+import type { IssueTriageResult } from "@/lib/coder/issue-types";
+import type { GithubRepoRef } from "@/lib/coder/remote-url";
+import { formatModelId } from "@/lib/pi/model-ref";
+import { cn } from "@/lib/utils";
+import { useProjectThread } from "./use-project-issues";
+import type { ProjectHeaderInfo } from "./use-project-header";
+import { threadStateChip } from "./thread-state";
+
+function severityTone(severity: string): string {
+  switch (severity) {
+    case "high":
+      return "text-destructive";
+    case "medium":
+      return "text-amber-600 dark:text-amber-400";
+    default:
+      return "text-muted-foreground";
+  }
+}
+
+function SectionTitle({ label, note }: { label: string; note?: string | null }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="console-label text-muted-foreground">{label}</span>
+      {note ? <span className="text-muted-foreground truncate text-[10px]">{note}</span> : null}
+    </div>
+  );
+}
+
+function TriageResultView({ result }: { result: IssueTriageResult }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-xs break-words">{result.summary}</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge variant="outline">{result.category}</Badge>
+        <Badge variant="outline" className={severityTone(result.severity)}>
+          {result.severity}
+        </Badge>
+        {result.files.map((file) => (
+          <span key={file} className="text-muted-foreground font-mono text-[10px]">
+            {file}
+          </span>
+        ))}
+      </div>
+      <p className="text-muted-foreground text-xs break-words whitespace-pre-wrap">
+        {result.approach}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * One GitHub issue or pull request beside a code project's rail.
+ *
+ * The body and the comments are the thread itself; the triage card is what
+ * Saale read into it, and the footer is where the user accepts a fix or hands
+ * the thread to a chat.
+ */
+export function ProjectIssuePane({
+  project,
+  repo,
+  thread,
+}: {
+  project: ProjectHeaderInfo;
+  repo: GithubRepoRef;
+  thread: ThreadRef;
+}) {
+  const router = useRouter();
+  const { data, error, refreshing, reload, refresh } = useProjectThread(
+    project.id,
+    thread.kind,
+    thread.number,
+  );
+  const [triaging, setTriaging] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const item = data?.thread ?? null;
+  const viewError = error ?? data?.error ?? null;
+  const triage = data?.triage ?? null;
+  const settings = data?.triageSettings ?? null;
+  const triageResult = triage?.status === "done" ? triage.result : null;
+  const openUrl =
+    item?.url ?? `${repo.url}/${thread.kind === "pr" ? "pull" : "issues"}/${thread.number}`;
+  const state = item ? threadStateChip(item) : null;
+
+  const startChat = async (approveFix: boolean) => {
+    if (!item || starting) return;
+    setStarting(true);
+    setActionError(null);
+    try {
+      const chat = await startChatSession({
+        projectId: project.id,
+        title: issueChatTitle(item.kind, item.number, item.title),
+        message: issueChatPrompt(item, { triage: triageResult, approveFix }),
+      });
+      router.push(`/dashboard/coder/${project.id}/${chat.id}`);
+    } catch (err) {
+      console.error(`Failed to start a chat for ${item.kind} #${item.number}:`, err);
+      const message = err instanceof Error ? err.message : "Could not start the chat.";
+      setActionError(message);
+      toast.error(message);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const triageNow = async () => {
+    if (triaging) return;
+    setTriaging(true);
+    setActionError(null);
+    try {
+      await postJson(
+        `/api/coder/projects/${encodeURIComponent(project.id)}/issues/${thread.number}/triage`,
+        { kind: thread.kind },
+      );
+      reload();
+    } catch (err) {
+      console.error(`Failed to start the triage of ${thread.kind} #${thread.number}:`, err);
+      const message = err instanceof Error ? err.message : "Could not start the triage.";
+      setActionError(message);
+      toast.error(message);
+    } finally {
+      setTriaging(false);
+    }
+  };
+
+  return (
+    <GlassPanel className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+      <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="md:hidden"
+          aria-label="Back to the project"
+          onClick={() => router.push(`/dashboard/coder/${project.id}`)}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium">
+            {thread.kind === "pr" ? "Pull request" : "Issue"} #{thread.number}
+          </p>
+          <p className="text-muted-foreground truncate font-mono text-[10px]">
+            {repo.owner}/{repo.name}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Refresh this thread"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          nativeButton={false}
+          aria-label="Open on GitHub"
+          render={<a href={openUrl} target="_blank" rel="noreferrer" />}
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        {viewError && <p className="text-destructive text-xs break-words">{viewError}</p>}
+        {!viewError && !item && (
+          <p className="text-muted-foreground text-xs">Reading the thread…</p>
+        )}
+
+        {item && state && (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <h2 className="text-sm font-medium break-words">{item.title}</h2>
+              <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                <span className={cn("inline-flex items-center gap-1", state.tone)}>
+                  {item.kind === "pr" ? (
+                    <GitPullRequest className="h-3 w-3" />
+                  ) : (
+                    <CircleDot className="h-3 w-3" />
+                  )}
+                  {state.label}
+                </span>
+                {item.author ? <span>@{item.author}</span> : null}
+                <span>updated {formatRelativeDate(new Date(item.updatedAt))}</span>
+                {item.commentCount > 0 ? <span>{item.commentCount} comments</span> : null}
+              </div>
+              {item.labels.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {item.labels.map((label) => (
+                    <Badge key={label} variant="secondary">
+                      {label}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {item.kind === "issue" && (
+              <section
+                className="bg-muted/40 flex flex-col gap-2 rounded-xl border p-3"
+                aria-label="Triage"
+              >
+                <SectionTitle
+                  label="Triage"
+                  note={triage?.model ? formatModelId(triage.model) : null}
+                />
+                {triage?.status === "pending" && (
+                  <p className="text-muted-foreground flex items-center gap-2 text-xs">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Saale is reading this issue…
+                  </p>
+                )}
+                {triage?.status === "error" && (
+                  <p className="text-destructive text-xs break-words">
+                    {triage.error ?? "The triage failed."}
+                  </p>
+                )}
+                {triageResult && <TriageResultView result={triageResult} />}
+                {!triage && settings && !settings.triageEnabled && (
+                  <p className="text-muted-foreground text-xs">
+                    Auto-triage is off for this project. Turn it on in the project settings to have
+                    Saale read new issues as they arrive.
+                  </p>
+                )}
+                {!triage &&
+                  item &&
+                  settings?.triageEnabled &&
+                  !matchesTriageLabels(item.labels, settings.triageLabels) && (
+                    <p className="text-muted-foreground text-xs">
+                      Auto-triage only reads issues labelled{" "}
+                      {settings.triageLabels.map((label) => `"${label}"`).join(", ")}.
+                    </p>
+                  )}
+                {!triage &&
+                  item &&
+                  settings?.triageEnabled &&
+                  matchesTriageLabels(item.labels, settings.triageLabels) && (
+                    <p className="text-muted-foreground text-xs">
+                      Saale has not read this issue yet.
+                    </p>
+                  )}
+              </section>
+            )}
+
+            <section className="flex flex-col gap-2" aria-label="Description">
+              {item.body.trim() ? (
+                <MarkdownRenderer content={item.body} />
+              ) : (
+                <p className="text-muted-foreground text-xs">No description.</p>
+              )}
+            </section>
+
+            {item.comments.length > 0 && (
+              <section className="flex flex-col gap-3" aria-label="Comments">
+                <SectionTitle label="Comments" />
+                {item.comments.map((comment) => (
+                  <div key={comment.id} className="flex flex-col gap-1">
+                    <div className="text-muted-foreground flex items-center gap-2 text-[11px]">
+                      <span className="text-foreground font-medium">
+                        {comment.author ?? "someone"}
+                      </span>
+                      <span>{formatRelativeDate(new Date(comment.createdAt))}</span>
+                    </div>
+                    <MarkdownRenderer content={comment.body} />
+                  </div>
+                ))}
+              </section>
+            )}
+          </>
+        )}
+      </div>
+
+      {item && (
+        <div className="border-border/30 flex shrink-0 flex-col gap-2 border-t px-3 py-2">
+          {actionError && <p className="text-destructive text-xs break-words">{actionError}</p>}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {thread.kind === "issue" && triage?.status !== "pending" && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void triageNow()}
+                disabled={triaging || starting}
+              >
+                {triaging ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                {triage ? "Triage again" : "Triage with Saale"}
+              </Button>
+            )}
+            {triageResult ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void startChat(false)}
+                  disabled={starting}
+                >
+                  Start chat
+                </Button>
+                <Button size="sm" onClick={() => void startChat(true)} disabled={starting}>
+                  {starting && <Loader2 className="animate-spin" />}
+                  Approve fix
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" onClick={() => void startChat(false)} disabled={starting}>
+                {starting && <Loader2 className="animate-spin" />}
+                Start chat
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+    </GlassPanel>
+  );
+}

@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 import { VIEWPORTS, gotoAndSettle, sessionContext } from "./utils";
 import { DOCS_CHAT_ID, DOCS_PROJECT_ID, mockDocsProject } from "./coder-docs-mocks";
+import { GITHUB_PROJECT_ID, mockGithubProject } from "./coder-issues-mocks";
 
 /**
  * Mobile layout guardrails.
@@ -84,6 +85,32 @@ const PAGES: { path: string; prepare?: (page: Page) => Promise<void> }[] = [
   {
     path: `/dashboard/coder/${DOCS_PROJECT_ID}?doc=projects/e2e-docs/q3-review.md`,
     prepare: mockDocsProject,
+  },
+  // A code project backed by a GitHub repository: its issue rail, and a thread
+  // in the pane beside it.
+  {
+    path: `/dashboard/coder/${GITHUB_PROJECT_ID}`,
+    prepare: async (page) => {
+      await mockGithubProject(page);
+    },
+  },
+  {
+    path: `/dashboard/coder/${GITHUB_PROJECT_ID}?thread=issue-4`,
+    prepare: async (page) => {
+      await mockGithubProject(page);
+    },
+  },
+  {
+    path: `/dashboard/coder/${GITHUB_PROJECT_ID}?list=issues`,
+    prepare: async (page) => {
+      await mockGithubProject(page);
+    },
+  },
+  {
+    path: `/dashboard/coder/${GITHUB_PROJECT_ID}?list=pulls`,
+    prepare: async (page) => {
+      await mockGithubProject(page);
+    },
   },
 ];
 

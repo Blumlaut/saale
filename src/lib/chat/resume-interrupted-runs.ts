@@ -40,6 +40,8 @@ import {
   type InflightChatRun,
 } from "@/lib/chat/run-record";
 import type { ChatRunLog } from "@/lib/chat/agent-run";
+import { deleteChatSession } from "@/lib/chat/delete-session";
+import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 
 /**
  * How long after boot to look.
@@ -128,6 +130,19 @@ async function resumeRun(run: InflightChatRun): Promise<ResumeOutcome> {
     },
   });
   if (!chatSession) return "dropped";
+
+  if (chatSession.origin === TRIAGE_CHAT_ORIGIN) {
+    // The request that started the reading is gone, so the reading and its
+    // scratch chat go with it. The issue's pending row goes stale and a poll
+    // starts a fresh reading.
+    await dropInterruptedChatRun(run).catch((err: unknown) => {
+      console.error(`Failed to drop the interrupted triage run of chat ${sessionId}:`, err);
+    });
+    await deleteChatSession(userId, sessionId).catch((err: unknown) => {
+      console.error(`Failed to remove the interrupted triage chat ${sessionId}:`, err);
+    });
+    return "dropped";
+  }
 
   // The user stopped this chat by hand, so there is nothing to continue.
   if (await isSendQueueHeld(sessionId)) {

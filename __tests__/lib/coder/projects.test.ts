@@ -106,6 +106,7 @@ vi.mock("@/lib/sandbox/workspace", () => ({
 }));
 
 import {
+  generatingProjectIds,
   CHATS_PER_PROJECT,
   CoderProjectError,
   DEFAULT_GITIGNORE,
@@ -452,10 +453,15 @@ describe("listProjects", () => {
     expect(args.select.chats.orderBy).toEqual([{ pinned: "desc" }, { lastActivityAt: "desc" }]);
     // A subchat belongs to the chat that started it, and an archived one sits
     // behind the archive's fold, so neither the fold nor the count carries either.
-    expect(args.select.chats.where).toEqual({ parentSessionId: null, archivedAt: null });
+    expect(args.select.chats.where).toEqual({
+      parentSessionId: null,
+      archivedAt: null,
+      origin: { not: "triage" },
+    });
     expect(args.select._count.select.chats.where).toEqual({
       parentSessionId: null,
       archivedAt: null,
+      origin: { not: "triage" },
     });
 
     expect(projects).toEqual([
@@ -603,7 +609,11 @@ describe("getProject", () => {
     const args = mockProjectFindFirst.mock.calls[0]![0] as {
       select: { chats: { where: { parentSessionId: null; archivedAt: null } } };
     };
-    expect(args.select.chats.where).toEqual({ parentSessionId: null, archivedAt: null });
+    expect(args.select.chats.where).toEqual({
+      parentSessionId: null,
+      archivedAt: null,
+      origin: { not: "triage" },
+    });
   });
 
   it("maps each chat with its worktree state", async () => {
@@ -780,5 +790,19 @@ describe("serializeProjectList", () => {
         pullRequest: null,
       },
     ]);
+  });
+});
+
+describe("generatingProjectIds", () => {
+  it("leaves hidden triage chats out of the project spinner", async () => {
+    mockSessionFindMany.mockResolvedValue([{ projectId: "p1" }]);
+
+    const ids = await generatingProjectIds(USER, new Set(["s1"]));
+
+    expect(mockSessionFindMany).toHaveBeenCalledWith({
+      where: { userId: USER, id: { in: ["s1"] }, origin: { not: "triage" } },
+      select: { projectId: true },
+    });
+    expect(ids).toEqual(new Set(["p1"]));
   });
 });

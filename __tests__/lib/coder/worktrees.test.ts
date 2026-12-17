@@ -104,7 +104,7 @@ vi.mock("@/lib/pi/agent-pool", () => ({
   remove: (...args: unknown[]) => mocks.removePooled(...args),
 }));
 
-import { ensureWorktree } from "@/lib/coder/worktrees";
+import { ensureReadOnlyCheckout, ensureWorktree } from "@/lib/coder/worktrees";
 import { userIdentity } from "@/lib/sandbox/identity";
 
 const USER = "user-1";
@@ -765,5 +765,28 @@ describe("ensureWorktree: a project whose chats share its checkout", () => {
     await fs.rm(path.join(workspaceRoot, IDENTITY, SHARED), { recursive: true, force: true });
 
     await expect(ensureWorktree(USER, "chat-shared-3")).rejects.toThrow(/gone from your workspace/);
+  });
+});
+
+describe("ensureReadOnlyCheckout", () => {
+  it("hands out the project's own checkout without building or fetching", async () => {
+    await fs.mkdir(path.join(workspaceRoot, IDENTITY, "projects/saale"), { recursive: true });
+
+    await expect(ensureReadOnlyCheckout(USER, PROJECT.id)).resolves.toEqual({
+      path: "projects/saale",
+      branch: "main",
+      mode: "repo",
+    });
+    expect(mocks.addWorktree).not.toHaveBeenCalled();
+    expect(mocks.createWorktree).not.toHaveBeenCalled();
+    expect(mocks.fetchOrigin).not.toHaveBeenCalled();
+    expect(mocks.runGit).not.toHaveBeenCalled();
+  });
+
+  it("refuses a project that is not this user's or whose checkout is gone", async () => {
+    await expect(ensureReadOnlyCheckout(USER, PROJECT.id)).rejects.toThrow("gone");
+
+    mocks.findProject.mockResolvedValue(null);
+    await expect(ensureReadOnlyCheckout(USER, PROJECT.id)).rejects.toThrow("Project not found");
   });
 });

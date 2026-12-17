@@ -18,6 +18,7 @@ import { prisma } from "@/lib/db";
 import { wasSessionAbortRequested } from "@/lib/pi/abort-request";
 import { waitForPersistenceTeardown } from "@/lib/pi/session-persistence";
 import { getChatSeenAt } from "@/lib/redis";
+import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import { notifyUser } from "./notify";
 
 /** A reply longer than this is cut. a notification body is one glance long. */
@@ -67,6 +68,7 @@ export async function notifyChatFinished(params: {
         temporary: true,
         projectId: true,
         parentSessionId: true,
+        origin: true,
         project: { select: { name: true } },
         messages: {
           where: { role: "assistant" },
@@ -77,8 +79,10 @@ export async function notifyChatFinished(params: {
       },
     });
     // A subagent answers its parent, not the user: the parent's own finish is
-    // the one worth a phone buzzing.
-    if (!chat || chat.temporary || chat.parentSessionId) return;
+    // the one worth a phone buzzing. A triage chat is removed when it lands.
+    if (!chat || chat.temporary || chat.parentSessionId || chat.origin === TRIAGE_CHAT_ORIGIN) {
+      return;
+    }
 
     const body = excerpt(chat.messages[0]?.content ?? "") ?? chat.title;
 

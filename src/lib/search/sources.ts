@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import { countRows, searchRows, type SearchSpec } from "@/lib/search/query";
 
 /**
@@ -151,7 +152,7 @@ export function searchChatMessages(
 ): Promise<Array<ChatMessageHit & { score: number }>> {
   return searchRows<ChatMessageHit>(query, {
     from: Prisma.sql`"ChatMessage" c JOIN "ChatSession" s ON c."sessionId" = s.id`,
-    where: Prisma.sql`s."userId" = ${userId}`,
+    where: Prisma.sql`s."userId" = ${userId} AND s."origin" <> ${TRIAGE_CHAT_ORIGIN}`,
     fields: [
       { expr: Prisma.sql`s.title`, weight: 3 },
       { expr: Prisma.sql`c.content`, weight: 1 },
@@ -180,7 +181,7 @@ export function searchChatSessions(
 ): Promise<Array<ChatSessionHit & { score: number }>> {
   return searchRows<ChatSessionHit>(query, {
     from: Prisma.sql`"ChatSession" s`,
-    where: Prisma.sql`s."userId" = ${userId}`,
+    where: Prisma.sql`s."userId" = ${userId} AND s."origin" <> ${TRIAGE_CHAT_ORIGIN}`,
     fields: [{ expr: Prisma.sql`s.title`, weight: 3 }],
     tsvector: Prisma.sql`(setweight(to_tsvector('english', coalesce(s.title, '')), 'A'))`,
     select: Prisma.sql`s.id, s.title, coalesce(s."lastActivityAt", s."updatedAt") AS "lastActivityAt",

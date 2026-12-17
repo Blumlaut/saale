@@ -30,6 +30,12 @@ const PROJECT = {
   envFiles: [{ path: ".env.local", content: "A=1\n" }],
   chatMode: "worktree",
   toolConfig: {},
+  originUrl: null,
+  kind: "code",
+  triageEnabled: false,
+  triageModel: null,
+  triageTimeoutMinutes: 15,
+  triageLabels: [],
 };
 
 function setup(onOpenChange = vi.fn(), onSaved = vi.fn()) {
@@ -85,6 +91,10 @@ describe("ProjectSettingsSheet", () => {
       ],
       setupScript: "npm install",
       toolConfig: {},
+      triageEnabled: false,
+      triageModel: null,
+      triageTimeoutMinutes: 15,
+      triageLabels: [],
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -137,6 +147,44 @@ describe("ProjectSettingsSheet", () => {
       ),
     );
   });
+  it("saves the GitHub triage switch, model, labels and time limit", async () => {
+    const githubProject = {
+      ...PROJECT,
+      originUrl: "https://github.com/acme/saale.git",
+      triageEnabled: true,
+      triageModel: "anthropic:claude-sonnet-4",
+      triageTimeoutMinutes: 15,
+      triageLabels: ["bug"],
+    };
+    mocks.fetchJson.mockImplementation((url: string) =>
+      url.includes("/api/providers/models")
+        ? Promise.resolve({ models: {} })
+        : Promise.resolve({ project: githubProject }),
+    );
+    setup();
+    await screen.findByDisplayValue("Saale Web");
+
+    fireEvent.click(screen.getByRole("tab", { name: "GitHub" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Auto-triage new issues" }));
+    fireEvent.change(screen.getByLabelText("Only issues labelled"), {
+      target: { value: "bug, needs triage" },
+    });
+    fireEvent.change(screen.getByLabelText("Time limit"), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mocks.patchJson).toHaveBeenCalledWith(
+        "/api/coder/projects/project-1",
+        expect.objectContaining({
+          triageEnabled: false,
+          triageModel: "anthropic:claude-sonnet-4",
+          triageTimeoutMinutes: 30,
+          triageLabels: ["bug", "needs triage"],
+        }),
+      ),
+    );
+  });
+
   it("turns a tool category on for the project's chats", async () => {
     setup();
     await screen.findByDisplayValue("Saale Web");

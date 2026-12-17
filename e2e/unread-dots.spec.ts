@@ -66,6 +66,9 @@ function unreadDot(page: Page, title: string) {
 test.describe("unread dots", () => {
   let userId: string;
   const seeded: string[] = [];
+  // Each test owns the project it made, so a parallel sibling's cleanup cannot
+  // remove it out from under the row assertion.
+  const projects: string[] = [];
 
   test.beforeAll(async () => {
     userId = await e2eUserId();
@@ -73,7 +76,10 @@ test.describe("unread dots", () => {
 
   test.afterEach(async ({ request }) => {
     await discardChatSessions(request, seeded.splice(0, seeded.length));
-    await withDb((db) => db.coderProject.deleteMany({ where: { userId, slug: PROJECT_SLUG } }));
+    const gone = projects.splice(0, projects.length);
+    if (gone.length > 0) {
+      await withDb((db) => db.coderProject.deleteMany({ where: { id: { in: gone } } }));
+    }
   });
 
   test("a chat with unseen activity wears a dot, a read chat does not", async ({
@@ -125,6 +131,8 @@ test.describe("unread dots", () => {
 
   test("a project row wears a dot while one of its chats is unread", async ({ browser }) => {
     const projectId = await withDb(async (db) => {
+      // Clear what a failed earlier run left, not a sibling's live fixture.
+      await db.coderProject.deleteMany({ where: { userId, slug: PROJECT_SLUG } });
       const project = await db.coderProject.create({
         data: {
           userId,
@@ -135,6 +143,7 @@ test.describe("unread dots", () => {
       });
       return project.id;
     });
+    projects.push(projectId);
     const chatId = await seedUnreadChat(userId, PROJECT_CHAT, projectId);
     seeded.push(chatId);
 

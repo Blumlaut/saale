@@ -24,8 +24,9 @@ import {
   type ChatSessionModelConfig,
 } from "@/lib/pi/chat-session-factory";
 import { createChatApprovalEmitter } from "@/lib/pi/tool-approval-gate";
-import { ensureWorktree } from "@/lib/coder/worktrees";
+import { ensureReadOnlyCheckout, ensureWorktree } from "@/lib/coder/worktrees";
 import { refuseArchivedRun } from "./archive";
+import { TRIAGE_CHAT_ORIGIN } from "./origins";
 import { clearAgentBuilding, markAgentBuilding, registerActiveSession } from "@/lib/redis";
 import { publishSessionEvent, resetSessionEvents } from "@/lib/pi/session-events";
 import {
@@ -97,9 +98,12 @@ export async function ensureChatAgent(options: {
       // what keeps every entry point (browser, telegram, respond-in-chat) off the
       // repo checkout, and a failure rejects the pool creation instead of
       // falling back to the workspace. A subagent works in the checkout its
-      // parent already has, so it never provisions one of its own.
+      // parent already has, so it never provisions one of its own. A triage
+      // reading only reads, so it takes the project's checkout as it is.
       const worktree = options.chatSession.projectId
-        ? await ensureWorktree(userId, options.chatSession.parentSessionId ?? sessionId)
+        ? options.chatSession.origin === TRIAGE_CHAT_ORIGIN
+          ? await ensureReadOnlyCheckout(userId, options.chatSession.projectId)
+          : await ensureWorktree(userId, options.chatSession.parentSessionId ?? sessionId)
         : null;
 
       return createChatAgentSession({

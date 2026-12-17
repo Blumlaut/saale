@@ -27,6 +27,7 @@ import { promptSearchSources } from "@/lib/web/prompt";
 import { readStoredGithubSource } from "@/lib/integrations/github-credentials";
 import { isBuiltinSkillName, VISUALS_SKILL } from "@/lib/skills/builtin";
 import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
+import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 
 /**
  * The single place a chat session's Pi agent is created.
@@ -83,6 +84,8 @@ export interface ChatSessionModelConfig {
   parentSessionId?: string | null | undefined;
   /** The role a subagent was started as; null for a chat the user started. */
   agentRole?: string | null | undefined;
+  /** Who opened the chat; "triage" is an issue reading nobody can answer for. */
+  origin?: string | null | undefined;
 }
 
 /** The chat's model, falling back to the user's default chat model. */
@@ -283,6 +286,7 @@ export async function createChatAgentSession(
     mcpScope: chatSession.projectId ? "coder" : "chat",
     ...(chatSession.projectId ? { commandScope: "workspace" as const } : {}),
     ...(role?.readOnlyShell ? { readOnlyShell: true } : {}),
+    ...(chatSession.origin === TRIAGE_CHAT_ORIGIN ? { unattended: true } : {}),
     parentSessionId: chatSession.parentSessionId,
     systemPrompt: await buildSessionPrompt({
       userId,

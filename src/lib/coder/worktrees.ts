@@ -224,6 +224,25 @@ async function ensureRepoCheckout(
 }
 
 /**
+ * The project's own checkout, for a chat that only reads: no worktree, no fetch
+ * and no setup script. A triage reading runs here so it leaves nothing behind.
+ */
+export async function ensureReadOnlyCheckout(
+  userId: string,
+  projectId: string,
+): Promise<EnsuredWorktree> {
+  const project = await prisma.coderProject.findFirst({
+    where: { id: projectId, userId },
+    select: { repoPath: true, defaultBranch: true },
+  });
+  if (!project) throw new Error(`Project not found: ${projectId}`);
+  if (!(await workspaceDirectoryExists(userId, project.repoPath))) {
+    throw new Error(`The checkout ${project.repoPath} is gone from your workspace`);
+  }
+  return { path: project.repoPath, branch: project.defaultBranch, mode: "repo" };
+}
+
+/**
  * Make sure this chat has a worktree, and return the one it runs in.
  *
  * Three cases, in the order they happen: a row whose directory is still there

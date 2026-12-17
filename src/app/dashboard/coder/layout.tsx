@@ -14,8 +14,19 @@ import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
 import { ProjectDocsPanel } from "@/components/coder/project-docs-panel";
 import { ProjectDocsRail } from "@/components/coder/project-docs-rail";
+import { ProjectCodeRail } from "@/components/coder/project-code-rail";
+import { ProjectIssuePane } from "@/components/coder/project-issue-pane";
+import { ProjectStatusPane } from "@/components/coder/project-status-pane";
+import { ProjectThreadsPane } from "@/components/coder/project-threads-pane";
 import { useProjectHeader } from "@/components/coder/use-project-header";
 import { DOC_PARAM } from "@/lib/coder/doc-path";
+import {
+  parseThreadListParam,
+  parseThreadParam,
+  THREAD_LIST_PARAM,
+  THREAD_PARAM,
+} from "@/lib/coder/issue-path";
+import { githubRepoFromRemote } from "@/lib/coder/remote-url";
 import {
   usePullRequest,
   useSessionState,
@@ -176,12 +187,20 @@ export default function CoderLayout() {
   const header = useProjectHeader(projectId);
   const kind = header.project?.kind ?? state?.project?.kind ?? null;
   const docsProject = kind === "docs";
-  const activeDoc = useSearchParams().get(DOC_PARAM);
+  const params = useSearchParams();
+  const activeDoc = params.get(DOC_PARAM);
+  const activeThread = parseThreadParam(params.get(THREAD_PARAM));
+  const activeList = parseThreadListParam(params.get(THREAD_LIST_PARAM));
+  // A code project whose remote is a public GitHub repository gets the issue
+  // rail a documents project gets its folder rail.
+  const githubRepo = docsProject ? null : githubRepoFromRemote(header.project?.originUrl ?? null);
+  const githubProject = !docsProject && githubRepo !== null;
 
   if (!projectId) return <ProjectsIndex />;
-  // A code project has a page of its own beside its chats. A documents project
-  // reads its folder in place, so it runs through the tree below either way.
-  if (!sessionId && !docsProject) {
+  // A code project with no GitHub repo has a page of its own beside its chats.
+  // A documents project reads its folder in place, and a GitHub project its
+  // issues, so both run through the tree below either way.
+  if (!sessionId && !docsProject && !githubProject) {
     return (
       <ProjectPage
         projectId={projectId}
@@ -192,14 +211,23 @@ export default function CoderLayout() {
     );
   }
 
-  // A documents project reads its folder and chats in one rail, a code project
-  // its chats. Both are the same column, so a project that turns out to be
-  // documents changes what the rail holds without moving anything beside it.
+  // A documents project reads its folder and chats in one rail, a GitHub
+  // project its issues, pull requests and chats, and any other project its
+  // chats. All are the same column, so learning what a project is changes what
+  // the rail holds without moving anything beside it.
   const chatRail =
     docsProject && header.project ? (
       <ProjectDocsRail
         project={header.project}
         activeDoc={activeDoc}
+        className="min-h-0 w-full flex-1"
+      />
+    ) : githubProject && githubRepo && header.project ? (
+      <ProjectCodeRail
+        project={header.project}
+        repo={githubRepo}
+        activeThread={activeThread}
+        activeList={activeList}
         className="min-h-0 w-full flex-1"
       />
     ) : (
@@ -237,16 +265,21 @@ export default function CoderLayout() {
   // happening instead of folding down to its rail.
   const panelUp = panelOpen || gone || state?.deleting === true;
 
-  // One rail column both kinds share, so learning the kind cannot move the
-  // page. A phone with nothing open in a documents project gets the rail: a
-  // document or a chat takes the screen for itself.
+  // One rail column every kind shares, so learning the kind cannot move the
+  // page. A phone with nothing open in a documents or GitHub project gets the
+  // rail: a document, a thread, a list or a chat takes the screen for itself.
   const railClass = cn(
     "relative min-h-0 md:flex md:shrink-0 md:w-(--chat-rail-width)",
-    docsProject && !activeDoc && !sessionId ? "flex flex-1 md:flex-none" : "hidden md:flex",
+    (docsProject && !activeDoc && !sessionId) ||
+      (githubProject && !activeThread && !activeList && !sessionId)
+      ? "flex flex-1 md:flex-none"
+      : "hidden md:flex",
   );
-  // The reader says nothing until a document is open, so a phone opens on the
-  // rail and waits for a pick.
-  const hideReaderOnPhone = docsProject && !sessionId && !activeDoc;
+  // The reader says nothing until something is picked, so a phone opens on the
+  // rail and waits for one.
+  const hideReaderOnPhone =
+    (docsProject && !sessionId && !activeDoc) ||
+    (githubProject && !sessionId && !activeThread && !activeList);
 
   return (
     <div className="full-bleed flex min-h-0 flex-1 flex-col">
@@ -325,8 +358,26 @@ export default function CoderLayout() {
                 </>
               }
             />
-          ) : kind !== null && header.project ? (
+          ) : docsProject && header.project ? (
             <ProjectDocuments project={header.project} />
+          ) : githubProject && githubRepo && header.project ? (
+            activeThread ? (
+              <ProjectIssuePane
+                key={`${projectId}-${activeThread.kind}-${activeThread.number}`}
+                project={header.project}
+                repo={githubRepo}
+                thread={activeThread}
+              />
+            ) : activeList ? (
+              <ProjectThreadsPane
+                key={`${projectId}-${activeList}`}
+                project={header.project}
+                repo={githubRepo}
+                list={activeList}
+              />
+            ) : (
+              <ProjectStatusPane project={header.project} />
+            )
           ) : null}
         </div>
 

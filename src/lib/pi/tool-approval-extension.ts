@@ -81,6 +81,8 @@ export interface ToolApprovalOptions {
   readOnlyShell?: boolean | undefined;
   /** Where an approval request goes: the web session bus, a Telegram card, … */
   emitApprovalRequest: (request: ApprovalRequest) => void;
+  /** Nobody can answer a card for this chat, so a call that would ask is refused. */
+  unattended?: boolean | undefined;
   /** The chat that started this one, when this session is a subagent. */
   parentSessionId?: string | null | undefined;
   /**
@@ -266,6 +268,12 @@ async function ask(options: {
   batch?: { tools: string[]; dynamic?: boolean };
 }): Promise<{ block: true; reason: string } | undefined> {
   const { toolCallId, toolName } = options;
+  if (options.gate.unattended) {
+    return {
+      block: true,
+      reason: `Tool call "${toolName}" needs a person to approve it, and this chat cannot ask.`,
+    };
+  }
   const outcome = await requestToolApproval({
     toolCallId,
     toolName,

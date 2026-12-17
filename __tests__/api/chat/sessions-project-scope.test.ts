@@ -116,6 +116,7 @@ describe("GET /api/chat/sessions", () => {
       projectId: null,
       parentSessionId: null,
       archivedAt: null,
+      origin: { not: "triage" },
     });
     const body = (await res.json()) as { sessions: Array<{ id: string; isGenerating: boolean }> };
     expect(body.sessions).toHaveLength(1);
@@ -134,6 +135,7 @@ describe("GET /api/chat/sessions", () => {
       projectId: "project-1",
       parentSessionId: null,
       archivedAt: null,
+      origin: { not: "triage" },
     });
   });
 

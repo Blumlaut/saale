@@ -19,8 +19,14 @@ import { GitError, cloneRepo, initRepo, refSha, runGit } from "./git";
 import { ensureGitconfig, gitIdentityFor } from "./gitconfig";
 import { CHAT_MODES, normalizeChatMode, type ChatMode } from "./checkout";
 import { normalizeProjectKind, type ProjectKind } from "./project-kind";
+import { splitModelReference } from "@/lib/pi/model-ref";
+import {
+  MAX_TRIAGE_TIMEOUT_MINUTES,
+  MIN_TRIAGE_TIMEOUT_MINUTES,
+} from "@/lib/coder/issue-triage-rules";
 import { sparseToolConfig } from "@/lib/pi/coder-tools";
 import { LIVE_CHAT_WHERE } from "@/lib/chat/subagents";
+import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { CoderProjectError } from "./project-error";
 import {
@@ -66,6 +72,10 @@ const SETTINGS_SELECT = {
   toolConfig: true,
   chatMode: true,
   kind: true,
+  triageEnabled: true,
+  triageModel: true,
+  triageTimeoutMinutes: true,
+  triageLabels: true,
 } as const;
 
 /** The columns a chat row shows, wherever one is listed. */
@@ -188,6 +198,14 @@ export interface ProjectSettings {
   chatMode: ChatMode;
   /** Code works in a checkout; documents shares one folder. */
   kind: ProjectKind;
+  /** Whether Saale triages new GitHub issues on its own. */
+  triageEnabled: boolean;
+  /** Model the triage answers with, as "provider:model". Null follows the purpose. */
+  triageModel: string | null;
+  /** Minutes one triage reading may run before it is stopped. */
+  triageTimeoutMinutes: number;
+  /** Labels an issue must carry to be auto-triaged. Empty reads every open issue. */
+  triageLabels: string[];
 }
 
 export interface CoderProjectDetail extends ProjectSettings {
@@ -482,6 +500,7 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
     { projectId: string; count: bigint | number }[]
   >`SELECT "projectId", COUNT(*)::bigint AS count FROM "ChatSession"
      WHERE "userId" = ${userId} AND "parentSessionId" IS NULL AND "projectId" IS NOT NULL
+       AND "origin" <> ${TRIAGE_CHAT_ORIGIN}
        AND ("lastSeenAt" IS NULL OR "lastActivityAt" > "lastSeenAt")
      GROUP BY "projectId"`;
   const unreadByProject = new Map(unreadRows.map((row) => [row.projectId, Number(row.count)]));
@@ -564,6 +583,10 @@ export async function getProject(
     envFiles: storedEnvFiles(project.envFiles),
     setupScript: project.setupScript,
     toolConfig: sparseToolConfig(project.toolConfig),
+    triageEnabled: project.triageEnabled,
+    triageModel: project.triageModel,
+    triageTimeoutMinutes: project.triageTimeoutMinutes,
+    triageLabels: project.triageLabels,
     chats: project.chats.map(mapChat),
   };
 }
@@ -614,6 +637,59 @@ function cleanBranch(branch: string): string {
   return cleaned;
 }
 
+/** The time limit of one triage reading, in minutes. */
+function cleanTriageTimeout(value: number): number {
+  if (
+    !Number.isInteger(value) ||
+    value < MIN_TRIAGE_TIMEOUT_MINUTES ||
+    value > MAX_TRIAGE_TIMEOUT_MINUTES
+  ) {
+    throw new CoderProjectError(
+      `The triage time limit is ${MIN_TRIAGE_TIMEOUT_MINUTES}-${MAX_TRIAGE_TIMEOUT_MINUTES} minutes`,
+    );
+  }
+  return value;
+}
+
+/** How many labels auto-triage may be limited to, and how long each may be. */
+const MAX_TRIAGE_LABELS = 20;
+const MAX_TRIAGE_LABEL_LENGTH = 50;
+
+/** The labels an issue must carry, trimmed and deduplicated by case. */
+function cleanTriageLabels(labels: string[]): string[] {
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const raw of labels) {
+    const label = raw.trim();
+    if (!label) continue;
+    if (label.length > MAX_TRIAGE_LABEL_LENGTH) {
+      throw new CoderProjectError(
+        `A triage label is longer than ${MAX_TRIAGE_LABEL_LENGTH} characters`,
+      );
+    }
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(label);
+  }
+  if (cleaned.length > MAX_TRIAGE_LABELS) {
+    throw new CoderProjectError(`At most ${MAX_TRIAGE_LABELS} triage labels`);
+  }
+  return cleaned;
+}
+
+/** The model an issue triage answers with, as a canonical `provider:model`. */
+function cleanTriageModel(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") throw new CoderProjectError("The triage model must be text");
+  const parts = splitModelReference(value);
+  if (!parts) throw new CoderProjectError('Use "provider:model" for the triage model');
+  const reference = `${parts.provider}:${parts.name}`;
+  if (reference.length > 200)
+    throw new CoderProjectError("That triage model reference is too long");
+  return reference;
+}
+
 export interface UpdateProjectInput {
   name?: string | undefined;
   defaultBranch?: string | undefined;
@@ -621,6 +697,10 @@ export interface UpdateProjectInput {
   setupScript?: string | null | undefined;
   toolConfig?: Record<string, boolean> | undefined;
   chatMode?: ChatMode | undefined;
+  triageEnabled?: boolean | undefined;
+  triageModel?: string | null | undefined;
+  triageTimeoutMinutes?: number | undefined;
+  triageLabels?: string[] | undefined;
 }
 
 /**
@@ -703,6 +783,16 @@ export async function updateProject(
       : input.chatMode === undefined
         ? previousMode
         : parseChatMode(input.chatMode);
+  const triageEnabled =
+    input.triageEnabled === undefined ? project.triageEnabled : input.triageEnabled;
+  const triageModel =
+    input.triageModel === undefined ? project.triageModel : cleanTriageModel(input.triageModel);
+  const triageTimeoutMinutes =
+    input.triageTimeoutMinutes === undefined
+      ? project.triageTimeoutMinutes
+      : cleanTriageTimeout(input.triageTimeoutMinutes);
+  const triageLabels =
+    input.triageLabels === undefined ? project.triageLabels : cleanTriageLabels(input.triageLabels);
 
   const updated = await prisma.coderProject.update({
     where: { id: project.id },
@@ -713,6 +803,10 @@ export async function updateProject(
       setupScript,
       toolConfig: toolConfig as unknown as Prisma.InputJsonValue,
       chatMode,
+      triageEnabled,
+      triageModel,
+      triageTimeoutMinutes,
+      triageLabels,
       // The shared checkout installed what the old script asked for.
       ...(setupScript !== project.setupScript || chatMode !== previousMode
         ? { repoSetupAt: null }
@@ -747,7 +841,7 @@ export async function generatingProjectIds(
 ): Promise<Set<string>> {
   if (generating.size === 0) return new Set();
   const rows = await prisma.chatSession.findMany({
-    where: { userId, id: { in: [...generating] } },
+    where: { userId, id: { in: [...generating] }, origin: { not: TRIAGE_CHAT_ORIGIN } },
     select: { projectId: true },
   });
   return new Set(rows.map((row) => row.projectId).filter((id): id is string => id !== null));
@@ -838,6 +932,10 @@ export function serializeProjectDetail(
       toolConfig: project.toolConfig,
       kind: project.kind,
       chatMode: project.chatMode,
+      triageEnabled: project.triageEnabled,
+      triageModel: project.triageModel,
+      triageTimeoutMinutes: project.triageTimeoutMinutes,
+      triageLabels: project.triageLabels,
     },
     chats: project.chats.map((chat) => serializeChat(chat, generating)),
   };

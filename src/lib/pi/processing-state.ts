@@ -321,6 +321,8 @@ export interface AgentResourceOptions {
     readOnlyShell?: boolean | undefined;
     /** The chat that started this one, when this session is a subagent. */
     parentSessionId?: string | null | undefined;
+    /** Nobody can answer a card for this chat: a call that would ask is refused. */
+    unattended?: boolean | undefined;
     emitApprovalRequest: (request: ApprovalRequest) => void;
     /** The decision model that judges what `auto` would run (see `decision-model.ts`). */
     decisionModel?: DecisionModelRef | null | undefined;
@@ -368,6 +370,7 @@ export async function createAgentResourceLoader(
           ? { commandScope: { root: options.workspace.root, cwd: options.workspace.cwd } }
           : {}),
         ...(interactive.readOnlyShell ? { readOnlyShell: true } : {}),
+        ...(interactive.unattended ? { unattended: true } : {}),
         parentSessionId: interactive.parentSessionId,
         emitApprovalRequest: interactive.emitApprovalRequest,
         ...(interactive.decisionModel ? { decisionModel: interactive.decisionModel } : {}),

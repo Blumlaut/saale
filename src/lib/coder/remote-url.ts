@@ -1,3 +1,5 @@
+import { GITHUB_HOST, GITHUB_HOST_URL } from "@/lib/integrations/github";
+
 /**
  * A remote's https address, for links the panel opens.
  *
@@ -70,4 +72,37 @@ export function commitWebUrl(remoteUrl: string, sha: string): string | null {
 /** The page for the repo itself. */
 export function repoWebUrl(remoteUrl: string): string | null {
   return remoteWebUrl(remoteUrl);
+}
+
+/** A repository on github.com, as a remote names it. */
+export interface GithubRepoRef {
+  owner: string;
+  /** The repository name, without its owner. */
+  name: string;
+  /** The repository's page on github.com. */
+  url: string;
+}
+
+/**
+ * The GitHub repository a remote points at, or null for any other host.
+ *
+ * Only github.com speaks the API the issue reading uses; other remotes get no
+ * rail.
+ */
+export function githubRepoFromRemote(remoteUrl: string | null | undefined): GithubRepoRef | null {
+  const web = remoteWebUrl(remoteUrl ?? "");
+  if (!web) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(web);
+  } catch (err) {
+    console.error(`Failed to read the repository out of "${remoteUrl}":`, err);
+    return null;
+  }
+  if (parsed.hostname.toLowerCase() !== GITHUB_HOST) return null;
+
+  const [owner, name] = parsed.pathname.split("/").filter(Boolean);
+  if (!owner || !name) return null;
+  return { owner, name, url: `${GITHUB_HOST_URL}/${owner}/${name}` };
 }

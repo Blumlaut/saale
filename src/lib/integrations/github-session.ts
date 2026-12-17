@@ -27,8 +27,7 @@
  */
 
 import { loadCoderSession } from "@/lib/coder/changes";
-import { remoteWebUrl } from "@/lib/coder/remote-url";
-import { GITHUB_HOST } from "./github";
+import { githubRepoFromRemote } from "@/lib/coder/remote-url";
 import { githubInstallationForOwner, mintGithubInstallationToken } from "./github-app";
 import { readStoredGithubSource } from "./github-credentials";
 
@@ -45,24 +44,8 @@ export function repositoryFromRemote(remoteUrl: string | null): {
   owner: string;
   repository: string;
 } | null {
-  if (!remoteUrl) return null;
-
-  const web = remoteWebUrl(remoteUrl);
-  if (!web) return null;
-
-  let parsed: URL;
-  try {
-    parsed = new URL(web);
-  } catch (err) {
-    console.error(`Failed to read the repository out of "${remoteUrl}":`, err);
-    return null;
-  }
-
-  if (parsed.hostname.toLowerCase() !== GITHUB_HOST) return null;
-
-  const [owner, repository] = parsed.pathname.split("/").filter(Boolean);
-  if (!owner || !repository) return null;
-  return { owner, repository };
+  const repo = githubRepoFromRemote(remoteUrl);
+  return repo ? { owner: repo.owner, repository: repo.name } : null;
 }
 
 /**
