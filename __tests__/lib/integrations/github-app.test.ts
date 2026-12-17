@@ -201,6 +201,7 @@ describe("saveGithubApp", () => {
     // Verifying is also where the form learns what the app was registered without.
     expect(summary.missingPermissions.map((entry) => entry.name)).toEqual([
       "pull_requests",
+      "issues",
       "workflows",
       "checks",
       "metadata",
@@ -226,6 +227,7 @@ describe("saveGithubApp", () => {
     expect(summary.permissions).toEqual({ contents: "write" });
     expect(summary.missingPermissions.map((entry) => entry.name)).toEqual([
       "pull_requests",
+      "issues",
       "workflows",
       "checks",
       "metadata",
@@ -247,6 +249,7 @@ describe("saveGithubApp", () => {
     expect(summary.missingPermissions.map((entry) => entry.name)).toEqual([
       "contents",
       "pull_requests",
+      "issues",
       "workflows",
       "checks",
       "metadata",
@@ -621,6 +624,7 @@ describe("the app's permissions against Saale's needs", () => {
     const summary = await readGithubAppSummary();
 
     expect(summary?.missingPermissions.map((entry) => entry.name)).toEqual([
+      "issues",
       "workflows",
       "checks",
       "metadata",
@@ -638,6 +642,7 @@ describe("the app's permissions against Saale's needs", () => {
       permissions: {
         contents: "write",
         pull_requests: "write",
+        issues: "read",
         workflows: "write",
         checks: "read",
         metadata: "read",
@@ -688,6 +693,7 @@ describe("the app's permissions against Saale's needs", () => {
     expect(summary?.permissions).toEqual({ contents: "write" });
     expect(summary?.missingPermissions.map((entry) => entry.name)).toEqual([
       "pull_requests",
+      "issues",
       "workflows",
       "checks",
       "metadata",

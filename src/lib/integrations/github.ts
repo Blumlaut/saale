@@ -189,6 +189,12 @@ export const GITHUB_APP_PERMISSIONS: readonly GithubAppPermission[] = [
     why: "open and read pull requests",
   },
   {
+    name: "issues",
+    label: "Issues",
+    level: "read",
+    why: "read a project's GitHub issues",
+  },
+  {
     name: "workflows",
     label: "Workflows",
     level: "write",

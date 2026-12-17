@@ -13,7 +13,9 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   setex: vi.fn(),
   commandEnv: vi.fn(),
+  userEnv: vi.fn(),
   envVar: vi.fn(),
+  cliToken: vi.fn(),
 }));
 
 vi.mock("@/lib/redis", () => ({
@@ -22,10 +24,15 @@ vi.mock("@/lib/redis", () => ({
 
 vi.mock("@/lib/integrations/github-credentials", () => ({
   resolveGithubCommandEnv: mocks.commandEnv,
+  resolveGithubUserEnv: mocks.userEnv,
 }));
 
 vi.mock("@/lib/sandbox/env", () => ({
   resolveSandboxEnvVar: mocks.envVar,
+}));
+
+vi.mock("@/lib/coder/github-token", () => ({
+  readGithubCliToken: mocks.cliToken,
 }));
 
 import { getRepoThread, GithubRepoError, listRepoThreads } from "@/lib/coder/github-issues";
@@ -46,7 +53,7 @@ const ISSUE = {
   title: "Crash on save",
   state: "open",
   body: "It crashes.",
-  user: { login: "ann" },
+  user: { login: "ann", avatar_url: "https://avatars.githubusercontent.com/u/1?v=4" },
   labels: [{ name: "bug" }, "upload"],
   comments: 2,
   updated_at: UPDATED,
@@ -58,7 +65,7 @@ const PULL = {
   title: "Guard the session",
   state: "open",
   body: "Fixes it.",
-  user: { login: "bob" },
+  user: { login: "bob", avatar_url: "https://avatars.githubusercontent.com/u/2?v=4" },
   labels: [],
   draft: true,
   updated_at: UPDATED,
@@ -72,7 +79,9 @@ beforeEach(() => {
   mocks.get.mockResolvedValue(null);
   mocks.setex.mockResolvedValue("OK");
   mocks.commandEnv.mockResolvedValue({});
+  mocks.userEnv.mockResolvedValue({});
   mocks.envVar.mockResolvedValue(null);
+  mocks.cliToken.mockResolvedValue(null);
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -164,7 +173,9 @@ describe("listRepoThreads", () => {
     mocks.get.mockResolvedValue(null);
     mocks.setex.mockResolvedValue("OK");
     mocks.commandEnv.mockResolvedValue({});
+    mocks.userEnv.mockResolvedValue({});
     mocks.envVar.mockResolvedValue(null);
+    mocks.cliToken.mockResolvedValue(null);
     answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
 
     await listRepoThreads(USER, REPO);
@@ -173,6 +184,32 @@ describe("listRepoThreads", () => {
       300,
       expect.any(String),
     );
+  });
+
+  it("reads a private repository with the workspace's gh login token", async () => {
+    mocks.cliToken.mockResolvedValue("gho_cli_login");
+    answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
+
+    await listRepoThreads(USER, REPO);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer gho_cli_login");
+    expect(mocks.setex).toHaveBeenCalledWith(
+      expect.stringContaining(`${USER}:issues:acme/saale:open`),
+      60,
+      expect.any(String),
+    );
+  });
+
+  it("uses the app's user token when the account connected through the app", async () => {
+    mocks.userEnv.mockResolvedValue({ GH_TOKEN: "ghu_app_user" });
+    answerUrls({ "/issues?": [ISSUE], "/pulls?": [] });
+
+    await listRepoThreads(USER, REPO);
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer ghu_app_user");
+    expect(mocks.cliToken).not.toHaveBeenCalled();
   });
 
   it("shares one read between views asking at the same time", async () => {
@@ -219,7 +256,7 @@ describe("listRepoThreads", () => {
     await expect(listRepoThreads(USER, REPO)).rejects.toMatchObject({
       name: "GithubRepoError",
       status: 404,
-      message: expect.stringContaining("not public"),
+      message: expect.stringContaining("could not read this repository"),
     });
 
     fetchMock.mockResolvedValue(
@@ -245,7 +282,12 @@ describe("getRepoThread", () => {
   it("reads an issue with its comments", async () => {
     answerUrls({
       "/issues/4/comments": [
-        { id: 10, user: { login: "bob" }, body: "Also on Windows.", created_at: UPDATED },
+        {
+          id: 10,
+          user: { login: "bob", avatar_url: "https://avatars.githubusercontent.com/u/2?v=4" },
+          body: "Also on Windows.",
+          created_at: UPDATED,
+        },
       ],
       "/issues/4": ISSUE,
     });
@@ -258,6 +300,7 @@ describe("getRepoThread", () => {
       {
         id: "10",
         author: "bob",
+        avatarUrl: "https://avatars.githubusercontent.com/u/2?v=4",
         body: "Also on Windows.",
         createdAt: "2026-01-02T00:00:00.000Z",
       },

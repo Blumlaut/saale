@@ -2,15 +2,20 @@
  * Reading a project's GitHub issues and pull requests.
  *
  * The API is GitHub's public one, so a public repository needs no credential;
- * a token the account has is sent when there is one, which lifts the rate
- * limit. Answers are cached in Redis per account, for a minute with a token and
- * five without one, because a rail poll has to stay inside GitHub's quota and
- * one account's answer must never answer for another's.
+ * a token the account has is sent when there is one (the app's, its GH_TOKEN
+ * variable, or its workspace gh login), which lifts the rate limit and reaches
+ * private repositories. Answers are cached in Redis per account, for a minute
+ * with a token and five without one, because a rail poll has to stay inside
+ * GitHub's quota and one account's answer must never answer for another's.
  */
 
 import { getRedis } from "@/lib/redis";
-import { resolveGithubCommandEnv } from "@/lib/integrations/github-credentials";
+import {
+  resolveGithubCommandEnv,
+  resolveGithubUserEnv,
+} from "@/lib/integrations/github-credentials";
 import { resolveSandboxEnvVar } from "@/lib/sandbox/env";
+import { readGithubCliToken } from "./github-token";
 import type { GithubRepoRef } from "./remote-url";
 import {
   THREAD_LIST_PAGE_SIZE,
@@ -72,6 +77,7 @@ export class GithubRepoError extends Error {
 
 interface GithubUser {
   login?: string;
+  avatar_url?: string;
 }
 
 interface GithubLabel {
@@ -137,6 +143,7 @@ function mapIssue(repo: GithubRepoRef, item: GithubIssueItem): RepoThreadSummary
     state: String(item.state ?? "open").toLowerCase(),
     draft: false,
     author: item.user?.login ?? null,
+    avatarUrl: item.user?.avatar_url ?? null,
     labels: labelsOf(item.labels),
     commentCount: Number(item.comments ?? 0) || 0,
     body: clip(item.body, MAX_BODY_CHARS),
@@ -155,6 +162,7 @@ function mapPull(repo: GithubRepoRef, item: GithubPullItem): RepoThreadSummary |
     state: item.merged_at ? "merged" : String(item.state ?? "open").toLowerCase(),
     draft: item.draft === true,
     author: item.user?.login ?? null,
+    avatarUrl: item.user?.avatar_url ?? null,
     labels: labelsOf(item.labels),
     commentCount: Number(item.comments ?? 0) || 0,
     body: clip(item.body, MAX_BODY_CHARS),
@@ -167,6 +175,7 @@ function mapComment(item: GithubCommentItem, index: number): RepoThreadComment {
   return {
     id: String(item.id ?? index),
     author: item.user?.login ?? null,
+    avatarUrl: item.user?.avatar_url ?? null,
     body: clip(item.body, MAX_COMMENT_CHARS),
     createdAt: updatedAtOf(item.created_at),
   };
@@ -179,7 +188,7 @@ async function refusal(response: Response, url: string): Promise<GithubRepoError
     return new GithubRepoError(
       thread
         ? "GitHub could not find that issue or pull request."
-        : "This repository is not public, or GitHub could not find it.",
+        : "GitHub could not read this repository. Connect GitHub for private repositories, or check the project's remote.",
       404,
     );
   }
@@ -223,19 +232,29 @@ async function requestJson<T>(url: string, token: string | null): Promise<T> {
   }
 }
 
-/** A token when the account has one, so the rate limit is its own. */
+/**
+ * A credential for the request: the app's token when it owns the account's
+ * GitHub source, the account's own GH_TOKEN variable, or the workspace's gh
+ * login when neither of those answers.
+ */
 async function readToken(userId: string): Promise<string | null> {
-  const [commandEnv, ownToken] = await Promise.all([
+  const ownToken = await resolveSandboxEnvVar(userId, "GH_TOKEN").catch((err: unknown) => {
+    console.error(`Failed to read the GitHub token variable for ${userId}:`, err);
+    return null;
+  });
+  const [commandEnv, userEnv] = await Promise.all([
     resolveGithubCommandEnv(userId).catch((err: unknown) => {
       console.error(`Failed to resolve a GitHub token for ${userId}:`, err);
       return {} as Record<string, string>;
     }),
-    resolveSandboxEnvVar(userId, "GH_TOKEN").catch((err: unknown) => {
-      console.error(`Failed to read the GitHub token variable for ${userId}:`, err);
-      return null;
+    resolveGithubUserEnv(userId, ownToken ? { GH_TOKEN: ownToken } : {}).catch((err: unknown) => {
+      console.error(`Failed to resolve the GitHub user token for ${userId}:`, err);
+      return {} as Record<string, string>;
     }),
   ]);
-  return commandEnv.GH_TOKEN || ownToken || null;
+  const token = commandEnv.GH_TOKEN || userEnv.GH_TOKEN || ownToken;
+  if (token) return token;
+  return readGithubCliToken(userId);
 }
 
 async function readCache<T>(key: string): Promise<T | null> {

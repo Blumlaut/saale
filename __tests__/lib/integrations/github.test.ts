@@ -177,6 +177,7 @@ describe("missingGithubAppPermissions", () => {
     const missing = missingGithubAppPermissions({
       contents: "write",
       pull_requests: "write",
+      issues: "read",
       workflows: "write",
       // Asked for as read, granted as write: nothing is missing here.
       checks: "write",
@@ -189,6 +190,7 @@ describe("missingGithubAppPermissions", () => {
       missingGithubAppPermissions({
         contents: "write",
         pull_requests: "write",
+        issues: "read",
         workflows: "write",
         checks: "read",
         metadata: "read",

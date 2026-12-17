@@ -36,6 +36,7 @@ Repository permissions — the rest stays "No access":
 | ------------- | -------------- | ---------------------------------------------- |
 | Contents      | Read and write | clone, fetch, push                             |
 | Pull requests | Read and write | open and read pull requests                    |
+| Issues        | Read           | read a project's GitHub issues                 |
 | Workflows     | Read and write | push a branch that touches `.github/workflows` |
 | Checks        | Read           | the check badge on a branch                    |
 | Metadata      | Read           | mandatory                                      |
@@ -108,6 +109,12 @@ sign-out, and before a command that talks to a remote:
   beside it.
 - **CLI source.** Those three are removed; `gh`'s own login, which Saale never
   touches, is what commands use.
+
+A project's **issue rail and issue triage** read GitHub's API with whichever
+credential the account has: the app's user token when the app is the source, the
+account's own `GH_TOKEN` variable, or the token of the workspace's `gh` login
+through `gh auth token`. A public repository also answers without one; a private
+repository needs one of those credentials to reach it.
 
 In a **coder chat** Saale mints an installation token with the chat's
 permissions (`contents`, `pull_requests`, `workflows` write, `checks` read) and

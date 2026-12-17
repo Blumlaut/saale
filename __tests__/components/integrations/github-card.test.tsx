@@ -294,6 +294,7 @@ describe("GithubCard", () => {
         permissions: {
           contents: "write",
           pull_requests: "write",
+          issues: "read",
           workflows: "write",
           metadata: "read",
         },
