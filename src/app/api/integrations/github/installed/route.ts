@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { forgetGithubInstallationSync } from "@/lib/integrations/github-app";
+import { getRequestPublicUrl } from "@/lib/public-url";
 
 /**
  * Where GitHub sends the browser back after the app was installed or its
@@ -20,5 +21,9 @@ export async function GET(request: NextRequest) {
 
   await forgetGithubInstallationSync(authResult.user.id);
 
-  return NextResponse.redirect(new URL("/dashboard/settings/integrations", request.nextUrl.origin));
+  // Behind a proxy the request's own origin names the container (`0.0.0.0:3000`),
+  // so the redirect goes to the address the browser actually reached.
+  return NextResponse.redirect(
+    new URL("/dashboard/settings/integrations", getRequestPublicUrl(request)),
+  );
 }
