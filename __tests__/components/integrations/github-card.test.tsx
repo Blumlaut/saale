@@ -230,12 +230,32 @@ describe("GithubCard", () => {
     mockStatus(appNarrowed, noCredential);
     render(<GithubCard />);
 
-    const github = await screen.findByRole("link", { name: /Install \/ manage on GitHub/ });
+    const github = await screen.findByRole("link", { name: /Manage on GitHub/ });
     expect(github).toHaveAttribute("href", "https://github.com/settings/installations/42");
 
     expect(
       screen.getByRole("button", { name: "Repositories for octocat: 2 repositories" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers a fresh install for another account beside an existing one", async () => {
+    // The manage link only reaches the account the app is already installed on,
+    // and GitHub lists the organizations an account may install on under the
+    // app's own install page.
+    mockStatus(appAuthorized, noCredential);
+    render(<GithubCard />);
+
+    const install = await screen.findByRole("link", { name: /Install on another account/ });
+    expect(install).toHaveAttribute("href", "https://github.com/apps/saale/installations/new");
+  });
+
+  it("links the install page directly while nothing is installed", async () => {
+    mockStatus(appAuthorizedNoInstall, noCredential);
+    render(<GithubCard />);
+
+    const install = await screen.findByRole("link", { name: /Install on GitHub/ });
+    expect(install).toHaveAttribute("href", "https://github.com/apps/saale/installations/new");
+    expect(screen.queryByRole("link", { name: /Manage on GitHub/ })).not.toBeInTheDocument();
   });
 
   it("opens the installation's repositories as a list, with GitHub's page beside it", async () => {

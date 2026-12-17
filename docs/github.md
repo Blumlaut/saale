@@ -80,9 +80,12 @@ re-read back, so the card shows the new repositories immediately.
 hours, refreshed for six months of use) and lists the installations that account
 may use.
 
-**Install on GitHub** (or _Manage repositories_, when an installation exists)
-opens GitHub's install page. The choice of repositories happens there, not in
-Saale: it is GitHub's security boundary, and the app cannot install itself.
+**Install on GitHub** opens GitHub's install page, where the account and any
+organization the account may install apps on are listed. **Install on another
+account** beside the installation list starts that same page once an
+installation already exists, and **Manage on GitHub** opens the installation's
+own settings. The choice of repositories happens there, not in Saale: it is
+GitHub's security boundary, and the app cannot install itself.
 
 Once installed, the button beside an installation **shows what the installation
 covers**, which is the ceiling GitHub enforces for every token Saale mints, and

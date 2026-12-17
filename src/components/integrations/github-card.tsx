@@ -34,20 +34,7 @@ import {
   type GithubInstallationRepositories,
   type GithubRepositoriesAnswer,
 } from "@/hooks/use-github";
-import {
-  installationSettingsUrl,
-  manageInstallationsUrl,
-  type InstallationLinkSource,
-} from "@/lib/github/links";
-
-/** Where GitHub hosts the install page for one app. */
-/**
- * GitHub keeps the repository choice of an installation under the account's
- * settings; `/apps/<slug>/installations/` does not exist.
- */
-function installationsUrl(slug: string, installations: readonly InstallationLinkSource[]): string {
-  return manageInstallationsUrl(slug, installations);
-}
+import { appInstallUrl, installationSettingsUrl, manageInstallationsUrl } from "@/lib/github/links";
 
 /** GitHub is a workspace sign-in rather than a registry integration, so it carries its own metadata. */
 const GITHUB_BOX: IntegrationBoxInfo = {
@@ -159,16 +146,28 @@ export function GithubCard() {
             </div>
 
             {app.slug && (
-              <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" asChild>
-                <a
-                  href={installationsUrl(app.slug, app.installations)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Install / manage on GitHub
-                  <ExternalLink className="ml-1 h-3 w-3" />
-                </a>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {app.installations.length > 0 && (
+                  <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" asChild>
+                    <a
+                      href={manageInstallationsUrl(app.slug, app.installations)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Manage on GitHub
+                      <ExternalLink className="ml-1 h-3 w-3" />
+                    </a>
+                  </Button>
+                )}
+                <Button variant="secondary" size="sm" className="h-7 px-2 text-xs" asChild>
+                  <a href={appInstallUrl(app.slug)} target="_blank" rel="noopener noreferrer">
+                    {app.installations.length > 0
+                      ? "Install on another account"
+                      : "Install on GitHub"}
+                    <ExternalLink className="ml-1 h-3 w-3" />
+                  </a>
+                </Button>
+              </div>
             )}
 
             {app.authorized && app.installations.length > 0 && (
@@ -230,11 +229,7 @@ export function GithubCard() {
         onStartSignIn={startSignIn}
         onInstall={() => {
           if (!app.slug) return;
-          window.open(
-            installationsUrl(app.slug, app.installations),
-            "_blank",
-            "noopener,noreferrer",
-          );
+          window.open(appInstallUrl(app.slug), "_blank", "noopener,noreferrer");
         }}
         onChooseRepositories={(installationId) => setPicking(installationId)}
       />
@@ -797,6 +792,12 @@ function GithubSetupDialog({
           {app.configured && step === 2 && (
             <Button size="sm" onClick={onInstall}>
               Install on GitHub
+              <ExternalLink className="ml-1 h-3.5 w-3.5" />
+            </Button>
+          )}
+          {app.configured && step === 3 && (
+            <Button variant="secondary" size="sm" onClick={onInstall}>
+              Install on another account
               <ExternalLink className="ml-1 h-3.5 w-3.5" />
             </Button>
           )}
