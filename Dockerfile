@@ -105,6 +105,9 @@ COPY prisma ./prisma
 COPY prisma.config.mjs ./prisma.config.mjs
 RUN --mount=type=cache,target=/pnpm/store,sharing=locked pnpm install --frozen-lockfile --prefer-offline
 COPY . .
+# A dev-only import compiles into the bundle and takes the worker down on its
+# first start, so the prod dependency tree is checked while the image builds.
+RUN --mount=type=cache,target=/pnpm/store,sharing=locked pnpm run check:prod-deps
 RUN pnpm run build:worker
 RUN pnpm run build:sandbox
 
