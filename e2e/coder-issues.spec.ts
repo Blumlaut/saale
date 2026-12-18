@@ -112,6 +112,27 @@ test.describe("code project github rail", () => {
     await context.close();
   });
 
+  test("adds the user's instructions to the chat's first message", async ({ browser }) => {
+    const { context, page, messages } = await open(
+      browser,
+      `/dashboard/coder/${GITHUB_PROJECT_ID}?thread=issue-4`,
+    );
+
+    await page
+      .getByLabel("Instructions for the chat")
+      .fill("Focus on the retry path and add a regression test.");
+    await page.getByRole("button", { name: "Start chat" }).click();
+
+    await expect(page).toHaveURL(
+      new RegExp(`/dashboard/coder/${GITHUB_PROJECT_ID}/${GITHUB_NEW_CHAT_ID}$`),
+    );
+    await expect
+      .poll(() => messages[0]?.content)
+      .toContain("Focus on the retry path and add a regression test.");
+    expect(messages[0]?.content).toContain("Your instructions:");
+    await context.close();
+  });
+
   test("keeps an issue outside the label filter unread until asked", async ({ browser }) => {
     const { context, page, triagePosts } = await open(
       browser,

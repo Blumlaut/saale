@@ -31,11 +31,16 @@ export function issueChatTitle(kind: PromptThread["kind"], number: number, title
  * The first message of a chat opened on a thread.
  *
  * `approveFix` says the user accepted a triage's plan and wants it carried out;
- * without one the chat is asked to read the thread and work on it.
+ * without one the chat is asked to read the thread and work on it. `instructions`
+ * carries what the user wants done, in their own words.
  */
 export function issueChatPrompt(
   thread: PromptThread,
-  options: { triage?: IssueTriageResult | null; approveFix?: boolean } = {},
+  options: {
+    triage?: IssueTriageResult | null;
+    approveFix?: boolean;
+    instructions?: string;
+  } = {},
 ): string {
   const noun = thread.kind === "pr" ? "pull request" : "issue";
   const lines: string[] = [
@@ -86,8 +91,14 @@ export function issueChatPrompt(
     triageLines.push(`- Approach: ${triage.approach}`);
   }
 
+  const instructionLines: string[] = [];
+  const instructions = options.instructions?.trim();
+  if (instructions) {
+    instructionLines.push("", "Your instructions:", instructions);
+  }
+
   const ask = options.approveFix
     ? "The user approved that approach. Implement the fix in your checkout, run what the repository uses to check it, and report what changed."
     : "Work on it in your checkout, run what the repository uses to check it, and report what changed. Ask before guessing at anything the thread leaves open.";
-  return [bounded, ...triageLines, "", ask].join("\n");
+  return [bounded, ...triageLines, ...instructionLines, "", ask].join("\n");
 }

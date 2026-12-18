@@ -16,6 +16,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Textarea } from "@/components/ui/textarea";
 import { MarkdownBubble } from "@/components/chat/markdown-bubble";
 import { postJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
@@ -124,6 +125,7 @@ export function ProjectIssuePane({
   );
   const [triaging, setTriaging] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [instructions, setInstructions] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
 
   const item = data?.thread ?? null;
@@ -143,7 +145,7 @@ export function ProjectIssuePane({
       const chat = await startChatSession({
         projectId: project.id,
         title: issueChatTitle(item.kind, item.number, item.title),
-        message: issueChatPrompt(item, { triage: triageResult, approveFix }),
+        message: issueChatPrompt(item, { triage: triageResult, approveFix, instructions }),
       });
       router.push(`/dashboard/coder/${project.id}/${chat.id}`);
     } catch (err) {
@@ -325,6 +327,15 @@ export function ProjectIssuePane({
 
       {item && (
         <div className="border-border/30 flex shrink-0 flex-col gap-2 border-t px-3 py-2">
+          <Textarea
+            value={instructions}
+            onChange={(event) => setInstructions(event.target.value)}
+            placeholder="Instructions for the chat (optional)"
+            aria-label="Instructions for the chat"
+            rows={2}
+            disabled={starting}
+            className="max-h-32 min-h-10 resize-none"
+          />
           {actionError && <p className="text-destructive text-xs break-words">{actionError}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {thread.kind === "issue" && triage?.status !== "pending" && (

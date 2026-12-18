@@ -78,6 +78,26 @@ describe("issueChatPrompt", () => {
     expect(message).toContain("Work on it in your checkout");
   });
 
+  it("adds the user's instructions to the ask", () => {
+    const message = issueChatPrompt(THREAD, {
+      instructions: "Focus on the retry path and add a regression test.",
+    });
+
+    expect(message).toContain("Your instructions:");
+    expect(message).toContain("Focus on the retry path and add a regression test.");
+    // The instructions land before the closing ask.
+    expect(message.indexOf("Your instructions:")).toBeLessThan(
+      message.indexOf("Work on it in your checkout"),
+    );
+  });
+
+  it("ignores blank instructions", () => {
+    const message = issueChatPrompt(THREAD, { instructions: "   " });
+
+    expect(message).not.toContain("Your instructions:");
+    expect(message).toBe(issueChatPrompt(THREAD));
+  });
+
   it("names a pull request as one", () => {
     const message = issueChatPrompt({ ...THREAD, kind: "pr", number: 7 });
 
