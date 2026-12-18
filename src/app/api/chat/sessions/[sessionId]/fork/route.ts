@@ -8,6 +8,10 @@ import { ForkRefusedError, forkChatSession, type ForkRefusal } from "@/lib/chat/
 /** The status and sentence each refusal gets, so a fork that cannot happen says why. */
 const REFUSALS: Record<ForkRefusal, { status: number; error: string }> = {
   "chat-not-found": { status: 404, error: "Not found" },
+  "subagent-chat": {
+    status: 409,
+    error: "This chat was started by a subagent and cannot be branched",
+  },
   "chat-busy": { status: 409, error: "A response is already being generated. Please wait." },
   "not-an-answer": { status: 400, error: "Pick a message the assistant wrote" },
   "no-transcript": {

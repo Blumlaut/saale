@@ -1210,7 +1210,7 @@ export function ChatInterface({
                 isLoading={isLoading}
                 isCompacting={isCompacting}
                 onEditMessage={handleEditMessage}
-                {...(!isLoading && { onForkMessage: handleForkMessage })}
+                {...(!isLoading && !subagentOf && { onForkMessage: handleForkMessage })}
                 onQuoteSelection={handleQuoteSelection}
                 pendingApprovals={pendingApprovals}
                 onApprovalResolved={handleApprovalResolved}
