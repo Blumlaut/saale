@@ -84,6 +84,7 @@ beforeEach(() => {
     thinkingLevel: "high",
     toolConfig: { email: true },
     projectId: null,
+    parentSessionId: null,
   });
   mockMessageFindMany.mockResolvedValue(conversation());
   mockForkTranscript.mockResolvedValue(
@@ -176,6 +177,7 @@ describe("forkChatSession", () => {
       thinkingLevel: "off",
       toolConfig: null,
       projectId: "project-1",
+      parentSessionId: null,
     });
 
     const forked = await forkChatSession({
@@ -225,6 +227,25 @@ describe("forkChatSession", () => {
     await expect(
       forkChatSession({ userId: "user-1", sessionId: "session-1", messageId: "a1" }),
     ).rejects.toBeInstanceOf(ForkRefusedError);
+  });
+
+  it("refuses a subagent's chat", async () => {
+    mockSessionFindFirst.mockResolvedValue({
+      title: "Scout the repo",
+      temporary: false,
+      modelProvider: null,
+      modelName: null,
+      thinkingLevel: "off",
+      toolConfig: null,
+      projectId: "project-1",
+      parentSessionId: "parent-session",
+    });
+
+    await expect(
+      forkChatSession({ userId: "user-1", sessionId: "session-1", messageId: "a1" }),
+    ).rejects.toMatchObject({ reason: "subagent-chat" });
+    expect(mockForkTranscript).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
   });
 
   it("refuses while a response is being generated", async () => {

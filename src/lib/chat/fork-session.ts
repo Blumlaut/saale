@@ -18,7 +18,12 @@ import { insertClonedSession } from "./clone-session";
 
 /** Why a chat cannot be forked at the message that was picked. */
 export type ForkRefusal =
-  "chat-not-found" | "chat-busy" | "not-an-answer" | "no-transcript" | "fork-point-missing";
+  | "chat-not-found"
+  | "subagent-chat"
+  | "chat-busy"
+  | "not-an-answer"
+  | "no-transcript"
+  | "fork-point-missing";
 
 export class ForkRefusedError extends Error {
   constructor(readonly reason: ForkRefusal) {
@@ -73,9 +78,13 @@ export async function forkChatSession(input: {
       thinkingLevel: true,
       toolConfig: true,
       projectId: true,
+      parentSessionId: true,
     },
   });
   if (!source) throw new ForkRefusedError("chat-not-found");
+
+  // A subagent is a step in its parent's run, so its chat is not one to branch.
+  if (source.parentSessionId) throw new ForkRefusedError("subagent-chat");
 
   // The transcript grows while a run is in flight, so the point to cut at is
   // not settled until the turn ends.
