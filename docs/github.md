@@ -223,15 +223,15 @@ has to be registered.
 
 ## Who appears on GitHub
 
-An installation token authenticates the _app_, so work it carries reads as
-`<slug>[bot]` — a commit with the bot as committer, a pull request with the bot
-as author and the person only as a footnote. Two things keep the person in the
-history:
+An installation token authenticates the _app_, so anything created with it and
+carrying no author of its own reads as `<slug>[bot]` — a pull request with the
+bot as author, a push in the repository's activity named after the app. Two
+things keep the person in the history:
 
-| Where                        | What                                                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| the workspace's `.gitconfig` | `[user]` is the connected account and its `users.noreply.github.com` address, so GitHub links the commit to the profile              |
-| `gh` commands that create    | `pr create`, `issue create`, `pr comment`, `pr review`, `release create` and their edit and close verbs run with the account's token |
+| Where                        | What                                                                                                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| the workspace's `.gitconfig` | `[user]` is the connected account and its `users.noreply.github.com` address, so both the author and the committer of a commit are the person |
+| `gh` commands that create    | `pr create`, `issue create`, `pr comment`, `pr review`, `release create` and their edit and close verbs run with the account's token          |
 
 The panel's **Open pull request** button runs `gh pr create` with the account's
 token through `resolveGithubUserEnv`, and the workspace's `gh` shim does the same
