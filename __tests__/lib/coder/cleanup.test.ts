@@ -312,12 +312,12 @@ describe("removeChatWorktree", () => {
 
     expect(mocks.runInWorkspace).toHaveBeenCalledWith(
       USER,
-      expect.objectContaining({ cwd: ".", command: expect.stringContaining("pkill -f") }),
+      expect.objectContaining({ cwd: ".", command: expect.stringContaining("chat=") }),
     );
     const command = (mocks.runInWorkspace.mock.calls[0]?.[1] as { command: string }).command;
     expect(command).toContain("c-1a2b3c4d");
-    // The command-line match misses a server whose cwd is all it shares, so the
-    // checkout is swept by working directory too.
+    // The environment misses a server started by hand, so the checkout is swept
+    // by the directory it runs in too.
     expect(command).toContain('readlink "$p/cwd"');
   });
 

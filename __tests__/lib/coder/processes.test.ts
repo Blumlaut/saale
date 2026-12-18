@@ -27,7 +27,6 @@ let root: string;
 let procRoot: string;
 let worktree: string;
 let elsewhere: string;
-let log: string;
 
 function spawnSleep(): number {
   const child = spawn("sleep", ["60"], { stdio: "ignore" });
@@ -39,6 +38,13 @@ async function observe(pid: number, cwd: string): Promise<void> {
   const dir = path.join(procRoot, String(pid));
   await fs.mkdir(dir, { recursive: true });
   await fs.symlink(cwd, path.join(dir, "cwd"));
+}
+
+/** The command line a process was started with, as the kernel keeps it. */
+async function cmdline(pid: number, args: string[]): Promise<void> {
+  const dir = path.join(procRoot, String(pid));
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, "cmdline"), `${args.join("\0")}\0`);
 }
 
 /** The environment a process was started with, as the kernel keeps it. */
@@ -77,19 +83,9 @@ function exitSignal(pid: number): string | null {
 async function runSweep(
   target: { ownCheckout?: string | null } = { ownCheckout: worktree },
 ): Promise<{ code: number }> {
-  const bin = path.join(root, "bin");
-  await fs.mkdir(bin, { recursive: true });
-  // Only `pkill` is external; stubbing it records the command-line pass.
-  const stub = path.join(bin, "pkill");
-  await fs.writeFile(stub, `#!/bin/sh\necho "pkill $*" >> ${log}\nexit 0\n`, { mode: 0o755 });
-
   const command = stopProcessesCommand({ chatId: CHAT_ID, ...target }, procRoot);
   try {
-    await run("bash", ["-c", command], {
-      cwd: root,
-      env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` },
-      timeout: 10_000,
-    });
+    await run("bash", ["-c", command], { cwd: root, timeout: 10_000 });
     return { code: 0 };
   } catch (err) {
     return { code: (err as { code?: number }).code ?? 1 };
@@ -101,7 +97,6 @@ beforeEach(async () => {
   procRoot = path.join(root, "proc");
   worktree = path.join(root, "workspaces", "user-x", "worktrees", "saale", "c-1");
   elsewhere = path.join(root, "workspaces", "user-x", "projects", "saale");
-  log = path.join(root, "pkill.log");
 
   await fs.mkdir(procRoot, { recursive: true });
   await fs.mkdir(path.join(worktree, "apps", "web"), { recursive: true });
@@ -134,17 +129,18 @@ describe("the worktree sweep", () => {
     expect(exitSignal(inAnotherWorktree)).toBeNull();
   });
 
-  it("still runs the command-line pass, for a process whose cwd it cannot read", async () => {
-    const unreadable = spawnSleep();
-    const dir = path.join(procRoot, String(unreadable));
+  it("kills what names the checkout on its command line, with no cwd to read", async () => {
+    const named = spawnSleep();
+    const dir = path.join(procRoot, String(named));
     await fs.mkdir(dir, { recursive: true });
     await fs.symlink(path.join(root, "gone"), path.join(dir, "cwd"));
+    await cmdline(named, ["node", "vite", "--root", worktree]);
 
     const result = await runSweep();
+    await settled(named);
 
     expect(result.code).toBe(0);
-    expect(await fs.readFile(log, "utf8")).toContain(`pkill -f ${worktree}`);
-    expect(exitSignal(unreadable)).toBeNull();
+    expect(exitSignal(named)).toBe("SIGKILL");
   });
 
   it("kills what ran in a checkout that is already gone", async () => {
@@ -169,8 +165,16 @@ describe("the worktree sweep", () => {
     const result = await runSweep();
 
     expect(result.code).toBe(0);
-    expect(await fs.readFile(log, "utf8")).toContain(`pkill -f ${worktree}`);
   });
+
+  it("does not take its own shell down over the checkout it names", async () => {
+    // The script is one process's argument, so a pass that matches command
+    // lines against the whole kernel would find this shell itself.
+    const command = stopProcessesCommand({ chatId: CHAT_ID, ownCheckout: worktree });
+    const result = await run("bash", ["-c", command], { cwd: root, timeout: 30_000 });
+
+    expect(result.stderr).toBe("");
+  }, 30_000);
 });
 
 describe("the chat sweep", () => {

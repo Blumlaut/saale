@@ -42,13 +42,15 @@ export interface ProcessTargets {
  */ export function stopProcessesCommand(targets: ProcessTargets, procRoot = "/proc"): string {
   const checkout = targets.ownCheckout ? shellQuote(targets.ownCheckout) : null;
   const lines: string[] = [];
-  if (checkout) lines.push(`pkill -f ${checkout} >/dev/null 2>&1`, `root=${checkout}`);
+  if (checkout) lines.push(`root=${checkout}`);
   lines.push(
     `chat=${shellQuote(targets.chatId)}`,
     `for p in ${procRoot}/[0-9]*; do`,
     `  pid="\${p##*/}"`,
-    // Skip the shell running this loop.
+    // The script names the checkout in the command line of the shell running
+    // it and of its launcher, so neither is a target.
     `  [ "$pid" = "$$" ] && continue`,
+    `  [ "$pid" = "$PPID" ] && continue`,
     // Whatever a command of this chat started carries its id in its environment.
     `  if { tr '\\0' '\\n' < "$p/environ"; } 2>/dev/null | grep -qxF "SAALE_CHAT_ID=$chat"; then`,
     `    kill -KILL "$pid" 2>/dev/null`,
@@ -57,6 +59,12 @@ export interface ProcessTargets {
   );
   if (checkout) {
     lines.push(
+      // A process whose cwd cannot be read still names its checkout on its
+      // command line, as a dev server started with `--root` does.
+      `  cmd=$( { tr '\\0' ' ' < "$p/cmdline"; } 2>/dev/null)`,
+      `  case "$cmd" in`,
+      `    *"$root"*) kill -KILL "$pid" 2>/dev/null; continue ;;`,
+      `  esac`,
       `  cwd=$(readlink "$p/cwd" 2>/dev/null) || continue`,
       `  case "$cwd" in`,
       // A process whose checkout is already gone reads `/path (deleted)`.
