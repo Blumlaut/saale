@@ -133,6 +133,7 @@
     "vega-lite": "^6.5.0",
     "web-push": "^4.0.0",
     "wreq-js": "^3.3.0",
+    "yaml": "^2.9.1",
     "yazl": "^3.3.1",
     "zod": "^4.6.7"
   },
@@ -173,7 +174,6 @@
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2",
-    "yaml": "^2.9.1"
+    "vitest": "^5.1.2"
   }
 }
