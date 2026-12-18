@@ -54,6 +54,13 @@ const GIT_TIMEOUT_SECONDS = 60;
 /** A worktree checkouts a lot of files, so it gets longer than a status. */
 const WORKTREE_TIMEOUT_SECONDS = 120;
 
+/**
+ * Taking a checkout away deletes whatever was installed in it: a fresh
+ * node_modules of a few hundred thousand files is minutes on a busy container.
+ * The delete runs in the background, so nobody is waiting on this budget.
+ */
+const REMOVE_TIMEOUT_SECONDS = 600;
+
 /** Longest error message kept from git's stderr. */
 const MAX_ERROR_LENGTH = 2000;
 
@@ -451,7 +458,7 @@ export async function removeWorktree(
     await runGit(userId, {
       cwd: options.repoDir,
       args: ["worktree", "remove", path],
-      timeoutSeconds: WORKTREE_TIMEOUT_SECONDS,
+      timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
     });
     return;
   }
@@ -462,7 +469,7 @@ export async function removeWorktree(
     cwd: options.repoDir,
     args: ["worktree", "remove", "--force", "--force", path],
     allowFailure: true,
-    timeoutSeconds: WORKTREE_TIMEOUT_SECONDS,
+    timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
   });
   if (result.exitCode === 0) return;
 
@@ -479,7 +486,7 @@ export async function deleteWorktreeDirectory(userId: string, dir: string): Prom
   const result = await runInWorkspace(userId, {
     cwd: ".",
     command: `rm -rf -- ${shellQuote(path)}`,
-    timeoutSeconds: WORKTREE_TIMEOUT_SECONDS,
+    timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
   });
   if (result.exitCode !== 0) {
     throw new GitError(failureMessage(result), ["rm", "-rf", path], result);
