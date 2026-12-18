@@ -72,6 +72,7 @@ describe("tool card routing", () => {
     "generate_image",
     "edit_image",
     "subagent",
+    "subagent_send",
   ]);
 
   it("sends every tool with a result format to its own card, and the rest to the generic card", () => {

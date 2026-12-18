@@ -2,6 +2,7 @@ import { Bot } from "lucide-react";
 import { truncate } from "@/lib/format";
 import { extractToolMeta } from "@/lib/chat/tool-meta";
 import { resolveSubagentRole } from "@/lib/pi/subagent-roles";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 import type { SubagentCardMeta } from "@/lib/chat/subagent-meta";
 import { toolStatus } from "../tool-status";
 import type { ToolCardModel, ToolDescriptor } from "../tool-card-model";
@@ -12,7 +13,7 @@ const MAX_TASK = 90;
 
 /** The card for a subagent call: which role ran, on what, and what it said. */
 export const subagentDescriptor: ToolDescriptor = {
-  names: ["subagent"],
+  names: ["subagent", "subagent_send"],
   describe(toolCall): ToolCardModel | null {
     const meta = extractToolMeta<SubagentCardMeta>(toolCall.result);
     if (meta?.type === "subagent") return finishedModel(toolCall, meta);
@@ -22,6 +23,11 @@ export const subagentDescriptor: ToolDescriptor = {
 
 /** The card's heading: the role and the name, as far as this call knows them. */
 function cardTitle(meta: SubagentCardMeta): string {
+  const who = subagentLabel(meta);
+  return meta.followUp ? `Follow-up with ${who}` : who;
+}
+
+function subagentLabel(meta: SubagentCardMeta): string {
   if (!meta.roleLabel) return meta.name ?? "Subagent";
   return meta.name ? `${meta.roleLabel} "${meta.name}"` : `${meta.roleLabel} subagent`;
 }
@@ -63,7 +69,8 @@ function runningModel(toolCall: ToolCallData): ToolCardModel | null {
   const role = resolveSubagentRole(
     typeof toolCall.args.role === "string" ? toolCall.args.role : null,
   );
-  if (!role) return null;
+  if (!role) return runningSendModel(toolCall);
+
   const task = typeof toolCall.args.task === "string" ? toolCall.args.task : "";
   const detail = truncate(task.replace(/\s+/g, " ").trim(), MAX_TASK);
 
@@ -73,5 +80,22 @@ function runningModel(toolCall: ToolCallData): ToolCardModel | null {
     ...(detail ? { detail } : {}),
     status: toolStatus(toolCall),
     blocks: [{ kind: "text", text: role.description, tone: "muted", clamp: true }],
+  };
+}
+
+/** A follow-up whose result has not arrived yet: the child's name comes from its id. */
+function runningSendModel(toolCall: ToolCallData): ToolCardModel | null {
+  const sessionId = typeof toolCall.args.sessionId === "string" ? toolCall.args.sessionId : null;
+  if (!sessionId) return null;
+
+  const message = typeof toolCall.args.message === "string" ? toolCall.args.message : "";
+  const detail = truncate(message.replace(/\s+/g, " ").trim(), MAX_TASK);
+
+  return {
+    icon: Bot,
+    title: `Follow-up with "${subagentNameFor(sessionId)}"`,
+    ...(detail ? { detail } : {}),
+    status: toolStatus(toolCall),
+    blocks: [{ kind: "text", text: "Sending the message.", tone: "muted", clamp: true }],
   };
 }

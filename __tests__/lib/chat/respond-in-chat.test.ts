@@ -243,6 +243,25 @@ describe("respondInChat", () => {
     expect(mockDispatchChatRun).not.toHaveBeenCalled();
   });
 
+  it("refuses a subagent chat unless the subagent tools ask for it", async () => {
+    mockSessionFindFirst.mockResolvedValue({ ...CHAT, parentSessionId: "chat-parent" });
+
+    await expect(
+      respondInChat({ userId: USER_ID, sessionId: TARGET, message: "hi" }),
+    ).rejects.toThrow("is a subagent. Message it with subagent_send");
+    expect(mockMessageCreate).not.toHaveBeenCalled();
+
+    await respondInChat({
+      userId: USER_ID,
+      sessionId: TARGET,
+      message: "hi",
+      allowSubagent: true,
+    });
+    expect(mockMessageCreate).toHaveBeenCalledWith({
+      data: { sessionId: TARGET, role: "user", content: "hi" },
+    });
+  });
+
   it("refuses a chat with no model configured", async () => {
     mockResolveChatModel.mockResolvedValue(undefined);
 

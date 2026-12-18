@@ -26,6 +26,8 @@ export interface SubagentCardMeta {
   reply: string;
   /** The call returned at once; the report arrives in this chat later. */
   background?: boolean;
+  /** The call sent a follow-up to a child instead of starting one. */
+  followUp?: boolean;
 }
 
 /** A transcript row, as far as this scan needs it. */

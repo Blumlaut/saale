@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { subagentDescriptor } from "@/components/chat/tool-descriptors/subagent";
 import type { SubagentCardMeta } from "@/lib/chat/subagent-meta";
+import { subagentNameFor } from "@/lib/chat/subagent-names";
 import type { ToolCallData } from "@/components/chat/types";
 
 /** A finished call, with the metadata block the tool appends. */
@@ -95,6 +96,34 @@ describe("the subagent card", () => {
     });
     // The line above is the whole card while it runs, so it starts open.
     expect(model?.defaultOpen).toBe(true);
+  });
+
+  it("titles a follow-up as one and keeps linking to the child", () => {
+    const model = subagentDescriptor.describe({
+      ...finishedCall(meta({ followUp: true })),
+      name: "subagent_send",
+    });
+
+    expect(model?.title).toBe('Follow-up with Scout "Brisk Otter"');
+    expect(model?.action).toEqual({
+      href: "/dashboard/coder/project-1/child-1",
+      label: "Open chat",
+    });
+  });
+
+  it("describes a running follow-up from its arguments, naming the child by its id", () => {
+    const model = subagentDescriptor.describe({
+      id: "tc-4",
+      name: "subagent_send",
+      args: { sessionId: "child-1", message: "Check the lock order again" },
+      status: "running",
+      result: undefined,
+      error: undefined,
+    });
+
+    expect(model?.title).toBe(`Follow-up with "${subagentNameFor("child-1")}"`);
+    expect(model?.detail).toBe("Check the lock order again");
+    expect(model?.status.tone).toBe("running");
   });
 
   it("leaves an unreadable call to the generic card", () => {

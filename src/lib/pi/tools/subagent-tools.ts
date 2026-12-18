@@ -1,5 +1,7 @@
 /**
- * `subagent`: hand a task to a child chat and take its report.
+ * The subagent tools: `subagent` starts a child chat, `subagent_send` follows
+ * up on one this chat already started, and `subagent_read` lists them or reads
+ * one child's latest answer.
  *
  * A subagent is an ordinary chat (see `ChatSession.parentSessionId`), so it
  * streams to whoever opens it, keeps its own transcript, raises its own
@@ -7,12 +9,12 @@
  * is the same one a message in that chat would start (`respondInChat`), which is
  * what makes a child work with no client attached.
  *
- * The call waits for the child's turn. A chat that stops waits too: its children
- * are work of its own, and only they can be stopped from their own chat.
- *
- * The wait can be cut short. a codemode script that reaches its deadline stops
- * every call it made. so a child that outlives the call hands its report to the
- * chat as a message instead, and `subagent_read` reads its answer at any time.
+ * The waiting tools wait for the child's turn. A chat that stops waits too: its
+ * children are work of its own, and only they can be stopped from their own
+ * chat. The wait can be cut short: a codemode script that reaches its deadline
+ * stops every call it made, so a child that outlives the call hands its report
+ * to the chat as a message instead, and `subagent_read` reads its answer at
+ * any time.
  */
 
 import { Type } from "typebox";
@@ -24,6 +26,7 @@ import {
   MAX_SUBAGENT_DEPTH,
   SUBAGENT_ROLE_IDS,
   resolveSubagentRole,
+  type SubagentRole,
   type SubagentRoleId,
 } from "../subagent-roles";
 
@@ -32,6 +35,12 @@ const MAX_CONCURRENT_SUBAGENTS = 3;
 
 /** How much of the child's report the card carries. The chat holds all of it. */
 const MAX_META_REPLY = 1200;
+
+/** How long an interrupted child has to release its turn before the follow-up is sent. */
+const INTERRUPT_RELEASE_MS = 5_000;
+
+/** How often a follow-up retries while the interrupted turn lets go. */
+const INTERRUPT_RETRY_MS = 100;
 
 const SUBAGENT_OUTPUT_SCHEMA = Type.Object({
   sessionId: Type.String(),
@@ -48,34 +57,140 @@ function titleForTask(task: string, fallback: string): string {
   return line || fallback;
 }
 
-/**
- * The child's run. A child that goes silent is stopped by the run's own idle
- * timeout, the one every chat has.
- */
-async function runChild(options: {
+/** The child a tool is acting on, and the parent it belongs to. */
+interface SubagentChild {
   userId: string;
-  parent: { id: string };
-  child: { id: string };
-  role: { label: string };
-  task: string;
-}): Promise<string> {
-  // Dynamic for the same reason as the launch's imports: the run builder reaches
-  // back through `tool-registry`, which built this tool.
-  const { respondInChat } = await import("@/lib/chat/respond-in-chat");
-  const result = await respondInChat({
-    userId: options.userId,
-    sessionId: options.child.id,
-    callerSessionId: options.parent.id,
-    message: options.task,
-  });
-  if (result.error) {
-    throw new Error(`${options.role.label} stopped with an error: ${result.error}`);
-  }
-  return result.reply;
+  parent: { id: string; projectId: string | null };
+  child: { id: string; title: string };
+  role: SubagentRole;
 }
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function childCard(ref: SubagentChild): { name: string; href: string } {
+  return {
+    name: subagentNameFor(ref.child.id),
+    href: chatHref(ref.parent.projectId, ref.child.id),
+  };
+}
+
+/**
+ * The result every answer of a subagent tool carries.
+ *
+ * The value is what a script reads, and the meta block is what the card draws,
+ * so a progress update, a background return and the final report all look the
+ * same to the transcript.
+ */
+function childResult(
+  ref: SubagentChild,
+  input: { reply: string; text: string; background?: boolean; followUp?: boolean },
+) {
+  const { name, href } = childCard(ref);
+  return {
+    value: {
+      sessionId: ref.child.id,
+      name,
+      role: ref.role.id,
+      title: ref.child.title,
+      reply: input.reply,
+    },
+    text: input.text,
+    meta: {
+      _saaleSubagentMeta: {
+        type: "subagent" as const,
+        role: ref.role.id,
+        roleLabel: ref.role.label,
+        sessionId: ref.child.id,
+        name,
+        title: ref.child.title,
+        href,
+        reply: input.reply.slice(0, MAX_META_REPLY),
+        ...(input.background ? { background: true } : {}),
+        ...(input.followUp ? { followUp: true } : {}),
+      },
+    },
+    details: { sessionId: ref.child.id, role: ref.role.id, title: ref.child.title, href },
+  };
+}
+
+/**
+ * A child turn in this process, so an interrupt can mark its ending as intended.
+ *
+ * A run the parent stopped with `subagent_send`'s interrupt ends without a
+ * "stopped without a report" message to the chat.
+ */
+interface ChildTurnState {
+  stoppedOnPurpose: boolean;
+}
+
+/** The turn each child is running in this process, keyed by child chat id. */
+const childTurns = new Map<string, ChildTurnState>();
+
+interface ChildTurn {
+  state: ChildTurnState;
+  settled: Promise<string>;
+}
+
+/** Prompt a child chat and return its reply. Retries while an interrupted turn lets go. */
+async function promptChild(
+  ref: SubagentChild,
+  message: string,
+  waitForBusyMs: number,
+): Promise<string> {
+  const { respondInChat, ChatBusyError } = await import("@/lib/chat/respond-in-chat");
+  const deadline = Date.now() + waitForBusyMs;
+
+  for (;;) {
+    try {
+      const result = await respondInChat({
+        userId: ref.userId,
+        sessionId: ref.child.id,
+        callerSessionId: ref.parent.id,
+        message,
+        // A child chat answers the parent that started it.
+        allowSubagent: true,
+      });
+      if (result.error) {
+        throw new Error(`${ref.role.label} stopped with an error: ${result.error}`);
+      }
+      return result.reply;
+    } catch (err) {
+      if (!(err instanceof ChatBusyError) || Date.now() >= deadline) throw err;
+      await sleep(INTERRUPT_RETRY_MS);
+    }
+  }
+}
+
+/** Start one turn in a child and register it, so an interrupt finds it. */
+function startChildTurn(ref: SubagentChild, message: string, waitForBusyMs = 0): ChildTurn {
+  const state: ChildTurnState = { stoppedOnPurpose: false };
+  childTurns.set(ref.child.id, state);
+  const settled = promptChild(ref, message, waitForBusyMs).finally(() => {
+    if (childTurns.get(ref.child.id) === state) childTurns.delete(ref.child.id);
+  });
+  return { state, settled };
+}
+
+/** Stop the child's current turn, and leave its ending unreported. */
+async function interruptChild(ref: SubagentChild): Promise<void> {
+  const running = childTurns.get(ref.child.id);
+  if (running) running.stoppedOnPurpose = true;
+  const { stopChatGeneration } = await import("@/lib/chat/stop-generation");
+  await stopChatGeneration(ref.userId, ref.child.id);
+}
+
+/** What to tell the chat when a message found the child still on its previous turn. */
+function busyMessage(ref: SubagentChild, followUp: boolean): string {
+  const name = subagentNameFor(ref.child.id);
+  if (!followUp) return `${name} is still working on its previous turn.`;
+  return (
+    `${name} is still working on its previous turn, so the message was not sent. ` +
+    "Send it again with interrupt: true to stop that turn first."
+  );
 }
 
 /**
@@ -100,20 +215,150 @@ function abandonment(signal: AbortSignal | undefined): {
   return { promise, dispose };
 }
 
+/**
+ * Post a child turn's report into the parent chat whenever it lands.
+ *
+ * Never throws: the child's chat holds the result either way, so a chat that
+ * never came free for it loses the wake-up, not the work.
+ */
+function reportLater(ref: SubagentChild, turn: ChildTurn, followUp: boolean): void {
+  void (async () => {
+    const { deliverSubagentReport, trackDetachedSubagent } =
+      await import("@/lib/chat/subagent-report");
+    const { name, href } = childCard(ref);
+    trackDetachedSubagent(
+      turn.settled
+        .then((reply) =>
+          deliverSubagentReport({
+            userId: ref.userId,
+            parentSessionId: ref.parent.id,
+            roleLabel: ref.role.label,
+            name,
+            title: ref.child.title,
+            body: reply,
+            href,
+          }),
+        )
+        .catch(async (err: unknown) => {
+          if (turn.state.stoppedOnPurpose) return;
+          console.error(`The ${ref.role.label} "${name}" of chat ${ref.parent.id} failed:`, err);
+          const { ChatBusyError } = await import("@/lib/chat/respond-in-chat");
+          const body =
+            err instanceof ChatBusyError
+              ? busyMessage(ref, followUp)
+              : `It stopped without a report: ${errorMessage(err)}`;
+          await deliverSubagentReport({
+            userId: ref.userId,
+            parentSessionId: ref.parent.id,
+            roleLabel: ref.role.label,
+            name,
+            title: ref.child.title,
+            body,
+            href,
+          });
+        }),
+    );
+  })().catch((err: unknown) => {
+    console.error(`Failed to queue the report of ${ref.role.label} "${name}":`, err);
+  });
+}
+
+interface ChildTurnOptions {
+  followUp: boolean;
+  background?: boolean | undefined;
+  signal: AbortSignal | undefined;
+  onUpdate: ((result: ReturnType<typeof toToolResult>) => void) | undefined;
+  /** How long the prompt retries while an interrupted child releases its turn. */
+  waitForBusyMs?: number | undefined;
+}
+
+/**
+ * Start a child turn and answer the tool call the way it asks: wait for the
+ * reply, or hand the report to the chat once it lands.
+ */
+async function runChildTurn(ref: SubagentChild, message: string, options: ChildTurnOptions) {
+  const { name, href } = childCard(ref);
+  const { role, child } = ref;
+  const followUp = options.followUp;
+  const background = Boolean(options.background);
+
+  const turn = startChildTurn(ref, message, options.waitForBusyMs);
+  // The child exists, so the card can link to it and say what it is doing
+  // while the call is still waiting.
+  options.onUpdate?.(
+    toToolResult(
+      childResult(ref, {
+        reply: "",
+        text: followUp
+          ? `Following up with ${role.label} "${name}": ${child.title}`
+          : `${role.label} "${name}" is working on: ${child.title}`,
+        background,
+        followUp,
+      }),
+    ),
+  );
+
+  if (background) {
+    reportLater(ref, turn, followUp);
+    return childResult(ref, {
+      reply: "",
+      text:
+        `${role.label} "${name}" is working in the background on: ${child.title} ` +
+        "End your turn now and wait for its report, which arrives in this chat as a " +
+        "message. Do not sleep or poll it: a turn that stays open keeps the report out.",
+      background: true,
+      followUp,
+    });
+  }
+
+  const waited = abandonment(options.signal);
+  let reply: string | null;
+  try {
+    reply = await Promise.race([turn.settled, waited.promise]);
+  } catch (err) {
+    const { ChatBusyError } = await import("@/lib/chat/respond-in-chat");
+    if (err instanceof ChatBusyError) throw new Error(busyMessage(ref, followUp));
+    throw err;
+  } finally {
+    waited.dispose();
+  }
+
+  if (reply === null) {
+    // Nothing is left to answer, so the child's answer goes to the chat.
+    reportLater(ref, turn, followUp);
+    return childResult(ref, {
+      reply: "",
+      text:
+        `The call was cut off before ${role.label} "${name}" finished: a codemode ` +
+        "script reached its deadline, or the run was stopped. The child keeps " +
+        "working, and its report arrives in this chat as a message when it is done. " +
+        `Its chat is ${href}, and subagent_read reads its answer there.`,
+      followUp,
+    });
+  }
+
+  return childResult(ref, {
+    reply,
+    text:
+      `${role.label} "${name}" replied:\n\n${reply || "(no reply)"}\n\n` +
+      "Its transcript is in that chat if you need more.",
+    followUp,
+  });
+}
+
 export function createSubagentTools(userId: string, sessionId: string) {
   return defineStructuredTool({
     name: "subagent",
     label: "Subagent",
     description:
-      "Hand a task to a child agent that works in this chat's checkout on its own. " +
-      "The child is a chat of its own, with its own model run and its own transcript. " +
-      "Roles: scout reads code without changing it, worker does the task and edits " +
-      "files. Use it for a second opinion, a focused search, or a piece of work you " +
-      "do not want in this conversation. The call waits for the child's report, or " +
-      'returns at once with `background`. Every child is given a name ("Brisk Otter") ' +
-      "to refer to it by, in this chat and in its report. A call a script makes has " +
-      "to finish before that script's deadline: one that does not hands its report " +
-      "to the chat as a message, and `subagent_read` finds it either way.",
+      "Start a subagent: a child chat with its own model run and its own transcript, " +
+      "working on a task of its own. Roles: scout reads code without changing it, " +
+      'worker does the task and edits files. Every child gets a name ("Brisk Otter") ' +
+      "to refer to it by, in this chat and in its report. The call waits for the " +
+      "child's report, or returns at once with `background`. To send more to a child " +
+      "this chat already started, use `subagent_send`. A call a script makes has to " +
+      "finish before that script's deadline: one that does not hands its report to " +
+      "the chat as a message, and `subagent_read` finds it either way.",
     parameters: Type.Object({
       role: Type.Union(
         SUBAGENT_ROLE_IDS.map((id) => Type.Literal(id)),
@@ -191,120 +436,99 @@ export function createSubagentTools(userId: string, sessionId: string) {
         runDepth: depth,
       });
 
-      const href = chatHref(parent.projectId, child.id);
-      // The handle the model calls this child by, in this answer and after it.
-      const name = subagentNameFor(child.id);
-      // Every answer of this call carries the same block, so the card reads the
-      // same whether it is the progress note, the launch or the report.
-      const answer = (input: { reply: string; text: string; background?: boolean }) => ({
-        value: {
-          sessionId: child.id,
-          name,
-          role: role.id,
-          title: child.title,
-          reply: input.reply,
+      return runChildTurn(
+        {
+          userId,
+          parent: { id: parent.id, projectId: parent.projectId },
+          child: { id: child.id, title: child.title },
+          role,
         },
-        text: input.text,
-        meta: {
-          _saaleSubagentMeta: {
-            type: "subagent" as const,
-            role: role.id,
-            roleLabel: role.label,
-            sessionId: child.id,
-            name,
-            title: child.title,
-            href,
-            reply: input.reply.slice(0, MAX_META_REPLY),
-            ...(input.background ? { background: true } : {}),
-          },
-        },
-        details: { sessionId: child.id, role: role.id, title: child.title, href },
-      });
-
-      // The child exists, so the card can link to it and say what it is doing
-      // while the call is still waiting.
-      onUpdate?.(
-        toToolResult(
-          answer({
-            reply: "",
-            text: `${role.label} "${name}" is working on: ${child.title}`,
-            ...(params.background ? { background: true } : {}),
-          }),
-        ),
+        task,
+        { followUp: false, background: params.background, signal, onUpdate },
       );
+    },
+  });
+}
 
-      /** Run the child and post what it finds into this chat, whenever it lands. */
-      const reportLater = (run: Promise<string>) => {
-        void (async () => {
-          const { deliverSubagentReport, trackDetachedSubagent } =
-            await import("@/lib/chat/subagent-report");
-          trackDetachedSubagent(
-            run
-              .then((reply) =>
-                deliverSubagentReport({
-                  userId,
-                  parentSessionId: parent.id,
-                  roleLabel: role.label,
-                  name,
-                  title: child.title,
-                  body: reply,
-                  href,
-                }),
-              )
-              .catch(async (err: unknown) => {
-                console.error(`The ${role.label} of chat ${parent.id} failed:`, err);
-                await deliverSubagentReport({
-                  userId,
-                  parentSessionId: parent.id,
-                  roleLabel: role.label,
-                  name,
-                  title: child.title,
-                  body: `It stopped without a report: ${errorMessage(err)}`,
-                  href,
-                });
-              }),
-          );
-        })().catch((err: unknown) => {
-          console.error(`Failed to queue the report of ${role.label} "${name}":`, err);
-        });
+export function createSubagentSendTool(userId: string, sessionId: string) {
+  return defineStructuredTool({
+    name: "subagent_send",
+    label: "Message Subagent",
+    description:
+      "Send another message to a subagent this chat started, keeping its transcript, " +
+      "and take its reply. Use it to continue a child's task or ask it what it found; " +
+      "`subagent` starts a new child with no earlier context. A child still working " +
+      "refuses the message unless `interrupt` stops its current turn first. The call " +
+      "waits for the reply, or returns at once with `background`: its report then " +
+      "arrives in this chat as a message.",
+    parameters: Type.Object({
+      sessionId: Type.String({
+        description: "The child, as `sessionId` of a subagent call or of subagent_read.",
+      }),
+      message: Type.String({
+        description: "What to send the child. It keeps its transcript from the task before.",
+      }),
+      interrupt: Type.Optional(
+        Type.Boolean({
+          description:
+            "Stop the child's current turn first, then send this. Needed while it is " +
+            "still working on its previous message.",
+        }),
+      ),
+      background: Type.Optional(
+        Type.Boolean({
+          description:
+            "Return at once and let the child work on its own. Its report arrives " +
+            "as a message in this chat when it is done, so end your turn after this " +
+            "and wait for it.",
+        }),
+      ),
+    }),
+    outputSchema: SUBAGENT_OUTPUT_SCHEMA,
+    execute: async (
+      _toolCallId: string,
+      params: {
+        sessionId: string;
+        message: string;
+        interrupt?: boolean;
+        background?: boolean;
+      },
+      signal: AbortSignal | undefined,
+      onUpdate: ((result: ReturnType<typeof toToolResult>) => void) | undefined,
+    ) => {
+      const message = params.message.trim();
+      if (!message) throw new Error("The message is empty");
+
+      const child = await prisma.chatSession.findFirst({
+        where: {
+          id: params.sessionId,
+          parentSessionId: sessionId,
+          userId,
+          deletingAt: null,
+        },
+        select: { id: true, title: true, agentRole: true, projectId: true },
+      });
+      if (!child) {
+        throw new Error("This chat started no subagent with that id. subagent_read lists them.");
+      }
+      const role = resolveSubagentRole(child.agentRole);
+      if (!role) throw new Error("That chat is not a subagent this chat started");
+
+      const ref: SubagentChild = {
+        userId,
+        parent: { id: sessionId, projectId: child.projectId },
+        child: { id: child.id, title: child.title },
+        role,
       };
 
-      if (params.background) {
-        reportLater(runChild({ userId, parent, child, role, task }));
+      if (params.interrupt) await interruptChild(ref);
 
-        return answer({
-          reply: "",
-          text:
-            `${role.label} "${name}" is working in the background on: ${child.title} ` +
-            "End your turn now and wait for its report, which arrives in this chat as a " +
-            "message. Do not sleep or poll it: a turn that stays open keeps the report out.",
-          background: true,
-        });
-      }
-
-      const run = runChild({ userId, parent, child, role, task });
-      const waited = abandonment(signal);
-      const reply = await Promise.race([run, waited.promise]);
-      waited.dispose();
-
-      if (reply === null) {
-        // Nothing is left to answer, so the child's answer goes to the chat.
-        reportLater(run);
-        return answer({
-          reply: "",
-          text:
-            `The call was cut off before ${role.label} "${name}" finished: a codemode ` +
-            "script reached its deadline, or the run was stopped. The child keeps " +
-            "working, and its report arrives in this chat as a message when it is done. " +
-            `Its chat is ${href}, and subagent_read reads its answer there.`,
-        });
-      }
-
-      return answer({
-        reply,
-        text:
-          `${role.label} "${name}" replied:\n\n${reply || "(no reply)"}\n\n` +
-          "Its transcript is in that chat if you need more.",
+      return runChildTurn(ref, message, {
+        followUp: true,
+        background: params.background,
+        signal,
+        onUpdate,
+        waitForBusyMs: params.interrupt ? INTERRUPT_RELEASE_MS : 0,
       });
     },
   });
@@ -332,19 +556,19 @@ const SUBAGENT_READ_OUTPUT_SCHEMA = Type.Object({
 /**
  * `subagent_read`: what a child chat answered, and what it is doing now.
  *
- * The launch returns its child's report inside the call, which a call that was
- * cut short never delivers. This reads the child itself: its chat holds the
- * answer whether or not anything was listening for it.
+ * The launch and follow-up returns carry the child's report inside the call,
+ * which a call that was cut short never delivers. This reads the child itself:
+ * its chat holds the answer whether or not anything was listening for it.
  */
 export function createSubagentReadTool(userId: string, sessionId: string) {
   return defineStructuredTool({
     name: "subagent_read",
     label: "Read Subagent",
     description:
-      "Read this chat's subagents: the answer each last gave, and what it is doing " +
-      "now. Omit `sessionId` to list them all. Use it after a call that never " +
-      "returned (a codemode script that reached its deadline), or to check on a " +
-      "child you started in the background.",
+      "List this chat's subagents, or read one: its latest answer, role and what it " +
+      "is doing now. Pass `sessionId` for one child, omit it to list them all. Use it " +
+      "after a call that was cut off before it returned, or to check on a child " +
+      "started with `background`.",
     parameters: Type.Object({
       sessionId: Type.Optional(
         Type.String({

@@ -633,10 +633,12 @@ codemode exposure derive it. A new _category_ or _purpose_ is likewise derived.
 
 ## Subagents
 
-`subagent` (`src/lib/pi/tools/subagent-tools.ts`) hands a task to a child chat
-and takes its report. A child is a `ChatSession` with `parentSessionId` set, not
-a Pi session in the parent's process: it has its own pool entry, transcript,
-approval cards and JSONL, and the user can open it, watch it and continue it.
+`subagent` (`src/lib/pi/tools/subagent-tools.ts`) hands a task to a new child
+chat and takes its report, `subagent_send` sends a follow-up to a child this
+chat already started, and `subagent_read` lists the children or reads one. A
+child is a `ChatSession` with `parentSessionId` set, not a Pi session in the
+parent's process: it has its own pool entry, transcript, approval cards and
+JSONL, and the user can open it, watch it and continue it.
 
 - **The child runs through `respondInChat`.** That is the same server-side run
   a message in that chat starts, which is what makes a child work with no client
@@ -684,6 +686,16 @@ creature` ("Brisk Otter"), so it needs no column and a child from before the
   (`finish()` aborts every pending call). When the child outlives the call, its
   report goes into the parent with `deliverSubagentReport`, the same path a
   background child takes: the work was done either way.
+- **`subagent_send` continues a child and keeps its transcript.** The lookup
+  requires `parentSessionId` to be the caller, so a chat can only reach its own
+  children. A busy child refuses the message unless `interrupt: true`, which
+  records the running turn as stopped on purpose and calls `stopChatGeneration`
+  first; the prompt then retries while the aborted turn releases its pool claim.
+  `respondInChat` refuses a subagent chat unless the caller passes
+  `allowSubagent: true`, which only the subagent tools do.
+- **Both run tools share one driver** (`runChildTurn`, `childResult`,
+  `reportLater`): progress card, background return, the cut-off report and the
+  busy translation are the same for a launch and a follow-up.
 - **`subagent_read` reads a child later.** It lists this chat's children with
   the answer each last gave (`readSubagents` in `src/lib/chat/subagents.ts`), so
   a model whose call never returned finds the child again by name. A child

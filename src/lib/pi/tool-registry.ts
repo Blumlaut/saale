@@ -23,7 +23,11 @@ import { createTelegramTools } from "./tools/telegram-tools";
 import { createInfraTools } from "./tools/infra-tools";
 import { createSettingsTools } from "@/lib/settings/tools";
 import { createProjectTools } from "@/lib/coder/tools";
-import { createSubagentReadTool, createSubagentTools } from "./tools/subagent-tools";
+import {
+  createSubagentReadTool,
+  createSubagentSendTool,
+  createSubagentTools,
+} from "./tools/subagent-tools";
 
 // ─── Tool Factory Registry ───────────────────────────────────────────────────
 
@@ -93,6 +97,7 @@ const TOOL_FACTORIES: Record<ToolCategoryKey, ToolFactory> = {
   coder: (userId, sessionId) => createProjectTools(userId, sessionId),
   subagent: (userId, sessionId) => [
     createSubagentTools(userId, sessionId),
+    createSubagentSendTool(userId, sessionId),
     createSubagentReadTool(userId, sessionId),
   ],
   settings: (userId, sessionId) => createSettingsTools(userId, sessionId),

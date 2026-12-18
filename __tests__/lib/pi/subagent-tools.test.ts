@@ -28,6 +28,11 @@ vi.mock("@/lib/chat/respond-in-chat", () => ({
   respondInChat: (...args: unknown[]) => mockRespondInChat(...args),
 }));
 
+const mockStopChatGeneration = vi.fn();
+vi.mock("@/lib/chat/stop-generation", () => ({
+  stopChatGeneration: (...args: unknown[]) => mockStopChatGeneration(...args),
+}));
+
 const mockReadSubagents = vi.fn();
 vi.mock("@/lib/chat/subagents", () => ({
   readSubagents: (...args: unknown[]) => mockReadSubagents(...args),
@@ -43,8 +48,13 @@ vi.mock("@/lib/chat/subagent-report", () => ({
   },
 }));
 
-import { createSubagentReadTool, createSubagentTools } from "@/lib/pi/tools/subagent-tools";
+import {
+  createSubagentReadTool,
+  createSubagentSendTool,
+  createSubagentTools,
+} from "@/lib/pi/tools/subagent-tools";
 import { subagentNameFor } from "@/lib/chat/subagent-names";
+import { ChatBusyError } from "@/lib/chat/respond-in-chat";
 
 const USER_ID = "user-1";
 const SESSION_ID = "chat-parent";
@@ -59,6 +69,13 @@ const PARENT = {
 };
 
 const CHILD = { id: "chat-child", title: "Check the lock order" };
+
+const CHILD_ROW = {
+  id: "chat-child",
+  title: "Check the lock order",
+  agentRole: "scout",
+  projectId: "project-1",
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const tool = () => createSubagentTools(USER_ID, SESSION_ID) as any;
@@ -231,6 +248,167 @@ describe("the subagent tool", () => {
     mockRespondInChat.mockResolvedValue({ reply: "", error: "rate limited" });
 
     await expect(callExecute({ role: "scout", task: "look" })).rejects.toThrow("rate limited");
+  });
+});
+
+describe("the subagent send tool", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const sendTool = () => createSubagentSendTool(USER_ID, SESSION_ID) as any;
+
+  const send = (
+    params: Record<string, unknown>,
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    onUpdate?: (result: any) => void,
+  ) =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (sendTool().execute as any)("call-1", params, undefined, onUpdate, {} as never) as Promise<{
+      content: Array<{ type: string; text?: string }>;
+      details: Record<string, unknown>;
+    }>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFindParent.mockResolvedValue(CHILD_ROW);
+    mockRespondInChat.mockResolvedValue({ reply: "Checked again.", error: null });
+    mockDeliver.mockResolvedValue(undefined);
+    mockStopChatGeneration.mockResolvedValue(false);
+  });
+
+  it("sends a follow-up to a child this chat started and keeps its meta", async () => {
+    const result = await send({
+      sessionId: "chat-child",
+      message: "  Check the lock order downstream  ",
+    });
+
+    expect(mockFindParent).toHaveBeenCalledWith({
+      where: {
+        id: "chat-child",
+        parentSessionId: SESSION_ID,
+        userId: USER_ID,
+        deletingAt: null,
+      },
+      select: { id: true, title: true, agentRole: true, projectId: true },
+    });
+    expect(mockRespondInChat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: "chat-child",
+        callerSessionId: SESSION_ID,
+        message: "Check the lock order downstream",
+        allowSubagent: true,
+      }),
+    );
+    expect(metaOf(result)).toEqual({
+      type: "subagent",
+      role: "scout",
+      roleLabel: "Scout",
+      sessionId: "chat-child",
+      name: subagentNameFor("chat-child"),
+      title: "Check the lock order",
+      href: "/dashboard/coder/project-1/chat-child",
+      reply: "Checked again.",
+      followUp: true,
+    });
+  });
+
+  it("refuses a chat this chat did not start", async () => {
+    mockFindParent.mockResolvedValue(null);
+
+    await expect(send({ sessionId: "chat-other", message: "hi" })).rejects.toThrow(
+      "started no subagent with that id",
+    );
+    expect(mockRespondInChat).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty message before touching a child", async () => {
+    await expect(send({ sessionId: "chat-child", message: "   " })).rejects.toThrow(
+      "The message is empty",
+    );
+    expect(mockFindParent).not.toHaveBeenCalled();
+  });
+
+  it("stops the child's running turn first when asked to interrupt", async () => {
+    mockFindParent.mockResolvedValueOnce(PARENT).mockResolvedValueOnce(CHILD_ROW);
+    let failLaunch: (err: Error) => void = () => {};
+    mockRespondInChat
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            failLaunch = reject;
+          }),
+      )
+      .mockResolvedValueOnce({ reply: "Checked again.", error: null });
+    mockStopChatGeneration.mockImplementationOnce(async () => {
+      failLaunch(new Error("Chat failed to respond"));
+      return true;
+    });
+
+    const launched = callExecute({ role: "scout", task: "Check the lock order" }).catch(
+      (err: unknown) => err,
+    );
+    await vi.waitFor(() => expect(mockRespondInChat).toHaveBeenCalledTimes(1));
+
+    const result = await send({
+      sessionId: "chat-child",
+      message: "Check the locks again",
+      interrupt: true,
+    });
+
+    expect(mockStopChatGeneration).toHaveBeenCalledWith(USER_ID, "chat-child");
+    expect(metaOf(result)).toEqual(
+      expect.objectContaining({ followUp: true, reply: "Checked again." }),
+    );
+    expect(mockRespondInChat).toHaveBeenCalledTimes(2);
+    await launched;
+  });
+
+  it("waits out the interrupted turn's release before sending", async () => {
+    mockRespondInChat
+      .mockRejectedValueOnce(new ChatBusyError('Chat "Check the lock order" is busy'))
+      .mockResolvedValueOnce({ reply: "Checked again.", error: null });
+
+    const result = await send({
+      sessionId: "chat-child",
+      message: "Check the locks again",
+      interrupt: true,
+    });
+
+    expect(metaOf(result)).toEqual(expect.objectContaining({ reply: "Checked again." }));
+    expect(mockRespondInChat).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the model to interrupt when the child is still working", async () => {
+    mockRespondInChat.mockRejectedValue(new ChatBusyError('Chat "Check the lock order" is busy'));
+
+    await expect(send({ sessionId: "chat-child", message: "hi" })).rejects.toThrow(
+      /still working on its previous turn.*interrupt: true/,
+    );
+  });
+
+  it("returns at once for a background follow-up and delivers the report later", async () => {
+    const result = await send({
+      sessionId: "chat-child",
+      message: "Run the tests too",
+      background: true,
+    });
+
+    expect(metaOf(result)).toEqual(
+      expect.objectContaining({
+        background: true,
+        followUp: true,
+        reply: "",
+        sessionId: "chat-child",
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(mockDeliver).toHaveBeenCalledWith(
+        expect.objectContaining({
+          parentSessionId: SESSION_ID,
+          name: subagentNameFor("chat-child"),
+          title: "Check the lock order",
+          body: "Checked again.",
+        }),
+      );
+    });
   });
 });
 

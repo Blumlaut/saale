@@ -64,6 +64,12 @@ export interface RespondInChatOptions {
   role?: "user" | "system";
   /** The caller's run signal; aborting the caller aborts this run too. */
   signal?: AbortSignal | undefined;
+  /**
+   * Whether a subagent chat may be prompted. Only the subagent tools set it;
+   * every other caller would overlap with `subagent_send` (or reach a child it
+   * did not start).
+   */
+  allowSubagent?: boolean | undefined;
 }
 
 export interface RespondInChatResult {
@@ -99,6 +105,9 @@ export async function respondInChat(options: RespondInChatOptions): Promise<Resp
     where: { id: options.sessionId, userId },
   });
   if (!chatSession) throw new Error(`Chat not found: ${options.sessionId}`);
+  if (chatSession.parentSessionId && !options.allowSubagent) {
+    throw new Error(`Chat "${chatSession.title}" is a subagent. Message it with subagent_send.`);
+  }
 
   const model = await resolveChatModel(userId, chatSession);
   if (!model) throw new Error(`Chat "${chatSession.title}" has no model configured`);

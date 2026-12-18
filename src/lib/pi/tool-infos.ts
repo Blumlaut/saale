@@ -852,6 +852,15 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     summaryTemplate: "{role} subagent: {task}",
   },
   {
+    name: "subagent_send",
+    label: "Message Subagent",
+    description: "Send a follow-up message to a subagent this chat started",
+    category: "subagent",
+    // Another model run on the child, like the launch.
+    defaultPolicy: "ask",
+    summaryTemplate: 'Messaging a subagent: "{message}"',
+  },
+  {
     name: "subagent_read",
     label: "Read Subagent",
     description: "Read a subagent's latest answer and what it is doing now",
@@ -983,6 +992,12 @@ export function formatToolSummary(toolName: string, args: Record<string, unknown
 export const TOOL_ARG_LABELS: Record<string, Record<string, string>> = {
   subagent: { role: "Role", task: "Task", background: "In the background" },
   subagent_read: { sessionId: "Subagent" },
+  subagent_send: {
+    sessionId: "Subagent",
+    message: "Message",
+    interrupt: "Stop its current turn first",
+    background: "In the background",
+  },
   read: { path: "File" },
   write: { path: "File", content: "Content" },
   edit: { path: "File", edits: "Edits" },

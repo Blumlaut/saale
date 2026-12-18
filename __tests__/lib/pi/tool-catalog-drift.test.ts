@@ -25,7 +25,11 @@ import { createTelegramTools } from "@/lib/pi/tools/telegram-tools";
 import { createInfraTools } from "@/lib/pi/tools/infra-tools";
 import { createSettingsTools } from "@/lib/settings/tools";
 import { createProjectTools } from "@/lib/coder/tools";
-import { createSubagentReadTool, createSubagentTools } from "@/lib/pi/tools/subagent-tools";
+import {
+  createSubagentReadTool,
+  createSubagentSendTool,
+  createSubagentTools,
+} from "@/lib/pi/tools/subagent-tools";
 import { CODER_TOOL_DEFAULTS } from "@/lib/pi/coder-tools";
 import { createSandboxScopedTools } from "@/lib/pi/session";
 
@@ -66,6 +70,7 @@ async function implementedTools(): Promise<ToolDefinition[]> {
     createInfraTools(userId),
     createProjectTools(userId),
     createSubagentTools(userId, sessionId),
+    createSubagentSendTool(userId, sessionId),
     createSubagentReadTool(userId, sessionId),
     createSettingsTools(userId),
   ];
