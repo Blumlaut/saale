@@ -83,6 +83,11 @@ class FakeExec implements ExecHandle {
   }
 }
 
+/** The exec that carries a caller's command, as opposed to the stop script. */
+function isCommandExec(options: { Cmd?: string[] }): boolean {
+  return (options.Cmd ?? []).join(" ").includes('exec bash -c "$');
+}
+
 class FakeContainer implements ContainerHandle {
   readonly execs: FakeExec[] = [];
   /** Update bodies the manager sent, in order. */
@@ -155,7 +160,7 @@ class FakeContainer implements ContainerHandle {
         exec.emit(1, this.mountinfo);
         exec.finish(0);
       });
-    } else if (options.Cmd?.[0] === "sh") {
+    } else if (options.Cmd?.[0] === "sh" && !isCommandExec(options)) {
       // The stop script signals the group and exits straight away.
       queueMicrotask(() => exec.finish(0));
     }
@@ -164,9 +169,7 @@ class FakeContainer implements ContainerHandle {
 
   /** The exec a test should talk to: the wrapper around the command itself. */
   commandExec(): FakeExec {
-    const commands = this.execs.filter((exec) =>
-      ((exec.options as { Cmd?: string[] }).Cmd ?? []).join(" ").includes('exec bash -c "$1"'),
-    );
+    const commands = this.execs.filter((exec) => isCommandExec(exec.options as { Cmd?: string[] }));
     const last = commands[commands.length - 1];
     if (!last) throw new Error("no command exec");
     return last;
@@ -489,16 +492,17 @@ describe("run", () => {
     await manager().run("user-abc", { command: "sleep 100 | cat" }, () => {});
 
     const cmd = (docker.byIdentity("user-abc").commandExec().options as { Cmd: string[] }).Cmd;
-    expect(cmd[0]).toBe("setsid");
+    const wrapper = cmd[2] ?? "";
     // `--wait` is what makes the exec report the command's status, not setsid's.
-    expect(cmd[1]).toBe("--wait");
-    expect(cmd[2]).toBe("sh");
+    expect(wrapper).toContain("exec setsid --wait");
     // `$$` is the session leader setsid created, which is the group id.
-    expect(cmd[4]).toContain("echo $$ >");
+    expect(wrapper).toContain("echo $$ >");
+    expect(wrapper).toContain('exec bash -c "$2"');
+    // setsid's complaint about a stopped child stays out of the command's output.
+    expect(wrapper).toContain("2>/dev/null");
     expect(cmd[4]).toContain(`/tmp/.saale-`);
-    expect(cmd[4]).toContain('exec bash -c "$1"');
     // The user's command is an argument, never interpolated into the script.
-    expect(cmd[6]).toBe("sleep 100 | cat");
+    expect(cmd[5]).toBe("sleep 100 | cat");
   });
 
   it("gives a command that asked for one a terminal of the size it was given", async () => {
@@ -626,9 +630,7 @@ describe("write", () => {
 
     const execs = docker
       .byIdentity("user-abc")
-      .execs.filter((exec) =>
-        ((exec.options as { Cmd?: string[] }).Cmd ?? []).join(" ").includes('exec bash -c "$1"'),
-      );
+      .execs.filter((exec) => isCommandExec(exec.options as { Cmd?: string[] }));
     expect((execs[0]!.options as { AttachStdin?: boolean }).AttachStdin).toBeFalsy();
     expect((execs[1]!.options as { AttachStdin?: boolean }).AttachStdin).toBe(true);
     // The socket is only busy for a command that can read it.

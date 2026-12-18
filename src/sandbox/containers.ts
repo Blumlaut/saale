@@ -139,6 +139,18 @@ const MAX_ENV_VARS = 32;
 const MAX_ENV_BYTES = 32 * 1024;
 /** How long a stopped command gets to exit before it is killed outright. */
 const KILL_GRACE_MS = 2000;
+/**
+ * The shell that runs a command in a session of its own.
+ *
+ * `--wait` because setsid forks when the exec's process is already a group
+ * leader, and the command's status is lost without it. `$$` is the session
+ * leader setsid made, which is the group id the stop path signals. The command
+ * gets the exec's stderr back on fd 3, so setsid's complaint about a signal
+ * that stopped a child stays out of the command's output.
+ */
+const SESSION_WRAPPER =
+  `exec setsid --wait sh -c 'exec 2>&3 3>&-; echo $$ > "$1"; exec bash -c "$2"' ` +
+  `sh "$1" "$2" 3>&2 2>/dev/null`;
 /** Terminal a pty exec gets when the caller names no size. */
 const DEFAULT_TTY_COLS = 80;
 const DEFAULT_TTY_ROWS = 24;
@@ -443,7 +455,7 @@ export function createContainerManager(options: ContainerManagerOptions): Contai
     const execId = randomUUID();
     const pgidFile = `/tmp/.saale-${execId}.pgid`;
     const cwd = confineCwd(id, request.cwd, config);
-    // $$ is the exec's own process group, which is what the stop path signals.
+    // A pty is its own session already, so its shell writes its own pgid.
     const commandLine = `echo $$ > ${pgidFile}; exec bash -c "$1"`;
 
     const exec = await container.exec({
@@ -452,18 +464,7 @@ export function createContainerManager(options: ContainerManagerOptions): Contai
           // it, and the terminal's line discipline is what makes ctrl-c reach
           // the command.
           ["sh", "-c", commandLine, "sh", request.command]
-        : [
-            // `--wait` because setsid forks when the exec's process is already a
-            // group leader: without it the exec reports setsid's own 0 and the
-            // command's status is lost.
-            "setsid",
-            "--wait",
-            "sh",
-            "-c",
-            commandLine,
-            "sh",
-            request.command,
-          ],
+        : ["sh", "-c", SESSION_WRAPPER, "sh", pgidFile, request.command],
       User: config.user,
       WorkingDir: cwd,
       Env: envList(request.env),
