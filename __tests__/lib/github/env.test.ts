@@ -155,7 +155,12 @@ describe("resolveGithubChatEnv", () => {
         },
       },
     });
-    expect(answer).toEqual({ env: { GH_TOKEN: "ghs_one_repo" }, stripOwnToken: true });
+    // The marker tells the workspace's `gh` shim the chat carries the app's
+    // token, so a command that creates something acts as the person instead.
+    expect(answer).toEqual({
+      env: { GH_TOKEN: "ghs_one_repo", SAALE_GITHUB_SCOPED_TOKEN: "1" },
+      stripOwnToken: true,
+    });
   });
 
   it("matches the account name case-insensitively", async () => {
@@ -197,7 +202,7 @@ describe("resolveGithubChatEnv", () => {
 
     // The chat works in `acme/other`, which is not approved: GitHub refuses a
     // push there, while the rest of the installation stays reachable.
-    expect(answer.env).toEqual({ GH_TOKEN: "ghs_one_repo" });
+    expect(answer.env).toEqual({ GH_TOKEN: "ghs_one_repo", SAALE_GITHUB_SCOPED_TOKEN: "1" });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("does not cover other"));
   });
 
@@ -242,7 +247,7 @@ describe("resolveGithubChatEnv", () => {
       "variable",
     );
 
-    expect(answer.env).toEqual({ GH_TOKEN: "ghs_one_repo" });
+    expect(answer.env).toEqual({ GH_TOKEN: "ghs_one_repo", SAALE_GITHUB_SCOPED_TOKEN: "1" });
   });
 
   it("keeps the account's own variable when the app has no token to give", async () => {

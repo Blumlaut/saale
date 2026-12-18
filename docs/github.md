@@ -41,6 +41,10 @@ Repository permissions — the rest stays "No access":
 | Checks        | Read           | the check badge on a branch                    |
 | Metadata      | Read           | mandatory                                      |
 
+An agent that files issues or comments on them needs **Issues: Read and write**:
+read alone lets the issue rail read a repository and leaves `gh issue create`
+refused.
+
 Adding a permission to an app that already exists is **Update permissions** on
 the app's settings, and then every installation has to approve the new set once.
 Saale re-reads the app's permissions whenever the admin panel opens and whenever
@@ -109,7 +113,8 @@ sign-out, and before a command that talks to a remote:
   (`~/.local/bin/saale-git-credential`), a token file lives at
   `~/.saale/github.json`, a `gh` shim at `~/.local/bin/gh` gives the agent's own
   `gh` the same token, and `gh` is signed out of the workspace so nothing answers
-  beside it.
+  beside it. The shim reads the token file for the commands GitHub attributes to
+  their author, so what a chat creates belongs to the person.
 - **CLI source.** Those three are removed; `gh`'s own login, which Saale never
   touches, is what commands use.
 
@@ -122,7 +127,8 @@ those credentials to reach it.
 In a **coder chat** Saale mints an installation token with the chat's
 permissions (`contents`, `pull_requests`, `workflows` write, `checks` read) and
 puts it in the command's `GH_TOKEN`, which both the git helper and the shim
-prefer. The token is the installation's, not one repository's: a change leaves
+prefer. The installation token is a token of the app, so the shim hands the
+token file to the `gh` commands GitHub attributes to their author. The token is the installation's, not one repository's: a change leaves
 the repository it started in — a branch on a fork, a pull request against the
 upstream it was forked from, a second repository read on the way — so the ceiling
 is whatever GitHub approved for this account, and a push anywhere else is refused
@@ -222,11 +228,18 @@ An installation token authenticates the _app_, so work it carries reads as
 as author and the person only as a footnote. Two things keep the person in the
 history:
 
-| Where                        | What                                                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| the workspace's `.gitconfig` | `[user]` is the connected account and its `users.noreply.github.com` address, so GitHub links the commit to the profile |
-| `gh pr create`               | runs with the account's own token (`resolveGithubUserEnv`), so the pull request's author is the account, not the app    |
+| Where                        | What                                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| the workspace's `.gitconfig` | `[user]` is the connected account and its `users.noreply.github.com` address, so GitHub links the commit to the profile              |
+| `gh` commands that create    | `pr create`, `issue create`, `pr comment`, `pr review`, `release create` and their edit and close verbs run with the account's token |
+
+The panel's **Open pull request** button runs `gh pr create` with the account's
+token through `resolveGithubUserEnv`, and the workspace's `gh` shim does the same
+for the commands an agent runs itself, so both answer with the same author.
+Creating an issue and commenting on one asks GitHub for `Issues: Read & write` on
+the app; with read only, GitHub refuses those two.
 
 Everything else in a chat keeps the installation's token, so a push is limited by
-what GitHub approved for the installation, not by the chat's own repository.
-Attribution changes who is _recorded_, not what a command may touch.
+what GitHub approved for the installation, not by the chat's own repository. The
+attributed commands are the exception: they carry the account's token, which
+reaches every repository the app is installed on for that account.

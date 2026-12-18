@@ -314,6 +314,96 @@ describe("githubHelperScript", () => {
   });
 });
 
+// ─── Which token the agent's own gh carries ─────────────────────────────────
+
+/**
+ * GitHub names the token's owner as the author of what it creates, so the shim
+ * has to pick between the chat's token and the workspace's own. The script is
+ * run for real against a stand-in for the binary, so the choice is observed the
+ * way `gh` sees it: as the `GH_TOKEN` it was handed.
+ */
+describe("the gh shim's token", () => {
+  let dir: string;
+  const originalDir = process.env.SANDBOX_WORKSPACES_DIR;
+
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "saale-gh-shim-"));
+    process.env.SANDBOX_WORKSPACES_DIR = dir;
+  });
+
+  afterEach(async () => {
+    process.env.SANDBOX_WORKSPACES_DIR = originalDir;
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  /** Write the shim beside the workspace token, and run it with `args`. */
+  async function run(args: string[], env: Record<string, string>): Promise<string> {
+    const root = path.join(dir, userIdentity(USER));
+    const script = path.join(root, ".local/bin/saale-gh-shim-test");
+    await fs.mkdir(path.dirname(script), { recursive: true });
+    await fs.mkdir(path.dirname(path.join(root, GITHUB_CREDENTIAL_FILE)), { recursive: true });
+    await fs.writeFile(
+      path.join(root, GITHUB_CREDENTIAL_FILE),
+      JSON.stringify({ token: "ghu_person" }),
+    );
+    // The binary is replaced by one that prints the token it was handed.
+    await fs.writeFile(
+      script,
+      githubGhShimScript(USER).replace(
+        'exec /usr/bin/gh "$@"',
+        "exec /bin/sh -c 'echo \"$GH_TOKEN\"'",
+      ),
+    );
+    return execFileSync("sh", [script, ...args], {
+      encoding: "utf8",
+      // A bare environment: the suite's own GH_TOKEN must not decide anything.
+      env: { NODE_ENV: "test", PATH: process.env.PATH ?? "", HOME: root, ...env },
+    }).trim();
+  }
+
+  it("gives a pull request the person's own token", async () => {
+    // The installation token names the app; whoever opens the pull request has
+    // to be the person, so the workspace's token wins for what GitHub attributes.
+    const token = await run(["pr", "create", "--fill"], {
+      GH_TOKEN: "ghs_chat",
+      SAALE_GITHUB_SCOPED_TOKEN: "1",
+    });
+
+    expect(token).toBe("ghu_person");
+  });
+
+  it("gives an issue the person's own token", async () => {
+    const token = await run(["issue", "create"], {
+      GH_TOKEN: "ghs_chat",
+      SAALE_GITHUB_SCOPED_TOKEN: "1",
+    });
+
+    expect(token).toBe("ghu_person");
+  });
+
+  it("keeps the chat's token for anything that is not attributed", async () => {
+    // A push stays inside the installation's ceiling.
+    const token = await run(["pr", "view", "12"], {
+      GH_TOKEN: "ghs_chat",
+      SAALE_GITHUB_SCOPED_TOKEN: "1",
+    });
+
+    expect(token).toBe("ghs_chat");
+  });
+
+  it("keeps the account's own variable when the instance prefers it", async () => {
+    const token = await run(["pr", "create"], { GH_TOKEN: "ghp_own" });
+
+    expect(token).toBe("ghp_own");
+  });
+
+  it("reads the token file when the command carries none", async () => {
+    const token = await run(["pr", "view", "12"], {});
+
+    expect(token).toBe("ghu_person");
+  });
+});
+
 // ─── One credential per command ─────────────────────────────────────────────
 
 describe("credentialPolicyFor", () => {

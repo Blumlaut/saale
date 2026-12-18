@@ -8,6 +8,9 @@
  * get nothing added: the workspace's own login and the account's `GH_TOKEN`
  * variable already answer there.
  *
+ * What a chat's commands create on GitHub is authored by the person, not by the
+ * app: the workspace's `gh` shim reads the token file for those commands.
+ *
  * Server-side commands (the panel's git actions, the pull request commands, the
  * issue queries) resolve a token through the same access module, so both sides
  * agree on one credential.
@@ -116,6 +119,15 @@ export async function resolveGithubChatEnv(
     };
   }
   if (access.kind === "variable") return { env: {}, stripOwnToken: false };
+  // The installation token names the app, so the workspace's `gh` shim hands it
+  // to the commands GitHub attributes to their author. The marker says which
+  // token this chat carries, so the shim leaves the account's own variable alone.
+  if (access.kind === "app-installation") {
+    return {
+      env: { GH_TOKEN: access.token, SAALE_GITHUB_SCOPED_TOKEN: "1" },
+      stripOwnToken: policy.stripUserToken,
+    };
+  }
   return { env: { GH_TOKEN: access.token }, stripOwnToken: policy.stripUserToken };
 }
 

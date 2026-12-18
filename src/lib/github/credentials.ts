@@ -51,7 +51,8 @@ export const GITHUB_CLI_HOSTS_FILE = ".config/gh/hosts.yml";
  * agent that types `gh pr create` itself gets no such environment — and in app
  * mode its gh login is gone. This shim closes that: it exports the token and
  * hands over to the binary in `/usr/bin`, so `gh` behaves the same whether Saale
- * called it or the model did.
+ * called it or the model did. It also picks the token to hand over: what a
+ * command creates on GitHub is attributed to the token's owner.
  */
 export const GITHUB_GH_SHIM_FILE = ".local/bin/gh";
 
@@ -161,6 +162,13 @@ const GH_SHIM_SCRIPT = `#!/bin/sh
 # Written by Saale. Runs the real gh with the app's token while the app is the
 # source, so a command typed by the agent and one run by Saale behave the same.
 #
+# GitHub names the token's owner as the author of what it creates, and an
+# installation token names the app. A command that creates something — a pull
+# request, an issue, a comment, a review, a release — therefore takes the token
+# file, which is the connected account's own, even when the chat carries the
+# app's narrowed token. SAALE_GITHUB_SCOPED_TOKEN is that chat's marker: without
+# it the chat's GH_TOKEN is the account's own variable and it stays.
+#
 # A chat whose repository the installation does not cover carries this variable:
 # both readers of the token file refuse then, git through its helper and gh here,
 # so such a command fails instead of reaching for the account's wider token.
@@ -168,7 +176,23 @@ if [ -n "$SAALE_NO_GITHUB_CREDENTIAL" ]; then
   echo "saale: this chat carries no GitHub credential for its repository" >&2
   exit 1
 fi
+attributed=""
+case "$1 $2" in
+  "pr create"|"pr edit"|"pr comment"|"pr review"|"pr merge"|"pr close"|"pr reopen"|"pr ready")
+    attributed="1"
+    ;;
+  "issue create"|"issue edit"|"issue comment"|"issue close"|"issue reopen"|"release create")
+    attributed="1"
+    ;;
+esac
+use_file=""
 if [ -z "$GH_TOKEN" ]; then # the chat's token wins
+  use_file="1"
+fi
+if [ -n "$attributed" ] && [ -n "$SAALE_GITHUB_SCOPED_TOKEN" ]; then
+  use_file="1"
+fi
+if [ -n "$use_file" ]; then
   token=$(sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "\${CREDENTIAL_FILE}" 2>/dev/null)
   if [ -n "$token" ]; then
     GH_TOKEN="$token"
