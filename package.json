@@ -43,7 +43,7 @@
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
     "prepare": "prisma generate",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run format:check && pnpm run test:run",
+    "check": "pnpm run lint && pnpm run check:prod-deps && pnpm run typecheck && pnpm run format:check && pnpm run test:run",
     "check:prod-deps": "node scripts/check-prod-deps.mjs",
     "dup": "jscpd src/",
     "pwa:icons": "node scripts/generate-pwa-icons.mjs",
