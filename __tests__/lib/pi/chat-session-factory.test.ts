@@ -28,9 +28,13 @@ vi.mock("@/lib/pi/decision-model", () => ({
 }));
 
 const mockResolveModelForPurpose = vi.fn();
-vi.mock("@/lib/pi/model-resolution", () => ({
-  resolveModelForPurpose: (...args: unknown[]) => mockResolveModelForPurpose(...args),
-}));
+vi.mock("@/lib/pi/model-resolution", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pi/model-resolution")>();
+  return {
+    ...actual,
+    resolveModelForPurpose: (...args: unknown[]) => mockResolveModelForPurpose(...args),
+  };
+});
 
 const mockCreatePersistentSession = vi.fn();
 vi.mock("@/lib/sandbox/env", () => ({ listSandboxEnvNames: vi.fn(async () => []) }));
@@ -116,15 +120,34 @@ describe("chat session factory", () => {
 
     it("falls back to the user's default chat model", async () => {
       mockResolveModelForPurpose.mockResolvedValue({ provider: "openai", name: "gpt-6" });
-      const model = await resolveChatModel("user-1", { modelProvider: null, modelName: null });
+      const model = await resolveChatModel("user-1", {
+        modelProvider: null,
+        modelName: null,
+        projectId: null,
+      });
       expect(model).toEqual({ provider: "openai", name: "gpt-6" });
       expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "chat", undefined);
+    });
+
+    it("resolves the projects purpose for a coder chat without a model of its own", async () => {
+      mockResolveModelForPurpose.mockResolvedValue({ provider: "deepseek", name: "ds4.1f" });
+      const model = await resolveChatModel("user-1", {
+        modelProvider: null,
+        modelName: null,
+        projectId: "project-1",
+      });
+      expect(model).toEqual({ provider: "deepseek", name: "ds4.1f" });
+      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "coder", undefined);
     });
 
     it("returns undefined when no model can be resolved", async () => {
       mockResolveModelForPurpose.mockResolvedValue(undefined);
       expect(
-        await resolveChatModel("user-1", { modelProvider: null, modelName: null }),
+        await resolveChatModel("user-1", {
+          modelProvider: null,
+          modelName: null,
+          projectId: null,
+        }),
       ).toBeUndefined();
     });
   });

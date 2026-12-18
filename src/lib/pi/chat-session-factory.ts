@@ -2,7 +2,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { getSessionDir } from "./agent-pool";
 import { resolveApprovalDecisionModel, type DecisionModelRef } from "./decision-model";
-import { resolveModelForPurpose } from "./model-resolution";
+import { chatModelPurpose, resolveModelForPurpose } from "./model-resolution";
 import { createPersistentSession } from "./persistent-session";
 import { buildAgentSystemPrompt } from "./processing-state";
 import { buildCoderSystemPrompt } from "./coder-prompt";
@@ -88,15 +88,15 @@ export interface ChatSessionModelConfig {
   origin?: string | null | undefined;
 }
 
-/** The chat's model, falling back to the user's default chat model. */
+/** The chat's model, falling back to the model of the purpose it belongs to. */
 export async function resolveChatModel(
   userId: string,
-  chatSession: Pick<ChatSessionModelConfig, "modelProvider" | "modelName">,
+  chatSession: Pick<ChatSessionModelConfig, "modelProvider" | "modelName" | "projectId">,
 ): Promise<{ provider: string; name: string } | undefined> {
   if (chatSession.modelProvider && chatSession.modelName) {
     return { provider: chatSession.modelProvider, name: chatSession.modelName };
   }
-  const resolved = await resolveModelForPurpose(userId, "chat", undefined);
+  const resolved = await resolveModelForPurpose(userId, chatModelPurpose(chatSession), undefined);
   return resolved ? { provider: resolved.provider, name: resolved.name } : undefined;
 }
 

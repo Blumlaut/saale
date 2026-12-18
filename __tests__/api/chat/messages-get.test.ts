@@ -13,6 +13,7 @@ const {
   mockRequireChatSessionOwner: vi.fn(),
   mockPrisma: {
     chatMessage: { findMany: vi.fn(), findFirst: vi.fn() },
+    coderProject: { findFirst: vi.fn() },
   },
   mockIsSessionActive: vi.fn().mockResolvedValue(false),
   mockIsAgentBuilding: vi.fn().mockResolvedValue(false),
@@ -25,9 +26,10 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 
-vi.mock("@/lib/pi/model-resolution", () => ({
-  resolveModelForPurpose: mockResolveModelForPurpose,
-}));
+vi.mock("@/lib/pi/model-resolution", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pi/model-resolution")>();
+  return { ...actual, resolveModelForPurpose: mockResolveModelForPurpose };
+});
 
 vi.mock("@/lib/redis", () => ({
   isAgentBuilding: mockIsAgentBuilding,
@@ -89,6 +91,7 @@ beforeEach(() => {
   mockIsSessionActive.mockResolvedValue(false);
   mockIsAgentBuilding.mockResolvedValue(false);
   mockResolveModelForPurpose.mockResolvedValue(undefined);
+  mockPrisma.coderProject.findFirst.mockResolvedValue(null);
 });
 
 describe("GET /api/chat/sessions/[sessionId]/messages", () => {
@@ -109,6 +112,25 @@ describe("GET /api/chat/sessions/[sessionId]/messages", () => {
     // The header says what will answer instead of an empty picker.
     expect(body.session.defaultModel).toEqual({ provider: "anthropic", name: "claude-sonnet-4" });
     expect(mockResolveModelForPurpose).toHaveBeenCalledWith(USER_ID, "chat");
+  });
+
+  it("names the projects model for a coder chat without one of its own", async () => {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: baseSession({
+        modelProvider: null,
+        modelName: null,
+        projectId: "project-1",
+      }),
+    });
+    mockResolveModelForPurpose.mockResolvedValue({ provider: "deepseek", name: "ds4.1f" });
+    mockPrisma.chatMessage.findMany.mockResolvedValue([]);
+
+    const body = await (await get()).json();
+
+    expect(body.session.defaultModel).toEqual({ provider: "deepseek", name: "ds4.1f" });
+    expect(mockResolveModelForPurpose).toHaveBeenCalledWith(USER_ID, "coder");
   });
 
   it("reports no default when nothing resolves, so the header says so", async () => {

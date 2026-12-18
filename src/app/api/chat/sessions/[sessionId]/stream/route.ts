@@ -7,7 +7,7 @@ import {
   isSendQueueHeld,
   isSessionActive,
 } from "@/lib/redis";
-import { resolveModelForPurpose } from "@/lib/pi/model-resolution";
+import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
 import { get as getPoolEntry, getDispatcher, getPoolKey } from "@/lib/pi/agent-pool";
 import {
   decideStaleGenerationAction,
@@ -249,7 +249,11 @@ export async function GET(
   let modelName = chatSession.modelName || undefined;
 
   if (!modelProvider || !modelName) {
-    const resolved = await resolveModelForPurpose(authResult.userId, "chat", undefined);
+    const resolved = await resolveModelForPurpose(
+      authResult.userId,
+      chatModelPurpose(chatSession),
+      undefined,
+    );
     if (resolved) {
       modelProvider = resolved.provider;
       modelName = resolved.name;

@@ -5,8 +5,6 @@ import { DEFAULT_THINKING_LEVEL_SETTING } from "@/lib/pi/thinking-levels";
 import type { ToolConfig } from "@/lib/pi/tool-config";
 
 interface UserSettings {
-  defaultModelProvider?: string;
-  defaultModelName?: string;
   defaultThinkingLevel?: string;
   defaultToolConfig?: ToolConfig;
 }
@@ -22,7 +20,7 @@ export async function createChatSession(options?: {
   /** Set to start a coder chat; the server applies the coder tool defaults. */
   projectId?: string;
 }): Promise<{ id: string }> {
-  // Fetch user settings for default model
+  // Fetch user settings for the thinking level and the tool defaults
   let settings: UserSettings | null = null;
 
   try {
@@ -37,8 +35,7 @@ export async function createChatSession(options?: {
     // A chat with no title of its own stays unnamed until its first message
     ...(options?.title ? { title: options.title } : {}),
     temporary: options?.temporary || false,
-    modelProvider: settings?.defaultModelProvider || undefined,
-    modelName: settings?.defaultModelName || undefined,
+    // No model on the row: the server resolves it by the chat's purpose.
     thinkingLevel: settings?.defaultThinkingLevel || DEFAULT_THINKING_LEVEL_SETTING,
     // A coder chat's tools come from the coder defaults on the server, not
     // from the chat defaults fetched here.

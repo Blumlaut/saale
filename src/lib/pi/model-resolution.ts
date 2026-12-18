@@ -4,6 +4,11 @@ import { splitModelReference } from "./model-ref";
 // Re-exported so callers (and tests) reach the parser through this module.
 export { splitModelReference };
 
+/** The purpose a chat follows for its model when the chat has none of its own. */
+export function chatModelPurpose(chatSession: { projectId?: string | null }): "chat" | "coder" {
+  return chatSession.projectId ? "coder" : "chat";
+}
+
 /**
  * Resolve the model to use for a specific purpose.
  *

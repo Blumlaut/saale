@@ -44,7 +44,7 @@ import {
   type StoredChatFile,
 } from "@/lib/file-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
-import { resolveModelForPurpose } from "@/lib/pi/model-resolution";
+import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
 import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
 
 /**
@@ -159,7 +159,7 @@ export async function GET(
   const fallbackModel =
     chatSession.modelProvider && chatSession.modelName
       ? null
-      : ((await resolveModelForPurpose(authResult.userId, "chat")) ?? null);
+      : ((await resolveModelForPurpose(authResult.userId, chatModelPurpose(chatSession))) ?? null);
 
   // The active tool (if any) is persisted by the session event tracker at
   // tool_execution_start and cleared at tool_execution_end. It lets a client
