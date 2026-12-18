@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026.12.10 - 2026-12-18
+
+- give worktree removal a longer timeout (b88541c7)
+- keep setsid quiet about a killed child (0fed0e3c)
+- stop the process sweep killing its own shell (ffcae83b)
+- resolve a coder chat's model from the projects purpose (0aebb48e)
+- check prod deps while building the worker image (144d6fef)
+- run the prod dep check in pnpm run check (8aa90a7f)
+- move yaml to production dependencies (3a632cbe)
+- add install button for another github account (195921b4)
+- route every github credential through one resolver (f9494d41)
+- move github support into src/lib/github (4cb601e2)
+- send the github setup redirect to the public url (37030f72)
+- use the full chat list in project rails (27e0ab2c)
+- render github markdown and chat-style comments (c30a0cde)
+- read private github issues with the gh token (1e9ce420)
+- add github issue rail with pins and triage (b549218b)
+
 ## 2026.12.9 - 2026-12-15
 
 - let a working subagent run past 30 minutes (e317f6c0)
