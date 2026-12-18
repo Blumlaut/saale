@@ -46,6 +46,7 @@ export interface Db {
     create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>;
     update: (args: { where: { id: string }; data: Record<string, unknown> }) => Promise<unknown>;
     deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
+    findFirst: (args: Record<string, unknown>) => Promise<{ id: string } | null>;
   };
   coderProject: {
     create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>;
