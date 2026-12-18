@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSubagentReport } from "@/lib/chat/subagent-report";
+import { MAX_SUBAGENT_REPORT_CHARS } from "@/lib/chat/subagent-report-limit";
 
 /** The message a background child leaves behind: it names the agent, its work
  * and where the rest of it is. */
@@ -31,16 +32,30 @@ describe("the report a background subagent leaves", () => {
     expect(report).toContain("(it reported nothing)");
   });
 
-  it("caps a report too long for one message", () => {
+  it("keeps a long report whole up to the carrier's bound", () => {
+    const body = "x".repeat(5_000);
+
     const report = buildSubagentReport({
       roleLabel: "Scout",
       name: "Amber Fox",
       title: "Read everything",
-      body: "x".repeat(5_000),
+      body,
       href: "/dashboard/chat/child-3",
     });
 
-    expect(report.length).toBeLessThan(4_200);
+    expect(report).toContain(body);
+  });
+
+  it("caps a report past the carrier's bound", () => {
+    const report = buildSubagentReport({
+      roleLabel: "Scout",
+      name: "Amber Fox",
+      title: "Read everything",
+      body: "x".repeat(MAX_SUBAGENT_REPORT_CHARS + 1_000),
+      href: "/dashboard/chat/child-3",
+    });
+
+    expect(report.length).toBeLessThan(MAX_SUBAGENT_REPORT_CHARS + 300);
     expect(report).toContain("…");
   });
 });

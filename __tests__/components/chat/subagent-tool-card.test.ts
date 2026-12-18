@@ -57,7 +57,6 @@ describe("the subagent card", () => {
       {
         kind: "text",
         text: "The lock is taken in startRun, then again in saveTurn.",
-        clamp: true,
       },
     ]);
   });

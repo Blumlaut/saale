@@ -244,6 +244,15 @@ describe("the subagent tool", () => {
     });
   });
 
+  it("hands a long report back whole, in the value and on the card", async () => {
+    const report = "The lock is taken twice. ".repeat(200);
+    mockRespondInChat.mockResolvedValue({ reply: report, error: null });
+
+    const result = await callExecute({ role: "scout", task: "look" });
+
+    expect(metaOf(result)?.reply).toBe(report);
+  });
+
   it("fails the call when the child's turn ends in an error", async () => {
     mockRespondInChat.mockResolvedValue({ reply: "", error: "rate limited" });
 

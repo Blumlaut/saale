@@ -21,6 +21,7 @@ import { Type } from "typebox";
 import { prisma } from "@/lib/db";
 import { chatHref } from "@/lib/chat/chat-href";
 import { subagentNameFor } from "@/lib/chat/subagent-names";
+import { boundSubagentReport } from "@/lib/chat/subagent-report-limit";
 import { defineStructuredTool, toToolResult } from "./tool-result";
 import {
   MAX_SUBAGENT_DEPTH,
@@ -32,9 +33,6 @@ import {
 
 /** How many children one chat may have running at once. */
 const MAX_CONCURRENT_SUBAGENTS = 3;
-
-/** How much of the child's report the card carries. The chat holds all of it. */
-const MAX_META_REPLY = 1200;
 
 /** How long an interrupted child has to release its turn before the follow-up is sent. */
 const INTERRUPT_RELEASE_MS = 5_000;
@@ -108,7 +106,7 @@ function childResult(
         name,
         title: ref.child.title,
         href,
-        reply: input.reply.slice(0, MAX_META_REPLY),
+        reply: boundSubagentReport(input.reply),
         ...(input.background ? { background: true } : {}),
         ...(input.followUp ? { followUp: true } : {}),
       },

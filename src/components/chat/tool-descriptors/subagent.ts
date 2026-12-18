@@ -45,7 +45,7 @@ function finishedModel(toolCall: ToolCallData, meta: SubagentCardMeta): ToolCard
     // A call with nothing to show yet still says what the child is doing.
     defaultOpen: true,
     blocks: reply
-      ? [{ kind: "text", text: reply, clamp: true }]
+      ? [{ kind: "text", text: reply }]
       : [
           {
             kind: "text",

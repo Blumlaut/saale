@@ -39,6 +39,7 @@ import {
   subagentStatus,
 } from "@/lib/chat/subagents";
 import { subagentNameFor } from "@/lib/chat/subagent-names";
+import { MAX_SUBAGENT_REPORT_CHARS } from "@/lib/chat/subagent-report-limit";
 
 const USER_ID = "user-1";
 const PARENT_ID = "chat-parent";
@@ -185,6 +186,26 @@ describe("readSubagents", () => {
     const [reading] = await readSubagents(USER_ID, PARENT_ID, { sessionId: "child-a" });
 
     expect(reading?.reply).toBe("");
+  });
+
+  it("carries a long answer whole, up to the carrier's bound", async () => {
+    const long = "y".repeat(5_000);
+    mockFindMessage.mockResolvedValue({ content: ` ${long} ` });
+
+    const [reading] = await readSubagents(USER_ID, PARENT_ID, { sessionId: "child-a" });
+
+    expect(reading?.reply).toBe(long);
+  });
+
+  it("caps an answer past the carrier's bound", async () => {
+    mockFindMessage.mockResolvedValue({
+      content: "z".repeat(MAX_SUBAGENT_REPORT_CHARS + 100),
+    });
+
+    const [reading] = await readSubagents(USER_ID, PARENT_ID, { sessionId: "child-a" });
+
+    expect(reading?.reply).toHaveLength(MAX_SUBAGENT_REPORT_CHARS);
+    expect(reading?.reply.endsWith("…")).toBe(true);
   });
 });
 

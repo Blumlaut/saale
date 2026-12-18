@@ -11,15 +11,13 @@
  */
 
 import { ChatBusyError, respondInChat } from "./respond-in-chat";
+import { boundSubagentReport } from "./subagent-report-limit";
 
 /** How long a report waits for the chat it belongs to. */
 const DELIVERY_MAX_WAIT_MS = 10 * 60_000;
 
 /** How often it looks again while the chat is busy. */
 const DELIVERY_RETRY_MS = 5_000;
-
-/** How much of the child's report the message carries. Its chat holds the rest. */
-const MAX_REPORT_CHARS = 4000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -33,10 +31,7 @@ export function buildSubagentReport(options: {
   href: string;
 }): string {
   const trimmed = options.body.trim();
-  const body =
-    trimmed.length > MAX_REPORT_CHARS
-      ? `${trimmed.slice(0, MAX_REPORT_CHARS - 1)}…`
-      : trimmed || "(it reported nothing)";
+  const body = boundSubagentReport(trimmed || "(it reported nothing)");
 
   // A user message, so the parent answers it the way it answers any other.
   return [

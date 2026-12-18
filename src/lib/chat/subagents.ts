@@ -11,6 +11,7 @@ import { getActiveSessions } from "@/lib/redis";
 import { prisma } from "@/lib/db";
 import { chatHref } from "./chat-href";
 import { subagentNameFor } from "./subagent-names";
+import { boundSubagentReport } from "./subagent-report-limit";
 import { TRIAGE_CHAT_ORIGIN } from "./origins";
 
 /**
@@ -116,9 +117,6 @@ export async function listSubagents(
   );
 }
 
-/** How much of a child's answer one read carries. Its chat holds all of it. */
-const MAX_READ_REPLY = 4000;
-
 /** A child, with the answer it last gave. */
 export interface SubagentReading extends SubagentSummary {
   reply: string;
@@ -156,8 +154,7 @@ async function lastAnswerOf(sessionId: string): Promise<string> {
     orderBy: { createdAt: "desc" },
     select: { content: true },
   });
-  const content = message?.content.trim() ?? "";
-  return content.length > MAX_READ_REPLY ? `${content.slice(0, MAX_READ_REPLY - 1)}…` : content;
+  return boundSubagentReport(message?.content.trim() ?? "");
 }
 
 /** Whether the chat has a child working right now, so its silence is no stall. */
