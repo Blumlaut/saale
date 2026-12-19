@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.11 - 2026-12-19
+
+- raise the subagent report limit and unclamp cards (0bf575ee)
+- correct the github attribution doc (3235b85d)
+- give gh creates the person's token (01e6597f)
+- add subagent_send with shared subagent turn code (8acdf213)
+- add an instructions field to issue chats (4d6938f0)
+- patch vitest to read jsdom 31.3 blob impls (dbd51516)
+- Bump the production-dependencies group across 1 directory with 24 updates (b41cf264)
+
 ## 2026.12.10 - 2026-12-18
 
 - give worktree removal a longer timeout (b88541c7)
