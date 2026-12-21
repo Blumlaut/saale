@@ -2,6 +2,7 @@ import { readImageAsBase64 } from "@/lib/image-attachment";
 import { get, getPoolKey } from "@/lib/pi/agent-pool";
 import type { ImageContent } from "@/lib/pi/message-replay";
 import { getPendingApprovals, resolveApproval } from "@/lib/pi/tool-approval-gate";
+import { pendingSubagentApprovals } from "./subagent-approvals";
 
 export type ApprovalInterruptMode = "steered" | "queued";
 
@@ -10,7 +11,8 @@ export type ApprovalInterruptMode = "steered" | "queued";
  * answer to them: the pending requests are denied, and the message is handed
  * to the running agent right away. via `session.steer()`, which delivers it
  * as soon as the (denied) tool calls finish, before the next LLM call. The
- * model sees the denials *and* what the user actually wants.
+ * model sees the denials *and* what the user actually wants. A subagent's
+ * card shown in this chat is one of them, and is denied for the child.
  *
  * Called only while the session is busy, and only meaningful when approvals
  * are actually pending.
@@ -32,13 +34,18 @@ export async function interruptPendingApprovals(options: {
 }): Promise<ApprovalInterruptMode | null> {
   const { userId, sessionId, content } = options;
 
-  const pending = await getPendingApprovals(sessionId);
-  if (pending.length === 0) return null;
+  const [pending, subagentPending] = await Promise.all([
+    getPendingApprovals(sessionId),
+    pendingSubagentApprovals(userId, sessionId),
+  ]);
+  const all = [...pending, ...subagentPending];
+  if (all.length === 0) return null;
 
   // Deny every pending request before injecting, so the run unwinds from all
-  // of its approval waits (a turn can block on several at once).
-  for (const request of pending) {
-    await resolveApproval(sessionId, request.toolCallId, false);
+  // of its approval waits (a turn can block on several at once). A child's
+  // request is recorded against the child's session, where its gate waits.
+  for (const request of all) {
+    await resolveApproval(request.sessionId, request.toolCallId, false);
   }
 
   const pooled = get(getPoolKey(userId, sessionId));

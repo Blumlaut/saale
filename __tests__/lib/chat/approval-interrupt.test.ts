@@ -3,6 +3,7 @@ import { interruptPendingApprovals } from "@/lib/chat/approval-interrupt";
 import { get } from "@/lib/pi/agent-pool";
 import { getPendingApprovals, resolveApproval } from "@/lib/pi/tool-approval-gate";
 import { readImageAsBase64 } from "@/lib/image-attachment";
+import { pendingSubagentApprovals } from "@/lib/chat/subagent-approvals";
 
 vi.mock("@/lib/pi/agent-pool", () => ({
   get: vi.fn(),
@@ -18,10 +19,15 @@ vi.mock("@/lib/image-attachment", () => ({
   readImageAsBase64: vi.fn(),
 }));
 
+vi.mock("@/lib/chat/subagent-approvals", () => ({
+  pendingSubagentApprovals: vi.fn(),
+}));
+
 const mockGet = vi.mocked(get);
 const mockPending = vi.mocked(getPendingApprovals);
 const mockResolve = vi.mocked(resolveApproval);
 const mockReadImage = vi.mocked(readImageAsBase64);
+const mockSubagentPending = vi.mocked(pendingSubagentApprovals);
 
 function makeApproval(toolCallId: string) {
   return { toolCallId, toolName: "bash", sessionId: "s1", userId: "u1" } as never;
@@ -38,6 +44,7 @@ function makePooledSession(steer?: ReturnType<typeof vi.fn>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockSubagentPending.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -103,6 +110,33 @@ describe("interruptPendingApprovals", () => {
     // The PDF is referenced by path in the content  never decoded.
     expect(mockReadImage).toHaveBeenCalledTimes(1);
     expect(mockReadImage).toHaveBeenCalledWith("u1", "files/abc-screenshot.png");
+  });
+
+  it("denies a subagent's card for the child's session and still steers here", async () => {
+    mockPending.mockResolvedValue([]);
+    mockSubagentPending.mockResolvedValue([
+      {
+        toolCallId: "tc-child",
+        toolName: "bash",
+        sessionId: "child-1",
+        userId: "u1",
+        args: { command: "rm -rf build" },
+      },
+    ] as never);
+    mockResolve.mockResolvedValue(true);
+    const steer = vi.fn().mockResolvedValue(undefined);
+    mockGet.mockReturnValue(makePooledSession(steer));
+
+    const mode = await interruptPendingApprovals({
+      userId: "u1",
+      sessionId: "s1",
+      content: "skip that",
+    });
+
+    expect(mode).toBe("steered");
+    expect(mockSubagentPending).toHaveBeenCalledWith("u1", "s1");
+    expect(mockResolve).toHaveBeenCalledWith("child-1", "tc-child", false);
+    expect(steer).toHaveBeenCalledWith("skip that");
   });
 
   it("falls back to the queue when the agent is not pooled in this process", async () => {
