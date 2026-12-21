@@ -40,6 +40,8 @@ yarn-error.log*
 saale-app
 saale-postgres
 saale-redis
+# the dev redis saves its snapshot into the checkout root
+dump.rdb
 
 # User uploads / AI workspace
 uploads/
