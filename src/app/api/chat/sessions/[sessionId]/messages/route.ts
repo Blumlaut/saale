@@ -507,20 +507,25 @@ export async function DELETE(
     return NextResponse.json({ error: "Message ID is required" }, { status: 400 });
   }
 
-  // Fetch attachments for this message to clean up image files from disk
-  const attachments = await prisma.chatAttachment.findMany({
-    where: { messageId },
-    select: { storagePath: true },
-  });
+  // The message has to belong to this chat before any of its files are touched:
+  // a message id from another chat of the same account is not ours to delete.
   const message = await prisma.chatMessage.findFirst({
     where: { id: messageId, sessionId },
     select: { toolCalls: true },
+  });
+  if (!message) {
+    return NextResponse.json({ error: "Message not found" }, { status: 404 });
+  }
+
+  const attachments = await prisma.chatAttachment.findMany({
+    where: { messageId },
+    select: { storagePath: true },
   });
   const storagePaths = [
     ...attachments.map((a) => a.storagePath),
     ...(await renderedImagesToDelete({
       userId: authResult.userId,
-      paths: [...new Set(renderedImagePaths(message?.toolCalls))],
+      paths: [...new Set(renderedImagePaths(message.toolCalls))],
       excluded: { messageId },
     })),
   ];

@@ -29,9 +29,12 @@ const {
     chatMessage: {
       create: vi.fn(),
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       findMany: vi.fn(),
       count: vi.fn(),
+      deleteMany: vi.fn(),
     },
+    chatAttachment: { findMany: vi.fn() },
     chatSession: { update: vi.fn() },
   },
   mockIsSessionActive: vi.fn(),
@@ -73,7 +76,7 @@ vi.mock("@/lib/chat/approval-interrupt", () => ({
 
 vi.mock("@/lib/chat/archive", () => ({ refuseArchivedRun: vi.fn(async () => {}) }));
 
-import { POST } from "@/app/api/chat/sessions/[sessionId]/messages/route";
+import { DELETE, POST } from "@/app/api/chat/sessions/[sessionId]/messages/route";
 import { MAX_QUEUED_MESSAGES } from "@/lib/chat/queue";
 
 const SESSION_ID = "session-1";
@@ -129,6 +132,23 @@ beforeEach(() => {
   mockInterruptPendingApprovals.mockResolvedValue(null);
   mockClaimSendTurn.mockResolvedValue(true);
   mockReleaseSendTurn.mockResolvedValue(undefined);
+});
+
+describe("DELETE /messages", () => {
+  it("refuses a message that is not in this chat before touching files", async () => {
+    mockPrisma.chatMessage.findFirst.mockResolvedValue(null);
+
+    const res = await DELETE(
+      new NextRequest(`http://localhost/api/chat/sessions/${SESSION_ID}/messages?id=elsewhere`, {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ sessionId: SESSION_ID }) },
+    );
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.chatAttachment.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.chatMessage.deleteMany).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /messages while a generation is running", () => {

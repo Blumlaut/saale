@@ -20,6 +20,8 @@ const {
   mockSetPendingPrompt,
   mockSetPendingHistoryRewind,
   mockReleaseSendQueue,
+  mockClaimSendTurn,
+  mockReleaseSendTurn,
   mockGetPoolKey,
   mockGetPoolEntry,
 } = vi.hoisted(() => ({
@@ -37,6 +39,8 @@ const {
   mockSetPendingPrompt: vi.fn().mockResolvedValue(undefined),
   mockSetPendingHistoryRewind: vi.fn().mockResolvedValue(undefined),
   mockReleaseSendQueue: vi.fn().mockResolvedValue(undefined),
+  mockClaimSendTurn: vi.fn().mockResolvedValue(true),
+  mockReleaseSendTurn: vi.fn().mockResolvedValue(undefined),
   mockGetPoolKey: vi.fn(() => "user-1:session-1"),
   mockGetPoolEntry: vi.fn(),
 }));
@@ -47,6 +51,8 @@ vi.mock("@/lib/redis", () => ({
   isSessionActive: mockIsSessionActive,
   registerActiveSession: mockRegisterActiveSession,
   releaseSendQueue: mockReleaseSendQueue,
+  claimSendTurn: mockClaimSendTurn,
+  releaseSendTurn: mockReleaseSendTurn,
   setPendingPrompt: mockSetPendingPrompt,
   setPendingHistoryRewind: mockSetPendingHistoryRewind,
 }));
@@ -97,6 +103,8 @@ beforeEach(() => {
   mockTx.chatMessage.update.mockResolvedValue({});
   mockTx.chatMessage.deleteMany.mockResolvedValue({ count: 0 });
   mockIsSessionActive.mockResolvedValue(false);
+  mockClaimSendTurn.mockResolvedValue(true);
+  mockReleaseSendTurn.mockResolvedValue(undefined);
   mockGetPoolEntry.mockReturnValue(undefined);
 });
 
@@ -120,8 +128,24 @@ describe("PATCH /messages/:messageId", () => {
     );
     // Nothing is created  an edit must never add a message to the conversation.
     expect(mockTx.chatMessage.deleteMany).toHaveBeenCalledWith({
-      where: { sessionId: SESSION_ID, createdAt: { gt: storedMessage().createdAt } },
+      where: {
+        sessionId: SESSION_ID,
+        OR: [
+          { createdAt: { gt: storedMessage().createdAt } },
+          { createdAt: storedMessage().createdAt, id: { gt: MESSAGE_ID } },
+        ],
+      },
     });
+  });
+
+  it("refuses to edit while another send holds the chat's turn", async () => {
+    mockClaimSendTurn.mockResolvedValue(false);
+
+    const res = await patch("the edited text");
+
+    expect(res.status).toBe(409);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockReleaseSendTurn).not.toHaveBeenCalled();
   });
 
   it("claims the prompt for the connection that will regenerate the answer", async () => {
