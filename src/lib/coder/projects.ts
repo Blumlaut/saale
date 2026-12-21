@@ -92,6 +92,7 @@ const CHAT_ROW_SELECT = {
   prUrl: true,
   prCheckedAt: true,
   deletingAt: true,
+  archivingAt: true,
   deleteError: true,
   deleteErrorCode: true,
   coderWorktree: { select: { path: true, branch: true, status: true } },
@@ -160,6 +161,8 @@ export interface CoderProjectChat {
   origin: string;
   /** The chat is on its way out, so the row is greyed and goes nowhere. */
   deleting: boolean;
+  /** The chat is on its way into the archive, so the row stays greyed until it lands. */
+  archiving: boolean;
   /** Why the last delete of this chat stopped, and whether a retry can force it. */
   deleteError: string | null;
   deleteErrorCode: string | null;
@@ -429,6 +432,7 @@ type ChatRow = {
   prUrl: string | null;
   prCheckedAt: Date | null;
   deletingAt: Date | null;
+  archivingAt: Date | null;
   deleteError: string | null;
   deleteErrorCode: string | null;
   coderWorktree: { path: string; branch: string; status: string } | null;
@@ -456,6 +460,7 @@ function mapChat(row: ChatRow): CoderProjectChat {
     pinned: row.pinned,
     origin: row.origin,
     deleting: row.deletingAt !== null,
+    archiving: row.archivingAt !== null,
     deleteError: row.deleteError,
     deleteErrorCode: row.deleteErrorCode,
     worktree: row.coderWorktree,
@@ -907,6 +912,7 @@ function serializeChat(chat: CoderProjectChat, generating: ReadonlySet<string>) 
     isGenerating: generating.has(chat.id),
     origin: chat.origin,
     deleting: chat.deleting,
+    archiving: chat.archiving,
     deleteError: chat.deleteError,
     deleteErrorCode: chat.deleteErrorCode,
     worktree: chat.worktree,

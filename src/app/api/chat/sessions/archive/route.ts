@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
-import { setChatsArchived } from "@/lib/chat/archive";
+import { unarchiveChats } from "@/lib/chat/archive";
+import { queueChatArchives } from "@/lib/chat/archive-runner";
 
 /** A batch this large is a client bug. refuse before the loop. */
 const MAX_BATCH = 100;
@@ -16,10 +17,11 @@ const bodySchema = z.object({
 /**
  * POST /api/chat/sessions/archive. Archive or unarchive one chat or several.
  *
- * Archiving a project chat removes its checkout, so a chat holding work that
- * exists nowhere else is refused with `worktree-kept` and the caller asks again
- * with `force`. Every chat is resolved per user here, and one the user does not
- * own comes back as a failure.
+ * Archiving is queued: the request marks the chats, so the lists grey them at
+ * once, and the runner tears down their checkouts. A chat holding work that
+ * exists nowhere else is refused with `worktree-kept` before it is marked, and
+ * the caller asks again with `force`. Every chat is resolved per user here, and
+ * one the user does not own comes back as a failure.
  */
 export async function POST(request: NextRequest) {
   const authResult = await requireSession();
@@ -41,11 +43,11 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const result = await setChatsArchived(
-    authResult.user.id,
-    parsed.data.ids,
-    parsed.data.archived,
-    parsed.data.force === true,
-  );
-  return NextResponse.json(result);
+  const { ids, archived, force } = parsed.data;
+  if (archived) {
+    const result = await queueChatArchives(authResult.user.id, ids, force === true);
+    return NextResponse.json({ archived: result.queued, failed: result.failed });
+  }
+
+  return NextResponse.json(await unarchiveChats(authResult.user.id, ids));
 }

@@ -33,7 +33,7 @@ import {
   useCoderChatStarter,
 } from "@/components/coder/use-coder-data";
 import { CHAT_MIN_WIDTH, useResizableWidth, panelCeiling } from "@/hooks/use-resizable-width";
-import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
+import { ROW_WORK_POLL_MS } from "@/hooks/use-row-work-poll";
 import { useElementWidth } from "@/hooks/use-element-width";
 import { useMinWidth } from "@/hooks/use-min-width";
 import { isBoolean, usePersistedState } from "@/hooks/use-persisted-state";
@@ -132,7 +132,7 @@ export default function CoderLayout() {
     // panel's empty state has to stop claiming there is nothing there. A chat
     // being deleted has to stop showing its worktree the same way.
     const every = state?.deleting
-      ? DELETING_POLL_MS
+      ? ROW_WORK_POLL_MS
       : provisioningStep
         ? PROVISIONING_POLL_MS
         : WORKTREE_POLL_MS;

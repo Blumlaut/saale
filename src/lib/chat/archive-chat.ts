@@ -2,7 +2,7 @@ import { postJson } from "@/lib/http";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { refusalError } from "@/lib/coder/force-delete";
 
-/** Answer of the archive endpoint: ids it moved, ids it could not. */
+/** Answer of the archive endpoint: ids it moved or queued, ids it could not. */
 export interface ArchiveChatsResponse {
   archived: string[];
   failed: Array<{ sessionId: string; error: string; code?: string }>;
@@ -11,9 +11,10 @@ export interface ArchiveChatsResponse {
 /**
  * Move chats into the archive, or back out, and tell every list.
  *
- * Archiving a project chat removes its checkout, so a chat holding work nobody
- * else has comes back as a failure carrying `worktree-kept`: the caller asks
- * again with `force` once the user agrees to lose it.
+ * Archiving answers once the chats are marked, and the server removes their
+ * checkouts in the background. A chat holding work nobody else has comes back
+ * as a failure carrying `worktree-kept`: the caller asks again with `force`
+ * once the user agrees to lose it.
  */
 export async function requestChatArchive(
   ids: readonly string[],

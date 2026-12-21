@@ -234,6 +234,12 @@ model ChatSession {
   deleteError         String?         @db.Text
   /// The reason's code, when a confirmed retry can get past it.
   deleteErrorCode     String?         @db.VarChar(32)
+  /// Set when the user asked for this chat to be archived. The row stays,
+  /// greyed, until the archive finishes.
+  archivingAt         DateTime?
+  /// The user agreed to lose what the chat's checkout holds, so the archive
+  /// must not stop to ask.
+  archivingForce      Boolean         @default(false)
   /// Set when the chat is put away: it leaves the lists and stays searchable.
   /// A project chat's checkout is gone by then, so it is read-only.
   archivedAt          DateTime?
@@ -245,6 +251,7 @@ model ChatSession {
   @@index([origin, originId])
   @@index([parentSessionId])
   @@index([deletingAt])
+  @@index([archivingAt])
   @@map("ChatSession")
 }
 

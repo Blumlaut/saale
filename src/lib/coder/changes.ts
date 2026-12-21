@@ -121,6 +121,7 @@ export async function loadCoderSession(userId: string, sessionId: string) {
       id: true,
       projectId: true,
       deletingAt: true,
+      archivingAt: true,
       project: {
         select: {
           id: true,
@@ -178,9 +179,9 @@ export async function loadSessionState(
   const session = await loadCoderSession(userId, sessionId);
   if (!session) return null;
 
-  // A delete takes the checkout away while the row is still here to be read, so
-  // git has nothing to answer for a chat that is on its way out.
-  if (session.deletingAt)
+  // A delete or archive takes the checkout away while the row is still here to
+  // be read, so git has nothing to answer for a chat that is on its way out.
+  if (session.deletingAt || session.archivingAt)
     return { ...NOT_READY, project: sessionProject(session.project), deleting: true };
 
   const checkout = checkoutOf(session);

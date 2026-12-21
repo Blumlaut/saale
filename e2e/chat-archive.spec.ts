@@ -172,6 +172,18 @@ test.describe("chat archive", () => {
       await ctx.request.post("/api/chat/sessions/archive", {
         data: { ids: [id], archived: true },
       });
+      // The request marks the chat; the runner puts it away in the background.
+      await expect
+        .poll(
+          async () => {
+            const response = await ctx.request.get("/api/chat/sessions?archived=1");
+            if (!response.ok()) return false;
+            const body = (await response.json()) as { sessions: Array<{ id: string }> };
+            return body.sessions.some((session) => session.id === id);
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(true);
 
       await gotoAndSettle(page, "/dashboard/chat");
       // Phones keep the list behind the drawer's trigger.

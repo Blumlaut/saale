@@ -67,6 +67,7 @@ export async function GET(request: NextRequest) {
         // A child the server is already removing is not one the fold offers.
         _count: { select: { scriptWatchers: true, subagents: { where: { deletingAt: null } } } },
         deletingAt: true,
+        archivingAt: true,
         deleteError: true,
         deleteErrorCode: true,
       },
@@ -109,6 +110,8 @@ export async function GET(request: NextRequest) {
       unread: s.lastSeenAt === null || s.lastActivityAt > s.lastSeenAt,
       // The chat is on its way out: the list greys the row and stops offering it.
       deleting: s.deletingAt !== null,
+      // An archive is on its way in: the row stays greyed until it lands.
+      archiving: s.archivingAt !== null,
       // Why the last attempt stopped, for the mark that explains it.
       deleteError: s.deleteError,
       deleteErrorCode: s.deleteErrorCode,

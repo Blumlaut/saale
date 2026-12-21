@@ -11,7 +11,7 @@ import { PinnedChatGroup, ChatListRow, WatcherChatBadge } from "@/components/cha
 import { SubagentRows } from "@/components/chat/subagent-rows";
 import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
 import { useOnResume } from "@/hooks/use-on-resume";
-import { useDeletingPoll } from "@/hooks/use-deleting-poll";
+import { useRowWorkPoll } from "@/hooks/use-row-work-poll";
 import { useChatsChanged } from "@/hooks/use-chats-changed";
 import { useFeature } from "@/components/providers/features-provider";
 import { fetchJson } from "@/lib/http";
@@ -19,7 +19,11 @@ import { chatHref as chatPageHref } from "@/lib/chat/chat-href";
 import { saveChatPin } from "@/lib/chat/pin";
 import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
 import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/chat/delete-chat";
-import { archiveFailure, requestChatArchive } from "@/lib/chat/archive-chat";
+import {
+  archiveFailure,
+  requestChatArchive,
+  type ArchiveChatsResponse,
+} from "@/lib/chat/archive-chat";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
 import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
 import { Archive, Trash2, Loader2, Ghost, GitBranch, ChevronRight, Radar, X } from "lucide-react";
@@ -265,12 +269,12 @@ export function useChatSessionList({
     return () => window.removeEventListener("keydown", handler);
   }, [selecting]);
 
-  // A chat on its way out leaves the list when the server has removed it, not
-  // when the request lands, so the row is asked about until it is gone. That
-  // row can be in the archive as well as in the list.
-  useDeletingPoll(
-    sessions.some((session) => session.deleting) ||
-      archivedSessions.some((session) => session.deleting),
+  // A chat on its way out, or into the archive, leaves the list when the server
+  // has finished, not when the request lands, so the row is asked about until
+  // it is done. That row can be in the archive as well as in the list.
+  useRowWorkPoll(
+    sessions.some((session) => session.deleting || session.archiving) ||
+      archivedSessions.some((session) => session.deleting || session.archiving),
     refreshLists,
   );
 
@@ -386,69 +390,90 @@ export function useChatSessionList({
     [activeSessionId, projectId, router],
   );
 
-  // One archive for a row and for a selection: only the notice counts them.
+  // A row the server is archiving stays greyed until the archive lands.
+  const markArchiving = useCallback((value: boolean, which: ReadonlySet<string>) => {
+    const patch = { archiving: value };
+    setSessions((prev) => markPending(prev, which, patch));
+    setArchivedSessions((prev) => markPending(prev, which, patch));
+  }, []);
+
+  // One archive for a row and for a selection: the server marks the chats and
+  // tears their checkouts down in the background, so the rows grey at once and
+  // stay greyed until the archive lands.
   const archiveChats = useCallback(
     async (chats: ChatSession[]) => {
       if (chats.length === 0) return;
       const ids = chats.map((chat) => chat.id);
-      const single = chats.length === 1;
-      const label = single ? "Chat" : `${chats.length} chats`;
-      const back = () => setSelectedIds(new Set());
+      const asked = new Set(ids);
+      markArchiving(true, asked);
 
-      const notice = () =>
-        chats.every((chat) => chat.canUnarchive)
-          ? toast(single ? "Chat archived" : `${label} archived`, {
-              action: {
-                label: "Undo",
-                onClick: () => {
-                  setArchivedRows(ids, false).catch((err: unknown) => {
-                    console.error(`Failed to undo the archive of ${ids.join(", ")}:`, err);
-                    toast.error(
-                      single ? "Could not unarchive the chat" : "Could not unarchive the chats",
-                    );
-                  });
-                },
-              },
-            })
-          : toast(
-              single
-                ? "Chat archived. Its checkout was removed, so it stays in the archive."
-                : `${label} archived. Their checkouts were removed, so they stay in the archive.`,
-            );
-
-      // A checkout is removed before the answer comes, and that wait is long
-      // enough to need saying: the rows grey until it lands.
-      const archiving = new Set(ids);
-      const mark = (value: boolean) => {
-        const patch = { archiving: value };
-        setSessions((prev) => markPending(prev, archiving, patch));
-        setArchivedSessions((prev) => markPending(prev, archiving, patch));
-      };
-      mark(true);
-
+      let result: ArchiveChatsResponse;
       try {
-        await setArchivedRows(ids, true);
-        // A project chat cannot answer any more, so an open one hands back the list.
-        for (const chat of chats) if (!chat.canUnarchive) leaveArchivedChat(chat.id);
-        back();
-        mark(false);
-        notice();
+        result = await requestChatArchive(ids, { archived: true });
       } catch (err) {
-        mark(false);
-        // A checkout holding work that exists nowhere else asks first, the same
-        // way a delete does.
-        if (!isForcedRetryRefusal(err)) {
-          toast.error(err instanceof Error ? err.message : "Could not archive the chat");
-          return;
-        }
-        setPendingArchive({
-          ids,
-          title: single ? chats[0]!.title : label,
-          reason: err instanceof Error ? err.message : "The checkout was kept",
-        });
+        markArchiving(false, asked);
+        toast.error(err instanceof Error ? err.message : "Could not archive the chat");
+        return;
       }
+
+      const failedIds = result.failed.map((failure) => failure.sessionId);
+      // Whatever failed is still selected for a retry, and loses its spinner.
+      markArchiving(false, new Set(failedIds));
+      setSelectedIds(new Set(failedIds));
+
+      const failedChats = chats.filter((chat) => failedIds.includes(chat.id));
+      const accepted = chats.filter((chat) => result.archived.includes(chat.id));
+      if (accepted.length > 0) {
+        // A project chat cannot answer any more, so an open one hands back the list.
+        for (const chat of accepted) if (!chat.canUnarchive) leaveArchivedChat(chat.id);
+        const single = accepted.length === 1;
+        const label = single ? "Chat" : `${accepted.length} chats`;
+        if (accepted.every((chat) => chat.canUnarchive)) {
+          toast(single ? "Chat archived" : `${label} archived`, {
+            action: {
+              label: "Undo",
+              onClick: () => {
+                setArchivedRows(result.archived, false).catch((err: unknown) => {
+                  console.error(
+                    `Failed to undo the archive of ${result.archived.join(", ")}:`,
+                    err,
+                  );
+                  toast.error(
+                    single ? "Could not unarchive the chat" : "Could not unarchive the chats",
+                  );
+                });
+              },
+            },
+          });
+        } else {
+          toast(
+            single
+              ? "Chat archived. Its checkout is being removed, so it stays in the archive."
+              : `${label} archived. Their checkouts are being removed, so they stay in the archive.`,
+          );
+        }
+      }
+
+      if (result.failed.length === 0) return;
+
+      // A checkout holding work that exists nowhere else asks first, the same
+      // way a delete does.
+      const refusal = archiveFailure(result.failed);
+      if (accepted.length > 0) {
+        toast.error(
+          `Archiving ${accepted.length} of ${ids.length} chats. the rest are still selected: ${refusal.message}`,
+        );
+      } else if (!isForcedRetryRefusal(refusal)) {
+        toast.error(refusal.message);
+      }
+      if (!isForcedRetryRefusal(refusal)) return;
+      setPendingArchive({
+        ids: failedIds,
+        title: failedChats.length === 1 ? failedChats[0]!.title : `${failedIds.length} chats`,
+        reason: refusal.message,
+      });
     },
-    [setArchivedRows, leaveArchivedChat],
+    [markArchiving, setArchivedRows, leaveArchivedChat],
   );
 
   const unarchiveChat = useCallback(
@@ -515,14 +540,31 @@ export function useChatSessionList({
   const confirmPendingArchive = async (force: boolean): Promise<void> => {
     const pending = pendingArchive;
     if (!pending) return;
-    await setArchivedRows(pending.ids, true, force);
+    const asked = new Set(pending.ids);
+    markArchiving(true, asked);
+
+    let result: ArchiveChatsResponse;
+    try {
+      result = await requestChatArchive(pending.ids, { archived: true, force });
+    } catch (err) {
+      markArchiving(false, asked);
+      throw err;
+    }
+
+    const failedIds = result.failed.map((failure) => failure.sessionId);
+    markArchiving(false, new Set(failedIds));
+    if (result.failed.length > 0) {
+      setPendingArchive({ ...pending, ids: failedIds });
+      throw archiveFailure(result.failed);
+    }
+
     setPendingArchive(null);
     setSelectedIds(new Set());
     for (const id of pending.ids) leaveArchivedChat(id);
     toast(
       pending.ids.length > 1
-        ? `${pending.ids.length} chats archived. Their checkouts were removed, so they stay in the archive.`
-        : "Chat archived. Its checkout was removed, so it stays in the archive.",
+        ? `${pending.ids.length} chats archived. Their checkouts are being removed, so they stay in the archive.`
+        : "Chat archived. Its checkout is being removed, so it stays in the archive.",
     );
   };
 
@@ -755,6 +797,7 @@ export function ChatSessionRows({ list, empty }: { list: ChatSessionList; empty?
 export function ChatSelectionBar({ list }: { list: ChatSessionList }) {
   if (!list.selecting) return null;
   const count = list.selectedIds.size;
+  const archiving = list.selectedSessions.some((session) => session.archiving);
 
   return (
     <div className="border-border/30 flex h-11 shrink-0 items-center gap-1 border-t px-2 md:px-4">
@@ -772,9 +815,10 @@ export function ChatSelectionBar({ list }: { list: ChatSessionList }) {
         size="sm"
         className="h-8 shrink-0"
         aria-label={`Archive ${count} selected ${count === 1 ? "chat" : "chats"}`}
+        disabled={archiving}
         onClick={() => list.archiveChats(list.selectedSessions)}
       >
-        <Archive />
+        {archiving ? <Spinner label="Archiving" /> : <Archive />}
         Archive
       </Button>
       <Button

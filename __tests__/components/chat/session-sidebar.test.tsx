@@ -7,7 +7,7 @@ import { FeaturesProvider } from "@/components/providers/features-provider";
 import { defaultFeatures } from "@/lib/permissions/features";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
-import { DELETING_POLL_MS } from "@/hooks/use-deleting-poll";
+import { ROW_WORK_POLL_MS } from "@/hooks/use-row-work-poll";
 import { LONG_PRESS_MS } from "@/hooks/use-long-press";
 
 /**
@@ -15,16 +15,18 @@ import { LONG_PRESS_MS } from "@/hooks/use-long-press";
  * a fold at the bottom, so a long history never buries the chats you are in.
  */
 
-const { routerMock, toastError } = vi.hoisted(() => ({
+const { routerMock, toast, toastError } = vi.hoisted(() => ({
   routerMock: { push: vi.fn() },
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
   toastError: vi.fn(),
 }));
+toast.error = toastError;
 
 vi.mock("next/navigation", () => ({
   useRouter: () => routerMock,
 }));
 
-vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast }));
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.now();
@@ -302,30 +304,46 @@ describe("SessionSidebar archive", () => {
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 
-  it("greys the row while the archive is still on its way", async () => {
+  it("keeps the row greyed until the server has archived it", async () => {
+    const rows: Array<Record<string, unknown>> = [
+      session("s-fresh", "Fresh chat", 0.2),
+      session("s-recent", "Recent chat", 3),
+    ];
+    mockSessions(rows);
     await renderSidebar();
-    let land: (answer: Response) => void = () => {};
-    const slow = new Promise<Response>((resolve) => {
-      land = resolve;
-    });
     const answer = fetchMock.getMockImplementation() as unknown as (
       url: string,
       init?: RequestInit,
     ) => Promise<Response>;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
-      url === "/api/chat/sessions/archive" ? slow : answer(url, init),
+      url === "/api/chat/sessions/archive"
+        ? new Response(JSON.stringify({ archived: ["s-fresh"], failed: [] }), { status: 200 })
+        : answer(url, init),
     );
+    // The list the server answers says the archive has not landed yet.
+    rows[0] = { ...rows[0]!, archiving: true };
 
     await revealRowActions("Fresh chat");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
 
-    // Removing a checkout takes a while, and a row that says nothing looks stuck.
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ ids: ["s-fresh"], archived: true }),
+        }),
+      ),
+    );
+    // The request answered at once, and the row stays greyed until the server
+    // says the archive is done.
     await waitFor(() => expect(rowOf("Fresh chat")).toHaveAttribute("aria-busy", "true"));
     expect(document.querySelector('svg[aria-label="Archiving"]')).not.toBeNull();
 
-    land(new Response(JSON.stringify({ archived: ["s-fresh"], failed: [] }), { status: 200 }));
+    rows.splice(0, 1);
+    act(() => broadcastChatsChanged());
 
-    await waitFor(() => expect(document.querySelector('svg[aria-label="Archiving"]')).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Fresh chat")).not.toBeInTheDocument());
   });
 
   it("brings an archived chat back from the fold", async () => {
@@ -457,7 +475,7 @@ describe("SessionSidebar deletes", () => {
     // once the server has nothing left to remove.
     serveList([session("s-kept", "Kept chat", 0.3)]);
     await waitFor(() => expect(screen.queryByText("Doomed chat")).not.toBeInTheDocument(), {
-      timeout: DELETING_POLL_MS * 2,
+      timeout: ROW_WORK_POLL_MS * 2,
     });
     expect(screen.getByText("Kept chat")).toBeInTheDocument();
   });
@@ -794,6 +812,11 @@ describe("SessionSidebar multi-select", () => {
                   failed: [
                     {
                       sessionId: "s-one",
+                      error: "The branch has commits that exist nowhere else.",
+                      code: WORKTREE_KEPT_CODE,
+                    },
+                    {
+                      sessionId: "s-two",
                       error: "The branch has commits that exist nowhere else.",
                       code: WORKTREE_KEPT_CODE,
                     },

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Moving chats into the archive and back.
+ * Moving chats into the archive and back, one chat at a time.
  *
  * The two rules worth pinning: a project chat's checkout is removed exactly as a
  * delete would remove it, and a chat that cannot come back says so instead of
- * coming back without a checkout.
+ * coming back without a checkout. A queued archive is only marked while its
+ * mark is still there, so an unarchive can cancel it before it lands.
  */
 
 const { mockFindFirst, mockUpdateMany, mockTransaction, mockReleaseCheckout } = vi.hoisted(() => ({
@@ -13,7 +14,14 @@ const { mockFindFirst, mockUpdateMany, mockTransaction, mockReleaseCheckout } = 
   mockUpdateMany: vi.fn<(args: { where: Record<string, unknown> }) => Promise<{ count: number }>>(
     async () => ({ count: 1 }),
   ),
-  mockTransaction: vi.fn(async (operations: unknown[]) => operations),
+  mockTransaction: vi.fn(async (input: unknown) => {
+    if (typeof input === "function") {
+      return (input as (tx: unknown) => Promise<unknown>)({
+        chatSession: { updateMany: mockUpdateMany },
+      });
+    }
+    return input;
+  }),
   mockReleaseCheckout: vi.fn(),
 }));
 
@@ -31,8 +39,13 @@ vi.mock("@/lib/coder/worktree-removal", async () => {
   return { ...actual, releaseChatCheckout: mockReleaseCheckout };
 });
 
-import { CoderCleanupError } from "@/lib/coder/worktree-removal";
-import { canUnarchive, setChatsArchived, unarchiveChat } from "@/lib/chat/archive";
+import {
+  archiveChat,
+  canUnarchive,
+  refuseArchivedRun,
+  unarchiveChat,
+  unarchiveChats,
+} from "@/lib/chat/archive";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -48,28 +61,180 @@ describe("canUnarchive", () => {
   });
 });
 
+describe("refuseArchivedRun", () => {
+  it("refuses an archived project chat", async () => {
+    mockFindFirst.mockResolvedValue({ projectId: "project-1", archivedAt: new Date() });
+
+    await expect(refuseArchivedRun("user-1", "chat-1")).rejects.toThrow(/archived/);
+  });
+
+  it("refuses a project chat whose archive is still queued", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: new Date(),
+    });
+
+    await expect(refuseArchivedRun("user-1", "chat-1")).rejects.toThrow(/archived/);
+  });
+
+  it("lets an ordinary chat answer", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: new Date(),
+      archivingAt: null,
+    });
+
+    await expect(refuseArchivedRun("user-1", "chat-1")).resolves.toBeUndefined();
+  });
+});
+
+describe("archiveChat", () => {
+  it("archives an ordinary chat and the chats it started", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: null,
+      archivingAt: null,
+    });
+
+    await archiveChat("user-1", "chat-1");
+
+    expect(mockReleaseCheckout).not.toHaveBeenCalled();
+    expect(mockUpdateMany).toHaveBeenCalledTimes(2);
+    expect(mockUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "chat-1", userId: "user-1" },
+      data: { archivingAt: null, archivingForce: false },
+    });
+    expect(mockUpdateMany.mock.calls[1]![0]).toMatchObject({
+      where: { parentSessionId: "chat-1", userId: "user-1", archivedAt: null },
+    });
+  });
+
+  it("removes a project chat's checkout before archiving it", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: new Date(),
+    });
+
+    await archiveChat("user-1", "chat-1", true);
+
+    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", true);
+    expect(mockUpdateMany).toHaveBeenCalled();
+  });
+
+  it("marks a queued chat only while its mark is still there", async () => {
+    const mark = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: null,
+      archivingAt: mark,
+    });
+
+    await archiveChat("user-1", "chat-1");
+
+    expect(mockUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "chat-1", userId: "user-1", archivingAt: mark },
+    });
+  });
+
+  it("leaves a queued chat alone when it was unarchived before the pass reached it", async () => {
+    const claim = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: null,
+      archivingAt: null,
+    });
+
+    await archiveChat("user-1", "chat-1", false, claim);
+
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("leaves the children alone when an unarchive cancelled the queued archive", async () => {
+    const mark = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: null,
+      archivingAt: mark,
+    });
+    mockUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    await archiveChat("user-1", "chat-1");
+
+    expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a chat that is not the user's", async () => {
+    mockFindFirst.mockResolvedValue(null);
+
+    await expect(archiveChat("user-1", "chat-9")).rejects.toThrow("Chat not found");
+  });
+
+  it("does nothing to a chat that is already archived", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: new Date(),
+      archivingAt: null,
+    });
+
+    await archiveChat("user-1", "chat-1");
+
+    expect(mockReleaseCheckout).not.toHaveBeenCalled();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe("unarchiveChat", () => {
   it("refuses a project chat", async () => {
-    mockFindFirst.mockResolvedValue({ projectId: "project-1", archivedAt: new Date() });
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: new Date(),
+      archivingAt: null,
+    });
 
     await expect(unarchiveChat("user-1", "chat-1")).rejects.toThrow(/cannot be unarchived/);
     expect(mockUpdateMany).not.toHaveBeenCalled();
   });
 
   it("brings an ordinary chat and the chats it started back", async () => {
-    mockFindFirst.mockResolvedValue({ projectId: null, archivedAt: new Date() });
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: new Date(),
+      archivingAt: null,
+    });
 
     await unarchiveChat("user-1", "chat-1");
 
     expect(mockUpdateMany).toHaveBeenCalledTimes(2);
+    expect(mockUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "chat-1", userId: "user-1" },
+      data: { archivedAt: null, archivingAt: null, archivingForce: false },
+    });
     expect(mockUpdateMany.mock.calls[1]![0]).toMatchObject({
       where: { parentSessionId: "chat-1", userId: "user-1" },
       data: { archivedAt: null },
     });
   });
 
+  it("takes a queued archive back out of the queue", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: null,
+      archivingAt: new Date(),
+    });
+
+    await unarchiveChat("user-1", "chat-1");
+
+    expect(mockUpdateMany).toHaveBeenCalledTimes(2);
+  });
+
   it("does nothing to a chat that was never archived", async () => {
-    mockFindFirst.mockResolvedValue({ projectId: null, archivedAt: null });
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: null,
+      archivingAt: null,
+    });
 
     await unarchiveChat("user-1", "chat-1");
 
@@ -77,57 +242,27 @@ describe("unarchiveChat", () => {
   });
 });
 
-describe("setChatsArchived", () => {
-  it("archives an ordinary chat without touching a checkout", async () => {
-    mockFindFirst.mockResolvedValue({ projectId: null, archivedAt: null });
-
-    const result = await setChatsArchived("user-1", ["chat-1"], true);
-
-    expect(result.archived).toEqual(["chat-1"]);
-    expect(mockReleaseCheckout).not.toHaveBeenCalled();
-  });
-
-  it("removes a project chat's checkout before archiving it", async () => {
-    mockFindFirst.mockResolvedValue({ projectId: "project-1", archivedAt: null });
-
-    await setChatsArchived("user-1", ["chat-1"], true);
-
-    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", false);
-    expect(mockUpdateMany).toHaveBeenCalled();
-  });
-
-  it("keeps the chat whole when the checkout refuses, and carries on with the rest", async () => {
+describe("unarchiveChats", () => {
+  it("reports each chat that could not come back instead of failing the batch", async () => {
     mockFindFirst
-      .mockResolvedValueOnce({ projectId: "project-1", archivedAt: null })
-      .mockResolvedValueOnce({ projectId: null, archivedAt: null });
-    const refusal = new CoderCleanupError(
-      "The branch has commits that exist nowhere else",
-      409,
-      "worktree-kept",
-    );
-    mockReleaseCheckout.mockRejectedValue(refusal);
+      .mockResolvedValueOnce({ projectId: "project-1", archivedAt: new Date(), archivingAt: null })
+      .mockResolvedValueOnce({ projectId: null, archivedAt: new Date(), archivingAt: null });
 
-    const result = await setChatsArchived("user-1", ["chat-1", "chat-2"], true);
+    const result = await unarchiveChats("user-1", ["chat-1", "chat-2"]);
 
     expect(result.archived).toEqual(["chat-2"]);
     expect(result.failed).toEqual([
       {
         sessionId: "chat-1",
-        error: "The branch has commits that exist nowhere else",
-        code: "worktree-kept",
+        error: "A project chat cannot be unarchived: its checkout is gone",
       },
     ]);
-    // The refused chat was never marked.
-    const marked = mockUpdateMany.mock.calls.filter(
-      ([args]) => (args as { where: { id?: string } }).where.id === "chat-1",
-    );
-    expect(marked).toHaveLength(0);
   });
 
-  it("reports a chat that is not the user's instead of skipping it", async () => {
+  it("reports a chat that is not the user's", async () => {
     mockFindFirst.mockResolvedValue(null);
 
-    const result = await setChatsArchived("user-1", ["chat-9"], true);
+    const result = await unarchiveChats("user-1", ["chat-9"]);
 
     expect(result.archived).toEqual([]);
     expect(result.failed[0]?.error).toBe("Chat not found");

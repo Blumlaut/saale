@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { fetchJson, isNotFound } from "@/lib/http";
 import type { ProjectKind } from "@/lib/coder/project-kind";
 import { createChatSession } from "@/lib/chat-session";
-import { useDeletingPoll } from "@/hooks/use-deleting-poll";
+import { useRowWorkPoll } from "@/hooks/use-row-work-poll";
 import { useChatsChanged } from "@/hooks/use-chats-changed";
 
 /** How a project hands its chats their checkout. */
@@ -43,6 +43,8 @@ export interface CoderProjectChat {
   unread: boolean;
   /** The server is removing this chat, so the row is greyed and goes nowhere. */
   deleting: boolean;
+  /** The server is archiving this chat, so the row stays greyed until it lands. */
+  archiving: boolean;
   /** Why the last delete of this chat stopped, which the row marks in red. */
   deleteError: string | null;
   deleteErrorCode: string | null;
@@ -239,10 +241,10 @@ export function useProjects() {
     refreshKey,
   );
   const projects = data?.projects ?? [];
-  // A chat on its way out leaves its project when the server has removed it, so
-  // the row is asked about until it is gone.
-  useDeletingPoll(
-    projects.some((project) => project.chats.some((chat) => chat.deleting)),
+  // A chat on its way out or into the archive leaves its project row when the
+  // server has finished, so the list is asked about until it is done.
+  useRowWorkPoll(
+    projects.some((project) => project.chats.some((chat) => chat.deleting || chat.archiving)),
     reload,
   );
   return { projects, loading, error, reload };

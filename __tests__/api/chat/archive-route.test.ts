@@ -6,16 +6,19 @@ import { NextRequest, NextResponse } from "next/server";
  *
  * Same rules as a delete: one batch, a bound on it, junk refused before the
  * loop, and the signed-in user passed through, since that is what scopes every
- * id in the batch to its owner.
+ * id in the batch to its owner. Archiving is queued for the background runner,
+ * so the answer names the chats it marked.
  */
 
-const { mockRequireSession, mockSetChatsArchived } = vi.hoisted(() => ({
+const { mockRequireSession, mockQueueChatArchives, mockUnarchiveChats } = vi.hoisted(() => ({
   mockRequireSession: vi.fn(),
-  mockSetChatsArchived: vi.fn(),
+  mockQueueChatArchives: vi.fn(),
+  mockUnarchiveChats: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
-vi.mock("@/lib/chat/archive", () => ({ setChatsArchived: mockSetChatsArchived }));
+vi.mock("@/lib/chat/archive-runner", () => ({ queueChatArchives: mockQueueChatArchives }));
+vi.mock("@/lib/chat/archive", () => ({ unarchiveChats: mockUnarchiveChats }));
 
 import { POST } from "@/app/api/chat/sessions/archive/route";
 
@@ -35,34 +38,39 @@ describe("POST /api/chat/sessions/archive", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRequireSession.mockResolvedValue({ ok: true, user: { id: USER_ID } });
-    mockSetChatsArchived.mockResolvedValue({ archived: [], failed: [] });
+    mockQueueChatArchives.mockResolvedValue({ queued: [], failed: [] });
+    mockUnarchiveChats.mockResolvedValue({ archived: [], failed: [] });
   });
 
-  it("archives one chat as a list of one", async () => {
-    mockSetChatsArchived.mockResolvedValue({ archived: ["chat-1"], failed: [] });
+  it("queues one chat as a list of one", async () => {
+    mockQueueChatArchives.mockResolvedValue({ queued: ["chat-1"], failed: [] });
 
     const res = await archiveRequest({ ids: ["chat-1"], archived: true });
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ archived: ["chat-1"], failed: [] });
-    expect(mockSetChatsArchived).toHaveBeenCalledWith(USER_ID, ["chat-1"], true, false);
+    expect(mockQueueChatArchives).toHaveBeenCalledWith(USER_ID, ["chat-1"], false);
   });
 
   it("unarchives when asked the other way", async () => {
-    await archiveRequest({ ids: ["chat-1"], archived: false });
+    mockUnarchiveChats.mockResolvedValue({ archived: ["chat-1"], failed: [] });
 
-    expect(mockSetChatsArchived).toHaveBeenCalledWith(USER_ID, ["chat-1"], false, false);
+    const res = await archiveRequest({ ids: ["chat-1"], archived: false });
+
+    expect(await res.json()).toEqual({ archived: ["chat-1"], failed: [] });
+    expect(mockUnarchiveChats).toHaveBeenCalledWith(USER_ID, ["chat-1"]);
+    expect(mockQueueChatArchives).not.toHaveBeenCalled();
   });
 
   it("passes force through so a settled checkout can go", async () => {
     await archiveRequest({ ids: ["chat-1"], archived: true, force: true });
 
-    expect(mockSetChatsArchived).toHaveBeenCalledWith(USER_ID, ["chat-1"], true, true);
+    expect(mockQueueChatArchives).toHaveBeenCalledWith(USER_ID, ["chat-1"], true);
   });
 
   it("reports the chats that stayed instead of failing the batch", async () => {
-    mockSetChatsArchived.mockResolvedValue({
-      archived: ["chat-1"],
+    mockQueueChatArchives.mockResolvedValue({
+      queued: ["chat-1"],
       failed: [{ sessionId: "chat-2", error: "The branch has commits", code: "worktree-kept" }],
     });
 
@@ -84,7 +92,7 @@ describe("POST /api/chat/sessions/archive", () => {
     const res = await archiveRequest({ ids: ["chat-1"], archived: true });
 
     expect(res.status).toBe(401);
-    expect(mockSetChatsArchived).not.toHaveBeenCalled();
+    expect(mockQueueChatArchives).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -97,7 +105,8 @@ describe("POST /api/chat/sessions/archive", () => {
     const res = await archiveRequest(body);
 
     expect(res.status).toBe(400);
-    expect(mockSetChatsArchived).not.toHaveBeenCalled();
+    expect(mockQueueChatArchives).not.toHaveBeenCalled();
+    expect(mockUnarchiveChats).not.toHaveBeenCalled();
   });
 
   it("rejects a batch beyond the cap", async () => {
@@ -107,13 +116,13 @@ describe("POST /api/chat/sessions/archive", () => {
     });
 
     expect(res.status).toBe(400);
-    expect(mockSetChatsArchived).not.toHaveBeenCalled();
+    expect(mockQueueChatArchives).not.toHaveBeenCalled();
   });
 
   it("answers 400 for a body that is not JSON", async () => {
     const res = await archiveRequest("not json");
 
     expect(res.status).toBe(400);
-    expect(mockSetChatsArchived).not.toHaveBeenCalled();
+    expect(mockQueueChatArchives).not.toHaveBeenCalled();
   });
 });
