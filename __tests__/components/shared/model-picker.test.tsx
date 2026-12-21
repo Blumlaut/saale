@@ -16,6 +16,7 @@ const { mockFetchJson } = vi.hoisted(() => ({ mockFetchJson: vi.fn() }));
 vi.mock("@/lib/http", () => ({ fetchJson: mockFetchJson }));
 
 import { ModelPicker } from "@/components/shared/model-picker";
+import { invalidateModelLists } from "@/lib/model-list-cache";
 
 /**
  * The trigger names the model that will answer. A chat with no pick of its own
@@ -31,6 +32,8 @@ const MODELS = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The list is shared across pickers, so each case starts without one.
+  invalidateModelLists();
   mockFetchJson.mockResolvedValue(MODELS);
 });
 

@@ -19,6 +19,7 @@ import {
   toGlobalProviderModels,
 } from "@/lib/admin/model-availability";
 import { fetchJson, patchJson } from "@/lib/http";
+import { invalidateModelLists } from "@/lib/model-list-cache";
 import { cn } from "@/lib/utils";
 import { Bot, Brain, Loader2, Save, Search, Eye, SlidersHorizontal, Sparkles } from "lucide-react";
 import {
@@ -129,6 +130,7 @@ export function ModelAvailability() {
     setSavingImage(key);
     try {
       await patchJson("/api/admin/providers/capabilities", { provider, modelId, image });
+      invalidateModelLists();
       await loadModels();
     } catch (err) {
       console.error("Failed to save whether the model renders images:", err);
@@ -141,6 +143,7 @@ export function ModelAvailability() {
     setSavingVision(key);
     try {
       await patchJson("/api/admin/providers/capabilities", { provider, modelId, vision });
+      invalidateModelLists();
       await loadModels();
     } catch (err) {
       console.error("Failed to save model vision capability:", err);
@@ -189,6 +192,7 @@ export function ModelAvailability() {
       approvalDecisionModel: decisionModel,
       imageModel,
     });
+    invalidateModelLists();
   }, [adminSettings, availableModels, modelEnabled, defaultModel, decisionModel, imageModel, save]);
 
   const isLoading = modelsLoading && settingsLoading;
@@ -514,6 +518,7 @@ export function ModelAvailability() {
         capabilitiesEndpoint="/api/admin/providers/capabilities"
         allowImageSizes
         onSaved={() => {
+          invalidateModelLists();
           void loadModels();
         }}
       />

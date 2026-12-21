@@ -7,7 +7,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Brain, Eye, Loader2, Search, Sparkles, ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fetchJson } from "@/lib/http";
+import { fetchModelList } from "@/lib/model-list-cache";
 
 export interface ModelInfo {
   id: string;
@@ -120,7 +120,7 @@ export function ModelPicker({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetchJson<ModelsApiResponse>(endpoint)
+    fetchModelList<ModelsApiResponse>(endpoint)
       .then((data) => {
         const all: ModelInfo[] = [];
         // Only a chat model carries the badges: a classifier neither reasons

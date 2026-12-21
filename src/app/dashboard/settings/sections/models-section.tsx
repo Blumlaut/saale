@@ -26,7 +26,8 @@ import { getAllPurposes, type ModelPurpose } from "@/lib/pi/purposes";
 import { DEFAULT_THINKING_LEVEL_SETTING, thinkingLevelOptionsFor } from "@/lib/pi/thinking-levels";
 import { useModelThinkingLevels } from "@/hooks/use-thinking-levels";
 import { formatTokens } from "@/lib/format";
-import { fetchJson, patchJson } from "@/lib/http";
+import { patchJson } from "@/lib/http";
+import { fetchModelList, invalidateModelLists } from "@/lib/model-list-cache";
 import { cn } from "@/lib/utils";
 import {
   Brain,
@@ -96,7 +97,7 @@ export function ModelsSection() {
 
   const loadInventory = useCallback(async () => {
     try {
-      const data = await fetchJson<{
+      const data = await fetchModelList<{
         models: Record<string, AvailableModel[]>;
         providers?: AvailableProvider[];
         endpointLimits?: Record<string, EndpointLimits>;
@@ -173,6 +174,7 @@ export function ModelsSection() {
       : [...current, key];
 
     update({ disabledModels: updated.length > 0 ? updated : null });
+    invalidateModelLists();
   };
 
   /** Show or hide a provider's models: the ones on screen when a search is on. */
@@ -185,6 +187,7 @@ export function ModelsSection() {
       : [...new Set([...current, ...keys])];
 
     update({ disabledModels: updated.length > 0 ? updated : null });
+    invalidateModelLists();
   };
 
   const toggleVision = async (provider: string, modelId: string, vision: boolean) => {
@@ -192,6 +195,7 @@ export function ModelsSection() {
     setSavingVision(key);
     try {
       await patchJson("/api/providers/capabilities", { provider, modelId, vision });
+      invalidateModelLists();
       await loadInventory();
     } catch (err) {
       console.error("Failed to save whether the model sees images:", err);
@@ -210,6 +214,7 @@ export function ModelsSection() {
     setSavingImage(key);
     try {
       await patchJson("/api/providers/capabilities", { provider, modelId, image });
+      invalidateModelLists();
       await loadInventory();
     } catch (err) {
       console.error("Failed to save whether the model renders images:", err);
@@ -414,6 +419,7 @@ export function ModelsSection() {
               onModelsChanged={() => {
                 setPickerKey((key) => key + 1);
                 setInventoryLoaded(false);
+                invalidateModelLists();
                 if (advancedOpen) void loadInventory();
               }}
             />
@@ -663,6 +669,7 @@ export function ModelsSection() {
           }}
           capabilitiesEndpoint="/api/providers/capabilities"
           onSaved={() => {
+            invalidateModelLists();
             void loadInventory();
           }}
         />

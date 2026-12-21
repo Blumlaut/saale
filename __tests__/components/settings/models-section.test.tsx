@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ModelsSection } from "@/app/dashboard/settings/sections/models-section";
+import { invalidateModelLists } from "@/lib/model-list-cache";
 import type { UserSettings } from "@/app/dashboard/settings/types";
 
 // The section takes its values from the settings shell and only hands changes
@@ -133,6 +134,8 @@ const providerSwitch = (name: string) =>
 
 beforeEach(() => {
   update.mockClear();
+  // The inventory is shared across pickers, so each case starts without one.
+  invalidateModelLists();
   settingsState.current = { ...baseSettings };
   fetched.current.value = Promise.resolve(INVENTORY);
 });
