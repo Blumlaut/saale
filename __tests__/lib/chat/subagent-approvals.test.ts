@@ -33,13 +33,18 @@ describe("pendingSubagentApprovals", () => {
       Promise.resolve(sessionId === "child-b" ? [{ toolCallId: "call-1" }] : []),
     );
 
-    expect(await pendingSubagentApprovals(PARENT_ID)).toEqual([{ toolCallId: "call-1" }]);
+    expect(await pendingSubagentApprovals("user-1", PARENT_ID)).toEqual([{ toolCallId: "call-1" }]);
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { parentSessionId: PARENT_ID, userId: "user-1", deletingAt: null },
+      }),
+    );
   });
 
   it("asks nothing of a chat with no children", async () => {
     mockFindMany.mockResolvedValue([]);
 
-    expect(await pendingSubagentApprovals(PARENT_ID)).toEqual([]);
+    expect(await pendingSubagentApprovals("user-1", PARENT_ID)).toEqual([]);
     expect(mockGetPendingApprovals).not.toHaveBeenCalled();
   });
 });

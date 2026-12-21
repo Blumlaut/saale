@@ -144,6 +144,49 @@ describe("SseDispatcher", () => {
       expect(outputs).toContain('{"text":"twice"}');
     });
 
+    it("writes the initial snapshot before live events and the replay", async () => {
+      const mock = createMockController();
+      let release!: () => void;
+      mockGetLiveRunEvents.mockResolvedValueOnce([
+        { id: 2, event: "token", data: { text: "buffered" } },
+      ]);
+
+      const subscribing = dispatcher.subscribe(mock.controller, mock.encoder, -1, async (write) => {
+        write("approvals_snapshot", { approvals: [] });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+
+      await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+      // A live notice lands while the snapshot is still being read.
+      emitLive(dispatcher, -1, "tool_approval_request", { toolCallId: "child-1" });
+      release();
+      await subscribing;
+
+      const output = decodeChunks(mock.chunks);
+      const snapshotAt = output.indexOf("event: approvals_snapshot");
+      const liveAt = output.indexOf("event: tool_approval_request");
+      const replayAt = output.indexOf("event: token");
+      expect(snapshotAt).toBeGreaterThanOrEqual(0);
+      expect(liveAt).toBeGreaterThan(snapshotAt);
+      expect(replayAt).toBeGreaterThan(liveAt);
+      // An unbuffered notice carries no SSE id line.
+      expect(output).not.toContain("id: -1");
+    });
+
+    it("writes the initial snapshot without an SSE id line", async () => {
+      const mock = createMockController();
+
+      await dispatcher.subscribe(mock.controller, mock.encoder, -1, (write) => {
+        write("approvals_snapshot", { approvals: [] });
+      });
+
+      const output = decodeChunks(mock.chunks);
+      expect(output).toContain("event: approvals_snapshot");
+      expect(output).not.toContain("id:");
+    });
+
     it("forwards events published after the replay (live path)", async () => {
       const mock = createMockController();
       await dispatcher.subscribe(mock.controller, mock.encoder, -1);

@@ -10,10 +10,11 @@ import { getPendingApprovals, type ApprovalRequest } from "@/lib/pi/tool-approva
 import { prisma } from "@/lib/db";
 
 export async function pendingSubagentApprovals(
+  userId: string,
   parentSessionId: string,
 ): Promise<ApprovalRequest[]> {
   const children = await prisma.chatSession.findMany({
-    where: { parentSessionId, deletingAt: null },
+    where: { parentSessionId, userId, deletingAt: null },
     select: { id: true },
   });
   if (children.length === 0) return [];

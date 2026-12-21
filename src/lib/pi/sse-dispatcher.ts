@@ -39,6 +39,12 @@ interface SseClient {
    * only skips what was actually seen, so post-reset events still flow.
    */
   seenIds: Set<number>;
+  /**
+   * Live events received before the client's initial snapshot was written.
+   * Flushed after it, so a snapshot taken while an event landed never
+   * overwrites that event. Null once the client is fully subscribed.
+   */
+  held: SessionStreamEvent[] | null;
 }
 
 /**
@@ -69,25 +75,47 @@ export class SseDispatcher {
   }
 
   /**
-   * Register a client. Replays buffered events after `lastEventId`, then
+   * Register a client. Runs `prepare` (when given) to write the connection's
+   * initial snapshot, replays buffered events after `lastEventId`, then
    * forwards live events. Safe to call concurrently for many clients.
    *
    * The bus subscription is established BEFORE reading the buffer, so events
    * published in between are either received live or included in the replay
-   *. never lost. `seenIds` dedupes the overlap.
+   *. never lost. `seenIds` dedupes the overlap. Live events that land while
+   * `prepare` awaits its snapshot are held and flushed after it, so a stale
+   * snapshot never overwrites one.
    */
   async subscribe(
     controller: ReadableStreamDefaultController,
     encoder: TextEncoder,
     lastEventId: number,
+    prepare?: (write: (event: string, data: unknown) => void) => void | Promise<void>,
   ): Promise<void> {
     if (this.clients.has(controller)) return;
 
-    const client: SseClient = { controller, encoder, seenIds: new Set() };
+    const client: SseClient = {
+      controller,
+      encoder,
+      seenIds: new Set(),
+      held: prepare ? [] : null,
+    };
     this.clients.set(controller, client);
 
     await this.ensureBusSubscription();
     if (!this.clients.has(controller)) return;
+
+    if (prepare) {
+      try {
+        await prepare((event, data) => this.enqueue(client, event, data));
+      } finally {
+        const held = client.held ?? [];
+        client.held = null;
+        if (this.clients.has(controller)) {
+          for (const evt of held) this.forward(evt, client);
+        }
+      }
+      if (!this.clients.has(controller)) return;
+    }
 
     // Only the run still in flight: a finished one is already in the DB and
     // replaying it would rebuild it on top of itself (see `liveRunEvents`).
@@ -176,10 +204,14 @@ export class SseDispatcher {
     for (const client of targets) {
       // An enqueue failure earlier in this pass may have dropped the client.
       if (this.clients.get(client.controller) !== client) continue;
+      if (client.held) {
+        client.held.push(evt);
+        continue;
+      }
       // Negative IDs only occur when buffering failed. always forward them.
       // Otherwise skip only what this client has genuinely seen already.
       if (evt.id >= 0 && client.seenIds.has(evt.id)) continue;
-      client.seenIds.add(evt.id);
+      if (evt.id >= 0) client.seenIds.add(evt.id);
       this.pruneSeenIds(client);
       this.enqueue(client, evt.event, evt.data, evt.id);
     }
@@ -200,7 +232,10 @@ export class SseDispatcher {
 
   private enqueue(client: SseClient, event: string, data: unknown, id?: number): void {
     try {
-      client.controller.enqueue(client.encoder.encode(formatSseEvent(event, data, id)));
+      // A negative id marks an event with no place in the replay order, so
+      // it goes out without an SSE id line.
+      const wireId = id !== undefined && id >= 0 ? id : undefined;
+      client.controller.enqueue(client.encoder.encode(formatSseEvent(event, data, wireId)));
     } catch (err) {
       // The controller is closed, so this client is gone. Drop it before the
       // next event logs the same failure (the runtime often never reports the

@@ -480,8 +480,27 @@ export async function GET(
       //    the client's watchdog a liveness signal (see SSE_HEARTBEAT_INTERVAL_MS).
       heartbeat = createSseHeartbeat(controller, SSE_HEARTBEAT_INTERVAL_MS);
 
+      const encoder = new TextEncoder();
       dispatcher
-        .subscribe(controller, new TextEncoder(), lastEventId)
+        .subscribe(controller, encoder, lastEventId, async (write) => {
+          // ── Outstanding-work snapshots: the server's view of the approvals
+          //    and plugin dialogs still waiting. They go out before the
+          //    replay and live events, so a snapshot taken while a request
+          //    lands cannot overwrite that request. The client replaces its
+          //    local lists with these, so a card answered elsewhere cannot
+          //    linger. Live events keep them in sync afterwards.
+          const [pendingApprovals, subagentApprovals, pendingDialogs] = await Promise.all([
+            getPendingApprovals(sessionId),
+            pendingSubagentApprovals(authResult.userId, sessionId),
+            getPendingPluginUiRequests(sessionId),
+          ]);
+          write("approvals_snapshot", {
+            approvals: [...pendingApprovals, ...subagentApprovals].map(toApprovalPayload),
+          });
+          write("plugin_ui_snapshot", {
+            dialogs: pendingDialogs.map(toPluginUiPayload),
+          });
+        })
         .then(async () => {
           if (aborted) {
             dispatcher.unsubscribe(controller);
@@ -499,23 +518,6 @@ export async function GET(
             }
             return;
           }
-
-          // ── Outstanding-work snapshots: the server's view of the approvals
-          //    and plugin dialogs still waiting, emitted AFTER the buffered
-          //    replay. The client replaces its local lists with these, so
-          //    cards answered elsewhere (or by a replay it already saw) cannot
-          //    linger. live events keep them in sync afterwards.
-          const [pendingApprovals, subagentApprovals, pendingDialogs] = await Promise.all([
-            getPendingApprovals(sessionId),
-            pendingSubagentApprovals(sessionId),
-            getPendingPluginUiRequests(sessionId),
-          ]);
-          dispatcher.emitLocal(controller, "approvals_snapshot", {
-            approvals: [...pendingApprovals, ...subagentApprovals].map(toApprovalPayload),
-          });
-          dispatcher.emitLocal(controller, "plugin_ui_snapshot", {
-            dialogs: pendingDialogs.map(toPluginUiPayload),
-          });
 
           // ── Idle: nothing to stream right now. emit done so the client
           //    settles its loading state, but KEEP the connection open: a
