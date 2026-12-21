@@ -42,6 +42,8 @@ vi.mock("@/lib/redis", () => ({
   isSessionBusy: vi.fn().mockResolvedValue(false),
   registerActiveSession: vi.fn().mockResolvedValue(undefined),
   setPendingPrompt: vi.fn().mockResolvedValue(undefined),
+  claimSendTurn: vi.fn().mockResolvedValue(true),
+  releaseSendTurn: vi.fn().mockResolvedValue(undefined),
   releaseSendQueue: vi.fn().mockResolvedValue(undefined),
 }));
 

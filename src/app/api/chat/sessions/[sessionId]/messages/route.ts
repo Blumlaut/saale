@@ -6,12 +6,14 @@ import { requireChatSessionOwner } from "@/lib/auth";
 import { chatHref } from "@/lib/chat/chat-href";
 import { prisma } from "@/lib/db";
 import {
+  claimSendTurn,
   isAgentBuilding,
   isSendQueueHeld,
   isSessionActive,
   isSessionBusy,
   registerActiveSession,
   releaseSendQueue,
+  releaseSendTurn,
   setPendingPrompt,
 } from "@/lib/redis";
 import { deleteAllImages } from "@/lib/image-attachment";
@@ -264,13 +266,22 @@ export async function POST(
     );
   }
 
-  const isBusy = await isSessionBusy(authResult.userId, sessionId);
+  let runBusy = await isSessionBusy(authResult.userId, sessionId);
+  let queued = runBusy;
+  // One send owns the next turn. A second send while the first is still
+  // building its message queues behind it instead of overwriting its claim.
+  let sendClaimHeld = false;
+  if (!queued) {
+    sendClaimHeld = await claimSendTurn(sessionId);
+    if (!sendClaimHeld) queued = true;
+  }
 
   // Sending something means "keep going": a stopped session's queue (and this
   // message) resumes.
   await releaseSendQueue(sessionId);
 
-  if (isBusy && (await countQueuedMessages(sessionId)) >= MAX_QUEUED_MESSAGES) {
+  if (queued && (await countQueuedMessages(sessionId)) >= MAX_QUEUED_MESSAGES) {
+    if (sendClaimHeld) await releaseSendTurn(sessionId);
     return NextResponse.json(
       { error: `Send queue is full (${MAX_QUEUED_MESSAGES} messages). Wait for a response first.` },
       { status: 429 },
@@ -333,6 +344,15 @@ export async function POST(
       text: sanitizedContent,
     });
 
+    // A run may have started while the message was being built (a recovered
+    // run, a drain in another tab). Queue behind it instead of prompting over it.
+    if (sendClaimHeld && (await isSessionBusy(authResult.userId, sessionId))) {
+      await releaseSendTurn(sessionId);
+      sendClaimHeld = false;
+      runBusy = true;
+      queued = true;
+    }
+
     // Append file-reference lines so the model knows where uploaded files
     // live (same convention as Telegram documents).
     const promptContent =
@@ -351,7 +371,7 @@ export async function POST(
     // running agent immediately, so the model acts on what the user wants.
     // "steered" messages join the live turn and are not part of the queue.
     let interruptMode: ApprovalInterruptMode | null = null;
-    if (isBusy) {
+    if (runBusy) {
       interruptMode = await interruptPendingApprovals({
         userId: authResult.userId,
         sessionId,
@@ -371,7 +391,7 @@ export async function POST(
         sessionId,
         role: "user",
         content: promptContent,
-        queuedAt: isBusy && interruptMode !== "steered" ? new Date() : null,
+        queuedAt: queued && interruptMode !== "steered" ? new Date() : null,
         ...(attachments.length > 0 && {
           attachments: {
             create: attachments.map((att) => ({
@@ -410,7 +430,7 @@ export async function POST(
 
     // A queued message is delivered by the stream route's drain once the
     // session is free again. it must not claim the prompt itself.
-    if (isBusy && interruptMode !== "steered") {
+    if (queued && interruptMode !== "steered") {
       await publishQueueUpdate(sessionId);
       return NextResponse.json({
         ok: true,
@@ -463,6 +483,8 @@ export async function POST(
       },
       { status: 500 },
     );
+  } finally {
+    if (sendClaimHeld) await releaseSendTurn(sessionId);
   }
 }
 

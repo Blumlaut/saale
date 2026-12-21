@@ -35,6 +35,12 @@ vi.mock("@/lib/redis", () => ({
   isAgentBuilding: mockIsAgentBuilding,
   isSessionActive: mockIsSessionActive,
   isSendQueueHeld: vi.fn().mockResolvedValue(false),
+  claimSendTurn: vi.fn().mockResolvedValue(true),
+  releaseSendTurn: vi.fn().mockResolvedValue(undefined),
+  isSessionBusy: vi.fn().mockResolvedValue(false),
+  registerActiveSession: vi.fn().mockResolvedValue(undefined),
+  setPendingPrompt: vi.fn().mockResolvedValue(undefined),
+  releaseSendQueue: vi.fn().mockResolvedValue(undefined),
 }));
 
 import { GET } from "@/app/api/chat/sessions/[sessionId]/messages/route";

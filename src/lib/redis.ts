@@ -418,6 +418,48 @@ export async function isSessionBusy(userId: string, sessionId: string): Promise<
   return active || compacting || building;
 }
 
+// ─── Send Turn Claim ─────────────────────────────────────────────────────────
+
+/**
+ * One message at a time claims the next turn for a chat.
+ *
+ * The busy check (`isSessionBusy`) and the save are not atomic: two sends from
+ * an idle chat both read idle, both save a message with no `queuedAt`, and the
+ * second pending-prompt claim overwrites the first. The first message then sits
+ * in the transcript with no stream prompting it. This claim is taken before the
+ * request builds the message, so the loser queues its message instead.
+ */
+const SEND_TURN_PREFIX = "chat:send_turn:";
+const SEND_TURN_TTL_SECONDS = 600;
+
+/** Take the chat's send turn (SET NX). False means another send holds it. */
+export async function claimSendTurn(sessionId: string): Promise<boolean> {
+  try {
+    const result = await getRedis().set(
+      `${SEND_TURN_PREFIX}${sessionId}`,
+      "1",
+      "EX",
+      SEND_TURN_TTL_SECONDS,
+      "NX",
+    );
+    return result === "OK";
+  } catch (err) {
+    // Redis down also makes isSessionBusy blind; keep the old single-send path
+    // rather than queueing every message behind a claim that cannot exist.
+    console.error("Failed to claim the send turn:", err);
+    return true;
+  }
+}
+
+/** Release the send turn once the run is active or the request failed. */
+export async function releaseSendTurn(sessionId: string): Promise<void> {
+  try {
+    await getRedis().del(`${SEND_TURN_PREFIX}${sessionId}`);
+  } catch (err) {
+    console.error("Failed to release the send turn:", err);
+  }
+}
+
 // ─── Pending Prompt Claim ────────────────────────────────────────────────────
 
 /**

@@ -21,6 +21,8 @@ const {
   mockReleaseSendQueue,
   mockIsSendQueueHeld,
   mockInterruptPendingApprovals,
+  mockClaimSendTurn,
+  mockReleaseSendTurn,
 } = vi.hoisted(() => ({
   mockRequireChatSessionOwner: vi.fn(),
   mockPrisma: {
@@ -36,6 +38,8 @@ const {
   mockIsSessionBusy: vi.fn(),
   mockRegisterActiveSession: vi.fn().mockResolvedValue(undefined),
   mockSetPendingPrompt: vi.fn().mockResolvedValue(undefined),
+  mockClaimSendTurn: vi.fn().mockResolvedValue(true),
+  mockReleaseSendTurn: vi.fn().mockResolvedValue(undefined),
   mockPublishSessionEvent: vi.fn().mockResolvedValue(1),
   mockReleaseSendQueue: vi.fn().mockResolvedValue(undefined),
   mockIsSendQueueHeld: vi.fn().mockResolvedValue(false),
@@ -49,6 +53,8 @@ vi.mock("@/lib/redis", () => ({
   isSessionBusy: mockIsSessionBusy,
   registerActiveSession: mockRegisterActiveSession,
   setPendingPrompt: mockSetPendingPrompt,
+  claimSendTurn: mockClaimSendTurn,
+  releaseSendTurn: mockReleaseSendTurn,
   releaseSendQueue: mockReleaseSendQueue,
   isSendQueueHeld: mockIsSendQueueHeld,
 }));
@@ -121,6 +127,8 @@ beforeEach(() => {
   mockPrisma.chatSession.update.mockResolvedValue({});
   mockIsSessionBusy.mockResolvedValue(false);
   mockInterruptPendingApprovals.mockResolvedValue(null);
+  mockClaimSendTurn.mockResolvedValue(true);
+  mockReleaseSendTurn.mockResolvedValue(undefined);
 });
 
 describe("POST /messages while a generation is running", () => {
@@ -266,6 +274,35 @@ describe("POST /messages while idle", () => {
     expect(mockPrisma.chatMessage.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ queuedAt: null }) }),
     );
+  });
+
+  it("queues the message when another send already owns the turn", async () => {
+    mockClaimSendTurn.mockResolvedValue(false);
+    mockPrisma.chatMessage.findUnique.mockResolvedValue(storedRow({ queuedAt: new Date() }));
+
+    const res = await postMessage("second send");
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(body.queued).toBe(true);
+    expect(mockPrisma.chatMessage.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ queuedAt: expect.any(Date) }),
+      }),
+    );
+    // Another send owns the next run: no second prompt claim or generation.
+    expect(mockSetPendingPrompt).not.toHaveBeenCalled();
+    expect(mockRegisterActiveSession).not.toHaveBeenCalled();
+    expect(mockInterruptPendingApprovals).not.toHaveBeenCalled();
+  });
+
+  it("releases the send turn once the prompt is registered", async () => {
+    mockPrisma.chatMessage.findUnique.mockResolvedValue(storedRow());
+
+    await postMessage("hello");
+
+    expect(mockReleaseSendTurn).toHaveBeenCalledWith(SESSION_ID);
+    expect(mockRegisterActiveSession).toHaveBeenCalledWith(USER_ID, SESSION_ID);
   });
 
   it("resumes a stopped queue by accepting the message", async () => {
