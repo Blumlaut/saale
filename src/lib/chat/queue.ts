@@ -204,6 +204,13 @@ export async function removeQueuedMessage(
   const message = await getQueuedMessage(sessionId, messageId);
   if (!message) return false;
 
+  // The row goes first: a delivery that claimed the message in between keeps
+  // its rows, and the files it still points at must stay on disk.
+  const deleted = await prisma.chatMessage.deleteMany({
+    where: { id: messageId, sessionId, queuedAt: { not: null } },
+  });
+  if (deleted.count !== 1) return false;
+
   if (message.attachments.length > 0) {
     try {
       await deleteAllImages(
@@ -214,9 +221,5 @@ export async function removeQueuedMessage(
       console.error(`Failed to delete files for queued message ${messageId}:`, err);
     }
   }
-
-  const deleted = await prisma.chatMessage.deleteMany({
-    where: { id: messageId, sessionId, queuedAt: { not: null } },
-  });
-  return deleted.count === 1;
+  return true;
 }

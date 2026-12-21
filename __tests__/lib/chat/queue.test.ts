@@ -261,6 +261,14 @@ describe("removeQueuedMessage", () => {
     expect(await removeQueuedMessage("user-1", SESSION_ID, "msg-1")).toBe(true);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("msg-1"), expect.any(Error));
   });
+
+  it("keeps the files when the message was delivered before the delete landed", async () => {
+    mockFindFirst.mockResolvedValue(row({ attachments: [{ storagePath: "images/a.png" }] }));
+    mockDeleteMany.mockResolvedValue({ count: 0 });
+
+    expect(await removeQueuedMessage("user-1", SESSION_ID, "msg-1")).toBe(false);
+    expect(mockDeleteAllImages).not.toHaveBeenCalled();
+  });
 });
 
 describe("getQueuedMessage", () => {
