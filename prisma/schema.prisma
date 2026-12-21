@@ -1307,7 +1307,8 @@ model TelegramChat {
 model TelegramLinkCode {
   id        String   @id @default(cuid())
   codeHash  String   @unique
-  userId    String
+  /// One live link code per user: replacing it is an upsert, never a race.
+  userId    String   @unique
   expiresAt DateTime
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())

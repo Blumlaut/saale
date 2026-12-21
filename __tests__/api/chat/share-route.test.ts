@@ -1,15 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-const { mockRequireChatSessionOwner, mockUpdate, mockGenerateShareToken } = vi.hoisted(() => ({
-  mockRequireChatSessionOwner: vi.fn(),
-  mockUpdate: vi.fn(),
-  mockGenerateShareToken: vi.fn(),
-}));
+const { mockRequireChatSessionOwner, mockUpdate, mockFindFirst, mockGenerateShareToken } =
+  vi.hoisted(() => ({
+    mockRequireChatSessionOwner: vi.fn(),
+    mockUpdate: vi.fn(),
+    mockFindFirst: vi.fn(),
+    mockGenerateShareToken: vi.fn(),
+  }));
 
 vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
 vi.mock("@/lib/chat/share", () => ({ generateShareToken: mockGenerateShareToken }));
-vi.mock("@/lib/db", () => ({ prisma: { chatSession: { updateMany: mockUpdate } } }));
+vi.mock("@/lib/db", () => ({
+  prisma: { chatSession: { updateMany: mockUpdate, findFirst: mockFindFirst } },
+}));
 
 import { DEFAULT_SHARE_ACCESS } from "@/lib/chat/share-access";
 import { GET, POST, DELETE } from "@/app/api/chat/sessions/[sessionId]/share/route";
@@ -32,7 +36,8 @@ function authWith(session: { shared: boolean; shareToken: string | null }) {
 describe("GET /api/chat/sessions/[sessionId]/share", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUpdate.mockResolvedValue({});
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockFindFirst.mockResolvedValue(null);
     mockGenerateShareToken.mockReturnValue("fresh-token");
   });
 
@@ -85,7 +90,8 @@ describe("GET /api/chat/sessions/[sessionId]/share", () => {
 describe("POST /api/chat/sessions/[sessionId]/share", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUpdate.mockResolvedValue({});
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockFindFirst.mockResolvedValue(null);
     mockGenerateShareToken.mockReturnValue("fresh-token");
   });
 
@@ -113,8 +119,28 @@ describe("POST /api/chat/sessions/[sessionId]/share", () => {
 
     expect(body.shareToken).toBe("fresh-token");
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: SESSION_ID, userId: USER_ID },
+      where: { id: SESSION_ID, userId: USER_ID, shared: false },
       data: { shared: true, shareToken: "fresh-token", shareAccess: DEFAULT_SHARE_ACCESS },
+    });
+  });
+
+  it("returns the token another request stored when two shares race", async () => {
+    authWith(getSession(false, null));
+    mockUpdate.mockResolvedValue({ count: 0 });
+    mockFindFirst.mockResolvedValue({
+      shared: true,
+      shareToken: "winner-token",
+      shareAccess: DEFAULT_SHARE_ACCESS,
+    });
+
+    const res = await POST(new NextRequest("http://localhost/api/x", { method: "POST" }), params());
+    const body = await res.json();
+
+    expect(body).toEqual({
+      ok: true,
+      shareUrl: "/share/winner-token",
+      shareToken: "winner-token",
+      access: DEFAULT_SHARE_ACCESS,
     });
   });
 });
@@ -122,7 +148,7 @@ describe("POST /api/chat/sessions/[sessionId]/share", () => {
 describe("DELETE /api/chat/sessions/[sessionId]/share", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockUpdate.mockResolvedValue({});
+    mockUpdate.mockResolvedValue({ count: 1 });
   });
 
   it("clears the token and unshares the session", async () => {

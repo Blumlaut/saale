@@ -116,14 +116,12 @@ export async function issueLinkCode(userId: string): Promise<{ code: string; exp
   const code = randomBytes(LINK_CODE_BYTES).toString("base64url");
   const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS);
 
-  // Drop this user's leftovers first so the table cannot accumulate them, and
-  // a second "Link" press cannot leave two live codes.
-  await prisma.telegramLinkCode.deleteMany({ where: { userId } }).catch((err) => {
-    console.error(`Failed to clear stale Telegram link codes for ${userId}:`, err);
-  });
-
-  await prisma.telegramLinkCode.create({
-    data: { codeHash: hashLinkCode(code), userId, expiresAt },
+  // One live code per user: a second "Link" press replaces the first code's
+  // hash in the same row, atomically.
+  await prisma.telegramLinkCode.upsert({
+    where: { userId },
+    create: { codeHash: hashLinkCode(code), userId, expiresAt },
+    update: { codeHash: hashLinkCode(code), expiresAt },
   });
 
   return { code, expiresAt };

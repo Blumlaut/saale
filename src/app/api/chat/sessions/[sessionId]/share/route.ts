@@ -98,11 +98,34 @@ export async function POST(
   }
 
   const token = generateShareToken();
-
-  await prisma.chatSession.updateMany({
-    where: { id: sessionId, userId: authResult.userId },
+  const claimed = await prisma.chatSession.updateMany({
+    where: { id: sessionId, userId: authResult.userId, shared: false },
     data: { shared: true, shareToken: token, shareAccess: access },
   });
+
+  if (claimed.count === 0) {
+    // Another request shared this chat while this one was reading it. Its token
+    // is the live one; hand that back so both callers get a working link.
+    const current = await prisma.chatSession.findFirst({
+      where: { id: sessionId, userId: authResult.userId },
+      select: { shared: true, shareToken: true, shareAccess: true },
+    });
+    if (!current?.shared || !current.shareToken) {
+      return NextResponse.json({ error: "The chat changed. Try sharing again." }, { status: 409 });
+    }
+    if (current.shareAccess !== access) {
+      await prisma.chatSession.updateMany({
+        where: { id: sessionId, userId: authResult.userId },
+        data: { shareAccess: access },
+      });
+    }
+    return NextResponse.json({
+      ok: true,
+      shareUrl: `/share/${current.shareToken}`,
+      shareToken: current.shareToken,
+      access,
+    });
+  }
 
   return NextResponse.json({
     ok: true,

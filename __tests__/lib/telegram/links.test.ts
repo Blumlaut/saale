@@ -67,6 +67,27 @@ const { fake } = vi.hoisted(() => {
       }
       return { count };
     },
+    async upsert({
+      where,
+      create,
+      update,
+    }: {
+      where: { userId: string };
+      create: Omit<FakeCode, "id" | "createdAt">;
+      update: Pick<FakeCode, "codeHash" | "expiresAt">;
+    }) {
+      for (const [hash, row] of codes) {
+        if (row.userId === where.userId) {
+          codes.delete(hash);
+          const next = { ...row, ...update };
+          codes.set(next.codeHash, next);
+          return next;
+        }
+      }
+      const row: FakeCode = { id: `code-${++codeSeq}`, createdAt: new Date(), ...create };
+      codes.set(row.codeHash, row);
+      return row;
+    },
   };
 
   const telegramLink = {
