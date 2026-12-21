@@ -131,18 +131,26 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
     [],
   );
 
-  const loadAll = useCallback(async () => {
-    try {
-      const data = await fetch(endpoints.providers).then((response) => response.json());
-      setCatalog(data.availableProviders ?? []);
-      setRows(data.providers ?? []);
-      onChangedRef.current?.();
-    } catch (err) {
-      console.error("Failed to load providers:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [endpoints.providers]);
+  /**
+   * Reload the provider list. `changed` marks a load that follows a mutation:
+   * only then does the caller hear about it, because pickers and inventories
+   * fetch on mount and a first-load notice would only make them fetch twice.
+   */
+  const loadAll = useCallback(
+    async (changed = false) => {
+      try {
+        const data = await fetch(endpoints.providers).then((response) => response.json());
+        setCatalog(data.availableProviders ?? []);
+        setRows(data.providers ?? []);
+        if (changed) onChangedRef.current?.();
+      } catch (err) {
+        console.error("Failed to load providers:", err);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [endpoints.providers],
+  );
 
   useEffect(() => {
     void loadAll();
@@ -229,7 +237,7 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
       await deleteJson(
         `${endpoints.providers}?provider=${encodeURIComponent(pendingDisconnect.provider)}`,
       );
-      await loadAll();
+      await loadAll(true);
     } catch (err) {
       console.error("Failed to disconnect the provider:", err);
       throw err;
@@ -262,7 +270,7 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
           ...(data.visionModels ? { visionModels: data.visionModels } : {}),
         });
       }
-      await loadAll();
+      await loadAll(true);
     } catch (err) {
       setStatus("error");
       setErrorText(err instanceof Error ? err.message : "Request failed");
@@ -280,7 +288,7 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
         maxOutputTokens: draft.maxOutputTokens || undefined,
       });
       setAddOpen(false);
-      await loadAll();
+      await loadAll(true);
     } catch (err) {
       console.error("Failed to save provider limits:", err);
       setStatus("error");
@@ -446,7 +454,7 @@ export function ProviderConnections({ scope, onChanged }: ProviderConnectionsPro
         answerEndpoint={endpoints.answer}
         onClose={() => setLoginTarget(null)}
         onConnected={() => {
-          void loadAll();
+          void loadAll(true);
         }}
       />
 
