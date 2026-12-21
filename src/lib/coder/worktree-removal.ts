@@ -30,6 +30,7 @@ import {
   removeWorktree,
 } from "./git";
 import { loadChatCheckout } from "./checkout";
+import { withRepoLock } from "./lock";
 import { resolveCoderPath, workspaceDirectoryExists } from "./paths";
 import { stopChatProcesses } from "./processes";
 
@@ -59,6 +60,8 @@ export interface RemovedWorktree {
 
 /** A chat's checkout as a delete sees it, before anything is removed. */
 interface ChatCheckout {
+  /** The project whose repo checkout belongs to. */
+  projectId: string;
   /** The workspace-relative path of the checkout. */
   path: string;
   /** The branch the chat opened on. */
@@ -105,6 +108,7 @@ async function readChatCheckout(userId: string, sessionId: string): Promise<Chat
     : null;
 
   return {
+    projectId: chat.projectId,
     path: worktree.path,
     branch: worktree.branch,
     repoPath,
@@ -216,49 +220,52 @@ export async function removeChatWorktree(
   const checkout = await readChatCheckout(userId, sessionId);
   if (!checkout) return { path: null, removed: false };
 
-  if (!force) {
-    const reason = await keptWorkReason(userId, checkout);
-    if (reason) throw keptWork(reason);
-  }
+  // The same per-repo lock worktree creation and the panel's git actions hold,
+  // so a delete cannot prune a worktree another command is just adding.
+  return withRepoLock(checkout.projectId, async () => {
+    const { path, branch, repoPath, repoExists, checkoutExists } = checkout;
+    if (!force) {
+      const reason = await keptWorkReason(userId, checkout);
+      if (reason) throw keptWork(reason);
+    }
 
-  const { path, branch, repoPath, repoExists, checkoutExists } = checkout;
+    // Everything the chat left running goes first, whether or not the directory
+    // is still there: a dev server started before it went keeps its deleted cwd.
+    await stopChatProcesses(userId, sessionId, { ownCheckout: resolveCoderPath(userId, path) });
 
-  // Everything the chat left running goes first, whether or not the directory
-  // is still there: a dev server started before it went keeps its deleted cwd.
-  await stopChatProcesses(userId, sessionId, { ownCheckout: resolveCoderPath(userId, path) });
-
-  if (checkoutExists) {
-    if (repoPath === null || !repoExists) {
-      // Nothing left to compare the checkout against, so what is in it is all
-      // that is left of the work done there.
-      await deleteWorktreeDirectory(userId, path);
-    } else {
-      try {
-        await removeWorktree(userId, { repoDir: repoPath, dir: path, force });
-      } catch (err) {
-        if (err instanceof GitError && !force) {
-          console.error(`git refused to remove ${path} for ${sessionId}:`, err);
-          throw keptWork(err.message);
+    if (checkoutExists) {
+      if (repoPath === null || !repoExists) {
+        // Nothing left to compare the checkout against, so what is in it is all
+        // that is left of the work done there.
+        await deleteWorktreeDirectory(userId, path);
+      } else {
+        try {
+          await removeWorktree(userId, { repoDir: repoPath, dir: path, force });
+        } catch (err) {
+          if (err instanceof GitError && !force) {
+            console.error(`git refused to remove ${path} for ${sessionId}:`, err);
+            throw keptWork(err.message);
+          }
+          throw err;
         }
-        throw err;
       }
     }
-  }
 
-  await prisma.coderWorktree.update({
-    where: { sessionId },
-    data: { status: "removed", removedAt: new Date() },
-  });
-
-  if (repoExists && repoPath !== null) {
-    await deleteBranch(userId, { repoDir: repoPath, branch }).catch((err: unknown) => {
-      // The chat is gone either way; a branch left behind is git's to explain.
-      console.error(`Failed to delete the branch ${branch} of ${sessionId}:`, err);
+    await prisma.coderWorktree.update({
+      where: { sessionId },
+      data: { status: "removed", removedAt: new Date() },
     });
-  }
 
-  const poolKey = getPoolKey(userId, sessionId);
-  if (getPooledEntry(poolKey)) await removePooled(poolKey);
+    if (repoExists && repoPath !== null) {
+      await deleteBranch(userId, { repoDir: repoPath, branch }).catch((err: unknown) => {
+        // The chat is gone either way; a branch left behind is git's to explain.
+        console.error(`Failed to delete the branch ${branch} of ${sessionId}:`, err);
+      });
+    }
 
-  return { path, removed: true };
+    const poolKey = getPoolKey(userId, sessionId);
+    if (getPooledEntry(poolKey)) await removePooled(poolKey);
+
+    return { path, removed: true };
+  });
 }
