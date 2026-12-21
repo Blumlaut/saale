@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026.12.12 - 2026-12-21
+
+- rebuild stale pooled session on next message (2c539dff)
+- resolve approvals once under a lock (f25369fc)
+- serialize settings writes (869e6d5e)
+- lock worktree removal against repo actions (fe993b6f)
+- make share and link codes race safe (e2aded89)
+- prune run and tick history by age (afa3fede)
+- claim github syncs atomically (59a7d4dc)
+- scope message edits and deletes to their chat (8d8e6770)
+- lock provider credential refresh writes (3ad086b0)
+- claim the send turn before saving a message (acea1194)
+- guard archive sweep against resumed chats (37ac7ce1)
+- keep email drafts during folder reconcile (637b3ffd)
+- remove queued message row before its files (28d6adb5)
+- drop permissions card from github linking (842c158f)
+- keep linked github account when renewal fails (2aee8efe)
+- keep github tokens across parallel refreshes (5053f3f6)
+- archive chats in the background (8e05c6e2)
+- list custom endpoints' models in parallel (1569b2ae)
+- share one model list fetch across the pickers (b638e1be)
+- notify provider changes, not every provider load (84d91475)
+
 ## 2026.12.11 - 2026-12-19
 
 - raise the subagent report limit and unclamp cards (0bf575ee)
