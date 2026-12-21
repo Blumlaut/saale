@@ -270,6 +270,9 @@ async function reconcileFolder(
   errors: string[];
   createdMessages: ParsedEmailRow["data"][];
 } | null> {
+  // Rows created after this instant were never part of the server's answer:
+  // a draft saved while this sweep runs must not read as gone.
+  const listedAt = new Date();
   const serverUids = await mailbox.search({ all: true }, { uid: true });
   if (!Array.isArray(serverUids)) {
     console.warn(`[email-sync] Folder ${folder}: UID search gave no list, keeping its rows`);
@@ -279,7 +282,7 @@ async function reconcileFolder(
   const onServer = new Set(serverUids.map(String));
   const local = await prisma.emailMessage.findMany({
     where: { accountId, folder },
-    select: { uid: true },
+    select: { uid: true, createdAt: true },
   });
   const known = new Set(local.map((row) => row.uid));
 
@@ -307,10 +310,23 @@ async function reconcileFolder(
   }
 
   let removed = 0;
-  const vanished = local.map((row) => row.uid).filter((uid) => !onServer.has(uid));
+  const vanished = local
+    .filter(
+      (row) =>
+        !onServer.has(row.uid) &&
+        !row.uid.startsWith(PENDING_UID_PREFIX) &&
+        row.createdAt < listedAt,
+    )
+    .map((row) => row.uid);
   for (const gone of chunk(vanished, IN_LIST_CHUNK_SIZE)) {
     removed += await deleteMessagesWithAttachments({
-      where: { accountId, folder, uid: { in: gone } },
+      where: {
+        accountId,
+        folder,
+        uid: { in: gone },
+        createdAt: { lt: listedAt },
+        NOT: { uid: { startsWith: PENDING_UID_PREFIX } },
+      },
     });
   }
 

@@ -77,15 +77,25 @@ interface StoredRow {
   id: string;
   messageId: string | null;
   references: string | null;
+  createdAt: Date;
 }
 
 /** Folder → uid → row, the local half of the reconcile. */
 const stored = new Map<string, Map<string, StoredRow>>();
 
-function storeRows(folder: string, rows: Array<{ uid: string; id: string }>): void {
+function storeRows(
+  folder: string,
+  rows: Array<{ uid: string; id: string; createdAt?: Date }>,
+): void {
   const byUid = stored.get(folder) ?? new Map<string, StoredRow>();
   for (const row of rows) {
-    byUid.set(row.uid, { uid: row.uid, id: row.id, messageId: null, references: null });
+    byUid.set(row.uid, {
+      uid: row.uid,
+      id: row.id,
+      messageId: null,
+      references: null,
+      createdAt: row.createdAt ?? new Date(0),
+    });
   }
   stored.set(folder, byUid);
 }
@@ -108,7 +118,9 @@ vi.mock("@/lib/db", () => ({
           const rows = [...(stored.get(args.where.folder)?.values() ?? [])];
           const wanted = args.where.uid?.in;
           const matched = wanted ? rows.filter((row) => wanted.includes(row.uid)) : rows;
-          return matched.map((row) => (args.select?.id ? { ...row } : { uid: row.uid }));
+          return matched.map((row) =>
+            args.select?.id ? { ...row } : { uid: row.uid, createdAt: row.createdAt },
+          );
         },
       ),
       createMany: vi.fn(async (args: { data: Array<Record<string, unknown>> }) => {
@@ -121,6 +133,7 @@ vi.mock("@/lib/db", () => ({
             id: `msg-${folder}-${uid}`,
             messageId: (row.messageId as string | null) ?? null,
             references: (row.references as string | null) ?? null,
+            createdAt: new Date(0),
           });
           stored.set(folder, byUid);
         }
@@ -231,8 +244,39 @@ describe("syncEmailAccount reconciling a folder against its UID list", () => {
     await syncEmailAccount("acc-1");
 
     expect(deleteMessagesWithAttachments).toHaveBeenCalledWith({
-      where: { accountId: "acc-1", folder: "INBOX", uid: { in: ["9"] } },
+      where: {
+        accountId: "acc-1",
+        folder: "INBOX",
+        uid: { in: ["9"] },
+        createdAt: { lt: expect.any(Date) },
+        NOT: { uid: { startsWith: "draft:" } },
+      },
     });
+  });
+
+  it("keeps a draft the server answered for after the UID snapshot", async () => {
+    serverMessages.set("INBOX", [{ uid: 5, subject: "Invoice", inSince: true }]);
+    storeRows("INBOX", [
+      { uid: "5", id: "msg-5" },
+      // A draft saved while the sweep ran: its UID was not in the snapshot.
+      { uid: "11", id: "msg-11", createdAt: new Date(Date.now() + 60_000) },
+    ]);
+
+    await syncEmailAccount("acc-1");
+
+    expect(deleteMessagesWithAttachments).not.toHaveBeenCalled();
+  });
+
+  it("keeps a draft whose UID is still our placeholder", async () => {
+    serverMessages.set("INBOX", [{ uid: 5, subject: "Invoice", inSince: true }]);
+    storeRows("INBOX", [
+      { uid: "5", id: "msg-5" },
+      { uid: "draft:abc", id: "msg-draft" },
+    ]);
+
+    await syncEmailAccount("acc-1");
+
+    expect(deleteMessagesWithAttachments).not.toHaveBeenCalled();
   });
 
   it("keeps the folder's rows when the UID listing fails", async () => {

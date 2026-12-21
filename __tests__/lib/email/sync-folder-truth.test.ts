@@ -89,7 +89,11 @@ vi.mock("@/lib/db", () => ({
             return (unknownFlags.get(folder) ?? []).map((uid) => ({ uid }));
           }
           const rows = folders.flatMap((folder) =>
-            (stored.get(folder) ?? []).map((uid) => ({ uid, folder })),
+            (stored.get(folder) ?? []).map((uid) => ({
+              uid,
+              folder,
+              createdAt: new Date(0),
+            })),
           );
           return rows.map((row) => (args.select?.folder ? { folder: row.folder } : row));
         },
