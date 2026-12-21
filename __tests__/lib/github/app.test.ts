@@ -21,7 +21,12 @@ const { db } = vi.hoisted(() => ({
       findFirst: vi.fn(),
       findUnique: vi.fn(),
     },
-    githubUserToken: { findUnique: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+    githubUserToken: {
+      findUnique: vi.fn(),
+      upsert: vi.fn(),
+      updateMany: vi.fn(),
+      deleteMany: vi.fn(),
+    },
   },
 }));
 
@@ -38,6 +43,7 @@ const { redis, redisStore } = vi.hoisted(() => {
         return "OK";
       },
       del: async (key: string) => (store.delete(key) ? 1 : 0),
+      eval: async () => 1,
     },
   };
 });
@@ -135,6 +141,7 @@ beforeEach(() => {
   db.githubInstallationAccess.deleteMany.mockResolvedValue({ count: 0 });
   db.githubInstallationAccess.findMany.mockResolvedValue([]);
   db.githubUserToken.deleteMany.mockResolvedValue({ count: 0 });
+  db.githubUserToken.updateMany.mockResolvedValue({ count: 1 });
   client.createAppJwt.mockResolvedValue("jwt-1");
   // The picker re-reads the app's permissions; an app of this age holds neither
   // of the installation ones unless a test says otherwise.
@@ -427,19 +434,78 @@ describe("readGithubUserAccess", () => {
       refreshToken: "ghr_refresh",
     });
     expect(access?.accessToken).toBe("ghu_new");
-    expect(db.githubUserToken.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({ encryptedAccessToken: "enc:ghu_new", login: "octocat" }),
+    expect(db.githubUserToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: USER, encryptedRefreshToken: "enc:ghr_refresh" },
+      data: expect.objectContaining({
+        encryptedAccessToken: "enc:ghu_new",
+        encryptedRefreshToken: "enc:ghr_new",
       }),
+    });
+  });
+
+  it("spends one refresh when two callers ask at once", async () => {
+    db.githubUserToken.findUnique.mockResolvedValue(row(60_000));
+    let land: (tokens: {
+      accessToken: string;
+      refreshToken: string;
+      accessExpiresAt: Date;
+      refreshExpiresAt: Date;
+    }) => void = () => {};
+    client.refreshUserTokens.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
     );
+
+    const first = readGithubUserAccess(USER);
+    const second = readGithubUserAccess(USER);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.refreshUserTokens).toHaveBeenCalledTimes(1);
+
+    land({
+      accessToken: "ghu_new",
+      refreshToken: "ghr_new",
+      accessExpiresAt: new Date(Date.now() + 8 * 60 * 60_000),
+      refreshExpiresAt: new Date(Date.now() + 180 * 24 * 60 * 60_000),
+    });
+
+    const answers = await Promise.all([first, second]);
+    // Both callers get the rotated token, and GitHub saw the refresh token once.
+    expect(answers.map((answer) => answer?.accessToken)).toEqual(["ghu_new", "ghu_new"]);
+    expect(client.refreshUserTokens).toHaveBeenCalledTimes(1);
   });
 
   it("forgets a token GitHub will not refresh", async () => {
     db.githubUserToken.findUnique.mockResolvedValue(row(60_000));
+    db.githubUserToken.deleteMany.mockResolvedValueOnce({ count: 1 });
     client.refreshUserTokens.mockRejectedValue(new GithubApiError("Bad credentials", 401));
 
     expect(await readGithubUserAccess(USER)).toBeNull();
-    expect(db.githubUserToken.deleteMany).toHaveBeenCalledWith({ where: { userId: USER } });
+    // Only the pair GitHub rejected is cleared.
+    expect(db.githubUserToken.deleteMany).toHaveBeenCalledWith({
+      where: { userId: USER, encryptedRefreshToken: "enc:ghr_refresh" },
+    });
+  });
+
+  it("keeps a newer pair another caller stored when the old one is refused", async () => {
+    const newer = {
+      ...row(4 * 60 * 60_000),
+      encryptedAccessToken: "enc:ghu_newer",
+      encryptedRefreshToken: "enc:ghr_newer",
+    };
+    db.githubUserToken.findUnique
+      .mockResolvedValueOnce(row(60_000))
+      .mockResolvedValueOnce(row(60_000))
+      .mockResolvedValueOnce(newer);
+    db.githubUserToken.deleteMany.mockResolvedValueOnce({ count: 0 });
+    client.refreshUserTokens.mockRejectedValue(
+      new GithubApiError("The refresh token passed is incorrect or expired.", 0),
+    );
+
+    const access = await readGithubUserAccess(USER);
+
+    expect(access?.accessToken).toBe("ghu_newer");
   });
 
   it("is null without a stored token", async () => {

@@ -29,6 +29,12 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import {
+  REFRESH_LOCK_RETRY_MS,
+  REFRESH_LOCK_WAIT_MS,
+  RefreshLockBusyError,
+  withRefreshLock,
+} from "@/lib/refresh-lock";
 import { getRedis } from "@/lib/redis";
 import { missingGithubAppPermissions, type GithubAppPermission } from "./shared";
 import {
@@ -493,12 +499,48 @@ export async function signOutGithubApp(userId: string): Promise<void> {
 
 // ─── The user's token ───────────────────────────────────────────────────────
 
+/** A stored user token row, as the refresh path reads it. */
+interface StoredUserToken {
+  encryptedAccessToken: string;
+  encryptedRefreshToken: string;
+  accessExpiresAt: Date;
+  refreshExpiresAt: Date;
+  login: string;
+}
+
+/** Refreshes running in this process, so parallel callers share one. */
+const refreshingUsers = new Map<string, Promise<GithubUserAccess | null>>();
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Whether the stored access token is still safe to send. */
+function tokenIsFresh(row: StoredUserToken): boolean {
+  return row.accessExpiresAt.getTime() - REFRESH_SKEW_MS > Date.now();
+}
+
+/** The access token in a stored row, or null when it cannot be decrypted. */
+function storedAccess(userId: string, row: StoredUserToken): GithubUserAccess | null {
+  try {
+    return {
+      accessToken: decrypt(row.encryptedAccessToken),
+      login: row.login,
+      expiresAt: row.accessExpiresAt,
+    };
+  } catch (err) {
+    console.error(`Failed to decrypt the GitHub token of ${userId}:`, err);
+    return null;
+  }
+}
+
 /**
  * The user's access token, refreshed when it is about to expire.
  *
- * A refresh GitHub refuses removes the row and returns null: an expired
- * authorization is a state the card can explain, while a token that fails every
- * command is not.
+ * Refresh tokens are single use, so parallel callers share one refresh and a
+ * Redis lock keeps two processes from spending the same token. A refresh GitHub
+ * really refuses clears only the pair it rejected, leaving a newer pair another
+ * caller stored alone.
  */
 export async function readGithubUserAccess(userId: string): Promise<GithubUserAccess | null> {
   const row = await prisma.githubUserToken
@@ -508,43 +550,172 @@ export async function readGithubUserAccess(userId: string): Promise<GithubUserAc
       return null;
     });
   if (!row) return null;
+  if (tokenIsFresh(row)) return storedAccess(userId, row);
 
-  if (row.accessExpiresAt.getTime() - REFRESH_SKEW_MS > Date.now()) {
-    try {
-      return {
-        accessToken: decrypt(row.encryptedAccessToken),
-        login: row.login,
-        expiresAt: row.accessExpiresAt,
-      };
-    } catch (err) {
-      console.error(`Failed to decrypt the GitHub token of ${userId}:`, err);
+  const running = refreshingUsers.get(userId);
+  if (running) return running;
+
+  const pending = refreshGithubUserToken(userId, row);
+  refreshingUsers.set(userId, pending);
+  return pending.finally(() => {
+    if (refreshingUsers.get(userId) === pending) refreshingUsers.delete(userId);
+  });
+}
+
+/**
+ * Refresh the stored pair while holding the account's refresh lock.
+ *
+ * The row is read again inside the lock: another caller may have rotated the
+ * pair while this one waited. A refusal from GitHub clears the rejected pair
+ * only when it is still the stored one, and otherwise hands back the newer
+ * token.
+ */
+async function refreshGithubUserToken(
+  userId: string,
+  seen: StoredUserToken,
+): Promise<GithubUserAccess | null> {
+  try {
+    return await withRefreshLock(`github-token-refresh:${userId}`, async () => {
+      const row = await prisma.githubUserToken
+        .findUnique({ where: { userId } })
+        .catch((err: unknown) => {
+          console.error(`Failed to read the GitHub token of ${userId}:`, err);
+          return null;
+        });
+      if (!row) return null;
+      if (row.encryptedRefreshToken !== seen.encryptedRefreshToken || tokenIsFresh(row)) {
+        return storedAccess(userId, row);
+      }
+
+      if (row.refreshExpiresAt.getTime() <= Date.now()) {
+        await prisma.githubUserToken.deleteMany({
+          where: { userId, encryptedRefreshToken: row.encryptedRefreshToken },
+        });
+        return null;
+      }
+
+      let refreshToken: string;
+      try {
+        refreshToken = decrypt(row.encryptedRefreshToken);
+      } catch (err) {
+        console.error(`Failed to decrypt the GitHub refresh token of ${userId}:`, err);
+        return null;
+      }
+
+      const app = await readGithubAppCredentials();
+      if (!app) {
+        console.error(`The GitHub App is gone, so ${userId} cannot refresh its token.`);
+        return null;
+      }
+
+      try {
+        const tokens = await refreshUserTokens({
+          clientId: app.clientId,
+          clientSecret: app.clientSecret,
+          refreshToken,
+        });
+        return await rotateUserTokens(userId, row, tokens);
+      } catch (err) {
+        console.error(`GitHub refused to refresh the token of ${userId}:`, err);
+        const cleared = await prisma.githubUserToken
+          .deleteMany({ where: { userId, encryptedRefreshToken: row.encryptedRefreshToken } })
+          .catch((clearErr: unknown) => {
+            console.error(`Failed to clear the refused GitHub token of ${userId}:`, clearErr);
+            return { count: 0 };
+          });
+        if (cleared.count > 0) return null;
+
+        // A newer pair another caller stored is the account's live token.
+        const latest = await prisma.githubUserToken
+          .findUnique({ where: { userId } })
+          .catch((err: unknown) => {
+            console.error(`Failed to read the GitHub token of ${userId}:`, err);
+            return null;
+          });
+        return latest ? storedAccess(userId, latest) : null;
+      }
+    });
+  } catch (err) {
+    if (!(err instanceof RefreshLockBusyError)) {
+      console.error(`Failed to refresh the GitHub token of ${userId}:`, err);
       return null;
     }
+    // Another process is refreshing this grant; wait for the pair it stores
+    // instead of spending the same refresh token.
+    const latest = await waitForRefreshedToken(userId, seen.encryptedRefreshToken);
+    return latest ? storedAccess(userId, latest) : null;
+  }
+}
+
+/**
+ * Wait for the holder of another process's refresh to store its pair.
+ *
+ * Nothing is deleted here: the grant belongs to the holder, and a wait that
+ * runs out leaves the stored row exactly where it was.
+ */
+async function waitForRefreshedToken(
+  userId: string,
+  staleEncryptedRefreshToken: string,
+): Promise<StoredUserToken | null> {
+  const deadline = Date.now() + REFRESH_LOCK_WAIT_MS;
+  for (;;) {
+    const row = await prisma.githubUserToken
+      .findUnique({ where: { userId } })
+      .catch((err: unknown) => {
+        console.error(`Failed to read the GitHub token of ${userId}:`, err);
+        return null;
+      });
+    if (!row) return null;
+    if (row.encryptedRefreshToken !== staleEncryptedRefreshToken) return row;
+    if (Date.now() >= deadline) return null;
+    await delay(REFRESH_LOCK_RETRY_MS);
+  }
+}
+
+/**
+ * Store a refreshed pair only while the row still holds the token it replaced.
+ *
+ * A fresh sign-in or another process's refresh may have stored a newer pair
+ * while the request was in flight; that pair wins.
+ */
+async function rotateUserTokens(
+  userId: string,
+  seen: StoredUserToken,
+  tokens: GithubUserTokens,
+): Promise<GithubUserAccess | null> {
+  const updated = await prisma.githubUserToken.updateMany({
+    where: { userId, encryptedRefreshToken: seen.encryptedRefreshToken },
+    data: tokenColumns(tokens),
+  });
+  if (updated.count > 0) {
+    return {
+      accessToken: tokens.accessToken,
+      login: seen.login,
+      expiresAt: tokens.accessExpiresAt,
+    };
   }
 
-  if (row.refreshExpiresAt.getTime() <= Date.now()) {
-    await prisma.githubUserToken.deleteMany({ where: { userId } });
-    return null;
-  }
-
-  const app = await readGithubAppCredentials();
-  if (!app) {
-    console.error(`The GitHub App is gone, so ${userId} cannot refresh its token.`);
-    return null;
-  }
-
-  try {
-    const tokens = await refreshUserTokens({
-      clientId: app.clientId,
-      clientSecret: app.clientSecret,
-      refreshToken: decrypt(row.encryptedRefreshToken),
+  const latest = await prisma.githubUserToken
+    .findUnique({ where: { userId } })
+    .catch((err: unknown) => {
+      console.error(`Failed to read the GitHub token of ${userId}:`, err);
+      return null;
     });
-    return (await storeUserTokens(userId, tokens, row.login)).access;
-  } catch (err) {
-    console.error(`GitHub refused to refresh the token of ${userId}:`, err);
-    await prisma.githubUserToken.deleteMany({ where: { userId } });
-    return null;
-  }
+  return latest ? storedAccess(userId, latest) : null;
+}
+
+/** The columns a stored token pair writes, whichever path stores it. */
+function tokenColumns(tokens: GithubUserTokens) {
+  // Without `expires_in` GitHub means a token with no expiry; the far future is
+  // what "never" looks like in this row, and no refresh is attempted for it.
+  const accessExpiresAt = tokens.accessExpiresAt ?? new Date(Date.now() + 365 * 24 * 60 * 60_000);
+  const refreshExpiresAt = tokens.refreshExpiresAt ?? accessExpiresAt;
+  return {
+    encryptedAccessToken: encrypt(tokens.accessToken),
+    encryptedRefreshToken: encrypt(tokens.refreshToken ?? ""),
+    accessExpiresAt,
+    refreshExpiresAt,
+  };
 }
 
 /** Store a fresh pair for a user, keeping the login it belongs to. */
@@ -554,29 +725,12 @@ async function storeUserTokens(
   knownLogin?: string,
 ): Promise<{ access: GithubUserAccess; login: string }> {
   const login = knownLogin ?? (await readUserLogin(tokens.accessToken));
-
-  // Without `expires_in` GitHub means a token with no expiry; the far future is
-  // what "never" looks like in this row, and no refresh is attempted for it.
-  const accessExpiresAt = tokens.accessExpiresAt ?? new Date(Date.now() + 365 * 24 * 60 * 60_000);
-  const refreshExpiresAt = tokens.refreshExpiresAt ?? accessExpiresAt;
+  const columns = tokenColumns(tokens);
 
   await prisma.githubUserToken.upsert({
     where: { userId },
-    create: {
-      userId,
-      encryptedAccessToken: encrypt(tokens.accessToken),
-      encryptedRefreshToken: encrypt(tokens.refreshToken ?? ""),
-      accessExpiresAt,
-      refreshExpiresAt,
-      login,
-    },
-    update: {
-      encryptedAccessToken: encrypt(tokens.accessToken),
-      encryptedRefreshToken: encrypt(tokens.refreshToken ?? ""),
-      accessExpiresAt,
-      refreshExpiresAt,
-      login,
-    },
+    create: { userId, ...columns, login },
+    update: { ...columns, login },
   });
 
   return {

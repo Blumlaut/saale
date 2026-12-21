@@ -25,14 +25,12 @@
  * OAuth (a new registration method, a discovery fix) applies here unchanged.
  */
 
-import { randomUUID } from "node:crypto";
 import { McpAuthRequiredError, type AuthProvider, type McpFetch } from "@earendil-works/pi-mcp";
 import {
   authorizeMcp,
   discoverOAuthServerInfo,
   McpOAuthAuthorizationRequiredError,
   McpOAuthProvider,
-  McpRefreshLockBusyError,
   parseWwwAuthenticate,
   responseFromRedirectUrl,
   type AuthorizationServerMetadata,
@@ -47,6 +45,12 @@ import { getWorkspaceName } from "@/lib/branding/workspace";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { getPublicUrl } from "@/lib/public-url";
+import {
+  REFRESH_LOCK_RETRY_MS,
+  REFRESH_LOCK_WAIT_MS,
+  RefreshLockBusyError,
+  withRefreshLock,
+} from "@/lib/refresh-lock";
 import { getRedis } from "@/lib/redis";
 
 /** How long a sign-in may wait for the user before its browser state is dropped. */
@@ -57,20 +61,6 @@ const CHALLENGE_TTL_SECONDS = 60 * 60;
 
 /** Access tokens this close to expiry are refreshed before they are sent. */
 const REFRESH_SKEW_MS = 30_000;
-
-/**
- * How long a refresh lock lives. Every authorization-server request is bounded
- * well below it, so a refresh finishes before its lock expires; a killed holder
- * leaves the lock behind for one TTL at most.
- */
-const LOCK_TTL_MS = 45_000;
-
-/**
- * How long to wait for another process's refresh. It is waited for twice: to
- * take the lock, and, when the holder kept it, for the token it stores.
- */
-const LOCK_WAIT_MS = 15_000;
-const LOCK_RETRY_MS = 100;
 
 /** Bound on one authorization-server request, so a refresh cannot outlive its lock. */
 const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
@@ -230,7 +220,7 @@ function createOAuthStateStore(server: McpOAuthServer): McpOAuthServerStore {
         update: { userId: server.userId, serverUrl: server.url, encryptedState },
       });
     },
-    withRefreshLock: (fn) => withRefreshLock(server.id, fn),
+    withRefreshLock: (fn) => withRefreshLock(`mcp-oauth-refresh:${server.id}`, fn),
   };
 }
 
@@ -266,74 +256,6 @@ async function createOAuthClientProvider(
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Refreshes already running in this process, by server.
- *
- * Redis is the lock across instances. When it cannot be reached, this one still
- * keeps one process from refreshing the same grant twice, which is the case a
- * single Saale instance hits most.
- */
-const localRefreshes = new Map<string, Promise<unknown>>();
-
-function withLocalLock<T>(serverId: string, fn: () => Promise<T>): Promise<T> {
-  const previous = localRefreshes.get(serverId) ?? Promise.resolve();
-  const run = previous.then(fn);
-  const queued = run.catch(() => undefined);
-  localRefreshes.set(serverId, queued);
-  return run.finally(() => {
-    // A later waiter replaces the entry; the last one takes it out.
-    if (localRefreshes.get(serverId) === queued) localRefreshes.delete(serverId);
-  });
-}
-
-/**
- * Run `fn` while no other process refreshes this server's tokens.
- *
- * Refresh tokens rotate: two refreshes that both send the old token lose the
- * grant, and the server answers the loser with `invalid_grant`, after which the
- * stored tokens are gone and only a new sign-in restores them. So a caller that
- * cannot take the lock within the wait throws `McpRefreshLockBusyError` and
- * leaves the refresh to the holder instead of racing it.
- */
-async function withRefreshLock<T>(serverId: string, fn: () => Promise<T>): Promise<T> {
-  const key = `mcp-oauth-refresh:${serverId}`;
-  const token = randomUUID();
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  let redis: ReturnType<typeof getRedis>;
-  let held = false;
-
-  try {
-    redis = getRedis();
-    while (Date.now() < deadline) {
-      if ((await redis.set(key, token, "PX", LOCK_TTL_MS, "NX")) === "OK") {
-        held = true;
-        break;
-      }
-      await delay(LOCK_RETRY_MS);
-    }
-  } catch (err) {
-    console.error(`Failed to take the MCP OAuth refresh lock for server ${serverId}:`, err);
-    return withLocalLock(serverId, fn);
-  }
-
-  if (!held) throw new McpRefreshLockBusyError();
-
-  try {
-    return await fn();
-  } finally {
-    await redis
-      .eval(
-        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-        1,
-        key,
-        token,
-      )
-      .catch((err) =>
-        console.error(`Failed to release the MCP OAuth refresh lock for server ${serverId}:`, err),
-      );
-  }
 }
 
 function challengeKey(serverId: string): string {
@@ -422,9 +344,9 @@ async function waitForNewToken(
   store: McpOAuthServerStore,
   staleToken: string | undefined,
 ): Promise<boolean> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = Date.now() + REFRESH_LOCK_WAIT_MS;
   while (Date.now() < deadline) {
-    await delay(LOCK_RETRY_MS);
+    await delay(REFRESH_LOCK_RETRY_MS);
     if ((await store.load())?.tokens?.access_token !== staleToken) return true;
   }
   return false;
@@ -479,7 +401,7 @@ export function createMcpAuthProvider(server: McpOAuthServer): AuthProvider {
           if (result === "REDIRECT") throw new McpOAuthAuthorizationRequiredError();
         });
       } catch (err) {
-        if (!(err instanceof McpRefreshLockBusyError)) throw err;
+        if (!(err instanceof RefreshLockBusyError)) throw err;
         // Someone else is refreshing this grant. Its tokens land in the store
         // when it is done, so there is nothing to do but wait for them.
         if (await waitForNewToken(store, staleToken)) return;
