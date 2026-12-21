@@ -97,6 +97,26 @@ export async function publishSessionEvent(
 }
 
 /**
+ * Publish an event to a session's open streams without buffering it.
+ *
+ * A notice about work in another chat (a subagent's approval, which belongs to
+ * the child) reaches every open stream without joining the session's run
+ * stream, replay buffer or event IDs: a reconnect reads the snapshot instead.
+ */
+export async function publishSessionNotice(
+  sessionId: string,
+  event: string,
+  data: unknown,
+): Promise<void> {
+  const redis = getRedis();
+  await redis
+    .publish(channelFor(sessionId), JSON.stringify({ id: -1, event, data }))
+    .catch((err) => {
+      console.error(`Failed to publish session notice "${event}" for ${sessionId}:`, err);
+    });
+}
+
+/**
  * Subscribe to a session's live events.
  *
  * Resolves once the Redis SUBSCRIBE has settled, so callers can safely read

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { publishSessionEvent, subscribeSessionEvents } from "@/lib/pi/session-events";
+import { getLastBufferedEvent } from "@/lib/pi/sse-buffer";
 
 // The approval gate persists requests in Redis and coordinates cross-process
 // resolution over Redis pub/sub. Replace the real (ioredis-backed) module
@@ -329,6 +330,8 @@ describe("tool-approval-gate", () => {
       createChatApprovalEmitter(request.sessionId)(request);
 
       await vi.waitFor(() => expect(events).toContain("tool_approval_request"));
+      // The parent's run stream and replay buffer stay its own.
+      expect(await getLastBufferedEvent(request.parentSessionId as string)).toBeNull();
       unsubscribe();
     });
 
@@ -345,6 +348,7 @@ describe("tool-approval-gate", () => {
 
       expect(await wait).toBe("approved");
       await vi.waitFor(() => expect(events).toContain("tool_approval_resolved"));
+      expect(await getLastBufferedEvent(request.parentSessionId as string)).toBeNull();
       unsubscribe();
     });
   });

@@ -1,5 +1,9 @@
 import { getRedis } from "@/lib/redis";
-import { publishSessionEvent, subscribeSessionEvents } from "./session-events";
+import {
+  publishSessionEvent,
+  publishSessionNotice,
+  subscribeSessionEvents,
+} from "./session-events";
 import { resolveApprovalSummary } from "./tool-approval-summary";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -225,14 +229,20 @@ async function recordDecisionAndNotify(
     ...(outcome === "cancelled" ? { cancelled: true } : {}),
     expiresAt: new Date(request.expiresAt).toISOString(),
   };
-  // A subagent's card also stood in its parent's chat, so it goes from there too.
-  const parents = request.parentSessionId
-    ? [request.sessionId, request.parentSessionId]
-    : [request.sessionId];
-  for (const sessionId of parents) {
-    publishSessionEvent(sessionId, "tool_approval_resolved", resolution).catch((err) => {
-      console.error(`Failed to publish approval resolution for chat ${sessionId}:`, err);
-    });
+  publishSessionEvent(request.sessionId, "tool_approval_resolved", resolution).catch((err) => {
+    console.error(`Failed to publish approval resolution for chat ${request.sessionId}:`, err);
+  });
+  // A subagent's card also stood in its parent's chat, so it goes from there
+  // without joining the parent's own run stream or replay buffer.
+  if (request.parentSessionId) {
+    publishSessionNotice(request.parentSessionId, "tool_approval_resolved", resolution).catch(
+      (err) => {
+        console.error(
+          `Failed to publish approval resolution for chat ${request.parentSessionId}:`,
+          err,
+        );
+      },
+    );
   }
   return true;
 }
@@ -550,11 +560,20 @@ export async function requestToolApproval(options: {
 export function createChatApprovalEmitter(sessionId: string): (request: ApprovalRequest) => void {
   return (request) => {
     const payload = toApprovalPayload(request);
-    const channels = request.parentSessionId ? [sessionId, request.parentSessionId] : [sessionId];
-    for (const channel of channels) {
-      publishSessionEvent(channel, "tool_approval_request", payload).catch((err) => {
-        console.error(`Failed to publish approval request for chat ${channel}:`, err);
-      });
+    publishSessionEvent(sessionId, "tool_approval_request", payload).catch((err) => {
+      console.error(`Failed to publish approval request for chat ${sessionId}:`, err);
+    });
+    // The parent gets a live notice. its replay buffer holds its own run
+    // events, and a reconnect reads this card from the approvals snapshot.
+    if (request.parentSessionId) {
+      publishSessionNotice(request.parentSessionId, "tool_approval_request", payload).catch(
+        (err) => {
+          console.error(
+            `Failed to publish approval request for chat ${request.parentSessionId}:`,
+            err,
+          );
+        },
+      );
     }
   };
 }

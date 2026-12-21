@@ -32,6 +32,7 @@ vi.mock("@/lib/redis", () => ({
 
 import {
   publishSessionEvent,
+  publishSessionNotice,
   subscribeSessionEvents,
   resetSessionEvents,
 } from "@/lib/pi/session-events";
@@ -77,6 +78,35 @@ describe("session-events bus", () => {
       expect(id).toBe(1);
       expect(consoleSpy).toHaveBeenCalledWith(
         expect.stringContaining("Failed to publish session event"),
+        expect.any(Error),
+      );
+      consoleSpy.mockRestore();
+    });
+  });
+
+  describe("publishSessionNotice", () => {
+    it("publishes live without buffering or assigning an event id", async () => {
+      await publishSessionNotice("session-1", "tool_approval_request", { toolCallId: "tc-1" });
+
+      expect(mockBufferEvent).not.toHaveBeenCalled();
+      expect(mockPublish).toHaveBeenCalledWith(
+        "chat:events:session-1",
+        JSON.stringify({
+          id: -1,
+          event: "tool_approval_request",
+          data: { toolCallId: "tc-1" },
+        }),
+      );
+    });
+
+    it("survives a publish failure", async () => {
+      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      mockPublish.mockRejectedValueOnce(new Error("Redis down"));
+
+      await publishSessionNotice("session-1", "tool_approval_resolved", {});
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Failed to publish session notice"),
         expect.any(Error),
       );
       consoleSpy.mockRestore();
