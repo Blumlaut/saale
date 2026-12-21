@@ -14,7 +14,7 @@ vi.mock("@/lib/db", () => ({
     appSettings: { findUnique: vi.fn() },
     adminSettings: { findUnique: vi.fn() },
     user: { findMany: vi.fn() },
-    chatSession: { findMany: vi.fn() },
+    chatSession: { findMany: vi.fn(), updateMany: vi.fn() },
   },
 }));
 
@@ -36,6 +36,7 @@ import { sweepChatArchive } from "@/lib/chat/archive-sweep";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const findUsers = vi.mocked(prisma.user.findMany as any);
 const findChats = vi.mocked(prisma.chatSession.findMany as any);
+const updateChats = vi.mocked(prisma.chatSession.updateMany as any);
 const archive = vi.mocked(archiveChat as any);
 const remove = vi.mocked(deleteChatSession as any);
 const active = vi.mocked(getActiveSessions as any);
@@ -47,7 +48,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   findUsers.mockResolvedValue([{ id: "u-1", settings: { autoArchiveDays: 30 } }]);
   findChats.mockResolvedValue([]);
-  archive.mockResolvedValue(undefined);
+  updateChats.mockResolvedValue({ count: 1 });
+  archive.mockResolvedValue(true);
   remove.mockResolvedValue({ title: "Old chat" });
   active.mockResolvedValue(new Set<string>());
 });
@@ -58,7 +60,9 @@ describe("archiveIdleChats", () => {
 
     const result = await sweepChatArchive();
 
-    expect(archive).toHaveBeenCalledWith("u-1", "chat-1");
+    expect(archive).toHaveBeenCalledWith("u-1", "chat-1", false, {
+      idleBefore: expect.any(Date),
+    });
     expect(result.archived).toBe(1);
 
     const where = findChats.mock.calls[0]?.[0]?.where as Record<string, unknown>;
@@ -80,7 +84,9 @@ describe("archiveIdleChats", () => {
     const age = Date.now() - where.lastActivityAt.lt.getTime();
     expect(age).toBeGreaterThanOrEqual(29 * DAY);
     expect(age).toBeLessThanOrEqual(31 * DAY);
-    expect(archive).toHaveBeenCalledWith("u-1", "chat-1");
+    expect(archive).toHaveBeenCalledWith("u-1", "chat-1", false, {
+      idleBefore: expect.any(Date),
+    });
   });
 
   it("skips an account that turned archiving off", async () => {
@@ -100,6 +106,15 @@ describe("archiveIdleChats", () => {
 
     expect(archive).not.toHaveBeenCalled();
     expect(result.kept).toBe(1);
+  });
+
+  it("counts a chat the sweep could not claim as kept", async () => {
+    findChats.mockResolvedValue([{ id: "chat-1" }]);
+    archive.mockResolvedValue(false);
+
+    const result = await sweepChatArchive();
+
+    expect(result).toMatchObject({ archived: 0, kept: 1 });
   });
 
   it("keeps a chat whose checkout git will not let go", async () => {
@@ -127,6 +142,17 @@ describe("purgeArchivedChats", () => {
     const age = Date.now() - where.archivedAt.lt.getTime();
     expect(age).toBeGreaterThanOrEqual(6 * DAY);
     expect(age).toBeLessThanOrEqual(8 * DAY);
+  });
+
+  it("keeps a chat the user unarchived before the purge claimed it", async () => {
+    findUsers.mockResolvedValue([{ id: "u-1", settings: { archivedRetentionDays: 7 } }]);
+    findChats.mockResolvedValue([{ id: "chat-1" }]);
+    updateChats.mockResolvedValue({ count: 0 });
+
+    const result = await sweepChatArchive();
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(result.purged).toBe(0);
   });
 
   it("keeps every archived chat when the account has no window", async () => {

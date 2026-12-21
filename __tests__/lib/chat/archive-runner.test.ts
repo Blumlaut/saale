@@ -70,7 +70,7 @@ vi.mock("@/lib/db", () => ({
 const markedAtArchive: boolean[] = [];
 
 const mockArchiveChat = vi.fn(
-  async (userId: string, sessionId: string, _force?: boolean, _claim?: Date) => {
+  async (userId: string, sessionId: string, _force?: boolean, _options?: { claim?: Date }) => {
     markedAtArchive.push(marked.has(sessionId));
     const chat = chats.get(sessionId);
     if (chat) chat.archivedAt = new Date();
@@ -82,8 +82,8 @@ vi.mock("@/lib/chat/archive", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/chat/archive")>();
   return {
     ...actual,
-    archiveChat: (userId: string, sessionId: string, force = false, claim?: Date) =>
-      mockArchiveChat(userId, sessionId, force, claim),
+    archiveChat: (userId: string, sessionId: string, force = false, options?: { claim?: Date }) =>
+      mockArchiveChat(userId, sessionId, force, options),
   };
 });
 
@@ -117,7 +117,9 @@ describe("queueChatArchives", () => {
     expect(result).toEqual({ queued: ["chat-1"], failed: [] });
 
     await runArchives();
-    expect(mockArchiveChat).toHaveBeenCalledWith(USER_ID, "chat-1", false, expect.any(Date));
+    expect(mockArchiveChat).toHaveBeenCalledWith(USER_ID, "chat-1", false, {
+      claim: expect.any(Date),
+    });
     // The mark is what the lists read, so it was there while the archive ran.
     expect(markedAtArchive).toEqual([true]);
     expect(marked.has("chat-1")).toBe(false);
@@ -128,8 +130,8 @@ describe("queueChatArchives", () => {
     await runArchives();
 
     expect(mockArchiveChat.mock.calls).toEqual([
-      [USER_ID, "chat-1", false, expect.any(Date)],
-      [USER_ID, "chat-2", false, expect.any(Date)],
+      [USER_ID, "chat-1", false, { claim: expect.any(Date) }],
+      [USER_ID, "chat-2", false, { claim: expect.any(Date) }],
     ]);
   });
 
@@ -170,7 +172,9 @@ describe("queueChatArchives", () => {
 
     // The answer the user gave is what the archive runs with.
     await runArchives();
-    expect(mockArchiveChat).toHaveBeenCalledWith(USER_ID, "chat-1", true, expect.any(Date));
+    expect(mockArchiveChat).toHaveBeenCalledWith(USER_ID, "chat-1", true, {
+      claim: expect.any(Date),
+    });
   });
 
   it("never asks about a checkout a normal chat does not have", async () => {

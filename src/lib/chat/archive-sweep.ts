@@ -63,8 +63,8 @@ async function archiveIdleChats(): Promise<{ archived: number; kept: number }> {
         continue;
       }
       try {
-        await archiveChat(account.id, chat.id);
-        archived += 1;
+        if (await archiveChat(account.id, chat.id, false, { idleBefore: cutoff })) archived += 1;
+        else kept += 1;
       } catch (err) {
         if (!(err instanceof CoderCleanupError)) {
           console.error(`[chat archive] Could not archive chat ${chat.id}, keeping it:`, err);
@@ -106,10 +106,33 @@ async function purgeArchivedChats(): Promise<number> {
     const generating = await getActiveSessions(account.id);
     for (const chat of expired) {
       if (generating.has(chat.id)) continue;
+      // Claim the row while it is still archived: an unarchive that landed
+      // since the listing wins instead of losing the chat mid-delete.
+      const claimed = await prisma.chatSession.updateMany({
+        where: {
+          id: chat.id,
+          userId: account.id,
+          archivedAt: { lt: cutoff },
+          deletingAt: null,
+        },
+        data: { deletingAt: new Date(), deletingForce: false },
+      });
+      if (claimed.count === 0) continue;
       try {
         await deleteChatSession(account.id, chat.id);
         purged += 1;
       } catch (err) {
+        await prisma.chatSession
+          .updateMany({
+            where: { id: chat.id, userId: account.id, deletingAt: { not: null } },
+            data: { deletingAt: null, deletingForce: false },
+          })
+          .catch((clearErr: unknown) => {
+            console.error(
+              `[chat archive] Could not unmark chat ${chat.id} after a failed purge:`,
+              clearErr,
+            );
+          });
         if (!(err instanceof CoderCleanupError)) {
           console.error(`[chat archive] Could not delete chat ${chat.id}, keeping it:`, err);
         }

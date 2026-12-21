@@ -157,7 +157,7 @@ async function drain(): Promise<void> {
  */
 async function archive(next: QueuedArchive): Promise<boolean> {
   try {
-    await archiveChat(next.userId, next.id, next.archivingForce, next.archivingAt);
+    await archiveChat(next.userId, next.id, next.archivingForce, { claim: next.archivingAt });
     return true;
   } catch (err) {
     console.error(`Failed to archive chat session ${next.id}:`, err);

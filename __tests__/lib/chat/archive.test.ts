@@ -146,7 +146,7 @@ describe("archiveChat", () => {
       archivingAt: null,
     });
 
-    await archiveChat("user-1", "chat-1", false, claim);
+    await archiveChat("user-1", "chat-1", false, { claim });
 
     expect(mockUpdateMany).not.toHaveBeenCalled();
   });
@@ -163,6 +163,60 @@ describe("archiveChat", () => {
     await archiveChat("user-1", "chat-1");
 
     expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a chat alone when the user resumed it since the sweep listed it", async () => {
+    const cutoff = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: null,
+      deletingAt: null,
+      lastActivityAt: new Date("2026-01-02T00:00:00.000Z"),
+    });
+
+    expect(await archiveChat("user-1", "chat-1", false, { idleBefore: cutoff })).toBe(false);
+    expect(mockReleaseCheckout).not.toHaveBeenCalled();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("claims an idle chat only while it is still quiet before archiving it", async () => {
+    const cutoff = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: null,
+      deletingAt: null,
+      lastActivityAt: new Date("2025-12-01T00:00:00.000Z"),
+    });
+
+    expect(await archiveChat("user-1", "chat-1", false, { idleBefore: cutoff })).toBe(true);
+    expect(mockUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: {
+        id: "chat-1",
+        userId: "user-1",
+        archivedAt: null,
+        archivingAt: null,
+        deletingAt: null,
+        lastActivityAt: { lt: cutoff },
+      },
+    });
+    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", false);
+  });
+
+  it("stops before the checkout when another writer claimed the idle row", async () => {
+    const cutoff = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: null,
+      deletingAt: null,
+      lastActivityAt: new Date("2025-12-01T00:00:00.000Z"),
+    });
+    mockUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    expect(await archiveChat("user-1", "chat-1", false, { idleBefore: cutoff })).toBe(false);
+    expect(mockReleaseCheckout).not.toHaveBeenCalled();
   });
 
   it("reports a chat that is not the user's", async () => {
@@ -195,6 +249,18 @@ describe("unarchiveChat", () => {
 
     await expect(unarchiveChat("user-1", "chat-1")).rejects.toThrow(/cannot be unarchived/);
     expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the chat is on its way out", async () => {
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: new Date(),
+      archivingAt: null,
+      deletingAt: new Date(),
+    });
+    mockUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+    await expect(unarchiveChat("user-1", "chat-1")).rejects.toThrow(/being deleted/);
   });
 
   it("brings an ordinary chat and the chats it started back", async () => {

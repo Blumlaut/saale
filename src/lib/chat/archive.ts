@@ -54,13 +54,23 @@ export async function refuseArchivedRun(userId: string, sessionId: string): Prom
   }
 }
 
+/** What one archive call was asked to guarantee before it moves a chat. */
+export interface ArchiveChatOptions {
+  /** The `archivingAt` mark a queued runner read; the archive lands only while it holds. */
+  claim?: Date;
+  /** Only archive when the chat has stayed quiet since this instant. */
+  idleBefore?: Date;
+}
+
 /**
  * Archive one chat: take its checkout away, then mark it and the chats it
  * started as archived.
  *
  * A chat the runner was handed carries an `archivingAt` mark (`claim`), and the
  * row is marked only while that mark is still there, so an archive cancelled
- * before this point does not land afterwards.
+ * before this point does not land afterwards. The idle sweep claims its own row
+ * only while `lastActivityAt` is still before the cutoff, so a chat the user
+ * resumed during the sweep stays live.
  *
  * @throws {ArchiveError} when the chat is not the user's, or its checkout holds
  *   work a plain archive would lose.
@@ -69,39 +79,83 @@ export async function archiveChat(
   userId: string,
   sessionId: string,
   force: boolean = false,
-  claim?: Date,
-): Promise<void> {
+  options: ArchiveChatOptions = {},
+): Promise<boolean> {
+  const { claim, idleBefore } = options;
   const session = await prisma.chatSession.findFirst({
     where: { id: sessionId, userId },
-    select: { title: true, projectId: true, archivedAt: true, archivingAt: true },
+    select: {
+      title: true,
+      projectId: true,
+      archivedAt: true,
+      archivingAt: true,
+      lastActivityAt: true,
+      deletingAt: true,
+    },
   });
   if (!session) throw new ArchiveError("Chat not found", 404);
-  if (session.archivedAt) return;
+  if (session.archivedAt || session.deletingAt) return false;
   // An unarchive cleared the mark while this pass was on its way to the row.
-  if (claim && session.archivingAt?.getTime() !== claim.getTime()) return;
+  if (claim && session.archivingAt?.getTime() !== claim.getTime()) return false;
+  if (idleBefore && session.lastActivityAt.getTime() >= idleBefore.getTime()) return false;
+  if (idleBefore && !claim && session.archivingAt) return false;
 
-  // Same rule as a delete: a checkout holding work nobody else has refuses
-  // until the user says the work can go.
-  if (session.projectId) await releaseChatCheckout(userId, sessionId, force);
-
-  // The children work in this chat's checkout, so they go away with it.
-  const archivedAt = new Date();
-  const held = claim ?? session.archivingAt;
-  await prisma.$transaction(async (tx) => {
-    const moved = await tx.chatSession.updateMany({
+  let held = claim ?? session.archivingAt ?? null;
+  if (!held && idleBefore) {
+    const stamp = new Date();
+    const claimed = await prisma.chatSession.updateMany({
       where: {
         id: sessionId,
         userId,
-        ...(held ? { archivingAt: held } : {}),
+        archivedAt: null,
+        archivingAt: null,
+        deletingAt: null,
+        lastActivityAt: { lt: idleBefore },
       },
-      data: { archivedAt, archivingAt: null, archivingForce: false },
+      data: { archivingAt: stamp, archivingForce: force },
     });
-    if (moved.count === 0) return;
-    await tx.chatSession.updateMany({
-      where: { parentSessionId: sessionId, userId, archivedAt: null },
-      data: { archivedAt },
+    if (claimed.count === 0) return false;
+    held = stamp;
+  }
+
+  try {
+    // Same rule as a delete: a checkout holding work nobody else has refuses
+    // until the user says the work can go.
+    if (session.projectId) await releaseChatCheckout(userId, sessionId, force);
+
+    // The children work in this chat's checkout, so they go away with it.
+    const archivedAt = new Date();
+    let moved = false;
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.chatSession.updateMany({
+        where: {
+          id: sessionId,
+          userId,
+          ...(held ? { archivingAt: held } : {}),
+        },
+        data: { archivedAt, archivingAt: null, archivingForce: false },
+      });
+      if (updated.count === 0) return;
+      moved = true;
+      await tx.chatSession.updateMany({
+        where: { parentSessionId: sessionId, userId, archivedAt: null },
+        data: { archivedAt },
+      });
     });
-  });
+    return moved;
+  } catch (err) {
+    if (held) {
+      await prisma.chatSession
+        .updateMany({
+          where: { id: sessionId, userId, archivingAt: held },
+          data: { archivingAt: null, archivingForce: false },
+        })
+        .catch((clearErr: unknown) => {
+          console.error(`Failed to clear the archive mark of chat ${sessionId}:`, clearErr);
+        });
+    }
+    throw err;
+  }
 }
 
 /**
@@ -114,7 +168,7 @@ export async function archiveChat(
 export async function unarchiveChat(userId: string, sessionId: string): Promise<void> {
   const session = await prisma.chatSession.findFirst({
     where: { id: sessionId, userId },
-    select: { projectId: true, archivedAt: true, archivingAt: true },
+    select: { projectId: true, archivedAt: true, archivingAt: true, deletingAt: true },
   });
   if (!session) throw new ArchiveError("Chat not found", 404);
   if (!canUnarchive(session)) {
@@ -122,16 +176,19 @@ export async function unarchiveChat(userId: string, sessionId: string): Promise<
   }
   if (!session.archivedAt && !session.archivingAt) return;
 
-  await prisma.$transaction([
-    prisma.chatSession.updateMany({
-      where: { id: sessionId, userId },
+  const moved = await prisma.$transaction(async (tx) => {
+    const updated = await tx.chatSession.updateMany({
+      where: { id: sessionId, userId, deletingAt: null },
       data: { archivedAt: null, archivingAt: null, archivingForce: false },
-    }),
-    prisma.chatSession.updateMany({
+    });
+    if (updated.count === 0) return false;
+    await tx.chatSession.updateMany({
       where: { parentSessionId: sessionId, userId },
       data: { archivedAt: null },
-    }),
-  ]);
+    });
+    return true;
+  });
+  if (!moved) throw new ArchiveError("This chat is being deleted");
 }
 
 /**
