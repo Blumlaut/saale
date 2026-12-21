@@ -12,7 +12,8 @@ const { redis, redisStore } = vi.hoisted(() => {
     redisStore: store,
     redis: {
       get: async (key: string) => store.get(key) ?? null,
-      set: async (key: string, value: string) => {
+      set: async (key: string, value: string, ...args: unknown[]) => {
+        if (args.includes("NX") && store.has(key)) return null;
         store.set(key, value);
         return "OK";
       },

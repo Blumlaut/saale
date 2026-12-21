@@ -811,6 +811,8 @@ export async function syncGithubInstallations(
   if (!summaries) return [];
 
   const seen: string[] = [];
+  // A row another sync just created is newer than this pass and stays.
+  const syncStarted = new Date();
   let repositoryReads = 0;
   for (const summary of summaries) {
     const repositories =
@@ -857,7 +859,11 @@ export async function syncGithubInstallations(
   }
 
   await prisma.githubInstallationAccess.deleteMany({
-    where: { userId, installationId: { notIn: seen } },
+    where: {
+      userId,
+      installationId: { notIn: seen },
+      lastSeenAt: { lt: syncStarted },
+    },
   });
 
   return readGithubInstallations(userId);
@@ -873,21 +879,12 @@ export async function refreshGithubInstallations(
   userId: string,
 ): Promise<GithubInstallationView[]> {
   const key = `github-install-sync:${userId}`;
-  const fresh = await getRedis()
-    .get(key)
-    .catch((err: unknown) => {
-      console.error(`Failed to read the GitHub installation sync mark of ${userId}:`, err);
-      return null;
-    });
-
-  if (fresh) return readGithubInstallations(userId);
-
-  await getRedis()
-    .set(key, "1", "EX", INSTALLATION_SYNC_TTL_SECONDS)
-    .catch((err: unknown) => {
-      console.error(`Failed to mark the GitHub installation sync of ${userId}:`, err);
-    });
-
+  try {
+    const claimed = await getRedis().set(key, "1", "EX", INSTALLATION_SYNC_TTL_SECONDS, "NX");
+    if (claimed !== "OK") return readGithubInstallations(userId);
+  } catch (err) {
+    console.error(`Failed to claim the GitHub installation sync of ${userId}:`, err);
+  }
   return syncGithubInstallations(userId);
 }
 

@@ -38,7 +38,8 @@ const { redis, redisStore } = vi.hoisted(() => {
     redisStore: store,
     redis: {
       get: async (key: string) => store.get(key) ?? null,
-      set: async (key: string, value: string) => {
+      set: async (key: string, value: string, ...args: unknown[]) => {
+        if (args.includes("NX") && store.has(key)) return null;
         store.set(key, value);
         return "OK";
       },
@@ -626,7 +627,11 @@ describe("syncGithubInstallations", () => {
       }),
     );
     expect(db.githubInstallationAccess.deleteMany).toHaveBeenCalledWith({
-      where: { userId: USER, installationId: { notIn: ["row-1"] } },
+      where: {
+        userId: USER,
+        installationId: { notIn: ["row-1"] },
+        lastSeenAt: { lt: expect.any(Date) },
+      },
     });
   });
 

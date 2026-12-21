@@ -131,18 +131,12 @@ export async function ensureGithubSource(userId: string): Promise<void> {
 /** True when this call may do the work; false while a recent one is trusted. */
 async function claimReconcile(userId: string): Promise<boolean> {
   const key = `github-reconcile:${userId}`;
-  const recent = await getRedis()
-    .get(key)
-    .catch((err: unknown) => {
-      console.error(`Failed to read the GitHub reconcile mark of ${userId}:`, err);
-      return null;
-    });
-  if (recent) return false;
-
-  await getRedis()
-    .set(key, "1", "EX", RECONCILE_TTL_SECONDS)
-    .catch((err: unknown) => {
-      console.error(`Failed to mark the GitHub reconcile of ${userId}:`, err);
-    });
-  return true;
+  try {
+    return (await getRedis().set(key, "1", "EX", RECONCILE_TTL_SECONDS, "NX")) === "OK";
+  } catch (err) {
+    // Redis down also means the throttle cannot hold; reconcile rather than
+    // leaving a workspace unlinked.
+    console.error(`Failed to claim the GitHub reconcile of ${userId}:`, err);
+    return true;
+  }
 }
