@@ -166,6 +166,9 @@ export function createProviderCredentialStore(scope: ProviderScope): CredentialS
   /** provider id → credential (undefined value = absent). */
   let snapshot: Map<string, Credential | undefined> | null = null;
   let snapshotLoadedAt = 0;
+  // a runtime build reads a credential per provider all at once; parallel
+  // readers share the in-flight load instead of each stampeding the table
+  let pendingSnapshot: Promise<Map<string, Credential | undefined>> | null = null;
 
   async function loadRows(): Promise<CredentialRow[]> {
     const own = await prisma.providerApiKey.findMany({
@@ -186,10 +189,19 @@ export function createProviderCredentialStore(scope: ProviderScope): CredentialS
 
   async function loadSnapshot(): Promise<Map<string, Credential | undefined>> {
     if (snapshot && Date.now() - snapshotLoadedAt < SNAPSHOT_TTL_MS) return snapshot;
-    const rows = await loadRows();
-    snapshot = new Map(rows.map((row) => [row.provider, decodeCredential(row)]));
-    snapshotLoadedAt = Date.now();
-    return snapshot;
+    if (!pendingSnapshot) {
+      pendingSnapshot = loadRows()
+        .then((rows) => {
+          snapshot = new Map(rows.map((row) => [row.provider, decodeCredential(row)]));
+          snapshotLoadedAt = Date.now();
+          return snapshot;
+        })
+        .finally(() => {
+          // a failed load is not remembered; the next read queries again
+          pendingSnapshot = null;
+        });
+    }
+    return pendingSnapshot;
   }
 
   /** Re-read the scope's rows and return one provider's credential. */
