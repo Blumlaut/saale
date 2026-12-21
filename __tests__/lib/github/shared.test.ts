@@ -198,6 +198,14 @@ describe("missingGithubAppPermissions", () => {
     ).toEqual([]);
   });
 
+  it("counts a write grant as covering every read requirement", () => {
+    const allWrite = Object.fromEntries(
+      GITHUB_APP_PERMISSIONS.map((entry) => [entry.name, "write"]),
+    );
+
+    expect(missingGithubAppPermissions(allWrite)).toEqual([]);
+  });
+
   it("treats an unknown set as missing everything, rather than as complete", () => {
     expect(missingGithubAppPermissions(null).map((entry) => entry.name)).toEqual(
       GITHUB_APP_PERMISSIONS.map((entry) => entry.name),

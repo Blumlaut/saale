@@ -331,18 +331,11 @@ describe("GithubCard", () => {
     ).toHaveAttribute("href", "https://github.com/settings/installations/42");
   });
 
-  it("names the permissions an app was registered without", async () => {
-    // Everything Saale works with except the check badge.
+  it("leaves GitHub's own permission prompt to GitHub while linking", async () => {
     mockStatus(
       {
         ...appConfigured,
-        permissions: {
-          contents: "write",
-          pull_requests: "write",
-          issues: "read",
-          workflows: "write",
-          metadata: "read",
-        },
+        permissions: { contents: "write", pull_requests: "write", issues: "read" },
       },
       noCredential,
     );
@@ -351,9 +344,9 @@ describe("GithubCard", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Connect GitHub/ }));
 
     const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/may, on installed repositories/)).not.toBeInTheDocument();
     expect(
-      await within(dialog).findByText("One permission Saale works with is missing."),
-    ).toBeInTheDocument();
-    expect(within(dialog).getByText(/the check badge on a branch/)).toBeInTheDocument();
+      within(dialog).queryByText(/permission Saale works with is missing/),
+    ).not.toBeInTheDocument();
   });
 });

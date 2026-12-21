@@ -21,11 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  isVariableTokenSource,
-  missingGithubAppPermissions,
-  type GithubCredential,
-} from "@/lib/github/shared";
+import { isVariableTokenSource, type GithubCredential } from "@/lib/github/shared";
 import { SetupSteps } from "@/components/shared/setup-steps";
 import { IntegrationBox, type IntegrationBoxInfo } from "./integration-box";
 import {
@@ -673,9 +669,6 @@ function GithubSetupDialog({
 }) {
   const step = setupStep(app);
   const installations = app.installations.filter((entry) => !entry.suspended);
-  // What the app holds is GitHub's answer, not Saale's wish: the step says what
-  // is missing rather than assuming the admin ticked every box.
-  const missingPermissions = missingGithubAppPermissions(app.permissions);
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -721,53 +714,6 @@ function GithubSetupDialog({
               error={error}
               onRetry={onStartSignIn}
             />
-            {app.permissions && (
-              <div className="border-border/60 space-y-2 rounded-2xl border px-3 py-2">
-                <p className="text-xs font-medium">
-                  {app.name ?? "The app"} may, on installed repositories:
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.entries(app.permissions)
-                    .sort(([a], [b]) => a.localeCompare(b))
-                    .map(([name, level]) => (
-                      <span
-                        key={name}
-                        className="border-border/60 rounded-full border px-2 py-0.5 font-mono text-[11px]"
-                      >
-                        {name}: {level}
-                      </span>
-                    ))}
-                </div>
-                <p className="text-muted-foreground text-xs">
-                  Private repositories it is not installed on stay invisible, and no other account
-                  can use your installation.
-                </p>
-                {missingPermissions.length > 0 && (
-                  <div className="space-y-1 border-t border-dashed pt-2">
-                    <p className="text-destructive flex items-start gap-1.5 text-xs">
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      {missingPermissions.length === 1
-                        ? "One permission Saale works with is missing."
-                        : `${missingPermissions.length} permissions Saale works with are missing.`}
-                    </p>
-                    <ul className="text-muted-foreground space-y-0.5 text-xs">
-                      {missingPermissions.map((entry) => (
-                        <li key={entry.name}>
-                          <span className="font-mono text-[11px]">
-                            {entry.name}: {entry.level}
-                          </span>{" "}
-                          — {entry.why}
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="text-muted-foreground text-xs">
-                      Add it under the app&apos;s permissions on GitHub; every installation then
-                      approves it once.
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         ) : step === 2 ? (
           <div className="space-y-3">
