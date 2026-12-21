@@ -352,6 +352,20 @@ describe("tool-approval-gate", () => {
   // ─── Double resolution safety ────────────────────────────────────────
 
   describe("double resolution", () => {
+    it("lets only one of two concurrent decisions win", async () => {
+      const request = makeRequest();
+      const promise = waitForApproval(request);
+      await stored(request);
+
+      const [first, second] = await Promise.all([
+        resolveApproval(request.sessionId, request.toolCallId, true),
+        resolveApproval(request.sessionId, request.toolCallId, false),
+      ]);
+
+      expect([first, second].filter(Boolean)).toHaveLength(1);
+      expect(await promise).toBe(first ? "approved" : "denied");
+    });
+
     it("ignores second resolve", async () => {
       const request = makeRequest();
       const promise = waitForApproval(request);

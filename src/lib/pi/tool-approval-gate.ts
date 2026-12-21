@@ -40,6 +40,11 @@ interface PendingEntry {
 export type ApprovalOutcome = "approved" | "denied" | "aborted";
 const pendingApprovals = new Map<string, PendingEntry>();
 
+/** The in-process entry for one call: a toolCallId alone can repeat in another chat. */
+function pendingKey(sessionId: string, toolCallId: string): string {
+  return `${sessionId}:${toolCallId}`;
+}
+
 /**
  * Request data stored in Redis for persistence across processes/restarts.
  *
@@ -171,14 +176,30 @@ async function readRecordedDecision(key: string): Promise<boolean | undefined> {
 async function recordDecisionAndNotify(
   request: ApprovalRequest,
   outcome: "approved" | "denied" | "cancelled",
-): Promise<void> {
+): Promise<boolean> {
   const redis = getRedis();
   const key = approvalKey(request.sessionId, request.toolCallId);
+  const lockKey = `${key}:deciding`;
+  let claimed: string | null = null;
+  try {
+    claimed = await redis.set(lockKey, "1", "EX", 30, "NX");
+  } catch (err) {
+    console.error("Failed to claim approval decision lock:", err);
+    return false;
+  }
+  if (claimed !== "OK") return false;
 
   try {
-    const raw = await redis.get(key);
-    const base = raw ? (JSON.parse(raw) as ApprovalRequest) : request;
-    let ttl = await redis.ttl(key);
+    let base = request;
+    let ttl = -1;
+    try {
+      const raw = await redis.get(key);
+      if (raw) base = JSON.parse(raw) as ApprovalRequest;
+      ttl = await redis.ttl(key);
+      if (typeof base.approved === "boolean" || base.cancelled === true) return false;
+    } catch (err) {
+      console.error("Failed to read approval request from Redis:", err);
+    }
     if (ttl < 0) ttl = Math.ceil((request.expiresAt - Date.now()) / 1000);
     // The key stops counting as pending either way, so a cancelled request can
     // never linger in a client's snapshot as "awaiting approval".
@@ -189,6 +210,11 @@ async function recordDecisionAndNotify(
     await redis.setex(key, Math.max(ttl, RESOLVED_KEY_MIN_TTL_S), JSON.stringify(record));
   } catch (err) {
     console.error("Failed to record approval decision in Redis:", err);
+    return false;
+  } finally {
+    await redis.del(lockKey).catch((err) => {
+      console.error("Failed to release approval decision lock:", err);
+    });
   }
 
   const resolution: ApprovalResolutionData = {
@@ -208,6 +234,7 @@ async function recordDecisionAndNotify(
       console.error(`Failed to publish approval resolution for chat ${sessionId}:`, err);
     });
   }
+  return true;
 }
 
 // ─── Approval Gate ───────────────────────────────────────────────────────────
@@ -259,7 +286,7 @@ export async function waitForApproval(
         unsubscribeBus = null;
       }
       signal?.removeEventListener("abort", onAbort);
-      pendingApprovals.delete(request.toolCallId);
+      pendingApprovals.delete(pendingKey(request.sessionId, request.toolCallId));
     };
 
     const settle = (outcome: ApprovalOutcome) => {
@@ -281,7 +308,13 @@ export async function waitForApproval(
         settle(decision ? "approved" : "denied");
         return;
       }
-      await recordDecisionAndNotify(request, "denied");
+      if (!(await recordDecisionAndNotify(request, "denied"))) {
+        const raced = await readRecordedDecision(key);
+        if (raced !== undefined) {
+          settle(raced ? "approved" : "denied");
+          return;
+        }
+      }
       settle("denied");
     };
 
@@ -296,7 +329,13 @@ export async function waitForApproval(
         settle(decision ? "approved" : "denied");
         return;
       }
-      await recordDecisionAndNotify(request, "cancelled");
+      if (!(await recordDecisionAndNotify(request, "cancelled"))) {
+        const raced = await readRecordedDecision(key);
+        if (raced !== undefined) {
+          settle(raced ? "approved" : "denied");
+          return;
+        }
+      }
       settle("aborted");
     };
 
@@ -332,7 +371,10 @@ export async function waitForApproval(
     });
 
     // Same-process fast path: resolveApproval resolves this entry directly.
-    pendingApprovals.set(request.toolCallId, { resolve: settle, timer });
+    pendingApprovals.set(pendingKey(request.sessionId, request.toolCallId), {
+      resolve: settle,
+      timer,
+    });
   });
 }
 
@@ -370,13 +412,16 @@ export async function resolveApproval(
 
   // Record the decision + notify BEFORE the in-process fast path so a waiting
   // agent in another process can observe it even if its pub/sub delivery fails.
-  await recordDecisionAndNotify(existing, approved ? "approved" : "denied");
+  // The lock makes two concurrent taps resolve once: the loser gets false.
+  const recorded = await recordDecisionAndNotify(existing, approved ? "approved" : "denied");
+  if (!recorded) return false;
 
   // Same-process fast path.
-  const pending = pendingApprovals.get(toolCallId);
+  const entryKey = pendingKey(sessionId, toolCallId);
+  const pending = pendingApprovals.get(entryKey);
   if (pending) {
     clearTimeout(pending.timer);
-    pendingApprovals.delete(toolCallId);
+    pendingApprovals.delete(entryKey);
     pending.resolve(approved ? "approved" : "denied");
   }
 
