@@ -27,6 +27,7 @@ import {
   createProviderCredentialStore,
   type ProviderScope,
 } from "@/lib/providers/credential-store";
+import { evictProviderRuntimes } from "@/lib/providers/evict";
 
 /** Which auth method of a provider to run. */
 export type ProviderAuthType = "api_key" | "oauth";
@@ -313,6 +314,8 @@ async function runProviderLogin(options: {
     await modelRuntime.login(providerId, authType, interaction, {
       getDeviceId: () => providerDeviceId(scope),
     });
+    // Pooled chats already built their runtime against the previous credential.
+    await evictProviderRuntimes(scope.kind === "global" ? null : scope.userId);
 
     state = {
       ...state,

@@ -16,6 +16,24 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+const redisKeys = new Map<string, string>();
+vi.mock("@/lib/redis", () => ({
+  getRedis: () => ({
+    set: async (key: string, value: string, ...args: unknown[]) => {
+      const onlyIfAbsent = args.includes("NX");
+      if (onlyIfAbsent && redisKeys.has(key)) return null;
+      redisKeys.set(key, value);
+      return "OK";
+    },
+    del: async (key: string) => (redisKeys.delete(key) ? 1 : 0),
+    eval: async (_script: string, _keys: number, key: string, token: string) => {
+      if (redisKeys.get(key) !== token) return 0;
+      redisKeys.delete(key);
+      return 1;
+    },
+  }),
+}));
+
 import * as db from "@/lib/db";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { createProviderCredentialStore } from "@/lib/providers/credential-store";
@@ -44,6 +62,7 @@ function rowsFor(scope: "user" | "global", rows: ReturnType<typeof row>[]) {
 describe("createProviderCredentialStore", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    redisKeys.clear();
     vi.mocked(db.prisma.providerApiKey.findMany).mockResolvedValue([] as never);
     vi.mocked(db.prisma.providerApiKey.findFirst).mockResolvedValue(null as never);
     vi.mocked(db.prisma.providerApiKey.upsert).mockResolvedValue({} as never);
@@ -158,6 +177,23 @@ describe("createProviderCredentialStore", () => {
   });
 
   it("serializes concurrent writes to the same provider", async () => {
+    let stored: Record<string, unknown> | null = null;
+    vi.mocked(db.prisma.providerApiKey.findMany).mockImplementation((async () =>
+      stored
+        ? [
+            {
+              provider: "groq",
+              encryptedKey: encrypt(""),
+              encryptedCredential: stored.encryptedCredential,
+            },
+          ]
+        : []) as never);
+    vi.mocked(db.prisma.providerApiKey.upsert).mockImplementation((async (args: {
+      create: { encryptedCredential: string };
+    }) => {
+      stored = { encryptedCredential: args.create.encryptedCredential };
+      return {};
+    }) as never);
     const store = createProviderCredentialStore({ kind: "user", userId: "user-1" });
     const order: string[] = [];
 
@@ -177,6 +213,30 @@ describe("createProviderCredentialStore", () => {
 
     // The second write saw the first one's credential, and neither interleaved.
     expect(order).toEqual(["first:start", "first:end", "second:start:first"]);
+  });
+
+  it("reads the current credential inside the lock instead of a stale snapshot", async () => {
+    const stale = { type: "oauth", refresh: "old", access: "old", expires: 1 };
+    const fresh = { type: "oauth", refresh: "new", access: "new", expires: 2 };
+    const rows = (credential: object) => [
+      row({ provider: "openai", encryptedCredential: encrypt(JSON.stringify(credential)) }),
+    ];
+    vi.mocked(db.prisma.providerApiKey.findMany)
+      .mockResolvedValueOnce(rows(stale) as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce(rows(fresh) as never)
+      .mockResolvedValueOnce([] as never);
+
+    const store = createProviderCredentialStore({ kind: "user", userId: "user-1" });
+    expect(await store.read("openai")).toEqual(stale);
+
+    const seen: unknown[] = [];
+    await store.modify("openai", async (current) => {
+      seen.push(current);
+      return undefined;
+    });
+
+    expect(seen).toEqual([fresh]);
   });
 
   it("deletes the scope's row and forgets the credential", async () => {

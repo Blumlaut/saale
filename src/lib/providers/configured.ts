@@ -14,6 +14,7 @@ import {
 } from "@/lib/providers/catalog";
 import { CUSTOM_PROVIDER_ID, endpointProviderId, isEndpointProvider } from "@/lib/providers/config";
 import { endpointName } from "@/lib/providers/endpoint";
+import { evictProviderRuntimes } from "@/lib/providers/evict";
 import { parseProviderLimits } from "@/lib/providers/limits";
 import {
   detectAndStoreProviderCapabilities,
@@ -210,6 +211,7 @@ export async function saveCustomEndpoint(
     });
     visionModels = summary.visionModels;
   }
+  await evictProviderRuntimes(owner.userId);
 
   return {
     ok: true,
@@ -269,6 +271,7 @@ export async function saveCustomEndpointLimits(
     where: { id: existing.id },
     data: parsedLimits.limits,
   });
+  await evictProviderRuntimes(owner.userId);
 
   return {
     ok: true,
@@ -297,6 +300,7 @@ export async function deleteConfiguredProvider(
   await prisma.providerApiKey.deleteMany({
     where: { userId: owner.userId, provider },
   });
+  await evictProviderRuntimes(owner.userId);
 
   return { ok: true, data: { success: true, provider } };
 }

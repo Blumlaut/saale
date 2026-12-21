@@ -28,6 +28,7 @@ import { z } from "zod";
 
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import { withRefreshLock } from "@/lib/refresh-lock";
 
 /** Which of Saale's two credential scopes a runtime reads and writes. */
 export type ProviderScope = { kind: "user"; userId: string } | { kind: "global" };
@@ -117,41 +118,54 @@ function decodeCredential(row: CredentialRow): Credential | undefined {
 }
 
 /**
+ * Provider credentials shared by every model runtime in this process.
+ *
+ * A credential write drains the owner's pooled runtimes; the chains here make
+ * sure two runtimes writing the same provider in one process still see each
+ * other's row. Across processes the Redis lock in `modify`/`delete` serializes
+ * the read-modify-write, so a rotating OAuth refresh token is never spent twice.
+ */
+const providerQueues = new Map<string, Promise<void>>();
+
+function enqueueProviderWrite<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = providerQueues.get(key) ?? Promise.resolve();
+  const queued = (async () => {
+    await previous.catch(() => undefined);
+    return task();
+  })();
+  const tail = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  providerQueues.set(key, tail);
+  void tail.then(() => {
+    if (providerQueues.get(key) === tail) providerQueues.delete(key);
+  });
+  return queued;
+}
+
+/** How long a runtime trusts its snapshot of provider rows before re-reading. */
+const SNAPSHOT_TTL_MS = 5_000;
+
+function scopeLabel(scope: ProviderScope): string {
+  return scope.kind === "global" ? "global" : `user:${scope.userId}`;
+}
+
+/**
  * The Pi credential store for one scope.
  *
- * Reads are served from a per-instance snapshot of the scope's rows. building
- * a model runtime asks for a credential once per provider, and that must not
- * become a query per provider. Writes go through `modify`/`delete` (the only
- * mutation paths Pi uses), which keep the snapshot in step.
- *
- * Writes are serialized per provider in-process, matching Pi's own store. Two
- * Saale processes could still interleave a write; the row is written in full
- * each time, so the loser of a race stores one complete credential, never a
- * blend.
+ * Reads are served from a per-instance snapshot of the scope's rows, refreshed
+ * after a short TTL: building a model runtime asks for a credential once per
+ * provider, and that must not become a query per provider. Writes go through
+ * `modify`/`delete` (the only mutation paths Pi uses), re-read the row under a
+ * cross-process lock and keep the snapshot in step.
  */
 export function createProviderCredentialStore(scope: ProviderScope): CredentialStore {
   const userId = scopeUserId(scope);
-  /** provider id → credential, loaded once per instance (undefined value = absent). */
+  const scopeKey = scopeLabel(scope);
+  /** provider id → credential (undefined value = absent). */
   let snapshot: Map<string, Credential | undefined> | null = null;
-  const chains = new Map<string, Promise<void>>();
-
-  /** Run `task` after any in-flight operation for the same provider. */
-  function enqueue<T>(providerId: string, task: () => Promise<T>): Promise<T> {
-    const previous = chains.get(providerId) ?? Promise.resolve();
-    const queued = (async () => {
-      await previous.catch(() => undefined);
-      return task();
-    })();
-    const tail = queued.then(
-      () => undefined,
-      () => undefined,
-    );
-    chains.set(providerId, tail);
-    void tail.then(() => {
-      if (chains.get(providerId) === tail) chains.delete(providerId);
-    });
-    return queued;
-  }
+  let snapshotLoadedAt = 0;
 
   async function loadRows(): Promise<CredentialRow[]> {
     const own = await prisma.providerApiKey.findMany({
@@ -170,11 +184,25 @@ export function createProviderCredentialStore(scope: ProviderScope): CredentialS
     return [...own, ...global.filter((row) => !ownProviders.has(row.provider))];
   }
 
-  async function loadSnapshot() {
-    if (snapshot) return snapshot;
+  async function loadSnapshot(): Promise<Map<string, Credential | undefined>> {
+    if (snapshot && Date.now() - snapshotLoadedAt < SNAPSHOT_TTL_MS) return snapshot;
     const rows = await loadRows();
     snapshot = new Map(rows.map((row) => [row.provider, decodeCredential(row)]));
+    snapshotLoadedAt = Date.now();
     return snapshot;
+  }
+
+  /** Re-read the scope's rows and return one provider's credential. */
+  async function loadCurrent(providerId: string): Promise<Credential | undefined> {
+    const rows = await loadRows();
+    snapshot = new Map(rows.map((row) => [row.provider, decodeCredential(row)]));
+    snapshotLoadedAt = Date.now();
+    const row = rows.find((entry) => entry.provider === providerId);
+    return row ? decodeCredential(row) : undefined;
+  }
+
+  function remember(providerId: string, credential: Credential | undefined): void {
+    snapshot?.set(providerId, credential);
   }
 
   /**
@@ -235,24 +263,32 @@ export function createProviderCredentialStore(scope: ProviderScope): CredentialS
     },
 
     modify(providerId, fn) {
-      return enqueue(providerId, async () => {
-        const credentials = await loadSnapshot();
-        const current = credentials.get(providerId);
-        const next = await fn(current);
-        // `undefined` leaves the entry unchanged (Pi's contract).
-        if (next === undefined) return current;
+      const queueKey = `${scopeKey}:${providerId}`;
+      return enqueueProviderWrite(queueKey, () =>
+        withRefreshLock(`provider-credential:${queueKey}`, async () => {
+          // Re-read inside the lock: another runtime may have refreshed or
+          // signed in since this store's snapshot was taken.
+          const current = await loadCurrent(providerId);
+          remember(providerId, current);
+          const next = await fn(current);
+          // `undefined` leaves the entry unchanged (Pi's contract).
+          if (next === undefined) return current;
 
-        await writeCredential(providerId, next);
-        credentials.set(providerId, next);
-        return next;
-      });
+          await writeCredential(providerId, next);
+          remember(providerId, next);
+          return next;
+        }),
+      );
     },
 
     delete(providerId) {
-      return enqueue(providerId, async () => {
-        await prisma.providerApiKey.deleteMany({ where: { userId, provider: providerId } });
-        (await loadSnapshot()).delete(providerId);
-      });
+      const queueKey = `${scopeKey}:${providerId}`;
+      return enqueueProviderWrite(queueKey, () =>
+        withRefreshLock(`provider-credential:${queueKey}`, async () => {
+          await prisma.providerApiKey.deleteMany({ where: { userId, provider: providerId } });
+          (await loadSnapshot()).delete(providerId);
+        }),
+      );
     },
   };
 }
