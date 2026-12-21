@@ -84,6 +84,7 @@ import {
   githubInstallationForOwner,
   mintGithubInstallationToken,
   pollGithubAppLogin,
+  readGithubAppStatus,
   readGithubUserAccess,
   refreshGithubInstallations,
   saveGithubApp,
@@ -404,6 +405,8 @@ describe("readGithubUserAccess", () => {
     accessExpiresAt: new Date(Date.now() + expiresInMs),
     refreshExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
     login: "octocat",
+    refreshError: null,
+    refreshErrorAt: null,
   });
 
   it("returns the stored token while it is fresh", async () => {
@@ -476,15 +479,71 @@ describe("readGithubUserAccess", () => {
     expect(client.refreshUserTokens).toHaveBeenCalledTimes(1);
   });
 
-  it("forgets a token GitHub will not refresh", async () => {
+  it("keeps the linked account and records why GitHub refused a refresh", async () => {
     db.githubUserToken.findUnique.mockResolvedValue(row(60_000));
-    db.githubUserToken.deleteMany.mockResolvedValueOnce({ count: 1 });
     client.refreshUserTokens.mockRejectedValue(new GithubApiError("Bad credentials", 401));
 
     expect(await readGithubUserAccess(USER)).toBeNull();
-    // Only the pair GitHub rejected is cleared.
-    expect(db.githubUserToken.deleteMany).toHaveBeenCalledWith({
+    // The row stays: the card shows the linked account and the reason it needs
+    // reconnecting instead of silently losing who was linked.
+    expect(db.githubUserToken.deleteMany).not.toHaveBeenCalled();
+    expect(db.githubUserToken.updateMany).toHaveBeenCalledWith({
       where: { userId: USER, encryptedRefreshToken: "enc:ghr_refresh" },
+      data: {
+        refreshError: "GitHub refused to renew this connection: Bad credentials",
+        refreshErrorAt: expect.any(Date),
+      },
+    });
+  });
+
+  it("keeps the linked account when the refresh token itself expired", async () => {
+    db.githubUserToken.findUnique.mockResolvedValue({
+      ...row(60_000),
+      refreshExpiresAt: new Date(Date.now() - 1_000),
+    });
+
+    expect(await readGithubUserAccess(USER)).toBeNull();
+    expect(client.refreshUserTokens).not.toHaveBeenCalled();
+    expect(db.githubUserToken.deleteMany).not.toHaveBeenCalled();
+    expect(db.githubUserToken.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          refreshError: "GitHub's authorization has expired. Connect GitHub again.",
+        }),
+      }),
+    );
+  });
+
+  it("does not re-ask GitHub on every read after a refusal", async () => {
+    db.githubUserToken.findUnique.mockResolvedValue({
+      ...row(60_000),
+      refreshError: "GitHub refused to renew this connection: Bad credentials",
+      refreshErrorAt: new Date(Date.now() - 30_000),
+    });
+
+    expect(await readGithubUserAccess(USER)).toBeNull();
+    expect(client.refreshUserTokens).not.toHaveBeenCalled();
+  });
+
+  it("retries a refused refresh once the failure is old enough", async () => {
+    db.githubUserToken.findUnique.mockResolvedValue({
+      ...row(60_000),
+      refreshError: "Could not reach GitHub",
+      refreshErrorAt: new Date(Date.now() - 10 * 60_000),
+    });
+    client.refreshUserTokens.mockResolvedValue({
+      accessToken: "ghu_new",
+      refreshToken: "ghr_new",
+      accessExpiresAt: new Date(Date.now() + 8 * 60 * 60_000),
+      refreshExpiresAt: new Date(Date.now() + 180 * 24 * 60 * 60_000),
+    });
+
+    const access = await readGithubUserAccess(USER);
+
+    expect(access?.accessToken).toBe("ghu_new");
+    expect(db.githubUserToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: USER, encryptedRefreshToken: "enc:ghr_refresh" },
+      data: expect.objectContaining({ refreshError: null, refreshErrorAt: null }),
     });
   });
 
@@ -498,7 +557,7 @@ describe("readGithubUserAccess", () => {
       .mockResolvedValueOnce(row(60_000))
       .mockResolvedValueOnce(row(60_000))
       .mockResolvedValueOnce(newer);
-    db.githubUserToken.deleteMany.mockResolvedValueOnce({ count: 0 });
+    db.githubUserToken.updateMany.mockResolvedValueOnce({ count: 0 });
     client.refreshUserTokens.mockRejectedValue(
       new GithubApiError("The refresh token passed is incorrect or expired.", 0),
     );
@@ -511,6 +570,24 @@ describe("readGithubUserAccess", () => {
   it("is null without a stored token", async () => {
     db.githubUserToken.findUnique.mockResolvedValue(null);
     expect(await readGithubUserAccess(USER)).toBeNull();
+  });
+});
+
+describe("readGithubAppStatus", () => {
+  it("keeps the linked account visible with why renewal failed", async () => {
+    db.githubUserToken.findUnique.mockResolvedValue({
+      login: "octocat",
+      accessExpiresAt: NOW,
+      refreshError: "GitHub refused to renew this connection: Bad credentials",
+    });
+
+    const status = await readGithubAppStatus(USER);
+
+    expect(status.authorized).toEqual({
+      login: "octocat",
+      expiresAt: NOW,
+      error: "GitHub refused to renew this connection: Bad credentials",
+    });
   });
 });
 

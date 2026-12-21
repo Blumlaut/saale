@@ -1597,6 +1597,12 @@ model GithubUserToken {
   refreshExpiresAt      DateTime
   /// The GitHub login the token was issued to.
   login                 String
+  /// Why the last renewal failed, shown on the connection card. Null while the
+  /// stored pair is healthy; the row itself is kept so the linked account and
+  /// the reason stay visible.
+  refreshError          String?  @db.Text
+  /// When renewal last failed, so a refused grant is not retried on every read.
+  refreshErrorAt        DateTime?
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)

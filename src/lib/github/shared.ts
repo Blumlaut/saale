@@ -145,8 +145,8 @@ export interface GithubAppSection {
   name: string | null;
   /** The permissions the app was registered with. */
   permissions: Record<string, string> | null;
-  /** The account authorized it. */
-  authorized: { login: string; expiresAt: string | null } | null;
+  /** The account authorized it, with why renewal failed when it did. */
+  authorized: { login: string; expiresAt: string | null; error: string | null } | null;
   /** Installations this account may use. */
   installations: {
     installationId: string;

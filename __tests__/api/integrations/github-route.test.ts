@@ -53,7 +53,11 @@ const IDLE_CLI = { credential: null, pending: null, error: null };
 const AUTHORIZED_APP = {
   configured: true,
   slug: "askguenther",
-  authorized: { login: "octocat", expiresAt: new Date("2026-05-01T20:00:00Z") },
+  authorized: {
+    login: "octocat",
+    expiresAt: new Date("2026-05-01T20:00:00Z"),
+    error: null,
+  },
   installations: [
     {
       installationId: "1234",
@@ -111,6 +115,28 @@ describe("GET", () => {
     // The date is serialized for the browser, not left as a Date.
     expect(body.app.authorized?.expiresAt).toBe("2026-05-01T20:00:00.000Z");
     expect(body.cli.credential?.login).toBe("cli-user");
+  });
+
+  it("keeps the linked account and reports why GitHub needs reconnecting", async () => {
+    app.readGithubAppStatus.mockResolvedValue({
+      ...AUTHORIZED_APP,
+      authorized: {
+        login: "octocat",
+        expiresAt: new Date("2026-05-01T20:00:00Z"),
+        error: "GitHub refused to renew this connection: Bad credentials",
+      },
+    });
+
+    const body = (await (await GET()).json()) as {
+      app: { authorized: { login: string; error: string | null } | null };
+    };
+
+    expect(body.app.authorized).toMatchObject({
+      login: "octocat",
+      error: "GitHub refused to renew this connection: Bad credentials",
+    });
+    // No token to read GitHub with, so the stored installations stay as they are.
+    expect(app.refreshGithubInstallations).not.toHaveBeenCalled();
   });
 
   it("reports no app when the instance has none, and never polls", async () => {

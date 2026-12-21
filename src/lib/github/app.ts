@@ -11,8 +11,8 @@
  *   the form instead of failing later inside a chat.
  * - **A user's authorization** (the `ghu_`/`ghr_` pair) is refreshed on use, so
  *   the eight-hour access token never expires under a command. A refresh that
- *   GitHub refuses deletes the row: the card then says "connect again" rather
- *   than showing a connection that cannot do anything.
+ *   GitHub refuses keeps the row and records why: the card shows the linked
+ *   account with the reason it needs reconnecting.
  * - **Installations** are synced from the user's own token, so a row is a fact
  *   about GitHub rather than something Saale assumed. Two Saale accounts that
  *   can reach the same organization share the installation and each has their
@@ -172,8 +172,8 @@ export interface GithubAppStatus {
   name: string | null;
   /** The permissions the app was registered with. */
   permissions: Record<string, string> | null;
-  /** The account authorized the app. */
-  authorized: { login: string; expiresAt: Date | null } | null;
+  /** The account authorized the app, with why renewal failed when it did. */
+  authorized: { login: string; expiresAt: Date | null; error: string | null } | null;
   installations: GithubInstallationView[];
 }
 
@@ -499,6 +499,9 @@ export async function signOutGithubApp(userId: string): Promise<void> {
 
 // ─── The user's token ───────────────────────────────────────────────────────
 
+/** How long a failed renewal stays on the row before a read tries GitHub again. */
+const REFRESH_RETRY_MS = 5 * 60_000;
+
 /** A stored user token row, as the refresh path reads it. */
 interface StoredUserToken {
   encryptedAccessToken: string;
@@ -506,6 +509,8 @@ interface StoredUserToken {
   accessExpiresAt: Date;
   refreshExpiresAt: Date;
   login: string;
+  refreshError: string | null;
+  refreshErrorAt: Date | null;
 }
 
 /** Refreshes running in this process, so parallel callers share one. */
@@ -518,6 +523,15 @@ function delay(ms: number): Promise<void> {
 /** Whether the stored access token is still safe to send. */
 function tokenIsFresh(row: StoredUserToken): boolean {
   return row.accessExpiresAt.getTime() - REFRESH_SKEW_MS > Date.now();
+}
+
+/** A failure recorded moments ago, so an expired grant is not re-asked on every read. */
+function refreshRecentlyFailed(row: StoredUserToken): boolean {
+  return Boolean(
+    row.refreshError &&
+    row.refreshErrorAt &&
+    Date.now() - row.refreshErrorAt.getTime() < REFRESH_RETRY_MS,
+  );
 }
 
 /** The access token in a stored row, or null when it cannot be decrypted. */
@@ -534,13 +548,20 @@ function storedAccess(userId: string, row: StoredUserToken): GithubUserAccess | 
   }
 }
 
+/** The card's reason when GitHub refuses to renew the stored pair. */
+function refreshFailureMessage(err: unknown): string {
+  const reason = err instanceof Error ? err.message.trim() : "";
+  return reason
+    ? `GitHub refused to renew this connection: ${reason}`
+    : "GitHub refused to renew this connection.";
+}
+
 /**
  * The user's access token, refreshed when it is about to expire.
  *
  * Refresh tokens are single use, so parallel callers share one refresh and a
- * Redis lock keeps two processes from spending the same token. A refresh GitHub
- * really refuses clears only the pair it rejected, leaving a newer pair another
- * caller stored alone.
+ * Redis lock keeps two processes from spending the same token. A refusal keeps
+ * the linked account and records why it needs reconnecting.
  */
 export async function readGithubUserAccess(userId: string): Promise<GithubUserAccess | null> {
   const row = await prisma.githubUserToken
@@ -551,6 +572,7 @@ export async function readGithubUserAccess(userId: string): Promise<GithubUserAc
     });
   if (!row) return null;
   if (tokenIsFresh(row)) return storedAccess(userId, row);
+  if (refreshRecentlyFailed(row)) return null;
 
   const running = refreshingUsers.get(userId);
   if (running) return running;
@@ -566,9 +588,8 @@ export async function readGithubUserAccess(userId: string): Promise<GithubUserAc
  * Refresh the stored pair while holding the account's refresh lock.
  *
  * The row is read again inside the lock: another caller may have rotated the
- * pair while this one waited. A refusal from GitHub clears the rejected pair
- * only when it is still the stored one, and otherwise hands back the newer
- * token.
+ * pair while this one waited. A refusal records the reason on the row only
+ * while it still holds the pair this call tried, leaving a newer pair alone.
  */
 async function refreshGithubUserToken(
   userId: string,
@@ -586,12 +607,14 @@ async function refreshGithubUserToken(
       if (row.encryptedRefreshToken !== seen.encryptedRefreshToken || tokenIsFresh(row)) {
         return storedAccess(userId, row);
       }
+      if (refreshRecentlyFailed(row)) return null;
 
       if (row.refreshExpiresAt.getTime() <= Date.now()) {
-        await prisma.githubUserToken.deleteMany({
-          where: { userId, encryptedRefreshToken: row.encryptedRefreshToken },
-        });
-        return null;
+        return recordRefreshFailure(
+          userId,
+          row,
+          "GitHub's authorization has expired. Connect GitHub again.",
+        );
       }
 
       let refreshToken: string;
@@ -599,7 +622,11 @@ async function refreshGithubUserToken(
         refreshToken = decrypt(row.encryptedRefreshToken);
       } catch (err) {
         console.error(`Failed to decrypt the GitHub refresh token of ${userId}:`, err);
-        return null;
+        return recordRefreshFailure(
+          userId,
+          row,
+          "The stored GitHub authorization could not be read. Connect GitHub again.",
+        );
       }
 
       const app = await readGithubAppCredentials();
@@ -617,22 +644,7 @@ async function refreshGithubUserToken(
         return await rotateUserTokens(userId, row, tokens);
       } catch (err) {
         console.error(`GitHub refused to refresh the token of ${userId}:`, err);
-        const cleared = await prisma.githubUserToken
-          .deleteMany({ where: { userId, encryptedRefreshToken: row.encryptedRefreshToken } })
-          .catch((clearErr: unknown) => {
-            console.error(`Failed to clear the refused GitHub token of ${userId}:`, clearErr);
-            return { count: 0 };
-          });
-        if (cleared.count > 0) return null;
-
-        // A newer pair another caller stored is the account's live token.
-        const latest = await prisma.githubUserToken
-          .findUnique({ where: { userId } })
-          .catch((err: unknown) => {
-            console.error(`Failed to read the GitHub token of ${userId}:`, err);
-            return null;
-          });
-        return latest ? storedAccess(userId, latest) : null;
+        return recordRefreshFailure(userId, row, refreshFailureMessage(err));
       }
     });
   } catch (err) {
@@ -648,9 +660,42 @@ async function refreshGithubUserToken(
 }
 
 /**
+ * Keep the account linked and say why its pair could not be renewed.
+ *
+ * The row is only written while it still holds the refresh token this attempt
+ * used; a newer pair another caller stored stays untouched and is handed back
+ * when it is healthy.
+ */
+async function recordRefreshFailure(
+  userId: string,
+  row: StoredUserToken,
+  message: string,
+): Promise<GithubUserAccess | null> {
+  const recorded = await prisma.githubUserToken
+    .updateMany({
+      where: { userId, encryptedRefreshToken: row.encryptedRefreshToken },
+      data: { refreshError: message, refreshErrorAt: new Date() },
+    })
+    .catch((err: unknown) => {
+      console.error(`Failed to record the GitHub refresh failure of ${userId}:`, err);
+      return { count: 0 };
+    });
+  if (recorded.count > 0) return null;
+
+  const latest = await prisma.githubUserToken
+    .findUnique({ where: { userId } })
+    .catch((err: unknown) => {
+      console.error(`Failed to read the GitHub token of ${userId}:`, err);
+      return null;
+    });
+  if (!latest || latest.refreshError) return null;
+  return storedAccess(userId, latest);
+}
+
+/**
  * Wait for the holder of another process's refresh to store its pair.
  *
- * Nothing is deleted here: the grant belongs to the holder, and a wait that
+ * Nothing is written here: the grant belongs to the holder, and a wait that
  * runs out leaves the stored row exactly where it was.
  */
 async function waitForRefreshedToken(
@@ -715,6 +760,8 @@ function tokenColumns(tokens: GithubUserTokens) {
     encryptedRefreshToken: encrypt(tokens.refreshToken ?? ""),
     accessExpiresAt,
     refreshExpiresAt,
+    refreshError: null,
+    refreshErrorAt: null,
   };
 }
 
@@ -1114,7 +1161,10 @@ export async function mintGithubInstallationToken(options: {
 export async function readGithubAppStatus(userId: string): Promise<GithubAppStatus> {
   const app = await readGithubAppSummary();
   const token = await prisma.githubUserToken
-    .findUnique({ where: { userId }, select: { login: true, accessExpiresAt: true } })
+    .findUnique({
+      where: { userId },
+      select: { login: true, accessExpiresAt: true, refreshError: true },
+    })
     .catch((err: unknown) => {
       console.error(`Failed to read the GitHub token of ${userId}:`, err);
       return null;
@@ -1125,7 +1175,9 @@ export async function readGithubAppStatus(userId: string): Promise<GithubAppStat
     slug: app?.slug ?? null,
     name: app?.name ?? null,
     permissions: app?.permissions ?? null,
-    authorized: token ? { login: token.login, expiresAt: token.accessExpiresAt } : null,
+    authorized: token
+      ? { login: token.login, expiresAt: token.accessExpiresAt, error: token.refreshError }
+      : null,
     installations: token ? await readGithubInstallations(userId) : [],
   };
 }

@@ -61,7 +61,7 @@ const AUTHORIZED = {
   slug: "saale",
   name: "Saale",
   permissions: null,
-  authorized: { login: "octocat", expiresAt: null },
+  authorized: { login: "octocat", expiresAt: null, error: null },
   installations: [
     {
       installationId: "1234",

@@ -20,7 +20,7 @@ const appConfigured: GithubAppSection = {
 
 const appAuthorized: GithubAppSection = {
   ...appConfigured,
-  authorized: { login: "octocat", expiresAt: null },
+  authorized: { login: "octocat", expiresAt: null, error: null },
   installations: [
     {
       installationId: "42",
@@ -129,6 +129,31 @@ describe("GithubCard", () => {
     expect(await screen.findByText("Signed in as @octocat")).toBeInTheDocument();
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect GitHub/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the linked account and shows why it needs reconnecting", async () => {
+    mockStatus(
+      {
+        ...appAuthorized,
+        authorized: {
+          login: "octocat",
+          expiresAt: null,
+          error:
+            "GitHub refused to renew this connection: The refresh token passed is incorrect or expired.",
+        },
+      },
+      noCredential,
+    );
+    render(<GithubCard />);
+
+    expect(await screen.findByText("Linked account: @octocat")).toBeInTheDocument();
+    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /GitHub refused to renew this connection: The refresh token passed is incorrect or expired/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Reconnect GitHub/ })).toBeInTheDocument();
   });
 
   it("shows a CLI login under an app that is not authorized, not a connect button", async () => {

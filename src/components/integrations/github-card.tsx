@@ -76,7 +76,7 @@ export function GithubCard() {
   const [picking, setPicking] = useState<string | null>(null);
 
   const message = error ?? cli.error;
-  const connected = Boolean(app.authorized) || Boolean(cli.credential);
+  const connected = Boolean(app.authorized && !app.authorized.error) || Boolean(cli.credential);
   // `cli.credential` is what a command would use, which is not the same as a
   // login the workspace made: while the app is the source Saale's own `gh` shim
   // hands it our token, and an account's `GH_TOKEN` variable wins too. gh
@@ -121,7 +121,11 @@ export function GithubCard() {
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs break-all">Signed in as @{app.authorized.login}</p>
+                <p className="text-xs break-all">
+                  {app.authorized.error
+                    ? `Linked account: @${app.authorized.login}`
+                    : `Signed in as @${app.authorized.login}`}
+                </p>
                 <p className="text-muted-foreground mt-0.5 text-xs">
                   {app.installations.length === 0
                     ? "Not installed on any account yet"
@@ -144,6 +148,26 @@ export function GithubCard() {
                 Sign out
               </Button>
             </div>
+
+            {app.authorized.error && (
+              <div className="space-y-2">
+                <p className="text-destructive flex items-start gap-2 text-xs break-words">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {app.authorized.error}
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={starting}
+                  onClick={startSignIn}
+                >
+                  <GitBranch className="mr-1.5 h-3.5 w-3.5" />
+                  Reconnect GitHub
+                </Button>
+              </div>
+            )}
 
             {app.slug && (
               <div className="flex flex-wrap gap-2">
@@ -609,7 +633,7 @@ const SETUP_STEPS = ["Sign in", "Install", "Repositories"] as const;
  * finishes in another tab feel like the wizard moved on.
  */
 function setupStep(app: GithubAppSection): 1 | 2 | 3 {
-  if (!app.authorized) return 1;
+  if (!app.authorized || app.authorized.error) return 1;
   return app.installations.some((entry) => !entry.suspended) ? 3 : 2;
 }
 
@@ -686,7 +710,11 @@ function GithubSetupDialog({
               // workspace's gh is a different credential, and counting it here
               // hid the device code: the dialog said "signed in" while step 1
               // could never finish, and step 2's install button never appeared.
-              connected={app.authorized ? `Signed in as @${app.authorized.login}` : null}
+              connected={
+                app.authorized && !app.authorized.error
+                  ? `Signed in as @${app.authorized.login}`
+                  : null
+              }
               code={code}
               url={url}
               starting={busy}

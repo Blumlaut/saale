@@ -65,16 +65,20 @@ async function readAppSection(userId: string): Promise<GithubAppSection> {
   // An installation made in a browser tab (the app installed on an organization)
   // is not something this account did inside Saale, so the list is re-read from
   // GitHub rather than trusted from the last sync.
-  const installations = status.authorized
-    ? await refreshGithubInstallations(userId).catch((err: unknown) => {
-        console.error(`Failed to refresh the GitHub installations of ${userId}:`, err);
-        return status.installations;
-      })
-    : status.installations;
+  // An authorization that needs reconnecting has no token to read GitHub
+  // with, so the stored installations are what the card can still show.
+  const installations =
+    status.authorized && !status.authorized.error
+      ? await refreshGithubInstallations(userId).catch((err: unknown) => {
+          console.error(`Failed to refresh the GitHub installations of ${userId}:`, err);
+          return status.installations;
+        })
+      : status.installations;
   const authorized = status.authorized
     ? {
         login: status.authorized.login,
         expiresAt: status.authorized.expiresAt?.toISOString() ?? null,
+        error: status.authorized.error,
       }
     : null;
 
