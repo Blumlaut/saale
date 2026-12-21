@@ -20,7 +20,7 @@ import {
  * The transcript stays on disk, so a rebuild resumes the whole conversation.
  *
  * Never while a run is in flight: eviction disposes the session and would abort
- * it. That session is marked instead, and the next eviction pass rebuilds it.
+ * it. That session is marked instead, and the next message rebuilds it.
  * The change is in the row either way, so the rebuild picks it up.
  *
  * Shared by the session PATCH route (the header's model/thinking/tool controls)

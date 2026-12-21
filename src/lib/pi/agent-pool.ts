@@ -119,8 +119,11 @@ export async function createAndPool(
 ): Promise<PooledSession> {
   const existing = pool.get(key);
   if (existing) {
-    existing.lastActive = Date.now();
-    return existing;
+    const busy = existing.session.isStreaming || existing.promptInFlight;
+    if (!existing.rebuildPending || busy) {
+      existing.lastActive = Date.now();
+      return existing;
+    }
   }
 
   const inFlight = pendingCreations.get(key);
@@ -129,21 +132,24 @@ export async function createAndPool(
   evictIdle();
 
   const generation = poolGeneration;
-  const creation = createFn()
-    .then(({ session, sessionDir }) => {
-      const entry: PooledSession = {
-        session,
-        sessionDir,
-        lastPromptedMessageId: null,
-        promptInFlight: false,
-        lastActive: Date.now(),
-      };
-      if (generation === poolGeneration) pool.set(key, entry);
-      return entry;
-    })
-    .finally(() => {
-      pendingCreations.delete(key);
-    });
+  const creation = (async () => {
+    // A settings change marked this session stale between runs. Drop it so the
+    // next message rebuilds with the new settings instead of waiting for the
+    // idle eviction pass.
+    if (existing?.rebuildPending) await remove(key);
+    const { session, sessionDir } = await createFn();
+    const entry: PooledSession = {
+      session,
+      sessionDir,
+      lastPromptedMessageId: null,
+      promptInFlight: false,
+      lastActive: Date.now(),
+    };
+    if (generation === poolGeneration) pool.set(key, entry);
+    return entry;
+  })().finally(() => {
+    pendingCreations.delete(key);
+  });
 
   pendingCreations.set(key, creation);
   return creation;
@@ -170,8 +176,8 @@ export async function remove(key: string): Promise<void> {
 /**
  * Mark a pooled session for a rebuild once it is between runs.
  *
- * The change that made it stale is already in the row, so the rebuild after the
- * eviction picks it up. A run in flight is never touched.
+ * The change that made it stale is already in the row, so the next message
+ * after the run evicts it and builds a fresh session.
  */
 export function markRebuildPending(key: string): void {
   const entry = pool.get(key);

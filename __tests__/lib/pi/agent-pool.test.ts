@@ -384,6 +384,51 @@ describe("agent-pool", () => {
       expect(mockSession.dispose).not.toHaveBeenCalled();
     });
 
+    it("rebuilds a session marked stale before reusing it", async () => {
+      const stale = createMockAgentSession(true);
+      const fresh = createMockAgentSession();
+      const poolKey = "user-1:session-abc";
+      await createAndPool(poolKey, async () => ({
+        session: asAgentSession(stale),
+        sessionDir: "/tmp/test",
+      }));
+
+      // Settings changed mid-turn, then the turn ended.
+      markRebuildPending(poolKey);
+      stale.isStreaming = false;
+
+      const createFn = vi.fn(async () => ({
+        session: asAgentSession(fresh),
+        sessionDir: "/tmp/test",
+      }));
+      const entry = await createAndPool(poolKey, createFn);
+
+      expect(createFn).toHaveBeenCalledTimes(1);
+      expect(stale.dispose).toHaveBeenCalled();
+      expect(entry.session).toBe(fresh);
+    });
+
+    it("reuses a session marked stale while its run is still in flight", async () => {
+      const stale = createMockAgentSession(true);
+      const poolKey = "user-1:session-abc";
+      await createAndPool(poolKey, async () => ({
+        session: asAgentSession(stale),
+        sessionDir: "/tmp/test",
+      }));
+
+      markRebuildPending(poolKey);
+
+      const createFn = vi.fn(async () => ({
+        session: asAgentSession(createMockAgentSession()),
+        sessionDir: "/tmp/test",
+      }));
+      const entry = await createAndPool(poolKey, createFn);
+
+      expect(createFn).not.toHaveBeenCalled();
+      expect(entry.session).toBe(stale);
+      expect(stale.dispose).not.toHaveBeenCalled();
+    });
+
     it("evicts idle non-streaming sessions", async () => {
       const mockSession = createMockAgentSession(false); // isStreaming = false
       const poolKey = "user-1:session-abc";
