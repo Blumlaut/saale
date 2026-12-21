@@ -74,13 +74,16 @@ export async function pruneTaskRuns(taskId: string): Promise<void> {
     where: { taskId },
     orderBy: { createdAt: "desc" },
     take: TASK_RUN_HISTORY_LIMIT,
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
 
   if (keep.length < TASK_RUN_HISTORY_LIMIT) return;
 
+  // Cut by age, not by the ids read: a run started after this read is newer
+  // than the oldest kept one and must survive.
+  const oldestKept = keep[keep.length - 1]!;
   await prisma.taskRun.deleteMany({
-    where: { taskId, id: { notIn: keep.map((run) => run.id) } },
+    where: { taskId, createdAt: { lt: oldestKept.createdAt } },
   });
 }
 

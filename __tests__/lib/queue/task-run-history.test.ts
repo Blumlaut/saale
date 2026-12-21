@@ -22,9 +22,12 @@ function keptRunIds(count = TASK_RUN_HISTORY_LIMIT): string[] {
   return Array.from({ length: count }, (_, i) => `run-${i}`);
 }
 
-/** The same ids in the shape Prisma returns for a `select: { id: true }` read. */
-function keptRuns(count?: number): never[] {
-  return keptRunIds(count).map((id) => ({ id })) as never[];
+/** The same ids in the shape Prisma returns, newest first. */
+function keptRuns(count = TASK_RUN_HISTORY_LIMIT): never[] {
+  return keptRunIds(count).map((id, index) => ({
+    id,
+    createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, count - index)),
+  })) as never[];
 }
 
 describe("pruneTaskRuns", () => {
@@ -42,10 +45,11 @@ describe("pruneTaskRuns", () => {
       where: { taskId: "task-1" },
       orderBy: { createdAt: "desc" },
       take: TASK_RUN_HISTORY_LIMIT,
-      select: { id: true },
+      select: { id: true, createdAt: true },
     });
+    // Cuts by age, so a run created after the read survives.
     expect(mockDeleteMany).toHaveBeenCalledWith({
-      where: { taskId: "task-1", id: { notIn: keptRunIds() } },
+      where: { taskId: "task-1", createdAt: { lt: new Date(Date.UTC(2026, 0, 1, 0, 0, 1)) } },
     });
   });
 

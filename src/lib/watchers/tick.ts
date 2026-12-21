@@ -270,13 +270,15 @@ async function pruneTicks(watcherId: string): Promise<void> {
     where: { watcherId },
     orderBy: { createdAt: "desc" },
     take: TICK_HISTORY_LIMIT,
-    select: { id: true },
+    select: { id: true, createdAt: true },
   });
 
   if (keep.length < TICK_HISTORY_LIMIT) return;
 
+  // Cut by age so a tick recorded after this read is not deleted.
+  const oldestKept = keep[keep.length - 1]!;
   await prisma.scriptWatcherTick.deleteMany({
-    where: { watcherId, id: { notIn: keep.map((tick) => tick.id) } },
+    where: { watcherId, createdAt: { lt: oldestKept.createdAt } },
   });
 }
 
