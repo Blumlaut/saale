@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, GitBranch, GitMerge, GitPullRequest, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Skeleton, SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton";
 import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import {
@@ -27,6 +28,35 @@ function SectionLabel({ title, note }: { title: string; note?: string | undefine
         <span className="text-muted-foreground ml-auto text-[10px] tabular-nums">{note}</span>
       ) : null}
     </div>
+  );
+}
+
+/** The pane's body while its first read is in flight. */
+export function ProjectStatusSkeleton() {
+  return (
+    <>
+      <div className="border-border/30 flex items-center gap-2 border-b px-4 py-2.5">
+        <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-md" />
+        <Skeleton className="h-3 w-24 rounded-md" />
+        <Skeleton className="h-3 w-36 rounded-md" />
+      </div>
+      <div className="flex items-center gap-2 px-4 pt-3 pb-1">
+        <Skeleton className="h-2.5 w-20 rounded-md" />
+      </div>
+      <SkeletonRow index={0} className="px-4" />
+      <SkeletonRow index={1} className="px-4" />
+      <div className="flex items-center gap-2 px-4 pt-3 pb-1">
+        <Skeleton className="h-2.5 w-16 rounded-md" />
+      </div>
+      <SkeletonRow index={2} className="px-4" />
+      <SkeletonRow index={3} className="px-4" />
+      <SkeletonRow index={4} className="px-4" />
+      <div className="flex items-center gap-2 px-4 pt-3 pb-1">
+        <Skeleton className="h-2.5 w-14 rounded-md" />
+      </div>
+      <SkeletonRow index={1} className="px-4" trailing />
+      <SkeletonRow index={3} className="px-4" trailing />
+    </>
   );
 }
 
@@ -93,7 +123,9 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
         {error && <p className="text-destructive px-4 py-3 text-xs break-words">{error}</p>}
 
         {!error && !state && (
-          <p className="text-muted-foreground px-4 py-3 text-xs">Reading the project…</p>
+          <SkeletonRegion label="Reading the project">
+            <ProjectStatusSkeleton />
+          </SkeletonRegion>
         )}
 
         {!error && state && !checkout && (

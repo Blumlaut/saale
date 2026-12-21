@@ -1,8 +1,10 @@
 "use client";
 
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
-import { ProjectStatusPane } from "./project-status-pane";
+import { ProjectStatusPane, ProjectStatusSkeleton } from "./project-status-pane";
+import { cn } from "@/lib/utils";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /**
@@ -33,9 +35,36 @@ export function ProjectPage({
 
   if (!project) {
     return (
-      <GlassPanel className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <p className="text-muted-foreground text-sm">Opening the project…</p>
-      </GlassPanel>
+      <SkeletonRegion
+        label="Opening the project"
+        className="flex min-h-0 flex-1 gap-3 overflow-hidden"
+      >
+        <GlassPanel className="flex h-full min-h-0 w-full flex-col overflow-hidden md:w-64 md:shrink-0">
+          <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-28 rounded-md" />
+              <Skeleton className="h-2.5 w-20 rounded-md" />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1 p-2">
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="space-y-1.5 rounded-lg px-2 py-2">
+                <Skeleton className={cn("h-3 rounded-md", index === 1 ? "w-2/3" : "w-3/4")} />
+                <Skeleton className="h-2.5 w-1/2 rounded-md" />
+              </div>
+            ))}
+          </div>
+        </GlassPanel>
+        <GlassPanel className="hidden min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex">
+          <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <Skeleton className="h-3.5 w-40 rounded-md" />
+              <Skeleton className="h-2.5 w-56 rounded-md" />
+            </div>
+          </div>
+          <ProjectStatusSkeleton />
+        </GlassPanel>
+      </SkeletonRegion>
     );
   }
 

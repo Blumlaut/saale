@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 /**
  * A project's settings panel.
@@ -57,6 +57,24 @@ beforeEach(() => {
 });
 
 describe("ProjectSettingsSheet", () => {
+  it("shows the loading skeleton until the project answers", async () => {
+    let resolveFetch: (value: { project: typeof PROJECT }) => void = () => {};
+    mocks.fetchJson.mockReturnValue(
+      new Promise<{ project: typeof PROJECT }>((done) => {
+        resolveFetch = done;
+      }),
+    );
+    setup();
+
+    expect(screen.getByRole("status", { name: "Loading the project settings" })).toBeVisible();
+    expect(screen.queryByText("Loading…")).toBeNull();
+
+    await act(async () => resolveFetch({ project: PROJECT }));
+
+    expect(await screen.findByDisplayValue("Saale Web")).toBeVisible();
+    expect(screen.queryByRole("status", { name: "Loading the project settings" })).toBeNull();
+  });
+
   it("loads the project's current settings", async () => {
     setup();
 

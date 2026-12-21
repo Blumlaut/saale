@@ -15,6 +15,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { formatRelativeDate } from "@/lib/format";
 import {
   threadKindOfList,
@@ -118,7 +119,12 @@ export function ProjectThreadsPane({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
         {viewError && <p className="text-destructive px-1 py-2 text-xs break-words">{viewError}</p>}
         {!viewError && !data && (
-          <p className="text-muted-foreground px-1 py-2 text-xs">Reading the {copy.many}…</p>
+          <SkeletonRows
+            label={`Reading the ${copy.many}`}
+            rows={7}
+            className="px-1"
+            rowClassName="px-2 py-2"
+          />
         )}
         {data && !viewError && threads.length === 0 && (
           <p className="text-muted-foreground px-1 py-2 text-xs">No open {copy.many}.</p>

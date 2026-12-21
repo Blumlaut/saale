@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Skeleton, SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton";
 import { FileBrowser } from "@/components/files/file-browser";
 import { CloseTab, useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
@@ -81,6 +82,41 @@ function NoWorktree({ provisioning }: { provisioning: CoderProvisioning | null }
         It appears after this chat&apos;s first message.
       </p>
     </div>
+  );
+}
+
+/** The panel's body while the chat's state is still being read. */
+function WorktreeSkeleton() {
+  return (
+    <SkeletonRegion label="Reading the worktree" className="flex flex-col">
+      <div className="flex items-center justify-between gap-2 border-b px-3 pt-2.5 pb-2">
+        <Skeleton className="h-3.5 w-32 rounded-md" />
+        <Skeleton className="h-5 w-5 rounded-md" />
+      </div>
+      <div className="flex flex-col gap-1 border-b px-3 py-2">
+        <div className="flex items-center gap-1.5">
+          <Skeleton className="h-3.5 w-3.5 rounded-md" />
+          <Skeleton className="h-3 w-28 rounded-md" />
+        </div>
+        <div className="flex items-center justify-end gap-1">
+          <Skeleton className="h-4 w-4 rounded-md" />
+          <Skeleton className="h-4 w-4 rounded-md" />
+          <Skeleton className="h-4 w-4 rounded-md" />
+        </div>
+      </div>
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <Skeleton className="h-3 flex-1 rounded-md" />
+        <Skeleton className="h-6 w-20 rounded-lg" />
+      </div>
+      {[0, 1, 2].map((index) => (
+        <SkeletonRow key={index} index={index} className="px-3 py-1.5" trailing />
+      ))}
+      <div className="flex items-center gap-2 border-t px-3 py-2">
+        <Skeleton className="h-2.5 w-16 rounded-md" />
+      </div>
+      <SkeletonRow index={1} className="px-3 py-1.5" />
+      <SkeletonRow index={2} className="px-3 py-1.5" />
+    </SkeletonRegion>
   );
 }
 
@@ -198,10 +234,7 @@ export function WorktreePanel({
         : {}),
       content:
         loading && !state ? (
-          <div className="flex items-center gap-2 px-3 py-3">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            <span className="text-muted-foreground text-xs">Reading the worktree…</span>
-          </div>
+          <WorktreeSkeleton />
         ) : error ? (
           <p className="text-destructive px-3 py-3 text-xs break-words">{error}</p>
         ) : !state?.worktree ? (

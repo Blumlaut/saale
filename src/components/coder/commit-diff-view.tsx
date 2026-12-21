@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Loader2, X } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useColorMode } from "@/hooks/use-color-mode";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { basenameOf, languageFromPath, previewKindFromPath } from "@/lib/editor/editor-utils";
 import { DiffImage } from "./diff-image";
 import {
@@ -22,6 +24,23 @@ const MonacoDiffView = dynamic(
   () => import("@/components/editor/monaco-diff-view").then((m) => m.MonacoDiffView),
   { ssr: false },
 );
+
+const DIFF_LINE_WIDTHS = ["w-2/3", "w-1/2", "w-4/5", "w-3/4"];
+
+function DiffFileSkeleton() {
+  return (
+    <SkeletonRegion label="Reading the file" className="flex h-full flex-col gap-1.5 p-3">
+      {Array.from({ length: 10 }).map((_, index) => (
+        <div key={index} className="flex items-center gap-2">
+          <Skeleton className="h-2.5 w-5 shrink-0 rounded-md" />
+          <Skeleton
+            className={cn("h-2.5 rounded-md", DIFF_LINE_WIDTHS[index % DIFF_LINE_WIDTHS.length])}
+          />
+        </div>
+      ))}
+    </SkeletonRegion>
+  );
+}
 
 /**
  * The Diff tab: one commit's file list, and the selected file's two sides in
@@ -158,10 +177,7 @@ export function CommitDiffView({
       <div className="min-h-0 flex-1 overflow-hidden">
         {selected ? (
           loadingContent ? (
-            <div className="flex h-full items-center justify-center gap-2">
-              <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
-              <span className="text-muted-foreground text-xs">Reading the file…</span>
-            </div>
+            <DiffFileSkeleton />
           ) : contentError ? (
             <p className="text-destructive px-3 py-3 text-xs break-words">{contentError}</p>
           ) : content?.binary ? (
@@ -193,11 +209,7 @@ export function CommitDiffView({
           ) : null
         ) : (
           <div className="h-full overflow-y-auto">
-            <CommitFilesStatus
-              loading={filesLoading}
-              error={filesError}
-              copy="Reading the commit…"
-            />
+            <CommitFilesStatus loading={filesLoading} error={filesError} />
             {files && <CommitFileList files={files} onSelect={(file) => openFile(file.path)} />}
           </div>
         )}

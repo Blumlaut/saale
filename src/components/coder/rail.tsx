@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton, SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /**
@@ -74,6 +75,38 @@ export function RailRow({
       )}
       {actions}
     </div>
+  );
+}
+
+/** Recent rows while the folder or list behind them is still being read. */
+export function RailSkeleton({
+  label,
+  groups = 2,
+  rows = 3,
+}: {
+  label: string;
+  groups?: number;
+  rows?: number;
+}) {
+  return (
+    <SkeletonRegion label={label} className="flex flex-col">
+      {Array.from({ length: groups }).map((_, group) => (
+        <div key={group}>
+          <div className="flex items-center gap-1.5 px-2 pt-3 pb-1">
+            <Skeleton className="h-2.5 w-16 rounded-md" />
+          </div>
+          {Array.from({ length: rows }).map((__, index) => (
+            <SkeletonRow
+              key={index}
+              index={group * rows + index}
+              lines={1}
+              trailing
+              className="px-2 py-1"
+            />
+          ))}
+        </div>
+      ))}
+    </SkeletonRegion>
   );
 }
 

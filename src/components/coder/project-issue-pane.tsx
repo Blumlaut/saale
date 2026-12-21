@@ -16,6 +16,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Skeleton, SkeletonRegion, SkeletonText } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { MarkdownBubble } from "@/components/chat/markdown-bubble";
 import { postJson } from "@/lib/http";
@@ -98,6 +99,60 @@ function TriageResultView({ result }: { result: IssueTriageResult }) {
         {result.approach}
       </p>
     </div>
+  );
+}
+
+/** The pane's body while the thread is still being read from the forge. */
+function ThreadSkeleton() {
+  return (
+    <SkeletonRegion label="Reading the thread" className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1.5">
+        <Skeleton className="h-4 w-3/4 rounded-md" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Skeleton className="h-3 w-16 rounded-md" />
+          <Skeleton className="h-3 w-12 rounded-md" />
+          <Skeleton className="h-3 w-24 rounded-md" />
+        </div>
+        <div className="flex gap-1">
+          <Skeleton className="h-5 w-12 rounded-full" />
+          <Skeleton className="h-5 w-16 rounded-full" />
+        </div>
+      </div>
+      <Skeleton className="h-20 w-full rounded-xl" />
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-2.5 w-20 rounded-md" />
+        <Skeleton className="h-14 w-full max-w-[85%] rounded-2xl" />
+      </div>
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-2.5 w-16 rounded-md" />
+        {[0, 1].map((index) => (
+          <div key={index} className="flex gap-3">
+            <Skeleton className="hidden h-8 w-8 shrink-0 rounded-full md:block" />
+            <div className="w-full max-w-[85%] space-y-1.5">
+              <div className="flex gap-2">
+                <Skeleton className="h-2.5 w-16 rounded-md" />
+                <Skeleton className="h-2.5 w-10 rounded-md" />
+              </div>
+              <Skeleton className={cn("h-12 rounded-2xl", index === 0 ? "w-3/4" : "w-full")} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </SkeletonRegion>
+  );
+}
+
+function TriageSkeleton() {
+  return (
+    <SkeletonRegion label="Saale is reading this issue" className="flex flex-col gap-2">
+      <Skeleton className="h-3 w-4/5 rounded-md" />
+      <div className="flex gap-1.5">
+        <Skeleton className="h-5 w-14 rounded-full" />
+        <Skeleton className="h-5 w-16 rounded-full" />
+        <Skeleton className="h-5 w-24 rounded-full" />
+      </div>
+      <SkeletonText lines={2} lineClassName="h-2.5" />
+    </SkeletonRegion>
   );
 }
 
@@ -220,9 +275,7 @@ export function ProjectIssuePane({
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {viewError && <p className="text-destructive text-xs break-words">{viewError}</p>}
-        {!viewError && !item && (
-          <p className="text-muted-foreground text-xs">Reading the thread…</p>
-        )}
+        {!viewError && !item && <ThreadSkeleton />}
 
         {item && state && (
           <>
@@ -261,12 +314,7 @@ export function ProjectIssuePane({
                   label="Triage"
                   note={triage?.model ? formatModelId(triage.model) : null}
                 />
-                {triage?.status === "pending" && (
-                  <p className="text-muted-foreground flex items-center gap-2 text-xs">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Saale is reading this issue…
-                  </p>
-                )}
+                {triage?.status === "pending" && <TriageSkeleton />}
                 {triage?.status === "error" && (
                   <p className="text-destructive text-xs break-words">
                     {triage.error ?? "The triage failed."}

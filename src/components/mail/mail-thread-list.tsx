@@ -1,6 +1,7 @@
 "use client";
 
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -170,20 +171,20 @@ export function MailThreadList({
       {/* The conversations themselves */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex flex-col gap-px py-2">
+          <SkeletonRegion label="Loading conversations" className="flex flex-col gap-px py-2">
             {Array.from({ length: 6 }).map((_, index) => (
-              <div key={index} className="animate-pulse px-4 py-3">
+              <div key={index} className="px-4 py-3">
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center justify-between gap-3">
-                    <div className="bg-muted h-3 w-24 rounded" />
-                    <div className="bg-muted h-3 w-12 rounded" />
+                    <Skeleton className="h-3 w-24 rounded" />
+                    <Skeleton className="h-3 w-12 rounded" />
                   </div>
-                  <div className="bg-muted h-3 w-3/4 rounded" />
-                  <div className="bg-muted/50 h-2.5 w-1/2 rounded" />
+                  <Skeleton className="h-3 w-3/4 rounded" />
+                  <Skeleton className="h-2.5 w-1/2 rounded" />
                 </div>
               </div>
             ))}
-          </div>
+          </SkeletonRegion>
         ) : threads.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
             <Mail className="text-muted-foreground/40 h-8 w-8" />

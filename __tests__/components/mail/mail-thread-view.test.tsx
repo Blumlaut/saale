@@ -54,6 +54,25 @@ function renderView(messages: EmailMessageDetail[], onEditDraft = vi.fn(), onSen
 }
 
 describe("MailThreadView", () => {
+  it("announces the thread while its messages load", () => {
+    render(
+      <MailThreadView
+        messages={[]}
+        loading
+        allTags={[]}
+        onAddTag={noop}
+        onRemoveTag={noop}
+        onRefresh={noop}
+        onEditDraft={noop}
+        onSendDraft={noop}
+        sendingDraft={null}
+      />,
+    );
+
+    expect(screen.getByRole("status", { name: "Reading the thread" })).toBeVisible();
+    expect(screen.queryByText("Loading…")).toBeNull();
+  });
+
   it("opens the newest message and keeps the older ones closed", () => {
     renderView([
       message({ id: "msg-1", bodyPreview: "Die erste Nachricht" }),
@@ -139,6 +158,19 @@ describe("MailThreadView", () => {
 
       expect(await screen.findByText("Der volle Text")).toBeInTheDocument();
       expect(fetchMock).toHaveBeenCalledWith("/api/email/messages/msg-1", undefined);
+    });
+
+    it("shows a skeleton while the message body is fetched", () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => new Promise(() => {})),
+      );
+
+      renderView([message({ bodyHtml: null, bodyText: null })]);
+
+      expect(
+        screen.getByRole("status", { name: "Reading this message from the mail server" }),
+      ).toBeVisible();
     });
 
     it("asks for nothing when the body is already stored", () => {

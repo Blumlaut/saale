@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Loader2, Plug, Plus, Server, Unplug } from "lucide-react";
+import { Plug, Plus, Server, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -78,10 +79,14 @@ export function ConnectMenu({
           <DropdownMenuLabel>Connect to</DropdownMenuLabel>
 
           {loading ? (
-            <div className="flex items-center gap-2 px-2 py-1.5 text-xs">
-              <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />
-              <span className="text-muted-foreground">Loading your servers…</span>
-            </div>
+            <SkeletonRows
+              label="Loading your servers"
+              rows={3}
+              lines={2}
+              trailing
+              className="p-1"
+              rowClassName="gap-1.5 px-1.5 py-1.5"
+            />
           ) : error ? (
             <p className="text-destructive px-2 py-1.5 text-xs break-words">{error}</p>
           ) : machines.length === 0 ? (

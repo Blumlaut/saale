@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton, SkeletonRegion, SkeletonText } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/http";
 import { formatMessageDate, parseAddresses } from "@/lib/email/utils";
@@ -140,9 +141,24 @@ export function MailThreadView({
 
   if (loading) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-      </div>
+      <SkeletonRegion label="Reading the thread" className="flex min-h-0 flex-1 flex-col">
+        <div className="border-border/30 space-y-2 border-b px-4 py-3 md:px-6">
+          <Skeleton className="h-4 w-1/2 rounded-md" />
+          <Skeleton className="h-2.5 w-32 rounded-md" />
+        </div>
+        <div className="flex flex-col gap-4 p-4 md:p-6">
+          {[0, 1].map((index) => (
+            <div key={index} className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-3 w-28 rounded-md" />
+                <Skeleton className="h-2.5 w-20 rounded-md" />
+              </div>
+              <Skeleton className="h-2.5 w-40 rounded-md" />
+              <SkeletonText lines={3} />
+            </div>
+          ))}
+        </div>
+      </SkeletonRegion>
     );
   }
 
@@ -291,10 +307,13 @@ export function MailThreadView({
 
                   <div className="mt-3">
                     {pending ? (
-                      <p className="text-muted-foreground flex items-center gap-2 text-xs">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Reading this message from the mail server
-                      </p>
+                      <SkeletonRegion
+                        label="Reading this message from the mail server"
+                        className="flex flex-col gap-3"
+                      >
+                        <SkeletonText lines={4} />
+                        <SkeletonText lines={2} />
+                      </SkeletonRegion>
                     ) : failed[message.id] ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-muted-foreground text-xs">

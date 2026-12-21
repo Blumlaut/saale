@@ -42,7 +42,7 @@ import { createChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
 import { NewDocumentDialog } from "./new-document-dialog";
-import { GroupHeading, RailRow } from "./rail";
+import { GroupHeading, RailRow, RailSkeleton } from "./rail";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /** How a folder's contents are grouped, by extension. */
@@ -319,6 +319,8 @@ export function ProjectDocsRail({
 
         <div className="min-h-0 flex-1 overflow-y-auto p-1">
           {error && <p className="text-destructive px-2 py-2 text-xs break-words">{error}</p>}
+
+          {!listing && !error && <RailSkeleton label="Reading the folder" groups={2} rows={3} />}
 
           {directories.length > 0 && (
             <>

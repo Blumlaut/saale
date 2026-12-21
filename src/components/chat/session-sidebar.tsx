@@ -3,8 +3,9 @@
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, Loader2, MessageSquarePlus } from "lucide-react";
+import { ChevronLeft, MessageSquarePlus } from "lucide-react";
 import {
   ChatSelectionBar,
   ChatSessionDialogs,
@@ -111,9 +112,14 @@ export function SessionSidebar({
           fold below, or the archive would be a place with no way back to it. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {list.loading ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-          </div>
+          <SkeletonRows
+            label="Loading your chats"
+            rows={6}
+            leading="none"
+            trailing
+            className="px-2 py-1"
+            rowClassName="px-2 py-2"
+          />
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1">
             <ChatSessionRows

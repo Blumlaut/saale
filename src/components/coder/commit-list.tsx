@@ -21,7 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import { commitWebUrl, remoteHostName } from "@/lib/coder/remote-url";
 import { formatRelativeDate } from "@/lib/format";
-import { CommitFileList, useCommitFiles } from "./commit-files";
+import { CommitFileList, CommitFilesStatus, useCommitFiles } from "./commit-files";
 import type { CoderCommit } from "./use-coder-data";
 
 /** Copy a commit's full sha, which is the one thing a right-click is wanted for. */
@@ -131,13 +131,7 @@ function CommitRow({
       </div>
       {open && (
         <div className="border-t">
-          {loading && (
-            <div className="flex items-center gap-2 px-3 py-2">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              <span className="text-muted-foreground text-xs">Reading files…</span>
-            </div>
-          )}
-          {error && <p className="text-destructive px-3 py-2 text-xs break-words">{error}</p>}
+          <CommitFilesStatus loading={loading} error={error} label="Reading the files" />
           {files && (
             <CommitFileList
               files={files}

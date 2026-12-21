@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
@@ -236,9 +237,14 @@ export function JobList({ onRefresh, onEdit, action }: JobListProps) {
           <GlassPanelHeader title="Jobs" action={action} />
           <GlassPanelContent className="min-h-0 flex-1 overflow-y-auto p-0">
             {loading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-              </div>
+              <SkeletonRows
+                label="Loading jobs"
+                rows={4}
+                leading="none"
+                trailing
+                className="p-1"
+                rowClassName="gap-3 px-3 py-3"
+              />
             ) : jobs.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-center">
                 <p className="text-muted-foreground text-sm">No jobs configured</p>

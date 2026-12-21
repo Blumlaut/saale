@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { Loader2, Plus, FileText } from "lucide-react";
+import { Plus, FileText } from "lucide-react";
 import { deleteJson, fetchJson, patchJson, postJson } from "@/lib/http";
 import {
   EMPTY_PROMPT_DRAFT,
@@ -126,9 +127,14 @@ export function PromptsSection() {
           </div>
 
           {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="text-muted-foreground h-6 w-6 animate-spin" />
-            </div>
+            <SkeletonRows
+              label="Loading prompts"
+              rows={3}
+              leading="none"
+              trailing
+              className="pb-2"
+              rowClassName="gap-3 px-4 py-3 md:px-6"
+            />
           ) : prompts.length === 0 ? (
             <div className="border-border/60 mx-4 mb-4 rounded-xl border border-dashed p-8 text-center md:mx-6">
               <FileText className="text-muted-foreground/50 mx-auto h-8 w-8" />

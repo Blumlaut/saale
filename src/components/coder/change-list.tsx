@@ -18,6 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/http";
 import { isBinaryFile, previewKindFromPath } from "@/lib/editor/editor-utils";
@@ -93,6 +94,21 @@ function Counts({ change }: { change: CoderChange }) {
       <span className="text-emerald-600 dark:text-emerald-400">+{change.added ?? 0}</span>{" "}
       <span className="text-red-600 dark:text-red-400">−{change.deleted ?? 0}</span>
     </span>
+  );
+}
+
+const DIFF_LINE_WIDTHS = ["w-3/4", "w-1/2", "w-5/6", "w-2/3", "w-1/3", "w-4/5"];
+
+function DiffLoadingSkeleton() {
+  return (
+    <SkeletonRegion label="Reading the diff" className="flex flex-col gap-1.5 px-3 py-2">
+      {DIFF_LINE_WIDTHS.map((width, index) => (
+        <div key={index} className="flex items-center gap-2">
+          <Skeleton className="h-2.5 w-4 shrink-0 rounded-md" />
+          <Skeleton className={cn("h-2.5 rounded-md", width)} />
+        </div>
+      ))}
+    </SkeletonRegion>
   );
 }
 
@@ -243,12 +259,7 @@ function ChangeRow({
 
       {open && (
         <div className="border-b">
-          {loadingDiff && (
-            <div className="flex items-center gap-2 px-3 py-2">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span className="text-muted-foreground text-xs">Reading diff…</span>
-            </div>
-          )}
+          {loadingDiff && <DiffLoadingSkeleton />}
           {diffError && (
             <p className="text-destructive px-3 py-2 text-xs break-words">{diffError}</p>
           )}

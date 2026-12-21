@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { fetchJson } from "@/lib/http";
 import { cn } from "@/lib/utils";
 import type { CommitDiffFile } from "./use-coder-data";
@@ -132,18 +132,26 @@ export function CommitFileList({
 export function CommitFilesStatus({
   loading,
   error,
-  copy = "Reading the commit…",
+  label = "Reading the commit",
 }: {
   loading: boolean;
   error: string | null;
-  copy?: string;
+  label?: string;
 }) {
   if (error) return <p className="text-destructive px-3 py-2 text-xs break-words">{error}</p>;
   if (!loading) return null;
   return (
-    <div className="flex items-center gap-2 px-3 py-2">
-      <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />
-      <span className="text-muted-foreground text-xs">{copy}</span>
-    </div>
+    <SkeletonRegion label={label} className="flex flex-col">
+      {Array.from({ length: 5 }).map((_, index) => (
+        <div key={index} className="flex items-start gap-2 px-3 py-1.5">
+          <Skeleton className="mt-0.5 h-3 w-3 shrink-0 rounded-md" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <Skeleton className={cn("h-3 rounded-md", index % 2 === 0 ? "w-2/3" : "w-1/2")} />
+            <Skeleton className="h-2.5 w-1/3 rounded-md" />
+          </div>
+          <Skeleton className="h-2.5 w-10 shrink-0 rounded-md" />
+        </div>
+      ))}
+    </SkeletonRegion>
   );
 }

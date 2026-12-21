@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -68,9 +69,14 @@ export function ContactList({ contacts, loading, onAdd, onEdit, onDelete }: Cont
       {/* List. the only scroll region */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         {loading ? (
-          <div className="flex h-full items-center justify-center">
-            <span className="text-muted-foreground console-label">Loading…</span>
-          </div>
+          <SkeletonRows
+            label="Loading your contacts"
+            rows={7}
+            leading="avatar"
+            trailing
+            className="px-1 py-1"
+            rowClassName="gap-3 px-3 py-2.5 md:px-4"
+          />
         ) : filtered.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-6 py-12 text-center">
             <Users className="text-muted-foreground/50 mb-3 h-8 w-8" />

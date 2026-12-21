@@ -20,7 +20,7 @@ import { GlassPanel, GlassPanelContent, GlassPanelHeader } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Radio, RadioGroup } from "@/components/ui/radio-group";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -248,10 +248,12 @@ export function GithubAppPanel() {
   if (loading) {
     return (
       <GlassPanel>
-        <GlassPanelContent className="space-y-3">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-4 w-64" />
-          <Skeleton className="h-9 w-32" />
+        <GlassPanelContent>
+          <SkeletonRegion label="Loading the GitHub App" className="space-y-3">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-4 w-64" />
+            <Skeleton className="h-9 w-32" />
+          </SkeletonRegion>
         </GlassPanelContent>
       </GlassPanel>
     );

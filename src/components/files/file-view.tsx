@@ -13,6 +13,7 @@ import { rawFileUrl } from "@/lib/files/urls";
 import { languageFromPath, previewKindFromPath, type PreviewKind } from "@/lib/editor/editor-utils";
 import { useFileSave } from "./use-file-save";
 import { FilePreview } from "./file-preview";
+import { FileSkeleton } from "./file-skeleton";
 import type { FileEntry } from "@/lib/files/types";
 
 // Monaco touches window at module scope; keep it out of the SSR bundle.
@@ -254,7 +255,7 @@ export function FileView({
         </p>
       ) : view === "preview" && hasPreview ? (
         showSpinner ? (
-          <CenterSpinner />
+          <FileSkeleton variant="preview" />
         ) : (
           <FilePreview
             target={target}
@@ -269,7 +270,7 @@ export function FileView({
         // Long lines scroll in this box rather than breaking every token.
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
           {showSpinner ? (
-            <CenterSpinner />
+            <FileSkeleton />
           ) : (
             <MonacoView
               key={filePath}
@@ -299,12 +300,4 @@ export function FileView({
 function modifiedOf(response: Response, listed: number): number {
   const reported = Number(response.headers.get(FILE_MODIFIED_HEADER));
   return Number.isFinite(reported) && reported > 0 ? reported : listed;
-}
-
-function CenterSpinner() {
-  return (
-    <div className="flex min-h-0 flex-1 items-center justify-center">
-      <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-    </div>
-  );
 }

@@ -141,11 +141,11 @@ test.describe("code project github rail", () => {
     );
 
     await expect(page.getByText('Auto-triage only reads issues labelled "bug".')).toBeVisible();
-    await expect(page.getByText("Saale is reading this issue…")).toHaveCount(0);
+    await expect(page.getByRole("status", { name: "Saale is reading this issue" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Triage with Saale" }).click();
     await expect.poll(() => triagePosts.length).toBe(1);
-    await expect(page.getByText("Saale is reading this issue…")).toBeVisible();
+    await expect(page.getByRole("status", { name: "Saale is reading this issue" })).toBeVisible();
     await context.close();
   });
 
@@ -178,7 +178,7 @@ test.describe("code project github rail", () => {
 
     await expect.poll(() => triagePosts.length).toBe(1);
     expect(triagePosts[0]).toEqual({ kind: "issue" });
-    await expect(page.getByText("Saale is reading this issue…")).toBeVisible();
+    await expect(page.getByRole("status", { name: "Saale is reading this issue" })).toBeVisible();
 
     await context.close();
   });

@@ -5,6 +5,7 @@ import { Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import {
   Sheet,
   SheetContent,
@@ -195,9 +196,11 @@ export function ProjectSettingsSheet({
         <div className="flex h-full flex-col">
           <SheetHeader className="border-b px-4 pt-4 pb-3 md:px-6">
             <SheetTitle>Project settings</SheetTitle>
-            <SheetDescription className="truncate text-xs">
-              {repoPath || "Loading…"}
-            </SheetDescription>
+            {loading ? (
+              <Skeleton className="h-2.5 w-48 rounded-md" />
+            ) : (
+              <SheetDescription className="truncate text-xs">{repoPath}</SheetDescription>
+            )}
           </SheetHeader>
 
           <Tabs defaultValue="general" className="flex min-h-0 flex-1 flex-col gap-0">
@@ -214,9 +217,18 @@ export function ProjectSettingsSheet({
 
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6">
               {loading ? (
-                <p className="text-muted-foreground flex items-center gap-2 text-xs">
-                  <Loader2 className="animate-spin" /> Loading…
-                </p>
+                <SkeletonRegion
+                  label="Loading the project settings"
+                  className="flex flex-col gap-4"
+                >
+                  {[0, 1].map((index) => (
+                    <div key={index} className="flex flex-col gap-1.5">
+                      <Skeleton className="h-3 w-20 rounded-md" />
+                      <Skeleton className="h-8 w-full rounded-lg" />
+                      <Skeleton className="h-2.5 w-2/3 rounded-md" />
+                    </div>
+                  ))}
+                </SkeletonRegion>
               ) : (
                 <>
                   <TabsContent value="general" className="flex flex-col gap-4">

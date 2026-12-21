@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { Input } from "@/components/ui/input";
 import { FileView } from "@/components/files/file-view";
+import { FileSkeleton } from "@/components/files/file-skeleton";
 import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { dirName } from "@/lib/files/paths";
@@ -127,7 +128,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
                       : "This file is not in the project folder any more."}
                   </p>
                 ) : (
-                  <p className="text-muted-foreground p-2 text-xs">Reading the file…</p>
+                  <FileSkeleton variant="preview" />
                 )}
               </div>
               <div className="border-border/30 flex shrink-0 items-center gap-2 border-t px-3 py-2">

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { roleLabel, sameSelection } from "@/lib/email/mailbox-tree";
 import { getTagColor } from "@/lib/email/tags";
 import { cn } from "@/lib/utils";
@@ -75,11 +76,14 @@ function SectionLabel({ children, action }: { children: ReactNode; action?: Reac
 
 function PaneSkeleton() {
   return (
-    <div className="flex flex-col gap-1 px-2 py-3" aria-hidden>
+    <SkeletonRegion label="Loading folders" className="flex flex-col gap-1 px-2 py-3">
       {Array.from({ length: 7 }).map((_, index) => (
-        <div key={index} className="bg-muted h-6 animate-pulse rounded-lg" />
+        <Skeleton
+          key={index}
+          className={cn("h-6 rounded-lg", index === 2 ? "w-3/4" : index === 5 ? "w-2/3" : "w-full")}
+        />
       ))}
-    </div>
+    </SkeletonRegion>
   );
 }
 

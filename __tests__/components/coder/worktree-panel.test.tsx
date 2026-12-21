@@ -245,6 +245,42 @@ describe("WorktreePanel: a failed setup script", () => {
   });
 });
 
+describe("WorktreePanel: the first read", () => {
+  it("announces that the worktree is loading until its state arrives", () => {
+    // An earlier tab in another test must not keep this one off screen.
+    window.localStorage.clear();
+    const { rerender } = render(
+      <WorktreePanel
+        sessionId="s-1"
+        state={null}
+        loading
+        error={null}
+        gone={false}
+        onRefresh={() => {}}
+        refreshing={false}
+        {...PANEL_PROPS}
+      />,
+    );
+
+    expect(screen.getByRole("status", { name: "Reading the worktree" })).toBeTruthy();
+
+    rerender(
+      <WorktreePanel
+        sessionId="s-1"
+        state={STATE}
+        loading={false}
+        error={null}
+        gone={false}
+        onRefresh={() => {}}
+        refreshing={false}
+        {...PANEL_PROPS}
+      />,
+    );
+
+    expect(screen.queryByRole("status", { name: "Reading the worktree" })).toBeNull();
+  });
+});
+
 describe("WorktreePanel: a chat on its way out", () => {
   it("says the chat is being deleted instead of showing the checkout", () => {
     renderPanel({ ...STATE, worktree: null, deleting: true });

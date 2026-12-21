@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageActions, PageAction } from "@/components/layout/page";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -103,9 +104,13 @@ export function MachineList({ onAdd, onEdit, onOpenNotes, onRefresh }: MachineLi
     return (
       <GlassPanel className="flex h-full flex-col overflow-hidden border-0">
         {toolbar}
-        <div className="flex flex-1 items-center justify-center py-12">
-          <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-        </div>
+        <SkeletonRows
+          label="Loading your machines"
+          rows={3}
+          className="p-1"
+          rowClassName="gap-3 px-3 py-4"
+          trailing
+        />
       </GlassPanel>
     );
   }

@@ -15,7 +15,6 @@ import {
   FolderPlus,
   House,
   ListChecks,
-  Loader2,
   Menu,
   MoreVertical,
   RefreshCw,
@@ -34,6 +33,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 import { UploadProgressBar } from "@/components/ui/upload-progress";
 import { FileDeleteDialog } from "./file-delete-dialog";
@@ -394,9 +394,14 @@ export function FileBrowser({
         )}
       >
         {browser.loading && !listing ? (
-          <div className={cn("flex items-center justify-center", dense ? "py-6" : "py-10")}>
-            <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-          </div>
+          <SkeletonRows
+            label="Reading the folder"
+            rows={dense ? 6 : 7}
+            lines={dense ? 1 : 2}
+            trailing
+            className={dense ? "p-1" : "p-2"}
+            rowClassName={dense ? "px-2 py-1.5" : "px-4 py-2.5"}
+          />
         ) : browser.error && !listing ? (
           <div
             className={cn(

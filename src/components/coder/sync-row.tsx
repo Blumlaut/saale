@@ -30,6 +30,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { remoteHostName, repoWebUrl } from "@/lib/coder/remote-url";
 import { postJson } from "@/lib/http";
 import { NewBranchDialog } from "./branch-dialog";
@@ -119,10 +121,22 @@ export function SyncRow({
             <DropdownMenuGroup>
               <DropdownMenuLabel>Switch branch</DropdownMenuLabel>
               {branches.loading && (
-                <div className="flex items-center gap-2 px-2 py-1.5">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span className="text-muted-foreground text-xs">Reading branches…</span>
-                </div>
+                <SkeletonRegion
+                  label="Reading the branches"
+                  className="flex flex-col gap-1 px-2 py-1.5"
+                >
+                  {[0, 1, 2].map((index) => (
+                    <div key={index} className="flex items-center gap-1.5">
+                      <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-md" />
+                      <Skeleton
+                        className={cn(
+                          "h-3 rounded-md",
+                          index === 0 ? "w-28" : index === 1 ? "w-20" : "w-24",
+                        )}
+                      />
+                    </div>
+                  ))}
+                </SkeletonRegion>
               )}
               {branches.error && (
                 <p className="text-destructive px-2 py-1.5 text-xs break-words">{branches.error}</p>

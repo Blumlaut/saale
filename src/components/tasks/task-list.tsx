@@ -3,9 +3,10 @@
 import { useMemo } from "react";
 import { PageActions, PageAction } from "@/components/layout/page";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { SkeletonRows } from "@/components/ui/skeleton";
 import { arrayOf, oneOf, usePersistedState } from "@/hooks/use-persisted-state";
 import { TaskItem } from "./task-item";
-import { ChevronDown, ChevronRight, Loader2, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import type { Task } from "@/types/shared";
 
 interface TaskListProps {
@@ -111,9 +112,12 @@ export function TaskList({
       </PageActions>
 
       {loading ? (
-        <div className="flex flex-1 items-center justify-center py-12">
-          <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
-        </div>
+        <SkeletonRows
+          label="Loading your tasks"
+          rows={6}
+          className="px-2 py-1"
+          rowClassName="gap-3 px-2 py-2.5"
+        />
       ) : tasks.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
           <div className="text-muted-foreground text-sm">No tasks yet</div>
