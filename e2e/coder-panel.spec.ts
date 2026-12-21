@@ -694,9 +694,9 @@ test.describe("coder panel", () => {
 
     const column = page.locator('main div[style*="width"]').first();
     const card = column.locator(".glass-panel").first();
-    // The spinner alone must not size the panel: it fills the column at every
+    // The skeleton alone must not size the panel: it fills the column at every
     // point of its load.
-    await expect(card.locator("svg.animate-spin")).toBeVisible();
+    await expect(card.getByRole("status", { name: "Loading your chats" })).toBeVisible();
     const sizes = await column.evaluate((element) => ({
       column: Math.round(element.getBoundingClientRect().width),
       card: Math.round(
