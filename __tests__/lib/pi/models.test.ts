@@ -512,6 +512,55 @@ describe("buildModelRuntime", () => {
       ]);
     });
 
+    // Endpoints list independently of each other, so one slow server must not
+    // hold up the rest.
+    it("lists every endpoint's models together", async () => {
+      stubEndpointRows([
+        { id: "key-1", provider: "custom-slow", label: "Slow", baseUrl: "http://slow:8080/v1" },
+        { id: "key-2", provider: "custom-fast", label: "Fast", baseUrl: "http://fast:8000/v1" },
+      ]);
+
+      // The slow endpoint's listing waits for the fast one to start. Listed one
+      // after the other, the fast listing never starts and the wait runs out.
+      let releaseSlow: (() => void) | undefined;
+      const fastListingStarted = new Promise<void>((resolve) => {
+        releaseSlow = resolve;
+      });
+
+      const listing = (ids: string[]) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ data: ids.map((id) => ({ id })) }),
+        });
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string) => {
+          if (url.startsWith("http://fast")) {
+            releaseSlow?.();
+            return listing(["fast-model"]);
+          }
+          return Promise.race([
+            fastListingStarted.then(() => listing(["slow-model"])),
+            new Promise((resolve) => setTimeout(() => resolve(listing([])), 1_500)),
+          ]);
+        }),
+      );
+
+      const runtime = stubRuntime();
+      await buildModelRuntime("user-1");
+
+      expect(runtime.registerProvider).toHaveBeenCalledWith(
+        "custom-slow",
+        expect.objectContaining({ models: [expect.objectContaining({ id: "slow-model" })] }),
+      );
+      expect(runtime.registerProvider).toHaveBeenCalledWith(
+        "custom-fast",
+        expect.objectContaining({ models: [expect.objectContaining({ id: "fast-model" })] }),
+      );
+    });
+
     it("registers the endpoint's models, with the user's limits", async () => {
       stubEndpointRow({ contextWindow: 32_768, maxOutputTokens: 8_192 });
       vi.mocked(crypto.decrypt).mockReturnValue("local-key");

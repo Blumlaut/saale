@@ -273,29 +273,32 @@ async function registerCustomEndpoints(
   scope: ProviderScope,
 ): Promise<Array<{ provider: string; id: string }>> {
   const rows = await readEndpointRows(scope);
-  const discovered: Array<{ provider: string; id: string }> = [];
 
-  for (const row of rows) {
-    const baseUrl = row.baseUrl;
-    if (!baseUrl) continue;
+  // Endpoints list independently of each other, and Pi serialises credential
+  // writes per provider, so one slow server cannot hold up the rest.
+  const perEndpoint = await Promise.all(
+    rows.map(async (row): Promise<Array<{ provider: string; id: string }>> => {
+      const baseUrl = row.baseUrl;
+      if (!baseUrl) return [];
 
-    const apiKey = endpointApiKey(row);
-    if (apiKey) {
-      await modelRuntime.setRuntimeApiKey(row.provider, apiKey);
-    }
+      const apiKey = endpointApiKey(row);
+      if (apiKey) {
+        await modelRuntime.setRuntimeApiKey(row.provider, apiKey);
+      }
 
-    const ids = await registerDiscoveredModels(modelRuntime, {
-      provider: row.provider,
-      name: endpointName(row),
-      baseUrl,
-      apiKey,
-      limits: { contextWindow: row.contextWindow, maxOutputTokens: row.maxOutputTokens },
-      capabilities: parseModelCapabilityMap(row.modelCapabilities),
-    });
-    discovered.push(...ids.map((id) => ({ provider: row.provider, id })));
-  }
+      const ids = await registerDiscoveredModels(modelRuntime, {
+        provider: row.provider,
+        name: endpointName(row),
+        baseUrl,
+        apiKey,
+        limits: { contextWindow: row.contextWindow, maxOutputTokens: row.maxOutputTokens },
+        capabilities: parseModelCapabilityMap(row.modelCapabilities),
+      });
+      return ids.map((id) => ({ provider: row.provider, id }));
+    }),
+  );
 
-  return discovered;
+  return perEndpoint.flat();
 }
 
 /** How a runtime's model list is derived. */
