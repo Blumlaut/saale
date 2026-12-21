@@ -18,6 +18,7 @@ import { evictAllSessions, evictUserSessions } from "@/lib/pi/agent-pool";
 import { clampToInstanceWindow } from "@/lib/chat/archive-settings";
 import { readInstanceRetentionDays } from "@/lib/chat/archive-window";
 import { isAdminUser } from "@/lib/permissions/check";
+import { withRefreshLock } from "@/lib/refresh-lock";
 import { normalizeFeatureOverrides, type FeatureOverrides } from "@/lib/permissions/features";
 import {
   ADMIN_PROPERTIES,
@@ -221,31 +222,35 @@ export async function setSetting(
         `"${key}" is an admin setting and can only be changed by an administrator.`,
       );
     }
-    const row = await ensureAdminSettings();
-    const updated = await prisma.adminSettings.update({
-      where: { id: "global" },
-      data: property.write(row, value),
+    return withRefreshLock("settings:admin", async () => {
+      const row = await ensureAdminSettings();
+      const updated = await prisma.adminSettings.update({
+        where: { id: "global" },
+        data: property.write(row, value),
+      });
+      // A global setting feeds every tenant's session (the global plugins), or at
+      // least the acting admin's own pooled sessions.
+      if (property.apply === "allSessions") await evictAllSessions();
+      else if (property.apply === "sessions") await evictUserSessions(userId);
+      return adminView(property, updated);
     });
-    // A global setting feeds every tenant's session (the global plugins), or at
-    // least the acting admin's own pooled sessions.
-    if (property.apply === "allSessions") await evictAllSessions();
-    else if (property.apply === "sessions") await evictUserSessions(userId);
-    return adminView(property, updated);
   }
 
-  const row = await ensureUserSettings(userId);
-  const updated = await prisma.appSettings.update({
-    where: { userId },
-    data: await withinInstanceWindow(property.write(row, value)),
+  return withRefreshLock(`settings:user:${userId}`, async () => {
+    const row = await ensureUserSettings(userId);
+    const updated = await prisma.appSettings.update({
+      where: { userId },
+      data: await withinInstanceWindow(property.write(row, value)),
+    });
+
+    // A pooled agent session fixes its model, tools and system prompt when it
+    // is built, so a change to any of those stays invisible until it is evicted.
+    // In-flight sessions are skipped by the pool (disposing one aborts its run),
+    // which includes the session the calling agent is running in.
+    if (property.apply === "sessions") await evictUserSessions(userId);
+
+    return userView(property, updated);
   });
-
-  // A pooled agent session fixes its model, tools and system prompt when it is
-  // built, so a change to any of those stays invisible until it is evicted.
-  // In-flight sessions are skipped by the pool (disposing one aborts its run),
-  // which includes the session the calling agent is running in.
-  if (property.apply === "sessions") await evictUserSessions(userId);
-
-  return userView(property, updated);
 }
 
 // ─── Writes: a column patch (the settings API path) ──────────────────────────
@@ -280,40 +285,42 @@ export async function applyUserSettingsPatch(
   patch: Record<string, unknown>,
 ): Promise<AppSettings> {
   const picked = pickCovered("user", patch);
-  const current = await ensureUserSettings(userId);
-  if (Object.keys(picked).length === 0) return current;
+  return withRefreshLock(`settings:user:${userId}`, async () => {
+    const current = await ensureUserSettings(userId);
+    if (Object.keys(picked).length === 0) return current;
 
-  const candidate = { ...current, ...picked } as AppSettings;
-  const update: Record<string, unknown> = {};
-  // Start from the patched row so each property's `write` normalizes the value
-  // the client sent (and a layout keeps the order it was sent in), then fold
-  // the canonical writes so properties sharing a column don't clobber each
-  // other.
-  const working = { ...candidate } as AppSettings;
-  let evicts = false;
+    const candidate = { ...current, ...picked } as AppSettings;
+    const update: Record<string, unknown> = {};
+    // Start from the patched row so each property's `write` normalizes the value
+    // the client sent (and a layout keeps the order it was sent in), then fold
+    // the canonical writes so properties sharing a column don't clobber each
+    // other.
+    const working = { ...candidate } as AppSettings;
+    let evicts = false;
 
-  for (const property of propertiesForColumns("user", Object.keys(picked))) {
-    const leaf = property.read(candidate);
-    if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
-    const written = property.write(working, leaf ?? null);
-    Object.assign(update, written);
-    Object.assign(working, written);
-    if (property.apply === "sessions" && !sameValue(property.read(current), leaf)) evicts = true;
-  }
+    for (const property of propertiesForColumns("user", Object.keys(picked))) {
+      const leaf = property.read(candidate);
+      if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
+      const written = property.write(working, leaf ?? null);
+      Object.assign(update, written);
+      Object.assign(working, written);
+      if (property.apply === "sessions" && !sameValue(property.read(current), leaf)) evicts = true;
+    }
 
-  const settings = await prisma.appSettings.update({
-    where: { userId },
-    data: await withinInstanceWindow(update),
+    const settings = await prisma.appSettings.update({
+      where: { userId },
+      data: await withinInstanceWindow(update),
+    });
+    // The registry knows the catalog's tools, so a policy stored for an MCP tool
+    // is invisible to every property above: the column itself is the evidence.
+    if (
+      picked.toolPolicies !== undefined &&
+      !samePolicies(current.toolPolicies, settings.toolPolicies)
+    )
+      evicts = true;
+    if (evicts) await evictUserSessions(userId);
+    return settings;
   });
-  // The registry knows the catalog's tools, so a policy stored for an MCP tool
-  // is invisible to every property above: the column itself is the evidence.
-  if (
-    picked.toolPolicies !== undefined &&
-    !samePolicies(current.toolPolicies, settings.toolPolicies)
-  )
-    evicts = true;
-  if (evicts) await evictUserSessions(userId);
-  return settings;
 }
 
 /**
@@ -331,31 +338,33 @@ export async function applyAdminSettingsPatch(
   }
 
   const picked = pickCovered("admin", patch);
-  const current = await ensureAdminSettings();
-  if (Object.keys(picked).length === 0) return current;
+  return withRefreshLock("settings:admin", async () => {
+    const current = await ensureAdminSettings();
+    if (Object.keys(picked).length === 0) return current;
 
-  const candidate = { ...current, ...picked } as AdminSettings;
-  const update: Record<string, unknown> = {};
-  const working = { ...candidate } as AdminSettings;
-  let evictsUser = false;
-  let evictsAll = false;
+    const candidate = { ...current, ...picked } as AdminSettings;
+    const update: Record<string, unknown> = {};
+    const working = { ...candidate } as AdminSettings;
+    let evictsUser = false;
+    let evictsAll = false;
 
-  for (const property of propertiesForColumns("admin", Object.keys(picked))) {
-    const leaf = property.read(candidate);
-    if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
-    const written = property.write(working, leaf ?? null);
-    Object.assign(update, written);
-    Object.assign(working, written);
-    if (property.apply === "none") continue;
-    if (sameValue(property.read(current), leaf)) continue;
-    if (property.apply === "allSessions") evictsAll = true;
-    else evictsUser = true;
-  }
+    for (const property of propertiesForColumns("admin", Object.keys(picked))) {
+      const leaf = property.read(candidate);
+      if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
+      const written = property.write(working, leaf ?? null);
+      Object.assign(update, written);
+      Object.assign(working, written);
+      if (property.apply === "none") continue;
+      if (sameValue(property.read(current), leaf)) continue;
+      if (property.apply === "allSessions") evictsAll = true;
+      else evictsUser = true;
+    }
 
-  const settings = await prisma.adminSettings.update({ where: { id: "global" }, data: update });
-  if (evictsAll) await evictAllSessions();
-  else if (evictsUser) await evictUserSessions(actorUserId);
-  return settings;
+    const settings = await prisma.adminSettings.update({ where: { id: "global" }, data: update });
+    if (evictsAll) await evictAllSessions();
+    else if (evictsUser) await evictUserSessions(actorUserId);
+    return settings;
+  });
 }
 
 // ─── Feature access (admin-set, internal column) ─────────────────────────────
@@ -367,22 +376,24 @@ export async function applyAdminSettingsPatch(
 /** Persist an account's feature overrides and rebuild its pooled sessions. */
 export async function setUserFeatures(userId: string, features: FeatureOverrides): Promise<void> {
   const wanted = normalizeFeatureOverrides(features);
-  const current = await prisma.appSettings.findUnique({
-    where: { userId },
-    select: { features: true },
-  });
-  if (JSON.stringify(normalizeFeatureOverrides(current?.features)) === JSON.stringify(wanted)) {
-    return;
-  }
+  await withRefreshLock(`settings:user:${userId}`, async () => {
+    const current = await prisma.appSettings.findUnique({
+      where: { userId },
+      select: { features: true },
+    });
+    if (JSON.stringify(normalizeFeatureOverrides(current?.features)) === JSON.stringify(wanted)) {
+      return;
+    }
 
-  const value = Object.keys(wanted).length ? (wanted as Prisma.InputJsonValue) : Prisma.DbNull;
-  await prisma.appSettings.upsert({
-    where: { userId },
-    create: { userId, features: value },
-    update: { features: value },
-  });
+    const value = Object.keys(wanted).length ? (wanted as Prisma.InputJsonValue) : Prisma.DbNull;
+    await prisma.appSettings.upsert({
+      where: { userId },
+      create: { userId, features: value },
+      update: { features: value },
+    });
 
-  // Feature gating decides which tools a pooled session gets, so the account's
-  // sessions have to be rebuilt for the change to reach the next turn.
-  await evictUserSessions(userId);
+    // Feature gating decides which tools a pooled session gets, so the account's
+    // sessions have to be rebuilt for the change to reach the next turn.
+    await evictUserSessions(userId);
+  });
 }

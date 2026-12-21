@@ -37,6 +37,23 @@ vi.mock("@/lib/pi/agent-pool", () => ({
   evictAllSessions: mocks.evictAllSessions,
 }));
 
+const redisKeys = new Map<string, string>();
+vi.mock("@/lib/redis", () => ({
+  getRedis: () => ({
+    set: async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes("NX") && redisKeys.has(key)) return null;
+      redisKeys.set(key, value);
+      return "OK";
+    },
+    del: async (key: string) => (redisKeys.delete(key) ? 1 : 0),
+    eval: async (_script: string, _keys: number, key: string, token: string) => {
+      if (redisKeys.get(key) !== token) return 0;
+      redisKeys.delete(key);
+      return 1;
+    },
+  }),
+}));
+
 import {
   applyAdminSettingsPatch,
   applyUserSettingsPatch,
