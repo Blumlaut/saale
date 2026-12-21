@@ -338,9 +338,11 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
     loadingSet = false;
     opts.setIsLoading(false);
     dispatch({ type: "generation_done" });
-    // A `done` means the generation ended, so its approvals are resolved or
-    // moot. drop any card that a missed resolution event left behind.
-    opts.setPendingApprovals([]);
+    // A `done` closes this chat's own run, so its cards are resolved or moot.
+    // A subagent's card belongs to the child's run, which may still be waiting.
+    opts.setPendingApprovals((prev) =>
+      prev.filter((approval) => approval.sessionId && approval.sessionId !== opts.sessionId),
+    );
     opts.setPluginDialogs([]);
     rootMessageIdRef.current = null;
     opts.markDone(opts.sessionId);
@@ -538,9 +540,10 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
 
   // ── Approval request ──────────────────────────────────────────────────
   eventSource.addEventListener("tool_approval_request", (event: MessageEvent) => {
-    markLoading();
     const parsed = parseEvent<ApprovalData>(event.data);
     if (!parsed) return;
+    // A subagent runs in its own chat, so its card does not make this chat busy.
+    if (!parsed.sessionId || parsed.sessionId === opts.sessionId) markLoading();
     opts.setPendingApprovals((prev) => {
       if (prev.some((a) => a.toolCallId === parsed.toolCallId)) return prev;
       return [...prev, parsed];

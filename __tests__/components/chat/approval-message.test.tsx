@@ -201,6 +201,49 @@ describe("ApprovalMessage", () => {
     await waitFor(() => expect(onResolved).toHaveBeenCalledWith("tc-1"));
   });
 
+  it("dismisses a stale card the server no longer knows", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Approval request not found or already resolved" }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    const onResolved = vi.fn();
+    render(<ApprovalMessage sessionId="cs-1" approval={makeApproval()} onResolved={onResolved} />);
+
+    fireEvent.click(screen.getByText("Approve"));
+
+    await waitFor(() => expect(onResolved).toHaveBeenCalledWith("tc-1"));
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("keeps the buttons when the answer did not reach the server", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: "Server error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    const onResolved = vi.fn();
+    render(<ApprovalMessage sessionId="cs-1" approval={makeApproval()} onResolved={onResolved} />);
+
+    fireEvent.click(screen.getByText("Approve"));
+
+    await waitFor(() => expect(screen.getByText("Approve")).toBeEnabled());
+    expect(onResolved).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
   it("posts a denial on deny", async () => {
     const onResolved = vi.fn();
     render(<ApprovalMessage sessionId="cs-1" approval={makeApproval()} onResolved={onResolved} />);

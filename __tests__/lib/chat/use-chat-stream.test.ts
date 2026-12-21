@@ -318,3 +318,65 @@ describe("wireStreamListeners plugin dialogs", () => {
     expect(queue(setPluginDialogs).map((queued) => queued.id)).toEqual(["dialog-2"]);
   });
 });
+
+describe("wireStreamListeners approvals", () => {
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const approval = (overrides: Partial<ApprovalData>): ApprovalData => ({
+    toolCallId: "tc-1",
+    toolName: "bash",
+    args: { command: "npm test" },
+    expiresAt,
+    ...overrides,
+  });
+
+  /** The approvals left after every updater the handlers queued, in order. */
+  function approvals(
+    setPendingApprovals: Dispatch<SetStateAction<ApprovalData[]>>,
+  ): ApprovalData[] {
+    const calls = (setPendingApprovals as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    return calls.reduce(
+      (list: ApprovalData[], call) => (call[0] as (prev: ApprovalData[]) => ApprovalData[])(list),
+      [] as ApprovalData[],
+    );
+  }
+
+  it("keeps a subagent's card when this chat's run ends", () => {
+    const { eventSource, setPendingApprovals } = wire();
+
+    eventSource.emit(
+      "tool_approval_request",
+      approval({ toolCallId: "child-call", sessionId: "child-chat" }),
+    );
+    eventSource.emit("done", {});
+
+    expect(approvals(setPendingApprovals).map((card) => card.toolCallId)).toEqual(["child-call"]);
+  });
+
+  it("drops this chat's own cards when its run ends", () => {
+    const { eventSource, setPendingApprovals } = wire();
+
+    eventSource.emit(
+      "tool_approval_request",
+      approval({ toolCallId: "own-call", sessionId: "session-a" }),
+    );
+    eventSource.emit("done", {});
+
+    expect(approvals(setPendingApprovals)).toEqual([]);
+  });
+
+  it("marks the chat busy for its own approval only", () => {
+    const { eventSource, setIsLoading } = wire();
+
+    eventSource.emit(
+      "tool_approval_request",
+      approval({ toolCallId: "child-call", sessionId: "child-chat" }),
+    );
+    expect(setIsLoading).not.toHaveBeenCalled();
+
+    eventSource.emit(
+      "tool_approval_request",
+      approval({ toolCallId: "own-call", sessionId: "session-a" }),
+    );
+    expect(setIsLoading).toHaveBeenCalledWith(true);
+  });
+});

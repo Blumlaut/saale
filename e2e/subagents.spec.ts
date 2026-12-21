@@ -448,3 +448,96 @@ test.describe("a child started mid-run", () => {
     await expect(page.getByRole("button", { name: "Show 1 subagent" })).toBeVisible();
   });
 });
+
+test.describe("a subagent's approval card", () => {
+  let sessionId = "";
+  let context: BrowserContext;
+  let page: Page;
+
+  const CHILD_ID = "e2e-approval-child";
+  const TOOL_CALL_ID = "e2e-child-call";
+
+  test.beforeEach(async ({ browser, request }) => {
+    sessionId = await createChatSession(request, "e2e subagent approval");
+    context = await sessionContext(browser, { viewport: DESKTOP_VIEWPORT });
+    page = await context.newPage();
+  });
+
+  test.afterEach(async ({ request }) => {
+    await context.close();
+    await discardChatSessions(request, sessionId ? [sessionId] : []);
+  });
+
+  test("stays in the parent chat and answers the child's call", async () => {
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const approval = {
+      toolCallId: TOOL_CALL_ID,
+      toolName: "bash",
+      sessionId: CHILD_ID,
+      args: { command: "npm test" },
+      summary: "Run the test suite",
+      expiresAt,
+    };
+
+    await page.route(new RegExp(`/api/chat/sessions/${sessionId}/messages`), (route) =>
+      route.fulfill({
+        json: {
+          messages: TRANSCRIPT,
+          hasEarlier: false,
+          queuedMessages: [],
+          session: { title: "Parent chat" },
+        },
+      }),
+    );
+
+    let served = false;
+    await page.route(new RegExp(`/api/chat/sessions/${sessionId}/stream`), (route) => {
+      if (served) {
+        void route.fulfill({ status: 200, contentType: "text/event-stream", body: "" });
+        return;
+      }
+      served = true;
+      void route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        headers: { "Cache-Control": "no-cache", "X-Accel-Buffering": "no" },
+        body: [
+          // The parent is idle when the child asks, and a parent run ends
+          // again before the question is answered.
+          sse(1, "approvals_snapshot", { approvals: [] }),
+          sse(2, "done", {}),
+          sse(3, "tool_approval_request", approval),
+          sse(4, "done", {}),
+        ].join(""),
+      });
+    });
+
+    const answers: Array<{ path: string; body: unknown }> = [];
+    await page.route(/\/api\/chat\/sessions\/[^/]+\/approve-tool$/, async (route) => {
+      answers.push({
+        path: new URL(route.request().url()).pathname,
+        body: route.request().postDataJSON(),
+      });
+      await route.fulfill({ json: { ok: true } });
+    });
+
+    await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
+
+    // The card is shown in the chat that started the child, says whose it is,
+    // and survives the parent's own `done`.
+    await expect(page.getByText("Awaiting approval")).toBeVisible();
+    await expect(page.getByText(/asked for this in its own chat/)).toBeVisible();
+    expect(await page.getByLabel("Stop generating").count()).toBe(0);
+
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+
+    await expect
+      .poll(() => answers)
+      .toEqual([
+        {
+          path: `/api/chat/sessions/${CHILD_ID}/approve-tool`,
+          body: { toolCallId: TOOL_CALL_ID, approved: true },
+        },
+      ]);
+  });
+});

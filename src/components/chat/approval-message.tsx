@@ -55,11 +55,15 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         console.error("Approval failed:", err);
-        // Already resolved elsewhere (another tab, Telegram, timeout). the
-        // card is stale and can never be approved again; dismiss it so the
-        // user isn't stuck with an unapprovable approval.
-        setStatus("done");
-        onResolved(approval.toolCallId);
+        if (res.status === 404) {
+          // Already resolved elsewhere (another tab, Telegram, timeout): the
+          // stale card can never be answered again, so dismiss it.
+          setStatus("done");
+          onResolved(approval.toolCallId);
+          return;
+        }
+        // The answer did not reach the server; keep the buttons up to retry.
+        setStatus("pending");
         return;
       }
 
