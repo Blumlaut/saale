@@ -5,6 +5,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import type { SessionBuildContext } from "@/lib/session-context";
 import {
   clampSetting,
   DEFAULT_FETCH_TIMEOUT_MS,
@@ -29,20 +30,22 @@ export interface WebToolsSettings {
 }
 
 /** What this instance allows the web tools to do. */
-export async function readWebTools(): Promise<WebToolsSettings> {
-  const row = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: {
-      webSearchEngines: true,
-      webSearchCategories: true,
-      webSearchSafeSearch: true,
-      webSearchLanguage: true,
-      webSearchResultsPerCall: true,
-      webFetchMaxChars: true,
-      webFetchTimeoutMs: true,
-      webFetchMaxRedirects: true,
-    },
-  });
+export async function readWebTools(ctx?: SessionBuildContext): Promise<WebToolsSettings> {
+  const row = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: {
+          webSearchEngines: true,
+          webSearchCategories: true,
+          webSearchSafeSearch: true,
+          webSearchLanguage: true,
+          webSearchResultsPerCall: true,
+          webFetchMaxChars: true,
+          webFetchTimeoutMs: true,
+          webFetchMaxRedirects: true,
+        },
+      });
 
   return {
     search: {

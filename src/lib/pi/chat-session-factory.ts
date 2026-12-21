@@ -11,6 +11,7 @@ import { commitAttributionLine, resolveAttributionLine } from "./commit-attribut
 import { resolveCoderToolConfig, resolveCoderToolPolicies } from "./coder-tools";
 import { loadUserFeatures } from "@/lib/permissions/feature-access";
 import { gateToolConfig } from "@/lib/permissions/tool-gating";
+import { createSessionBuildContext, type SessionBuildContext } from "@/lib/session-context";
 import {
   resolveSubagentRole,
   resolveSubagentToolConfig,
@@ -52,23 +53,28 @@ export interface ChatUserSettings {
 }
 
 /** Load the user settings that shape a chat agent session. */
-export async function loadChatUserSettings(userId: string): Promise<ChatUserSettings> {
-  const settings = await prisma.appSettings.findUnique({
-    where: { userId },
-    select: {
-      agentCustomInstructions: true,
-      coderCustomInstructions: true,
-      toolPolicies: true,
-      toolExposure: true,
-      approvalDecisionModel: true,
-    },
-  });
+export async function loadChatUserSettings(
+  userId: string,
+  ctx?: SessionBuildContext,
+): Promise<ChatUserSettings> {
+  const settings = ctx
+    ? await ctx.appSettings()
+    : await prisma.appSettings.findUnique({
+        where: { userId },
+        select: {
+          agentCustomInstructions: true,
+          coderCustomInstructions: true,
+          toolPolicies: true,
+          toolExposure: true,
+          approvalDecisionModel: true,
+        },
+      });
   return {
     customInstructions: settings?.agentCustomInstructions ?? null,
     coderCustomInstructions: settings?.coderCustomInstructions ?? null,
     toolPolicies: (settings?.toolPolicies as Record<string, string> | null) ?? null,
     toolExposure: normalizeToolExposure(settings?.toolExposure),
-    approvalDecisionModel: await resolveApprovalDecisionModel(settings?.approvalDecisionModel),
+    approvalDecisionModel: await resolveApprovalDecisionModel(settings?.approvalDecisionModel, ctx),
   };
 }
 
@@ -92,11 +98,17 @@ export interface ChatSessionModelConfig {
 export async function resolveChatModel(
   userId: string,
   chatSession: Pick<ChatSessionModelConfig, "modelProvider" | "modelName" | "projectId">,
+  ctx?: SessionBuildContext,
 ): Promise<{ provider: string; name: string } | undefined> {
   if (chatSession.modelProvider && chatSession.modelName) {
     return { provider: chatSession.modelProvider, name: chatSession.modelName };
   }
-  const resolved = await resolveModelForPurpose(userId, chatModelPurpose(chatSession), undefined);
+  const resolved = await resolveModelForPurpose(
+    userId,
+    chatModelPurpose(chatSession),
+    undefined,
+    ctx,
+  );
   return resolved ? { provider: resolved.provider, name: resolved.name } : undefined;
 }
 
@@ -132,6 +144,12 @@ export interface CreateChatAgentSessionOptions {
   workspaceCwd?: string | undefined;
   /** Which checkout `workspaceCwd` is, for the prompt a coder chat starts with. */
   checkoutMode?: ChatMode | undefined;
+  /**
+   * One build's shared row reads. Entry points create one and pass it to
+   * `loadChatUserSettings` too, so the settings they read are the ones the
+   * build bakes in. Without one, the build creates its own.
+   */
+  sessionContext?: SessionBuildContext | undefined;
 }
 
 /**
@@ -143,11 +161,14 @@ export interface CreateChatAgentSessionOptions {
  */
 async function readCommitAttributionLine(
   values: Readonly<Record<string, string | null | undefined>>,
+  ctx?: SessionBuildContext,
 ): Promise<string | null> {
-  const row = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { commitAttributionEnabled: true, commitAttributionText: true },
-  });
+  const row = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: { commitAttributionEnabled: true, commitAttributionText: true },
+      });
   if (!row) return null;
   const line = commitAttributionLine({
     enabled: row.commitAttributionEnabled,
@@ -171,11 +192,12 @@ async function buildSessionPrompt(options: {
   checkoutMode?: ChatMode | undefined;
   /** What the `SAALE_*` variables hold for this chat, for the prompt. */
   sessionEnv: Record<string, string>;
+  ctx: SessionBuildContext;
 }): Promise<string> {
   const [sandboxEnvNames, searchSources, githubSource, visualsSkill] = await Promise.all([
-    listSandboxEnvNames(options.userId),
-    promptSearchSources(options.toolConfig),
-    readStoredGithubSource(options.userId).catch((err: unknown) => {
+    listSandboxEnvNames(options.userId, options.ctx),
+    promptSearchSources(options.toolConfig, options.ctx),
+    readStoredGithubSource(options.userId, options.ctx).catch((err: unknown) => {
       console.error(`Failed to read the GitHub source of ${options.userId} for its prompt:`, err);
       return "" as const;
     }),
@@ -183,11 +205,15 @@ async function buildSessionPrompt(options: {
   ]);
   // MCP tools are codemode's by default, so a user with servers needs the hint
   // even when every category they enabled is declared in full.
-  const mcpServers = await loadUserMcpServers(options.userId, {
-    scope: options.projectId ? "coder" : "chat",
-    toolConfig: options.toolConfig,
-    exposure: options.toolExposure,
-  }).catch((err: unknown) => {
+  const mcpServers = await loadUserMcpServers(
+    options.userId,
+    {
+      scope: options.projectId ? "coder" : "chat",
+      toolConfig: options.toolConfig,
+      exposure: options.toolExposure,
+    },
+    options.ctx,
+  ).catch((err: unknown) => {
     console.error(`Failed to load the MCP servers of ${options.userId} for its prompt:`, err);
     return { entries: [] };
   });
@@ -216,7 +242,7 @@ async function buildSessionPrompt(options: {
           ...shared,
           checkout: options.checkoutMode,
           documents: options.documents ?? false,
-          attribution: await readCommitAttributionLine(options.sessionEnv),
+          attribution: await readCommitAttributionLine(options.sessionEnv, options.ctx),
         })
       : buildAgentSystemPrompt(shared),
   );
@@ -234,8 +260,11 @@ export async function createChatAgentSession(
 ): Promise<{ session: AgentSession; sessionDir: string }> {
   const { userId, sessionId, chatSession } = options;
   const sessionDir = getSessionDir(userId, sessionId);
+  // One set of row reads for the whole build; entry points share theirs with
+  // the settings they load before calling in here.
+  const ctx = options.sessionContext ?? createSessionBuildContext(userId);
 
-  const model = options.model ?? (await resolveChatModel(userId, chatSession));
+  const model = options.model ?? (await resolveChatModel(userId, chatSession, ctx));
   // A coder chat follows its project's choice, then its own, for a category
   // neither names. A chat keeps the registry defaults it always had.
   const stored = chatSession.toolConfig as ToolConfig | null;
@@ -257,7 +286,7 @@ export async function createChatAgentSession(
         : {};
   // A feature an admin switched off takes its categories with it: the tool is
   // not offered, and the prompt does not announce one.
-  const toolConfig = gateToolConfig(configured, await loadUserFeatures(userId));
+  const toolConfig = gateToolConfig(configured, await loadUserFeatures(userId, ctx));
   // A coder chat asks about less: its own policies stand open on the file tools,
   // and the gate judges its shell commands by the workspace.
   const basePolicies = chatSession.projectId
@@ -288,6 +317,7 @@ export async function createChatAgentSession(
     ...(role?.readOnlyShell ? { readOnlyShell: true } : {}),
     ...(chatSession.origin === TRIAGE_CHAT_ORIGIN ? { unattended: true } : {}),
     parentSessionId: chatSession.parentSessionId,
+    sessionContext: ctx,
     systemPrompt: await buildSessionPrompt({
       userId,
       projectId: chatSession.projectId,
@@ -304,6 +334,7 @@ export async function createChatAgentSession(
         modelProvider: model?.provider,
         thinkingLevel: chatSession.thinkingLevel,
       }),
+      ctx,
     }),
   });
 

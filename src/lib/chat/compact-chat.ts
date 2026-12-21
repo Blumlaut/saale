@@ -7,6 +7,7 @@ import {
   resolveChatModel,
 } from "@/lib/pi/chat-session-factory";
 import { createChatApprovalEmitter } from "@/lib/pi/tool-approval-gate";
+import { createSessionBuildContext } from "@/lib/session-context";
 import { clearCompactionInProgress, markCompactionInProgress } from "@/lib/redis";
 
 /**
@@ -74,8 +75,12 @@ export async function compactChatSession(params: {
     return { ok: false, code: "failed", message: "Chat session not found" };
   }
 
+  // One context for the whole build: the model, the settings and the session
+  // all read the account's rows through it.
+  const sessionContext = createSessionBuildContext(userId);
+
   // Resolve model
-  const model = await resolveChatModel(userId, chatSession);
+  const model = await resolveChatModel(userId, chatSession, sessionContext);
   if (!model) {
     return { ok: false, code: "no-model", message: "No AI model configured" };
   }
@@ -84,7 +89,7 @@ export async function compactChatSession(params: {
   // channel must be built here too: this route can be the one that puts the
   // session into the pool, and the gate is fixed when the agent is built.
   const poolKey = getPoolKey(userId, sessionId);
-  const userSettings = await loadChatUserSettings(userId);
+  const userSettings = await loadChatUserSettings(userId, sessionContext);
   const emitApprovalRequest = createChatApprovalEmitter(sessionId);
 
   const pooled = await createAndPool(poolKey, () =>
@@ -99,6 +104,7 @@ export async function compactChatSession(params: {
       approvalDecisionModel: userSettings.approvalDecisionModel,
       toolExposure: userSettings.toolExposure,
       emitApprovalRequest,
+      sessionContext,
     }),
   );
 

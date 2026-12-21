@@ -329,7 +329,7 @@ describe("resolveTools", () => {
 
     expect(tools).toHaveLength(5); // read, write, edit, bash, show_file
     expect(tools.map((t) => t.name)).toEqual(["read", "write", "edit", "bash", "show_file"]);
-    expect(options.createSandboxScopedTools).toHaveBeenCalledWith(userId, sessionId);
+    expect(options.createSandboxScopedTools).toHaveBeenCalledWith(userId, sessionId, undefined);
   });
 
   it("includes no tools when terminal enabled but not configured", async () => {

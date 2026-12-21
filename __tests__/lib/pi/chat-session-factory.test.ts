@@ -15,7 +15,12 @@ const mockUserFindUnique = vi.fn();
 const mockCoderProjectFindFirst = vi.fn();
 vi.mock("@/lib/db", () => ({
   prisma: {
-    appSettings: { findUnique: (...args: unknown[]) => mockFindUnique(...args) },
+    appSettings: {
+      findUnique: (...args: unknown[]) => mockFindUnique(...args),
+      // a build without an explicit context reads its settings through the
+      // context, which ensures the row with an upsert
+      upsert: (...args: unknown[]) => mockFindUnique(...args),
+    },
     adminSettings: { findUnique: (...args: unknown[]) => mockAdminSettingsFindUnique(...args) },
     user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },
     coderProject: { findFirst: (...args: unknown[]) => mockCoderProjectFindFirst(...args) },
@@ -126,7 +131,7 @@ describe("chat session factory", () => {
         projectId: null,
       });
       expect(model).toEqual({ provider: "openai", name: "gpt-6" });
-      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "chat", undefined);
+      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "chat", undefined, undefined);
     });
 
     it("resolves the projects purpose for a coder chat without a model of its own", async () => {
@@ -137,7 +142,7 @@ describe("chat session factory", () => {
         projectId: "project-1",
       });
       expect(model).toEqual({ provider: "deepseek", name: "ds4.1f" });
-      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "coder", undefined);
+      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "coder", undefined, undefined);
     });
 
     it("returns undefined when no model can be resolved", async () => {

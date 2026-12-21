@@ -85,6 +85,7 @@ describe("resolveSandboxEnv", () => {
     expect(hoisted.findMany).toHaveBeenCalledWith({
       where: { userId: "user-1" },
       select: { name: true, encryptedValue: true },
+      orderBy: { name: "asc" },
     });
   });
 

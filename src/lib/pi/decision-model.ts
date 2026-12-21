@@ -16,6 +16,7 @@ import type { JsonObject } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { getRedis } from "@/lib/redis";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { splitModelReference } from "./model-ref";
 
 /** A decision model, in the form the registry and the settings share. */
@@ -85,11 +86,15 @@ export function parseDecisionModel(reference: string | null | undefined): Decisi
 }
 
 /** The instance default, for an account that has not picked one. */
-export async function readInstanceDecisionModel(): Promise<DecisionModelRef | null> {
-  const admin = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { approvalDecisionModel: true },
-  });
+export async function readInstanceDecisionModel(
+  ctx?: SessionBuildContext,
+): Promise<DecisionModelRef | null> {
+  const admin = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: { approvalDecisionModel: true },
+      });
   return parseDecisionModel(admin?.approvalDecisionModel);
 }
 
@@ -102,8 +107,9 @@ export async function readInstanceDecisionModel(): Promise<DecisionModelRef | nu
  */
 export async function resolveApprovalDecisionModel(
   userPick: string | null | undefined,
+  ctx?: SessionBuildContext,
 ): Promise<DecisionModelRef | null> {
-  return parseDecisionModel(userPick) ?? (await readInstanceDecisionModel());
+  return parseDecisionModel(userPick) ?? (await readInstanceDecisionModel(ctx));
 }
 
 /**

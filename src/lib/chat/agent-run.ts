@@ -24,6 +24,7 @@ import {
   type ChatSessionModelConfig,
 } from "@/lib/pi/chat-session-factory";
 import { createChatApprovalEmitter } from "@/lib/pi/tool-approval-gate";
+import { createSessionBuildContext } from "@/lib/session-context";
 import { ensureReadOnlyCheckout, ensureWorktree } from "@/lib/coder/worktrees";
 import { refuseArchivedRun } from "./archive";
 import { TRIAGE_CHAT_ORIGIN } from "./origins";
@@ -90,8 +91,10 @@ export async function ensureChatAgent(options: {
       options.log?.("pool", "miss. creating new agent");
 
       // Only on a miss: the settings and the gate they shape are baked into the
-      // session, which is exactly why this is the one construction path.
-      const userSettings = await loadChatUserSettings(userId);
+      // session, which is exactly why this is the one construction path. The
+      // context holds the build's row reads; the settings below are the first.
+      const sessionContext = createSessionBuildContext(userId);
+      const userSettings = await loadChatUserSettings(userId, sessionContext);
       const emitApprovalRequest = createChatApprovalEmitter(sessionId);
 
       // A coder chat runs in its worktree and nowhere else. Building it here is
@@ -118,6 +121,7 @@ export async function ensureChatAgent(options: {
         toolExposure: userSettings.toolExposure,
         ...(worktree ? { workspaceCwd: worktree.path, checkoutMode: worktree.mode } : {}),
         emitApprovalRequest,
+        sessionContext,
       });
     });
   } finally {

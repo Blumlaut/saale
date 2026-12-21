@@ -7,6 +7,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import type { SessionBuildContext } from "@/lib/session-context";
 
 /** One provider's switch, as the admin panel saves it. */
 export interface ProviderModelConfig {
@@ -15,11 +16,15 @@ export interface ProviderModelConfig {
 }
 
 /** The instance's model switches, or null when nobody restricted anything. */
-export async function readGlobalModelConfig(): Promise<Record<string, ProviderModelConfig> | null> {
-  const settings = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { globalProviderModels: true },
-  });
+export async function readGlobalModelConfig(
+  ctx?: SessionBuildContext,
+): Promise<Record<string, ProviderModelConfig> | null> {
+  const settings = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: { globalProviderModels: true },
+      });
 
   return (settings?.globalProviderModels as unknown as Record<string, ProviderModelConfig>) ?? null;
 }

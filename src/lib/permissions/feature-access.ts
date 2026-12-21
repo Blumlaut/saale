@@ -6,6 +6,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import type { SessionBuildContext } from "@/lib/session-context";
 import {
   allFeatures,
   defaultFeatures,
@@ -29,25 +30,34 @@ export function resolveFeatures(...layers: FeatureOverrides[]): FeatureMap {
 }
 
 /** The instance defaults: built-in defaults plus the global admin overrides. */
-export async function loadDefaultFeatures(): Promise<FeatureMap> {
-  const admin = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { featureDefaults: true },
-  });
+export async function loadDefaultFeatures(ctx?: SessionBuildContext): Promise<FeatureMap> {
+  const admin = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: { featureDefaults: true },
+      });
   return resolveFeatures(normalizeFeatureOverrides(admin?.featureDefaults));
 }
 
 /** The feature set this account actually gets. */
-export async function loadUserFeatures(userId: string): Promise<FeatureMap> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { role: true },
-  });
+export async function loadUserFeatures(
+  userId: string,
+  ctx?: SessionBuildContext,
+): Promise<FeatureMap> {
+  const user = ctx
+    ? await ctx.user()
+    : await prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true },
+      });
   if (isAdminRole(user?.role ?? "user")) return allFeatures();
 
   const [defaults, settings] = await Promise.all([
-    loadDefaultFeatures(),
-    prisma.appSettings.findUnique({ where: { userId }, select: { features: true } }),
+    loadDefaultFeatures(ctx),
+    ctx
+      ? ctx.appSettings()
+      : prisma.appSettings.findUnique({ where: { userId }, select: { features: true } }),
   ]);
   return resolveFeatures(
     normalizeFeatureOverrides(defaults),

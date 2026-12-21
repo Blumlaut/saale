@@ -12,6 +12,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { configuredImageSizes, parseModelCapabilityMap } from "@/lib/providers/capabilities";
 import { readEndpointRows } from "@/lib/providers/endpoint";
+import type { SessionBuildContext } from "@/lib/session-context";
 import {
   DEFAULT_IMAGE_SIZES,
   IMAGE_ASPECT_RATIOS,
@@ -22,21 +23,30 @@ import { buildModelRuntime } from "./models";
 import { OPENAI_IMAGES_API } from "@/lib/providers/images/openai-images";
 
 /** The instance default, for an account that has not picked one. */
-export async function readInstanceImageModel(): Promise<SlotModelPick | null> {
-  const admin = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { imageModel: true },
-  });
+export async function readInstanceImageModel(
+  ctx?: SessionBuildContext,
+): Promise<SlotModelPick | null> {
+  const admin = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: { imageModel: true },
+      });
   return parseSlotModelPick(admin?.imageModel);
 }
 
 /** The image model that governs one account: its own pick, else the instance default. */
-export async function resolveImageModel(userId: string): Promise<SlotModelPick | null> {
-  const settings = await prisma.appSettings.findUnique({
-    where: { userId },
-    select: { imageModel: true },
-  });
-  return parseSlotModelPick(settings?.imageModel) ?? (await readInstanceImageModel());
+export async function resolveImageModel(
+  userId: string,
+  ctx?: SessionBuildContext,
+): Promise<SlotModelPick | null> {
+  const settings = ctx
+    ? await ctx.appSettings()
+    : await prisma.appSettings.findUnique({
+        where: { userId },
+        select: { imageModel: true },
+      });
+  return parseSlotModelPick(settings?.imageModel) ?? (await readInstanceImageModel(ctx));
 }
 
 /**
@@ -51,16 +61,17 @@ export async function resolveImageModel(userId: string): Promise<SlotModelPick |
  * model Pi serves from its own catalog has no list of its own and falls back to
  * the default.
  */
-export async function resolveModelImageSizes(options: {
-  userId: string;
-  provider: string;
-  modelId: string;
-}): Promise<string[]> {
+export async function resolveModelImageSizes(
+  options: { userId: string; provider: string; modelId: string },
+  ctx?: SessionBuildContext,
+): Promise<string[]> {
   // The row an admin recorded the model on is a global one, so this reads both
   // scopes the way the runtime does: the account's own row, else the instance's.
-  const row = (await readEndpointRows({ kind: "user", userId: options.userId })).find(
-    (endpoint) => endpoint.provider === options.provider,
-  );
+  const rows =
+    ctx && ctx.userId === options.userId
+      ? await ctx.endpointRows()
+      : await readEndpointRows({ kind: "user", userId: options.userId });
+  const row = rows.find((endpoint) => endpoint.provider === options.provider);
   const recorded = row
     ? configuredImageSizes(parseModelCapabilityMap(row.modelCapabilities), options.modelId)
     : undefined;
@@ -98,11 +109,12 @@ function noImageModel(): ImageCapabilities {
 export async function resolveImageCapabilities(
   userId: string,
   runtime?: ModelRuntime,
+  ctx?: SessionBuildContext,
 ): Promise<ImageCapabilities> {
-  const pick = await resolveImageModel(userId);
+  const pick = await resolveImageModel(userId, ctx);
   if (!pick) return noImageModel();
 
-  const modelRuntime = runtime ?? (await buildModelRuntime(userId)).modelRuntime;
+  const modelRuntime = runtime ?? (await buildModelRuntime(userId, ctx)).modelRuntime;
   const model = slotModel(modelRuntime, MODEL_SLOTS.image, pick);
   if (!model || model.type !== "image") {
     console.error(`The configured image model is not in the catalog: ${pick.provider}/${pick.id}`);
@@ -122,11 +134,14 @@ export async function resolveImageCapabilities(
   return {
     generate: true,
     edit: model.input.includes("image"),
-    sizes: await resolveModelImageSizes({
-      userId,
-      provider: pick.provider,
-      modelId: pick.id,
-    }),
+    sizes: await resolveModelImageSizes(
+      {
+        userId,
+        provider: pick.provider,
+        modelId: pick.id,
+      },
+      ctx,
+    ),
     aspectRatios: [],
   };
 }

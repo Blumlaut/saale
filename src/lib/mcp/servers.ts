@@ -30,7 +30,9 @@ import {
 import { StreamableHttpTransport, type McpTransport } from "@earendil-works/pi-mcp";
 import { decrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import type { McpServer, SharedMcpServer } from "@prisma/client";
 import { canExec } from "@/lib/sandbox/client";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { mergeOwnedRows } from "@/lib/shared-resources";
 import { getUploadsDir } from "@/lib/uploads";
 import { createMcpAuthProvider, type McpOAuthServer } from "./oauth";
@@ -175,6 +177,20 @@ interface McpConnectable extends McpServerRow {
   toolPolicy: string;
 }
 
+/** The enabled server rows of one scope, both tables. */
+export async function readUserMcpRows(
+  userId: string,
+  scope: McpScope,
+): Promise<{ own: McpServer[]; shared: SharedMcpServer[] }> {
+  const flag = scope === "chat" ? { chatEnabled: true } : { coderEnabled: true };
+  const order = { orderBy: { createdAt: "asc" } } as const;
+  const [own, shared] = await Promise.all([
+    prisma.mcpServer.findMany({ where: { userId, enabled: true, ...flag }, ...order }),
+    prisma.sharedMcpServer.findMany({ where: { enabled: true, ...flag }, ...order }),
+  ]);
+  return { own, shared };
+}
+
 /**
  * Load the enabled servers of one user, ready for the MCP extension.
  *
@@ -189,18 +205,16 @@ interface McpConnectable extends McpServerRow {
 export async function loadUserMcpServers(
   userId: string,
   settings: McpSessionSettings,
+  ctx?: SessionBuildContext,
 ): Promise<UserMcpServers> {
   if (!isCategoryEnabled(settings.toolConfig, "mcp")) {
     return { entries: [], policies: {}, oauthServers: new Map(), commandEnv: new Map() };
   }
 
   const exposure = resolveCategoryExposure(settings.exposure, "mcp");
-  const scope = settings.scope === "chat" ? { chatEnabled: true } : { coderEnabled: true };
-  const order = { orderBy: { createdAt: "asc" } } as const;
-  const [ownRows, sharedRows] = await Promise.all([
-    prisma.mcpServer.findMany({ where: { userId, enabled: true, ...scope }, ...order }),
-    prisma.sharedMcpServer.findMany({ where: { enabled: true, ...scope }, ...order }),
-  ]);
+  const { own: ownRows, shared: sharedRows } = ctx
+    ? await ctx.mcpRows(settings.scope)
+    : await readUserMcpRows(userId, settings.scope);
 
   const own: McpConnectable[] = ownRows;
   const shared: McpConnectable[] = sharedRows.map((row) => ({
@@ -336,10 +350,12 @@ export interface UserMcpExtension {
 export async function createUserMcpExtension(
   userId: string,
   settings: McpSessionSettings,
+  ctx?: SessionBuildContext,
 ): Promise<UserMcpExtension | null> {
   const { entries, policies, oauthServers, commandEnv } = await loadUserMcpServers(
     userId,
     settings,
+    ctx,
   );
   if (entries.length === 0) return null;
 

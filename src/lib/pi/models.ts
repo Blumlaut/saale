@@ -26,6 +26,7 @@ import {
 } from "@/lib/providers/images/openai-images";
 import { isModelAllowed, readGlobalModelConfig } from "@/lib/providers/model-availability";
 import { createModelsStore, refreshModelCatalogInBackground } from "@/lib/providers/models-store";
+import type { SessionBuildContext } from "@/lib/session-context";
 
 /**
  * A model offered to the UI. `reasoning`, `contextWindow` and `maxOutputTokens`
@@ -271,8 +272,12 @@ export async function registerDiscoveredModels(
 async function registerCustomEndpoints(
   modelRuntime: ModelRuntime,
   scope: ProviderScope,
+  ctx?: SessionBuildContext,
 ): Promise<Array<{ provider: string; id: string }>> {
-  const rows = await readEndpointRows(scope);
+  const rows =
+    ctx && scope.kind === "user" && ctx.userId === scope.userId
+      ? await ctx.endpointRows()
+      : await readEndpointRows(scope);
 
   // Endpoints list independently of each other, and Pi serialises credential
   // writes per provider, so one slow server cannot hold up the rest.
@@ -323,8 +328,12 @@ interface BuildRuntimeOptions {
  * Models are filtered by the global admin config (if any). `customTools` and
  * sessions are the caller's business. this is only the model world.
  */
-async function buildRuntime(scope: ProviderScope, options: BuildRuntimeOptions = {}) {
-  const globalConfig = await readGlobalModelConfig();
+async function buildRuntime(
+  scope: ProviderScope,
+  options: BuildRuntimeOptions = {},
+  ctx?: SessionBuildContext,
+) {
+  const globalConfig = await readGlobalModelConfig(ctx);
 
   const modelRuntime = await ModelRuntime.create({
     // Credentials come from the database. `ModelRuntime.create()` would
@@ -339,7 +348,7 @@ async function buildRuntime(scope: ProviderScope, options: BuildRuntimeOptions =
     allowModelNetwork: false,
   });
 
-  const discovered = await registerCustomEndpoints(modelRuntime, scope);
+  const discovered = await registerCustomEndpoints(modelRuntime, scope, ctx);
 
   // Detached, throttled, and skipped entirely under PI_OFFLINE: Pi publishes a
   // per-provider catalog so a model that shipped after the installed package is
@@ -383,8 +392,8 @@ async function buildRuntime(scope: ProviderScope, options: BuildRuntimeOptions =
 }
 
 /** Build the model runtime for one user, with every provider they can reach. */
-export function buildModelRuntime(userId: string) {
-  return buildRuntime({ kind: "user", userId });
+export function buildModelRuntime(userId: string, ctx?: SessionBuildContext) {
+  return buildRuntime({ kind: "user", userId }, {}, ctx);
 }
 
 /** Build the model runtime for the global (admin) provider configuration. */

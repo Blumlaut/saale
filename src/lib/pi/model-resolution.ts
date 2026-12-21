@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { splitModelReference } from "./model-ref";
 
 // Re-exported so callers (and tests) reach the parser through this module.
@@ -24,20 +25,23 @@ export async function resolveModelForPurpose(
   userId: string,
   purpose: string,
   explicitModelId?: string | null,
+  ctx?: SessionBuildContext,
 ): Promise<{ provider: string; name: string } | undefined> {
   // 1. Explicit override (e.g. per-job model selection)
   const explicit = splitModelReference(explicitModelId);
   if (explicit) return explicit;
 
   // 2. Fetch user settings (covers both purpose override and user default)
-  const settings = await prisma.appSettings.findUnique({
-    where: { userId },
-    select: {
-      defaultModelProvider: true,
-      defaultModelName: true,
-      purposeModelOverrides: true,
-    },
-  });
+  const settings = ctx
+    ? await ctx.appSettings()
+    : await prisma.appSettings.findUnique({
+        where: { userId },
+        select: {
+          defaultModelProvider: true,
+          defaultModelName: true,
+          purposeModelOverrides: true,
+        },
+      });
 
   // A missing settings row must not skip the admin default below (the user
   // simply has no override of their own).
@@ -63,10 +67,12 @@ export async function resolveModelForPurpose(
   }
 
   // 5. Global admin default (fallback)
-  const adminSettings = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { globalModelProvider: true, globalModelName: true },
-  });
+  const adminSettings = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: { globalModelProvider: true, globalModelName: true },
+      });
   if (adminSettings?.globalModelProvider && adminSettings?.globalModelName) {
     return {
       provider: adminSettings.globalModelProvider,

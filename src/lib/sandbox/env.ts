@@ -13,6 +13,7 @@
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { evictUserSessions } from "@/lib/pi/agent-pool";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { envNameError, envValueError, isValidEnvName } from "./env-rules";
 
 /** Variables one identity may carry. */
@@ -45,8 +46,40 @@ export function requireEnvValue(value: unknown): string {
   return value as string;
 }
 
+/** The rows in both shapes: names for the prompt, values for the exec. */
+export async function readSandboxEnvRows(userId: string) {
+  return prisma.sandboxEnvVar.findMany({
+    where: { userId },
+    select: { name: true, encryptedValue: true },
+    orderBy: { name: "asc" },
+  });
+}
+
+/**
+ * Decrypt rows, skipping and logging one that will not: a single bad value
+ * must not take every command down with it.
+ */
+export function decryptSandboxEnvRows(
+  userId: string,
+  rows: ReadonlyArray<{ name: string; encryptedValue: string }>,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const row of rows) {
+    try {
+      env[row.name] = decrypt(row.encryptedValue);
+    } catch (err) {
+      console.error(`Failed to decrypt sandbox variable ${row.name} for ${userId}:`, err);
+    }
+  }
+  return env;
+}
+
 /** Names only. what the API returns and the prompt lists. */
-export async function listSandboxEnvNames(userId: string): Promise<string[]> {
+export async function listSandboxEnvNames(
+  userId: string,
+  ctx?: SessionBuildContext,
+): Promise<string[]> {
+  if (ctx) return (await ctx.sandboxEnv()).names;
   const rows = await prisma.sandboxEnvVar.findMany({
     where: { userId },
     select: { name: true },
@@ -61,21 +94,13 @@ export async function listSandboxEnvNames(userId: string): Promise<string[]> {
  * A row that will not decrypt is skipped and logged: one bad value must not
  * take every command down with it.
  */
-export async function resolveSandboxEnv(userId: string): Promise<Record<string, string>> {
-  const rows = await prisma.sandboxEnvVar.findMany({
-    where: { userId },
-    select: { name: true, encryptedValue: true },
-  });
-
-  const env: Record<string, string> = {};
-  for (const row of rows) {
-    try {
-      env[row.name] = decrypt(row.encryptedValue);
-    } catch (err) {
-      console.error(`Failed to decrypt sandbox variable ${row.name} for ${userId}:`, err);
-    }
-  }
-  return env;
+export async function resolveSandboxEnv(
+  userId: string,
+  ctx?: SessionBuildContext,
+): Promise<Record<string, string>> {
+  if (ctx) return (await ctx.sandboxEnv()).env;
+  const rows = await readSandboxEnvRows(userId);
+  return decryptSandboxEnvRows(userId, rows);
 }
 
 /**

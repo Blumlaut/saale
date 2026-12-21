@@ -6,6 +6,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { loadUserFeatures } from "./feature-access";
 import type { FeatureKey } from "./features";
 import { loadRoleDefinitions } from "./role-cache";
@@ -45,8 +46,17 @@ export async function isAdminUser(userId: string): Promise<boolean> {
   return hasPermission(userId, "admin", "access");
 }
 
-/** Whether the account has a feature switched on (admins always do). */
-export async function hasFeature(userId: string, feature: FeatureKey): Promise<boolean> {
-  const features = await loadUserFeatures(userId);
+/**
+ * Whether the account has a feature switched on (admins always do).
+ *
+ * A build context, when given, holds this build's own reads; the freshness
+ * rule above is about caches that outlive a request.
+ */
+export async function hasFeature(
+  userId: string,
+  feature: FeatureKey,
+  ctx?: SessionBuildContext,
+): Promise<boolean> {
+  const features = await loadUserFeatures(userId, ctx);
   return features[feature];
 }

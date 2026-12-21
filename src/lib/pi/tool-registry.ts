@@ -5,6 +5,7 @@ import { findToolInfo } from "./tool-infos";
 import { resolveToolPolicy } from "./tool-policy";
 import { canExec as canRunCommands } from "@/lib/sandbox/client";
 import { loadUserFeatures } from "@/lib/permissions/feature-access";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { featureForToolCategory } from "@/lib/permissions/features";
 import { withAbortSignal } from "./tool-abort";
 import { resolveImageCapabilities } from "./image-model";
@@ -185,6 +186,7 @@ export async function resolveTools(
     createSandboxScopedTools: (
       userId: string,
       sessionId: string,
+      ctx?: SessionBuildContext,
     ) => Promise<{
       read: ToolDefinition;
       write: ToolDefinition;
@@ -201,17 +203,23 @@ export async function resolveTools(
      * when an image model is picked.
      */
     modelRuntime?: ModelRuntime;
+    /** One build's shared row reads, when the caller is building a session. */
+    sessionContext?: SessionBuildContext | undefined;
   },
 ): Promise<ToolDefinition[]> {
   const tools: ToolDefinition[] = [];
 
   // Feature gating: an account without a feature must not get its tools, even if
   // the user's tool config still says "enabled".
-  const features = await loadUserFeatures(userId);
+  const features = await loadUserFeatures(userId, options.sessionContext);
 
   // Image generation needs a model to call: nobody picked one, or Pi has no such
   // model for this account, means no tool to offer.
-  const imageCapabilities = await resolveImageCapabilities(userId, options.modelRuntime);
+  const imageCapabilities = await resolveImageCapabilities(
+    userId,
+    options.modelRuntime,
+    options.sessionContext,
+  );
   const buildContext: ToolBuildContext = {
     editImages: imageCapabilities.edit,
     imageSizes: imageCapabilities.sizes,
@@ -227,7 +235,11 @@ export async function resolveTools(
 
   // ── Terminal tools (shell + file ops via open-terminal) ───────────────
   if (terminalEnabled && canRunCommands()) {
-    const sandboxTools = await options.createSandboxScopedTools(userId, sessionId);
+    const sandboxTools = await options.createSandboxScopedTools(
+      userId,
+      sessionId,
+      options.sessionContext,
+    );
     tools.push(sandboxTools.read, sandboxTools.write, sandboxTools.edit, sandboxTools.bash);
     tools.push(createShowFileTool(userId, sessionId));
   } else if (terminalEnabled) {

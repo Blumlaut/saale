@@ -7,6 +7,7 @@
  */
 
 import { isCategoryEnabled } from "@/lib/pi/tool-categories";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { readSearchInstance } from "@/lib/web/instance";
 import { readWebTools } from "@/lib/web/tool-settings";
 
@@ -20,8 +21,8 @@ export interface SearchSources {
 }
 
 /** The instance's categories, and the sources the operator configured. */
-export async function readSearchSources(): Promise<SearchSources> {
-  const [{ search }, instance] = await Promise.all([readWebTools(), readSearchInstance()]);
+export async function readSearchSources(ctx?: SessionBuildContext): Promise<SearchSources> {
+  const [{ search }, instance] = await Promise.all([readWebTools(ctx), readSearchInstance()]);
   return {
     categories: instance?.categories ?? [],
     defaults: [...search.categories],
@@ -36,10 +37,11 @@ export async function readSearchSources(): Promise<SearchSources> {
  */
 export async function promptSearchSources(
   toolConfig: Record<string, boolean | undefined> | null | undefined,
+  ctx?: SessionBuildContext,
 ): Promise<SearchSources | undefined> {
   if (!isCategoryEnabled(toolConfig, "web")) return undefined;
   try {
-    return await readSearchSources();
+    return await readSearchSources(ctx);
   } catch (err) {
     console.error("Failed to read the search sources for the prompt:", err);
     return undefined;

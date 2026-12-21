@@ -8,6 +8,7 @@
  */
 
 import { ensureAdminSettings, ensureUserSettings } from "@/lib/settings/update";
+import type { SessionBuildContext } from "@/lib/session-context";
 import {
   GITHUB_SOURCE_NONE,
   GITHUB_TOKEN_PRECEDENCE_DEFAULT,
@@ -24,8 +25,12 @@ import {
  * confuse a stale value with a missing one: anything unrecognised means "not
  * linked", which is the safe default.
  */
-export async function readStoredGithubSource(userId: string): Promise<GithubSource | ""> {
-  const settings = await ensureUserSettings(userId).catch((err: unknown) => {
+export async function readStoredGithubSource(
+  userId: string,
+  ctx?: SessionBuildContext,
+): Promise<GithubSource | ""> {
+  const source = ctx ? ctx.appSettings() : ensureUserSettings(userId);
+  const settings = await source.catch((err: unknown) => {
     console.error(`Failed to read the GitHub source of ${userId}:`, err);
     return null;
   });

@@ -13,6 +13,7 @@ import { createSaaleAgentSession, resolveAgentCwd } from "./agent-session";
 import type { DecisionModelRef } from "./decision-model";
 import { sessionWorkspace } from "./project-context";
 import { buildSessionDeps, type ToolConfig } from "./session";
+import type { SessionBuildContext } from "@/lib/session-context";
 import type { ToolExposureConfig } from "./tool-categories";
 import { thinkingLevelOption } from "./thinking-levels";
 import type { ApprovalRequest } from "./tool-approval-gate";
@@ -78,6 +79,8 @@ export async function createPersistentSession(options: {
   /** Where the session runs, so only the servers switched on for it connect. */
   mcpScope: McpScope;
   mcp?: boolean;
+  /** One build's shared row reads; the factory's entry points pass the one they created. */
+  sessionContext?: SessionBuildContext | undefined;
 }): Promise<CreateAgentSessionResult> {
   // Ensure session directory exists
   await fs.mkdir(options.sessionDir, { recursive: true });
@@ -92,6 +95,7 @@ export async function createPersistentSession(options: {
     toolPolicies: options.toolPolicies,
     modelProvider: options.modelProvider,
     modelName: options.modelName,
+    ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
   });
 
   // The workspace the session works in: a coder chat's worktree, or the
@@ -142,6 +146,7 @@ export async function createPersistentSession(options: {
       workspace,
       toolConfig: options.toolConfig,
       toolExposure: options.toolExposure,
+      ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
       ...(options.mcp && options.emitApprovalRequest
         ? {
             interactive: {
@@ -167,7 +172,9 @@ export async function createPersistentSession(options: {
   // Extensions connect on `session_start`. the user's MCP servers among them.
   // A chat can show what a plugin asks; an unattended run cannot, so it binds
   // without a UI context and every dialog is cancelled at once.
-  const uiContext = options.mcp ? await buildUiContext(options.userId, options.sessionId) : null;
+  const uiContext = options.mcp
+    ? await buildUiContext(options.userId, options.sessionId, options.sessionContext)
+    : null;
   await startSessionExtensions(result.session, uiContext ? { uiContext } : {});
 
   return result;
@@ -177,9 +184,10 @@ export async function createPersistentSession(options: {
 async function buildUiContext(
   userId: string,
   sessionId: string,
+  ctx?: SessionBuildContext,
 ): Promise<ExtensionUIContext | null> {
   try {
-    const config = await readPluginConfig();
+    const config = await readPluginConfig(ctx);
     if (!config.enabled || !config.ui) return null;
     return createExtensionUiContext({ userId, sessionId });
   } catch (err) {

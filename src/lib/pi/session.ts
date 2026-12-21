@@ -9,6 +9,7 @@ import { createSandboxOperations } from "@/lib/sandbox/operations";
 import { builtinSkillsDir } from "@/lib/skills/builtin";
 import { resolveGithubChatEnv } from "@/lib/github";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import { buildModelRuntime } from "./models";
@@ -40,6 +41,7 @@ function resolveToolConfig(config: ToolConfig | null | undefined): Required<Tool
 export async function createSandboxScopedTools(
   userId: string,
   sessionId: string,
+  ctx?: SessionBuildContext,
 ): Promise<{
   read: ToolDefinition;
   write: ToolDefinition;
@@ -48,7 +50,7 @@ export async function createSandboxScopedTools(
 }> {
   const homeDir = userWorkspacePath(userId);
 
-  const userEnv = await resolveSandboxEnv(userId).catch((err) => {
+  const userEnv = await resolveSandboxEnv(userId, ctx).catch((err) => {
     console.error("Failed to load sandbox environment variables:", err);
     return {};
   });
@@ -104,8 +106,10 @@ export async function buildSessionDeps(options: {
   toolPolicies?: Record<string, string> | null | undefined;
   modelProvider: string | undefined;
   modelName: string | undefined;
+  /** One build's shared row reads, when the caller is building a session. */
+  sessionContext?: SessionBuildContext | undefined;
 }) {
-  const { modelRuntime } = await buildModelRuntime(options.userId);
+  const { modelRuntime } = await buildModelRuntime(options.userId, options.sessionContext);
 
   const enabled = resolveToolConfig(options.toolConfig);
 
@@ -116,6 +120,7 @@ export async function buildSessionDeps(options: {
     ...(options.toolExposure ? { exposure: options.toolExposure } : {}),
     toolPolicies: options.toolPolicies,
     modelRuntime,
+    ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
   });
   allCustomTools.push(...resolvedTools);
 

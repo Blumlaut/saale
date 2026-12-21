@@ -21,6 +21,7 @@ import {
   recordPluginLog,
 } from "./plugins";
 import { hasFeature } from "@/lib/permissions/check";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { VISUALS_SKILL } from "@/lib/skills/builtin";
 import { createSessionSettings } from "./settings";
 import {
@@ -317,6 +318,8 @@ export interface AgentResourceOptions {
   toolConfig?: ToolConfig | null | undefined;
   /** How each category's tools reach the model, MCP tools included. */
   toolExposure?: ToolExposureConfig | null | undefined;
+  /** One build's shared row reads, when the caller is building a session. */
+  sessionContext?: SessionBuildContext | undefined;
   /**
    * The user behind the tools a session can call.
    *
@@ -364,13 +367,17 @@ export async function createAgentResourceLoader(
     // Without the MCP feature the user's servers are never connected, so no MCP
     // tool reaches the model through codemode either. The `mcp` category switch
     // and its exposure are read here, with the rest of the session's tools.
-    const mcp = (await hasFeature(interactive.userId, "mcp"))
-      ? await createUserMcpExtension(interactive.userId, {
-          scope: interactive.mcpScope,
-          sessionId: interactive.sessionId,
-          toolConfig: options.toolConfig,
-          exposure: options.toolExposure,
-        })
+    const mcp = (await hasFeature(interactive.userId, "mcp", options.sessionContext))
+      ? await createUserMcpExtension(
+          interactive.userId,
+          {
+            scope: interactive.mcpScope,
+            sessionId: interactive.sessionId,
+            toolConfig: options.toolConfig,
+            exposure: options.toolExposure,
+          },
+          options.sessionContext,
+        )
       : null;
 
     // One gate for every tool call the session can make, whichever way the
@@ -410,7 +417,7 @@ export async function createAgentResourceLoader(
     extensionFactories,
     // The admin's plugin directory. `noExtensions` still keeps the host's own
     // Pi settings out: these paths are the only file extensions that load.
-    additionalExtensionPaths: await globalPluginPaths(),
+    additionalExtensionPaths: await globalPluginPaths(options.sessionContext),
     noExtensions: true,
     noPromptTemplates: true,
     noThemes: true,

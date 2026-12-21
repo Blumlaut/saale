@@ -34,6 +34,7 @@ import {
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { normalizePluginStates } from "@/lib/settings/properties";
+import type { SessionBuildContext } from "@/lib/session-context";
 import { getUploadsDir } from "@/lib/uploads";
 import { compareVersions } from "@/lib/version";
 import { createSessionSettings } from "./settings";
@@ -80,16 +81,18 @@ export interface PluginConfig {
  * Read straight from the row rather than through `ensureAdminSettings`: this
  * runs while a session is being built, and a read must not create a row.
  */
-export async function readPluginConfig(): Promise<PluginConfig> {
-  const row = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: {
-      piPluginsDir: true,
-      piPluginsEnabled: true,
-      piPluginStates: true,
-      piPluginsUi: true,
-    },
-  });
+export async function readPluginConfig(ctx?: SessionBuildContext): Promise<PluginConfig> {
+  const row = ctx
+    ? await ctx.adminSettings()
+    : await prisma.adminSettings.findUnique({
+        where: { id: "global" },
+        select: {
+          piPluginsDir: true,
+          piPluginsEnabled: true,
+          piPluginStates: true,
+          piPluginsUi: true,
+        },
+      });
   return {
     dir: resolvePluginsDir(row?.piPluginsDir),
     dirSetting: row?.piPluginsDir ?? "",
@@ -698,12 +701,12 @@ export function invalidatePluginCache(): void {
  *
  * A broken setting must never fail a session: the reason is logged instead.
  */
-export async function globalPluginPaths(): Promise<string[]> {
+export async function globalPluginPaths(ctx?: SessionBuildContext): Promise<string[]> {
   const now = Date.now();
   if (cachedPaths && now - cachedPaths.at < PATHS_TTL_MS) return cachedPaths.paths;
 
   try {
-    const config = await readPluginConfig();
+    const config = await readPluginConfig(ctx);
     const plugins = await discoverPlugins(config);
     const paths = plugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.path);
     cachedPaths = { at: now, paths };
