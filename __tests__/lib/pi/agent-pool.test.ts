@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   getPoolKey,
   getSessionDir,
@@ -12,6 +12,7 @@ import {
   getPoolSize,
   getPoolKeys,
   markRebuildPending,
+  clearPool,
   shutdown,
 } from "@/lib/pi/agent-pool";
 import { restoreEnv } from "../../helpers/env";
@@ -64,6 +65,16 @@ function createMockAgentSession(isStreaming = false): MockAgentSession {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Mock type cast for testing
 const asAgentSession = (mock: MockAgentSession) => mock as any;
 
+interface MockModelRuntime {
+  dispose: ReturnType<typeof vi.fn>;
+}
+
+function createMockModelRuntime(): MockModelRuntime {
+  return { dispose: vi.fn().mockResolvedValue(undefined) };
+}
+
+const asModelRuntime = (mock: MockModelRuntime) => mock as unknown as ModelRuntime;
+
 describe("agent-pool", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -111,6 +122,7 @@ describe("agent-pool", () => {
 
       const entry = await createAndPool("test-key", async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir,
       }));
 
@@ -125,12 +137,14 @@ describe("agent-pool", () => {
       const mockSession = createMockAgentSession();
       await createAndPool("test-key", async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test-session",
       }));
 
       const mockSession2 = createMockAgentSession();
       const entry = await createAndPool("test-key", async () => ({
         session: asAgentSession(mockSession2),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/other-session",
       }));
 
@@ -143,6 +157,7 @@ describe("agent-pool", () => {
     it("updates lastActive on hit", async () => {
       await createAndPool("test-key", async () => ({
         session: asAgentSession(createMockAgentSession()),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -155,6 +170,7 @@ describe("agent-pool", () => {
 
       const second = await createAndPool("test-key", async () => ({
         session: asAgentSession(createMockAgentSession()),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/other",
       }));
 
@@ -169,10 +185,16 @@ describe("agent-pool", () => {
       let releaseCreation = () => {};
       const createFn = vi.fn(
         () =>
-          new Promise<{ session: AgentSession; sessionDir: string }>((resolve) => {
-            releaseCreation = () =>
-              resolve({ session: asAgentSession(mockSession), sessionDir: "/tmp/shared" });
-          }),
+          new Promise<{ session: AgentSession; sessionDir: string; modelRuntime: ModelRuntime }>(
+            (resolve) => {
+              releaseCreation = () =>
+                resolve({
+                  session: asAgentSession(mockSession),
+                  sessionDir: "/tmp/shared",
+                  modelRuntime: asModelRuntime(createMockModelRuntime()),
+                });
+            },
+          ),
       );
 
       const first = createAndPool("test-key", createFn);
@@ -192,10 +214,16 @@ describe("agent-pool", () => {
       const pending = createAndPool(
         "test-key",
         () =>
-          new Promise<{ session: AgentSession; sessionDir: string }>((resolve) => {
-            releaseCreation = () =>
-              resolve({ session: asAgentSession(pendingSession), sessionDir: "/tmp/pending" });
-          }),
+          new Promise<{ session: AgentSession; sessionDir: string; modelRuntime: ModelRuntime }>(
+            (resolve) => {
+              releaseCreation = () =>
+                resolve({
+                  session: asAgentSession(pendingSession),
+                  sessionDir: "/tmp/pending",
+                  modelRuntime: asModelRuntime(createMockModelRuntime()),
+                });
+            },
+          ),
       );
 
       await shutdown();
@@ -205,6 +233,7 @@ describe("agent-pool", () => {
       const freshSession = createMockAgentSession();
       const entry = await createAndPool("test-key", async () => ({
         session: asAgentSession(freshSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/fresh",
       }));
 
@@ -218,10 +247,12 @@ describe("agent-pool", () => {
 
       await createAndPool("key-1", async () => ({
         session: asAgentSession(session1),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/1",
       }));
       await createAndPool("key-2", async () => ({
         session: asAgentSession(session2),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/2",
       }));
 
@@ -240,6 +271,7 @@ describe("agent-pool", () => {
       const mockSession = createMockAgentSession();
       await createAndPool("test-key", async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -251,6 +283,7 @@ describe("agent-pool", () => {
     it("updates lastActive", async () => {
       await createAndPool("test-key", async () => ({
         session: asAgentSession(createMockAgentSession()),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -266,13 +299,15 @@ describe("agent-pool", () => {
   });
 
   describe("remove", () => {
-    it("removes session and disposes agent", async () => {
+    it("removes session and disposes agent and its model runtime", async () => {
       const mockSession = createMockAgentSession();
+      const modelRuntime = createMockModelRuntime();
       // Pool key format: userId:sessionId
       const poolKey = "user-1:session-abc";
       const sessionId = "session-abc";
       await createAndPool(poolKey, async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(modelRuntime),
         sessionDir: "/tmp/test",
       }));
       // Create dispatcher (as the stream route would)
@@ -283,10 +318,36 @@ describe("agent-pool", () => {
       expect(getPoolSize()).toBe(0);
       expect(get(poolKey)).toBeUndefined();
       expect(mockSession.dispose).toHaveBeenCalled();
+      expect(modelRuntime.dispose).toHaveBeenCalled();
+      expect(mockSession.dispose.mock.invocationCallOrder[0]!).toBeLessThan(
+        modelRuntime.dispose.mock.invocationCallOrder[0]!,
+      );
       // The dispatcher is disposed WITHOUT touching Redis  the event buffer
       // is cleared per-generation (see resetSessionEvents), not on pool
       // removal, so Last-Event-ID reconnects keep working.
       expect(mockRedisDel).not.toHaveBeenCalled();
+    });
+
+    it("logs a runtime dispose failure and still removes the entry", async () => {
+      const mockSession = createMockAgentSession();
+      const modelRuntime = {
+        dispose: vi.fn().mockRejectedValue(new Error("credential write in flight")),
+      };
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      await createAndPool("user-1:session-abc", async () => ({
+        session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(modelRuntime),
+        sessionDir: "/tmp/test",
+      }));
+
+      await expect(remove("user-1:session-abc")).resolves.toBeUndefined();
+
+      expect(consoleError).toHaveBeenCalledWith(
+        "Failed to dispose a model runtime:",
+        expect.any(Error),
+      );
+      expect(getPoolSize()).toBe(0);
+      consoleError.mockRestore();
     });
 
     it("is no-op for missing key", async () => {
@@ -300,6 +361,7 @@ describe("agent-pool", () => {
       const mockSession = createMockAgentSession();
       await createAndPool("user-1:session-abc", async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -313,6 +375,7 @@ describe("agent-pool", () => {
       const mockSession = createMockAgentSession(true); // isStreaming = true
       const entry = await createAndPool("user-1:session-abc", async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -332,6 +395,7 @@ describe("agent-pool", () => {
       const running = createMockAgentSession(true); // isStreaming = true
       const runningEntry = await createAndPool("user-1:running", async () => ({
         session: asAgentSession(running),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/running",
       }));
       // Oldest entry of all  a naive "evict the oldest" would pick it first.
@@ -340,6 +404,7 @@ describe("agent-pool", () => {
       for (let i = 0; i < 101; i++) {
         await createAndPool(`user-${i}:session-${i}`, async () => ({
           session: asAgentSession(createMockAgentSession()),
+          modelRuntime: asModelRuntime(createMockModelRuntime()),
           sessionDir: `/tmp/session-${i}`,
         }));
       }
@@ -359,6 +424,7 @@ describe("agent-pool", () => {
       const poolKey = "user-1:session-abc";
       await createAndPool(poolKey, async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -374,6 +440,7 @@ describe("agent-pool", () => {
       const poolKey = "user-1:session-abc";
       await createAndPool(poolKey, async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -390,6 +457,7 @@ describe("agent-pool", () => {
       const poolKey = "user-1:session-abc";
       await createAndPool(poolKey, async () => ({
         session: asAgentSession(stale),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -399,6 +467,7 @@ describe("agent-pool", () => {
 
       const createFn = vi.fn(async () => ({
         session: asAgentSession(fresh),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
       const entry = await createAndPool(poolKey, createFn);
@@ -413,6 +482,7 @@ describe("agent-pool", () => {
       const poolKey = "user-1:session-abc";
       await createAndPool(poolKey, async () => ({
         session: asAgentSession(stale),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
 
@@ -420,6 +490,7 @@ describe("agent-pool", () => {
 
       const createFn = vi.fn(async () => ({
         session: asAgentSession(createMockAgentSession()),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/test",
       }));
       const entry = await createAndPool(poolKey, createFn);
@@ -429,12 +500,14 @@ describe("agent-pool", () => {
       expect(stale.dispose).not.toHaveBeenCalled();
     });
 
-    it("evicts idle non-streaming sessions", async () => {
+    it("evicts idle non-streaming sessions and disposes their model runtimes", async () => {
       const mockSession = createMockAgentSession(false); // isStreaming = false
+      const modelRuntime = createMockModelRuntime();
       const poolKey = "user-1:session-abc";
       const sessionId = "session-abc";
       const entry = await createAndPool(poolKey, async () => ({
         session: asAgentSession(mockSession),
+        modelRuntime: asModelRuntime(modelRuntime),
         sessionDir: "/tmp/test",
       }));
       // Create dispatcher (as the stream route would)
@@ -447,6 +520,7 @@ describe("agent-pool", () => {
 
       expect(getPoolSize()).toBe(0);
       expect(mockSession.dispose).toHaveBeenCalled();
+      expect(modelRuntime.dispose).toHaveBeenCalled();
       // No Redis buffer cleanup on eviction (buffer is generation-scoped).
       expect(mockRedisDel).not.toHaveBeenCalled();
     });
@@ -458,10 +532,12 @@ describe("agent-pool", () => {
       const second = createMockAgentSession();
       await createAndPool("user-1:session-a", async () => ({
         session: asAgentSession(first),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/a",
       }));
       await createAndPool("user-2:session-b", async () => ({
         session: asAgentSession(second),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/b",
       }));
 
@@ -482,10 +558,12 @@ describe("agent-pool", () => {
     it("returns all pool keys", async () => {
       await createAndPool("key-1", async () => ({
         session: asAgentSession(createMockAgentSession()),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/1",
       }));
       await createAndPool("key-2", async () => ({
         session: asAgentSession(createMockAgentSession()),
+        modelRuntime: asModelRuntime(createMockModelRuntime()),
         sessionDir: "/tmp/2",
       }));
 
@@ -500,17 +578,39 @@ describe("agent-pool", () => {
     });
   });
 
+  describe("clearPool", () => {
+    it("disposes every session and model runtime", async () => {
+      const session = createMockAgentSession();
+      const modelRuntime = createMockModelRuntime();
+      await createAndPool("user-1:session-1", async () => ({
+        session: asAgentSession(session),
+        modelRuntime: asModelRuntime(modelRuntime),
+        sessionDir: "/tmp/1",
+      }));
+
+      await clearPool();
+
+      expect(getPoolSize()).toBe(0);
+      expect(session.dispose).toHaveBeenCalled();
+      expect(modelRuntime.dispose).toHaveBeenCalled();
+    });
+  });
+
   describe("shutdown", () => {
-    it("disposes all agents and clears pool", async () => {
+    it("disposes all agents and model runtimes and clears pool", async () => {
       const session1 = createMockAgentSession();
       const session2 = createMockAgentSession();
+      const runtime1 = createMockModelRuntime();
+      const runtime2 = createMockModelRuntime();
 
       await createAndPool("user-1:session-1", async () => ({
         session: asAgentSession(session1),
+        modelRuntime: asModelRuntime(runtime1),
         sessionDir: "/tmp/1",
       }));
       await createAndPool("user-2:session-2", async () => ({
         session: asAgentSession(session2),
+        modelRuntime: asModelRuntime(runtime2),
         sessionDir: "/tmp/2",
       }));
 
@@ -519,6 +619,8 @@ describe("agent-pool", () => {
       expect(getPoolSize()).toBe(0);
       expect(session1.dispose).toHaveBeenCalled();
       expect(session2.dispose).toHaveBeenCalled();
+      expect(runtime1.dispose).toHaveBeenCalled();
+      expect(runtime2.dispose).toHaveBeenCalled();
     });
   });
 });

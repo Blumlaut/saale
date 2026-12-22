@@ -8,11 +8,16 @@
  * run's answer and its usage are returned for the tick log.
  */
 
-import { SessionManager, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import {
+  SessionManager,
+  type AgentSession,
+  type AgentSessionEvent,
+} from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { buildModelRuntime } from "@/lib/pi/models";
 import { resolveModelForPurpose } from "@/lib/pi/model-resolution";
 import { createSaaleAgentSession } from "@/lib/pi/agent-session";
+import { disposeModelRuntime } from "@/lib/pi/dispose-model-runtime";
 import { createSandboxScopedTools } from "@/lib/pi/session";
 import { resolveTools } from "@/lib/pi/tool-registry";
 import { loadToolExposure } from "@/lib/pi/tool-exposure";
@@ -110,17 +115,22 @@ export async function runStandaloneWake(options: {
   const model = modelRuntime.getModel(modelInfo.provider, modelInfo.name);
   const customTools = await loadAutomationTools(userId, scopeId);
 
-  const { session } = await createSaaleAgentSession(userId, {
-    sessionManager: SessionManager.inMemory(),
-    modelRuntime,
-    noTools: "builtin",
-    ...(model ? { model } : {}),
-    customTools,
-    resourceLoader: await createSystemPromptLoader(SYSTEM_PROMPT, process.cwd()),
-    ...thinkingLevelOption(watcher.thinkingLevel),
-  });
-
-  await startSessionExtensions(session);
+  let session: AgentSession;
+  try {
+    ({ session } = await createSaaleAgentSession(userId, {
+      sessionManager: SessionManager.inMemory(),
+      modelRuntime,
+      noTools: "builtin",
+      ...(model ? { model } : {}),
+      customTools,
+      resourceLoader: await createSystemPromptLoader(SYSTEM_PROMPT, process.cwd()),
+      ...thinkingLevelOption(watcher.thinkingLevel),
+    }));
+    await startSessionExtensions(session);
+  } catch (err) {
+    await disposeModelRuntime(modelRuntime);
+    throw err;
+  }
 
   const answers: string[] = [];
   const toolNames = new Set<string>();
@@ -132,6 +142,7 @@ export async function runStandaloneWake(options: {
       idleTimeout.clear();
       unsubscribe();
       session.dispose();
+      void disposeModelRuntime(modelRuntime);
     };
 
     const settle = () => {

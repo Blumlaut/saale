@@ -1,12 +1,14 @@
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import path from "path";
 import { stopWorkspaceCommands } from "@/lib/mcp/stdio";
+import { disposeModelRuntime } from "@/lib/pi/dispose-model-runtime";
 import { unwireSessionPersistence } from "@/lib/pi/session-persistence";
 import { getUploadsDir } from "@/lib/uploads";
 
 interface PooledSession {
   session: AgentSession;
   sessionDir: string;
+  modelRuntime: ModelRuntime;
   lastPromptedMessageId: string | null; // ChatMessage.id from DB. prevents double-prompting
   /** True while a prompt() call for this session is in flight (same-process race guard). */
   promptInFlight: boolean;
@@ -115,7 +117,11 @@ export function get(key: string): PooledSession | undefined {
  */
 export async function createAndPool(
   key: string,
-  createFn: () => Promise<{ session: AgentSession; sessionDir: string }>,
+  createFn: () => Promise<{
+    session: AgentSession;
+    sessionDir: string;
+    modelRuntime: ModelRuntime;
+  }>,
 ): Promise<PooledSession> {
   const existing = pool.get(key);
   if (existing) {
@@ -137,10 +143,11 @@ export async function createAndPool(
     // next message rebuilds with the new settings instead of waiting for the
     // idle eviction pass.
     if (existing?.rebuildPending) await remove(key);
-    const { session, sessionDir } = await createFn();
+    const { session, sessionDir, modelRuntime } = await createFn();
     const entry: PooledSession = {
       session,
       sessionDir,
+      modelRuntime,
       lastPromptedMessageId: null,
       promptInFlight: false,
       lastActive: Date.now(),
@@ -167,6 +174,7 @@ export async function remove(key: string): Promise<void> {
   if (entry) {
     entry.session.dispose();
     pool.delete(key);
+    await disposeModelRuntime(entry.modelRuntime);
   }
   // Dispatchers and persistence are keyed by sessionId, not pool key
   const sessionId = key.split(":").slice(1).join(":");
@@ -207,6 +215,7 @@ export async function evictIdle(): Promise<void> {
     if (entry) {
       entry.session.dispose();
       pool.delete(key);
+      await disposeModelRuntime(entry.modelRuntime);
     }
     // Persistence and dispatchers are keyed by sessionId, not pool key
     const sessionId = key.split(":").slice(1).join(":");
@@ -232,6 +241,7 @@ export async function evictIdle(): Promise<void> {
     if (pool.has(oldestKey)) {
       oldestEntry.session.dispose();
       pool.delete(oldestKey);
+      await disposeModelRuntime(oldestEntry.modelRuntime);
     }
     // Persistence and dispatchers are keyed by sessionId, not pool key
     const sessionId = oldestKey.split(":").slice(1).join(":");
@@ -298,6 +308,7 @@ export async function clearPool(): Promise<void> {
   pendingCreations.clear();
   for (const [, entry] of pool) {
     entry.session.dispose();
+    await disposeModelRuntime(entry.modelRuntime);
   }
   pool.clear();
   // Clean up all dispatchers and persistence
@@ -316,6 +327,7 @@ export async function shutdown(): Promise<void> {
   pendingCreations.clear();
   for (const [, entry] of pool) {
     entry.session.dispose();
+    await disposeModelRuntime(entry.modelRuntime);
   }
   pool.clear();
   // Clean up all dispatchers and persistence

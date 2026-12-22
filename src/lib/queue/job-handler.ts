@@ -1,9 +1,10 @@
 import type { Job } from "bullmq";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { buildModelRuntime } from "@/lib/pi/models";
 import { createSystemPromptLoader } from "@/lib/pi/processing-state";
 import { createSaaleAgentSession } from "@/lib/pi/agent-session";
+import { disposeModelRuntime } from "@/lib/pi/dispose-model-runtime";
 import {
   getQueue,
   addJobRun,
@@ -51,14 +52,20 @@ export async function dispatchAiJob(
     options?.systemPrompt ??
     `You are an AI assistant processing automated jobs. Respond with valid JSON only. no markdown, no explanation, just the raw JSON object.`;
 
-  const { session } = await createSaaleAgentSession(userId, {
-    sessionManager: SessionManager.inMemory(),
-    modelRuntime,
-    noTools: "all",
-    ...(model ? { model } : {}),
-    resourceLoader: await createSystemPromptLoader(systemPrompt, process.cwd()),
-    thinkingLevel: "off",
-  });
+  let session: AgentSession;
+  try {
+    ({ session } = await createSaaleAgentSession(userId, {
+      sessionManager: SessionManager.inMemory(),
+      modelRuntime,
+      noTools: "all",
+      ...(model ? { model } : {}),
+      resourceLoader: await createSystemPromptLoader(systemPrompt, process.cwd()),
+      thinkingLevel: "off",
+    }));
+  } catch (err) {
+    await disposeModelRuntime(modelRuntime);
+    throw err;
+  }
 
   /** Bill the run once it settled: the session ran one prompt, so its totals are the call's. */
   const recordRunUsage = () => {
@@ -77,6 +84,16 @@ export async function dispatchAiJob(
   };
 
   return new Promise((resolve, reject) => {
+    let disposed = false;
+    const disposeRun = () => {
+      if (disposed) return;
+      disposed = true;
+      idleTimeout.clear();
+      unsubscribe();
+      session.dispose();
+      void disposeModelRuntime(modelRuntime);
+    };
+
     // Idle timeout. fires only if the session goes completely silent
     // (hung model, dead connection). Every agent event resets the window.
     const idleTimeout = createAgentIdleTimeout({
@@ -84,10 +101,10 @@ export async function dispatchAiJob(
       timeoutMs: 5 * 60_000,
       label: `ai-job:${userId}`,
       onTimeout: () => {
-        unsubscribe();
         session.abort().catch((err) => {
           console.error("[queue/ai-job] Failed to abort on timeout:", err);
         });
+        disposeRun();
         reject(new Error("AI job stalled (no activity for 5min)"));
       },
     });
@@ -117,8 +134,7 @@ export async function dispatchAiJob(
       // `agent_settled`. after retries, auto-compaction and any continuation
       // is the only point at which the run is over.
       if (event.type === "agent_settled") {
-        idleTimeout.clear();
-        unsubscribe();
+        disposeRun();
         recordRunUsage();
         if (providerError && !text) {
           reject(new Error(providerError));
@@ -133,8 +149,7 @@ export async function dispatchAiJob(
     // system prompt comes from the resource loader, so per-turn prompt
     // resolution keeps it.
     session.prompt(prompt, { expandPromptTemplates: false }).catch((err) => {
-      idleTimeout.clear();
-      unsubscribe();
+      disposeRun();
       reject(err);
     });
   });

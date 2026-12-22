@@ -297,10 +297,11 @@ export async function deleteConfiguredProvider(
     return { ok: false, status: 400, error: "provider query parameter is required" };
   }
 
+  // Evict first so an in-flight OAuth refresh cannot write a rotated credential back after the delete.
+  await evictProviderRuntimes(owner.userId);
   await prisma.providerApiKey.deleteMany({
     where: { userId: owner.userId, provider },
   });
-  await evictProviderRuntimes(owner.userId);
 
   return { ok: true, data: { success: true, provider } };
 }

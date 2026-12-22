@@ -119,7 +119,11 @@ describe("ensureChatAgent", () => {
       toolPolicies: { bash: "ask" },
       toolExposure: { email: "codemode" },
     });
-    mockCreateChatAgentSession.mockResolvedValue({ session: {}, sessionDir: "/sessions/chat-1" });
+    mockCreateChatAgentSession.mockResolvedValue({
+      session: {},
+      sessionDir: "/sessions/chat-1",
+      modelRuntime: { dispose: vi.fn() },
+    });
     mockCreateAndPool.mockImplementation(async (_key: string, create: () => unknown) => create());
     mockMarkBuilding.mockResolvedValue(undefined);
     mockClearBuilding.mockResolvedValue(undefined);
@@ -136,7 +140,11 @@ describe("ensureChatAgent", () => {
     });
 
     expect(existedAlready).toBe(false);
-    expect(entry).toEqual({ session: {}, sessionDir: "/sessions/chat-1" });
+    expect(entry).toEqual({
+      session: {},
+      sessionDir: "/sessions/chat-1",
+      modelRuntime: { dispose: expect.any(Function) },
+    });
     const options = mockCreateChatAgentSession.mock.calls[0]![0] as Record<string, unknown>;
     expect(options.customInstructions).toBe("Be brief.");
     expect(options.toolPolicies).toEqual({ bash: "ask" });

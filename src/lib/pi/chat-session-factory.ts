@@ -1,4 +1,4 @@
-import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { AgentSession, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
 import { getSessionDir } from "./agent-pool";
 import { resolveApprovalDecisionModel, type DecisionModelRef } from "./decision-model";
@@ -257,7 +257,7 @@ async function buildSessionPrompt(options: {
  */
 export async function createChatAgentSession(
   options: CreateChatAgentSessionOptions,
-): Promise<{ session: AgentSession; sessionDir: string }> {
+): Promise<{ session: AgentSession; sessionDir: string; modelRuntime: ModelRuntime }> {
   const { userId, sessionId, chatSession } = options;
   const sessionDir = getSessionDir(userId, sessionId);
   // One set of row reads for the whole build; entry points share theirs with
@@ -338,5 +338,5 @@ export async function createChatAgentSession(
     }),
   });
 
-  return { session: result.session, sessionDir };
+  return { session: result.session, sessionDir, modelRuntime: result.modelRuntime };
 }

@@ -67,7 +67,11 @@ describe("chat session factory", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.UPLOADS_DIR = "/tmp/saale-test-uploads";
-    mockCreatePersistentSession.mockResolvedValue({ session: { id: "agent-session" } });
+    const mockModelRuntime = { dispose: vi.fn() };
+    mockCreatePersistentSession.mockResolvedValue({
+      session: { id: "agent-session" },
+      modelRuntime: mockModelRuntime,
+    });
     mockResolveApprovalDecisionModel.mockResolvedValue(null);
     mockUserFindUnique.mockResolvedValue({ role: "user" });
     mockAdminSettingsFindUnique.mockResolvedValue(null);
@@ -131,7 +135,12 @@ describe("chat session factory", () => {
         projectId: null,
       });
       expect(model).toEqual({ provider: "openai", name: "gpt-6" });
-      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "chat", undefined, undefined);
+      expect(mockResolveModelForPurpose).toHaveBeenCalledWith(
+        "user-1",
+        "chat",
+        undefined,
+        undefined,
+      );
     });
 
     it("resolves the projects purpose for a coder chat without a model of its own", async () => {
@@ -142,7 +151,12 @@ describe("chat session factory", () => {
         projectId: "project-1",
       });
       expect(model).toEqual({ provider: "deepseek", name: "ds4.1f" });
-      expect(mockResolveModelForPurpose).toHaveBeenCalledWith("user-1", "coder", undefined, undefined);
+      expect(mockResolveModelForPurpose).toHaveBeenCalledWith(
+        "user-1",
+        "coder",
+        undefined,
+        undefined,
+      );
     });
 
     it("returns undefined when no model can be resolved", async () => {
@@ -192,6 +206,7 @@ describe("chat session factory", () => {
       expect(String(options.systemPrompt)).toContain("You are Saale");
       expect(String(options.systemPrompt)).toContain("Be brief.");
       expect(created.session).toBeDefined();
+      expect(created.modelRuntime).toEqual({ dispose: expect.any(Function) });
     });
 
     it("gives a coder chat its own instructions instead of the chat persona", async () => {

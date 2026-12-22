@@ -90,6 +90,7 @@ describe("compactChatSession", () => {
     mockCreateChatAgentSession.mockResolvedValue({
       session: { compact: mockCompact },
       sessionDir: "/tmp/compact",
+      modelRuntime: { dispose: vi.fn() },
     });
     mockCompact.mockResolvedValue({ summary: "Sum", tokensBefore: 1000 });
   });

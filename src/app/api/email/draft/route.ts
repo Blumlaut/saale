@@ -6,6 +6,7 @@ import { SessionManager, type CreateAgentSessionResult } from "@earendil-works/p
 import { buildModelRuntime } from "@/lib/pi/models";
 import { createSystemPromptLoader } from "@/lib/pi/processing-state";
 import { createSaaleAgentSession } from "@/lib/pi/agent-session";
+import { disposeModelRuntime } from "@/lib/pi/dispose-model-runtime";
 import { resolveModelForPurpose } from "@/lib/pi/model-resolution";
 import { recordUsage, usageFromSession } from "@/lib/usage/record";
 import { createAgentIdleTimeout } from "@/lib/pi/agent-idle-timeout";
@@ -89,6 +90,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!model) {
+    await disposeModelRuntime(modelRuntime);
     return NextResponse.json(
       { error: "No AI model configured. Set a default model in settings." },
       { status: 422 },
@@ -131,15 +133,21 @@ Rules:
 - Output plain text only. no markdown formatting`;
 
   // Create a lightweight agent session. no tools, no thinking, just text completion
-  const result: CreateAgentSessionResult = await createSaaleAgentSession(authResult.user.id, {
-    sessionManager: SessionManager.inMemory(),
-    modelRuntime,
-    noTools: "all",
-    model,
-    customTools: [],
-    resourceLoader: await createSystemPromptLoader(emailSystemPrompt, process.cwd()),
-    thinkingLevel: "off",
-  });
+  let result: CreateAgentSessionResult;
+  try {
+    result = await createSaaleAgentSession(authResult.user.id, {
+      sessionManager: SessionManager.inMemory(),
+      modelRuntime,
+      noTools: "all",
+      model,
+      customTools: [],
+      resourceLoader: await createSystemPromptLoader(emailSystemPrompt, process.cwd()),
+      thinkingLevel: "off",
+    });
+  } catch (err) {
+    await disposeModelRuntime(modelRuntime);
+    throw err;
+  }
 
   const { session: piSession } = result;
 
@@ -242,6 +250,7 @@ Rules:
         unsubscribe();
         billDraft();
         piSession.dispose();
+        void disposeModelRuntime(modelRuntime);
         // Failed enqueue means the client is gone: nothing to close.
         if (!sendEvent(controller, event, data)) return;
         controller.close();
@@ -335,6 +344,7 @@ Rules:
         });
         billDraft();
         piSession.dispose();
+        void disposeModelRuntime(modelRuntime);
         try {
           controller.close();
         } catch (err) {

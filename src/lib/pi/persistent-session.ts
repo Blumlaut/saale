@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import {
   SessionManager,
   type CreateAgentSessionResult,
+  type ModelRuntime,
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { createAgentResourceLoader, startSessionExtensions } from "./processing-state";
@@ -81,7 +82,7 @@ export async function createPersistentSession(options: {
   mcp?: boolean;
   /** One build's shared row reads; the factory's entry points pass the one they created. */
   sessionContext?: SessionBuildContext | undefined;
-}): Promise<CreateAgentSessionResult> {
+}): Promise<CreateAgentSessionResult & { modelRuntime: ModelRuntime }> {
   // Ensure session directory exists
   await fs.mkdir(options.sessionDir, { recursive: true });
 
@@ -177,7 +178,7 @@ export async function createPersistentSession(options: {
     : null;
   await startSessionExtensions(result.session, uiContext ? { uiContext } : {});
 
-  return result;
+  return { ...result, modelRuntime };
 }
 
 /** The chat's `ctx.ui`, when an admin has let plugins open dialogs. */

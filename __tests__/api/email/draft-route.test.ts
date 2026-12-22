@@ -14,12 +14,14 @@ const {
   mockRequireSession,
   mockFindFirst,
   mockAppSettingsFindUnique,
+  mockRuntimeDispose,
 } = vi.hoisted(() => ({
   mockCreateAgentSession: vi.fn(),
   mockResolveModelForPurpose: vi.fn(),
   mockRequireSession: vi.fn(),
   mockFindFirst: vi.fn(),
   mockAppSettingsFindUnique: vi.fn(),
+  mockRuntimeDispose: vi.fn(),
 }));
 
 vi.mock("@earendil-works/pi-coding-agent", () => ({
@@ -39,7 +41,10 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/pi/models", () => ({
   buildModelRuntime: vi.fn().mockResolvedValue({
-    modelRuntime: { getModel: vi.fn().mockReturnValue({ id: "test-model" }) },
+    modelRuntime: {
+      getModel: vi.fn().mockReturnValue({ id: "test-model" }),
+      dispose: mockRuntimeDispose,
+    },
   }),
 }));
 vi.mock("@/lib/pi/model-resolution", () => ({
@@ -108,6 +113,7 @@ describe("POST /api/email/draft", () => {
     vi.clearAllMocks();
     fake = createFakeSession();
     mockCreateAgentSession.mockResolvedValue({ session: fake.session });
+    mockRuntimeDispose.mockResolvedValue(undefined);
     mockRequireSession.mockResolvedValue({ ok: true, user: { id: "user-1" } });
     mockResolveModelForPurpose.mockResolvedValue({ provider: "custom", name: "test-model" });
     mockFindFirst.mockResolvedValue({
@@ -282,6 +288,7 @@ describe("POST /api/email/draft", () => {
     await events;
 
     expect(fake.session.dispose).toHaveBeenCalledTimes(1);
+    expect(mockRuntimeDispose).toHaveBeenCalledTimes(1);
     expect(fake.listenerCount()).toBe(0);
   });
 });

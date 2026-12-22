@@ -9,9 +9,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * no results).
  */
 
-const { mockCreateAgentSession, mockResolveModel } = vi.hoisted(() => ({
+const { mockCreateAgentSession, mockResolveModel, mockRuntimeDispose } = vi.hoisted(() => ({
   mockCreateAgentSession: vi.fn(),
   mockResolveModel: vi.fn(),
+  mockRuntimeDispose: vi.fn(),
 }));
 
 vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => {
@@ -36,7 +37,10 @@ vi.mock("@/lib/queue", () => ({
 }));
 vi.mock("@/lib/pi/models", () => ({
   buildModelRuntime: vi.fn().mockResolvedValue({
-    modelRuntime: { getModel: vi.fn().mockReturnValue({ id: "test-model" }) },
+    modelRuntime: {
+      getModel: vi.fn().mockReturnValue({ id: "test-model" }),
+      dispose: mockRuntimeDispose,
+    },
   }),
 }));
 vi.mock("@/lib/pi/model-resolution", () => ({ resolveModelForPurpose: mockResolveModel }));
@@ -62,6 +66,7 @@ function createFakeSession() {
     },
     prompt: vi.fn().mockResolvedValue(undefined),
     abort: vi.fn().mockResolvedValue(undefined),
+    dispose: vi.fn(),
     agent: { prompt: vi.fn().mockResolvedValue(undefined) },
   };
   return {
@@ -87,6 +92,7 @@ describe("dispatchAiJob", () => {
     fake = createFakeSession();
     mockCreateAgentSession.mockResolvedValue({ session: fake.session });
     mockResolveModel.mockResolvedValue({ provider: "custom", name: "test-model" });
+    mockRuntimeDispose.mockResolvedValue(undefined);
   });
 
   /** Start a job, capturing its outcome as a value (no unhandled rejections). */
@@ -116,6 +122,8 @@ describe("dispatchAiJob", () => {
     fake.emit({ type: "agent_settled" });
 
     await expect(outcome).resolves.toEqual({ ok: true, text: '{"results":[]}' });
+    expect(fake.session.dispose).toHaveBeenCalled();
+    expect(mockRuntimeDispose).toHaveBeenCalled();
   });
 
   it("rejects when the provider failed instead of resolving an empty string", async () => {
@@ -207,6 +215,8 @@ describe("dispatchAiJob", () => {
     await waitForSession();
 
     await expect(outcome).resolves.toEqual({ ok: false, error: "No API key for custom" });
+    expect(fake.session.dispose).toHaveBeenCalled();
+    expect(mockRuntimeDispose).toHaveBeenCalled();
   });
 });
 
