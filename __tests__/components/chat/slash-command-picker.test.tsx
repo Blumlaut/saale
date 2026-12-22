@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
 import { render, cleanup, fireEvent } from "@testing-library/react";
 import * as React from "react";
@@ -59,6 +59,20 @@ function renderComposer(
 function type(textarea: HTMLElement, value: string) {
   fireEvent.change(textarea, { target: { value } });
 }
+
+beforeEach(() => {
+  // jsdom cannot read a jsdom Blob into an object URL; image previews use one.
+  Object.defineProperty(URL, "createObjectURL", {
+    value: vi.fn(() => "blob:preview"),
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    value: vi.fn(),
+    writable: true,
+    configurable: true,
+  });
+});
 
 afterEach(() => {
   cleanup();

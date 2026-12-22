@@ -114,9 +114,37 @@ describe("ProviderAddSheet", () => {
     expect(props.onDisconnect).toHaveBeenCalledWith(expect.objectContaining({ id: "anthropic" }));
   });
 
-  it("withholds the row menu from a provider inherited from the global scope", () => {
+  it("lets a caller sign in to their own account for a provider inherited from the global scope", () => {
     renderSheet({
-      providers: [provider("anthropic", "Anthropic", { configured: true, isGlobal: true })],
+      providers: [
+        provider("anthropic", "Anthropic", {
+          configured: true,
+          isGlobal: true,
+          methods: [
+            { type: "api_key", label: "Anthropic API key", subscription: false },
+            { type: "oauth", label: "Claude Pro/Max", subscription: true },
+          ],
+        }),
+      ],
+    });
+
+    expect(screen.getByText("linked")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Anthropic" }));
+    expect(screen.getByRole("menuitem", { name: "Sign in with my account" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Use my own API key" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Unlink/ })).toBeNull();
+  });
+
+  it("withholds the row menu from a provider inherited from the global scope whose models an admin owns", () => {
+    renderSheet({
+      providers: [
+        provider("custom-admin", "Admin endpoint", {
+          custom: true,
+          configured: true,
+          isGlobal: true,
+          source: "global",
+        }),
+      ],
     });
 
     expect(screen.getByText("linked")).toBeInTheDocument();

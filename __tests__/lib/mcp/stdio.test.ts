@@ -155,6 +155,7 @@ describe("probeStdioMcpServer", () => {
       expect(mockEnvFindMany).toHaveBeenCalledWith({
         where: { userId: USER_ID },
         select: { name: true, encryptedValue: true },
+        orderBy: { name: "asc" },
       });
     },
     TIMEOUT_MS,

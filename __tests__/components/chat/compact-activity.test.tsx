@@ -518,7 +518,7 @@ describe("compact activity", () => {
     expect(before(toolsRow(), screen.getByText(/Looking at the render path/))).toBe(true);
   });
 
-  it("reports progress for the whole turn, tools included", () => {
+  it("moves progress to the row whose work is in flight", () => {
     // The real event sequence, through the real reducer: a step's message is
     // saved (losing its `streaming-` id) before its tool reports back, which is
     // what used to drop the row out of "Thinking" for the length of a call.
@@ -534,14 +534,31 @@ describe("compact activity", () => {
     let state = streamReducer({ messages: [], rootMessageId: null }, events[0]!);
     state = streamReducer(state, events[1]!);
     const { rerender } = renderTranscript(state.messages, true, true);
+    let index = 2;
     expect(reasoningRow()).toHaveTextContent("Thinking");
+    expect(reasoningRow().querySelector(".animate-spin")).not.toBeNull();
 
-    for (const event of events.slice(2)) {
-      state = streamReducer(state, event);
+    // A call in flight: the tools row spins, and the thinking row keeps its
+    // place and label.
+    for (; index <= 3; index++) {
+      state = streamReducer(state, events[index]!);
       rerender(<MessageList messages={state.messages} compactActivity isLoading />);
       expect(reasoningRow()).toHaveTextContent("Thinking");
-      expect(reasoningRow().querySelector(".animate-spin")).not.toBeNull();
+      expect(reasoningRow().querySelector(".animate-spin")).toBeNull();
+      expect(toolsRow().querySelector(".animate-spin")).not.toBeNull();
     }
+
+    // The call is done and the model reasons again: the thinking row spins.
+    state = streamReducer(state, events[index++]!);
+    rerender(<MessageList messages={state.messages} compactActivity isLoading />);
+    expect(reasoningRow()).toHaveTextContent("Thinking");
+    expect(reasoningRow().querySelector(".animate-spin")).not.toBeNull();
+    expect(toolsRow().querySelector(".animate-spin")).toBeNull();
+
+    state = streamReducer(state, events[index++]!);
+    rerender(<MessageList messages={state.messages} compactActivity isLoading />);
+    expect(reasoningRow()).toHaveTextContent("Thinking");
+    expect(reasoningRow().querySelector(".animate-spin")).not.toBeNull();
 
     // The reply is its own step, so the run settles and the text takes over as
     // the thing that is growing.
