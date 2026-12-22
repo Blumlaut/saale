@@ -1,8 +1,8 @@
 diff --git a/package.json b/package.json
-index 50c58b9debc17198cfd4b492a00c9f3e3620975d..53ae7663d5481c5706b0947f5fb543a10736685e 100644
+index 50c58b9debc17198cfd4b492a00c9f3e3620975d..1bc5f92fd896e2b17b04aa224df12e0bde9c0d1e 100644
 --- a/package.json
 +++ b/package.json
-@@ -14,10 +14,12 @@
+@@ -14,10 +14,17 @@
  	"exports": {
  		".": {
  			"types": "./dist/index.d.ts",
@@ -14,6 +14,11 @@ index 50c58b9debc17198cfd4b492a00c9f3e3620975d..53ae7663d5481c5706b0947f5fb543a1
 -			"import": "./dist/bundle/rpc-entry.js"
 +			"import": "./dist/bundle/rpc-entry.js",
 +			"default": "./dist/bundle/rpc-entry.js"
++		},
++		"./extensions/llama/provider": {
++			"types": "./dist/extensions/llama/provider.d.ts",
++			"import": "./dist/extensions/llama/provider.js",
++			"default": "./dist/extensions/llama/provider.js"
  		}
  	},
  	"files": [

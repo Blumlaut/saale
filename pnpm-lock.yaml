@@ -192,7 +192,7 @@ patchedDependencies:
   '@earendil-works/pi-agent-core@1.11.0': 113ec47dcf6e59034a706f26db3eea7e17da1ceb64aeacec62703e5d6c394171
   '@earendil-works/pi-ai@1.11.0': ed35be712e4627baee5f4f2e0c36b1ab7a9e1648db1ab8d26e90f15388511f10
   '@earendil-works/pi-codemode@1.11.0': 3ebbfe52dce1b1891e213c0a8b26f63fd78f1be8db53ac50b30947571efd8e50
-  '@earendil-works/pi-coding-agent@1.11.0': 38f7e4e8cabcce1e9e21f339dac6c1268c5f6c6b5d735d09960dcb4196f77c16
+  '@earendil-works/pi-coding-agent@1.11.0': 1f2d044c736329a80352f8d1d2c857393470b1c3b5e3f4c57663cc9098713a12
   '@earendil-works/pi-mcp@1.11.0': 263a739bae6c3ded1b664d58213b4b4fd4692d8ef6f70cdd329c797d4db35f21
   '@earendil-works/pi-schema@1.11.0': fc9a6f690ac29b3c282a099e53dd25c142c4a2f6422bb97730eeb9d1869f5de9
   '@earendil-works/pi-telemetry@1.11.0': e6039977b051eac3e9e06e66a5dfdf9fa9680d2cfe21080f1bf172b64a510e37
@@ -221,7 +221,7 @@ importers:
         version: 1.11.0(patch_hash=3ebbfe52dce1b1891e213c0a8b26f63fd78f1be8db53ac50b30947571efd8e50)
       '@earendil-works/pi-coding-agent':
         specifier: ^1.11.0
-        version: 1.11.0(patch_hash=38f7e4e8cabcce1e9e21f339dac6c1268c5f6c6b5d735d09960dcb4196f77c16)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.1)(zod@4.6.7)
+        version: 1.11.0(patch_hash=1f2d044c736329a80352f8d1d2c857393470b1c3b5e3f4c57663cc9098713a12)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.1)(zod@4.6.7)
       '@earendil-works/pi-mcp':
         specifier: ^1.11.0
         version: 1.11.0(patch_hash=263a739bae6c3ded1b664d58213b4b4fd4692d8ef6f70cdd329c797d4db35f21)
@@ -8252,7 +8252,7 @@ snapshots:
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-coding-agent@1.11.0(patch_hash=38f7e4e8cabcce1e9e21f339dac6c1268c5f6c6b5d735d09960dcb4196f77c16)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.1)(zod@4.6.7)':
+  '@earendil-works/pi-coding-agent@1.11.0(patch_hash=1f2d044c736329a80352f8d1d2c857393470b1c3b5e3f4c57663cc9098713a12)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.1)(zod@4.6.7)':
     dependencies:
       '@earendil-works/pi-agent-core': 1.11.0(patch_hash=113ec47dcf6e59034a706f26db3eea7e17da1ceb64aeacec62703e5d6c394171)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.1)(zod@4.6.7)
       '@earendil-works/pi-ai': 1.11.0(patch_hash=ed35be712e4627baee5f4f2e0c36b1ab7a9e1648db1ab8d26e90f15388511f10)(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.1)(zod@4.6.7)
