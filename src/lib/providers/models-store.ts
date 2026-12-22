@@ -9,8 +9,8 @@
  *
  * Saale keeps that store in Redis rather than in Pi's own directory
  * (`~/.pi/agent/models-store.json` belongs to whoever installed Pi on the
- * host), which also shares one catalog across every Saale process and tenant
- * the catalog is public data, and one fetch serves everyone.
+ * host), which also shares one catalog across every Saale process. OpenRouter's
+ * catalog is personalised per credential, so its entries stay per owner.
  *
  * Refreshes run detached: a request is answered from the cached overlay, and a
  * failed fetch only costs the next request its freshness.
@@ -23,10 +23,21 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
+import type { ProviderScope } from "@/lib/providers/credential-store";
 import { getRedis } from "@/lib/redis";
 
 /** Redis key prefix per provider, e.g. `pi-models-store:anthropic`. */
 const STORE_PREFIX = "pi-models-store:";
+
+/** Providers whose catalog Pi personalises per credential. */
+const SCOPED_PROVIDERS = new Set(["openrouter"]);
+
+/** Cache key for one provider; personalised catalogs are kept per owner. */
+function storeKey(scope: ProviderScope, providerId: string): string {
+  if (!SCOPED_PROVIDERS.has(providerId)) return `${STORE_PREFIX}${providerId}`;
+  const owner = scope.kind === "global" ? "global" : `user:${scope.userId}`;
+  return `${STORE_PREFIX}${providerId}:${owner}`;
+}
 
 /**
  * How long a cached catalog lives in Redis. Pi refreshes an entry at most every
@@ -87,13 +98,13 @@ function cached<T>(operation: Promise<T>, context: string): Promise<T | undefine
   });
 }
 
-/** Shared, process-wide Redis-backed catalog store. */
-export function createModelsStore(): ModelsStore {
+/** Redis-backed catalog store for one credential scope. */
+export function createModelsStore(scope: ProviderScope): ModelsStore {
   return {
     async read(providerId: string, options?: ModelsStoreOperationOptions) {
       options?.signal?.throwIfAborted();
       const raw = await cached(
-        getRedis().get(`${STORE_PREFIX}${providerId}`),
+        getRedis().get(storeKey(scope, providerId)),
         `Failed to read the cached model catalog for ${providerId}`,
       );
       if (!raw) return undefined;
@@ -114,12 +125,7 @@ export function createModelsStore(): ModelsStore {
     ) {
       options?.signal?.throwIfAborted();
       await cached(
-        getRedis().set(
-          `${STORE_PREFIX}${providerId}`,
-          JSON.stringify(entry),
-          "EX",
-          STORE_TTL_SECONDS,
-        ),
+        getRedis().set(storeKey(scope, providerId), JSON.stringify(entry), "EX", STORE_TTL_SECONDS),
         `Failed to cache the model catalog for ${providerId}`,
       );
     },
@@ -127,7 +133,7 @@ export function createModelsStore(): ModelsStore {
     async delete(providerId: string, options?: ModelsStoreOperationOptions) {
       options?.signal?.throwIfAborted();
       await cached(
-        getRedis().del(`${STORE_PREFIX}${providerId}`),
+        getRedis().del(storeKey(scope, providerId)),
         `Failed to drop the cached model catalog for ${providerId}`,
       );
     },

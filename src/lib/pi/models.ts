@@ -336,7 +336,7 @@ async function buildRuntime(
     // the operator's provider keys, private endpoints and catalog cache.
     credentials: createProviderCredentialStore(scope),
     modelsPath: null,
-    modelsStore: createModelsStore(),
+    modelsStore: createModelsStore(scope),
     // Answer this request from the cached catalog; the overlay that a fetch
     // produces is picked up by the next runtime (see below).
     allowModelNetwork: false,

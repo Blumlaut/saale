@@ -172,6 +172,7 @@ describe("buildModelRuntime", () => {
       allowModelNetwork?: unknown;
     };
     expect(options.modelsStore).toEqual({ kind: "models-store" });
+    expect(modelsStore.createModelsStore).toHaveBeenCalledWith({ kind: "user", userId: "user-1" });
     expect(options.allowModelNetwork).toBe(false);
     expect(modelsStore.refreshModelCatalogInBackground).toHaveBeenCalledWith(runtime);
   });
@@ -478,6 +479,7 @@ describe("buildModelRuntime", () => {
     expect(db.prisma.providerApiKey.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: null } }),
     );
+    expect(modelsStore.createModelsStore).toHaveBeenCalledWith({ kind: "global" });
   });
 
   describe("Saale's OpenAI-compatible endpoint", () => {
