@@ -1756,6 +1756,38 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     },
   },
   {
+    name: "chat · thinking effort",
+    path: "/dashboard/chat",
+    sources: ["src/components/shared/model-picker.tsx"],
+    mock: async (page) => {
+      await page.route("**/api/providers/models*", (route) =>
+        route.fulfill({
+          json: {
+            providers: [{ id: "llama.cpp", name: "llama.cpp", modelCount: 1 }],
+            models: {
+              "llama.cpp": [
+                { id: "muse-glimmer-1.5-30b", name: "muse-glimmer-1.5-30b", reasoning: true },
+              ],
+            },
+            totalModels: 1,
+            disabledModels: [],
+          },
+        }),
+      );
+      await page.route("**/api/models/thinking-levels*", (route) =>
+        route.fulfill({
+          json: { reasoning: true, levels: ["off", "low", "medium", "high", "xhigh"] },
+        }),
+      );
+    },
+    open: async (page) => {
+      await gotoChatSession(page, await ensureChatSession(page));
+      await click(page, '[aria-label^="Model:"]');
+      await click(page, '[title="Change thinking effort"]');
+      await page.locator('[data-slot="dialog-content"]').waitFor({ state: "visible" });
+    },
+  },
+  {
     name: "chat · session panel",
     path: "/dashboard/chat",
     sources: ["src/components/session/session-panel.tsx"],

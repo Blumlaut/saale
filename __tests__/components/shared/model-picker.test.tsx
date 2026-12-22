@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // The list is not what this covers, so the popover's parts render inline.
 vi.mock("@/components/ui/popover", () => ({
@@ -10,6 +10,25 @@ vi.mock("@/components/ui/popover", () => ({
     <div {...props}>{children}</div>
   ),
   PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ children, open }: { children: React.ReactNode; open?: boolean }) =>
+    open ? <div>{children}</div> : null,
+  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
+  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("@/hooks/use-thinking-levels", () => ({
+  useModelThinkingLevels: () => ({
+    levels: ["off", "low", "medium", "high", "xhigh"],
+    reasoning: true,
+    clampedLevel: null,
+    unsupported: false,
+  }),
 }));
 
 const { mockFetchJson } = vi.hoisted(() => ({ mockFetchJson: vi.fn() }));
@@ -26,7 +45,10 @@ import { invalidateModelLists } from "@/lib/model-list-cache";
 const MODELS = {
   providers: [{ id: "anthropic", name: "Anthropic" }],
   models: {
-    anthropic: [{ id: "claude-sonnet-4", name: "Claude Sonnet 4" }],
+    anthropic: [
+      { id: "claude-sonnet-4", name: "Claude Sonnet 4", reasoning: true },
+      { id: "claude-haiku-4", name: "Claude Haiku 4" },
+    ],
   },
 };
 
@@ -83,6 +105,78 @@ describe("ModelPicker", () => {
 
     await waitFor(() => expect(screen.getByTitle("qwen3-coder")).toHaveTextContent("qwen3-coder"));
     expect(screen.queryByText("No Model")).not.toBeInTheDocument();
+  });
+
+  it("shows the current effort beside a reasoning model when the thinking controls are given", async () => {
+    render(
+      <ModelPicker
+        value="anthropic/claude-sonnet-4"
+        onChange={() => {}}
+        thinkingLevel="medium"
+        onThinkingChange={() => {}}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Medium")).toBeInTheDocument());
+    expect(screen.getByTitle("Change thinking effort")).toHaveTextContent("Medium");
+  });
+
+  it("opens the effort dialog from the label and applies model and effort together", async () => {
+    const onChange = vi.fn();
+    const onThinkingChange = vi.fn();
+    render(
+      <ModelPicker
+        value=""
+        onChange={onChange}
+        thinkingLevel="medium"
+        onThinkingChange={onThinkingChange}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTitle("Change thinking effort")).toBeInTheDocument());
+    fireEvent.click(screen.getByTitle("Change thinking effort"));
+    expect(screen.getByText("Thinking effort")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "High" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(onChange).toHaveBeenCalledWith("anthropic/claude-sonnet-4");
+    expect(onThinkingChange).toHaveBeenCalledWith("high");
+  });
+
+  it("changing effort on the picked model leaves the model alone", async () => {
+    const onChange = vi.fn();
+    const onThinkingChange = vi.fn();
+    render(
+      <ModelPicker
+        value="anthropic/claude-sonnet-4"
+        onChange={onChange}
+        thinkingLevel="medium"
+        onThinkingChange={onThinkingChange}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTitle("Change thinking effort")).toBeInTheDocument());
+    fireEvent.click(screen.getByTitle("Change thinking effort"));
+    fireEvent.click(screen.getByRole("button", { name: "Low" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onThinkingChange).toHaveBeenCalledWith("low");
+  });
+
+  it("a plain model has no effort label", async () => {
+    render(
+      <ModelPicker
+        value=""
+        onChange={() => {}}
+        thinkingLevel="medium"
+        onThinkingChange={() => {}}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Claude Haiku 4")).toBeInTheDocument());
+    expect(screen.getAllByTitle("Change thinking effort")).toHaveLength(1);
   });
 
   it("names the model to a screen reader when only the icon is drawn", async () => {

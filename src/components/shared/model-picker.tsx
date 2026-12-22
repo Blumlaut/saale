@@ -5,9 +5,21 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Brain, Eye, Loader2, Search, Sparkles, ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchModelList } from "@/lib/model-list-cache";
+import { useModelThinkingLevels } from "@/hooks/use-thinking-levels";
+import { THINKING_LEVEL_OPTIONS, thinkingLevelOptionsFor } from "@/lib/pi/thinking-levels";
 
 export interface ModelInfo {
   id: string;
@@ -80,6 +92,13 @@ interface ModelPickerProps {
    * questions (the approval decision model), an image model renders pictures.
    */
   type?: "chat" | "classifier" | "image";
+  /**
+   * The session's thinking level, with a setter: a reasoning model's effort
+   * label beside its name opens a dialog to change it. Without both, rows
+   * pick the model only. Only the chat header passes these.
+   */
+  thinkingLevel?: string | undefined;
+  onThinkingChange?: ((value: string) => void) | undefined;
 }
 
 /** The list one picker type offers, out of what the models API returns. */
@@ -111,13 +130,18 @@ export function ModelPicker({
   endpoint = "/api/providers/models",
   type = "chat",
   triggerClassName,
+  thinkingLevel,
+  onThinkingChange,
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [highlightIndex, setHighlightIndex] = useState(-1);
+  const [pendingModel, setPendingModel] = useState<ModelInfo | null>(null);
+  const [draftLevel, setDraftLevel] = useState<string>(thinkingLevel ?? "default");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const thinking = useModelThinkingLevels(pendingModel?.provider, pendingModel?.id, draftLevel);
 
   useEffect(() => {
     fetchModelList<ModelsApiResponse>(endpoint)
@@ -218,6 +242,25 @@ export function ModelPicker({
     setOpen(false);
   };
 
+  // The effort label picks the model too, so changing effort from the list
+  // never leaves the session on the old model.
+  const openEffortDialog = (model: ModelInfo) => {
+    setPendingModel(model);
+    setDraftLevel(thinkingLevel ?? "default");
+    setOpen(false);
+  };
+
+  const applyEffort = () => {
+    if (!pendingModel) return;
+    const modelValue = `${pendingModel.provider}/${pendingModel.id}`;
+    if (modelValue !== value) onChange(modelValue);
+    if (draftLevel !== thinkingLevel) onThinkingChange?.(draftLevel);
+    setPendingModel(null);
+  };
+
+  const effortOptions = thinkingLevelOptionsFor(thinking.levels);
+  const effortLabel = (id: string) => THINKING_LEVEL_OPTIONS.find((l) => l.id === id)?.label ?? id;
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -236,191 +279,237 @@ export function ModelPicker({
   const hasResults = totalFiltered > 0;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      {/*
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        {/*
         PopoverTrigger renders as <button>. Never nest a <Button> (also <button>)
         inside it. use a styled <span> instead to avoid hydration errors.
       */}
-      <PopoverTrigger
-        className={triggerClassName}
-        aria-label={`Model: ${loading ? "loading" : (pickedLabel ?? fallbackLabel ?? placeholder)}`}
-      >
-        <span
-          className={cn(
-            "hover:bg-accent/60 inline-flex max-w-full items-center text-sm font-medium transition-colors",
-            hideLabelWhenNarrow
-              ? "h-8 w-8 justify-center px-0 @[30rem]:h-7 @[30rem]:w-auto @[30rem]:justify-start @[30rem]:gap-1.5 @[30rem]:px-2"
-              : "h-7 gap-1.5 px-2",
-            compact ? "min-w-0" : "",
-            className,
-          )}
-          title={pickedLabel ?? (fallbackLabel ? `Default: ${fallbackLabel}` : undefined)}
+        <PopoverTrigger
+          className={triggerClassName}
+          aria-label={`Model: ${loading ? "loading" : (pickedLabel ?? fallbackLabel ?? placeholder)}`}
         >
-          {loading ? (
-            <Loader2 className="text-muted-foreground animate-shrink h-3.5 w-3.5" />
-          ) : (
-            <Brain className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
-          )}
           <span
             className={cn(
-              "min-w-0 flex-1 truncate text-left text-sm",
-              hideLabelWhenNarrow && "hidden @[30rem]:block",
+              "hover:bg-accent/60 inline-flex max-w-full items-center text-sm font-medium transition-colors",
+              hideLabelWhenNarrow
+                ? "h-8 w-8 justify-center px-0 @[30rem]:h-7 @[30rem]:w-auto @[30rem]:justify-start @[30rem]:gap-1.5 @[30rem]:px-2"
+                : "h-7 gap-1.5 px-2",
+              compact ? "min-w-0" : "",
+              className,
             )}
+            title={pickedLabel ?? (fallbackLabel ? `Default: ${fallbackLabel}` : undefined)}
           >
-            {loading ? "Loading..." : (pickedLabel ?? fallbackLabel ?? placeholder)}
-          </span>
-          <ChevronDown
-            className={cn(
-              "text-muted-foreground h-4 w-4 shrink-0",
-              hideLabelWhenNarrow && "hidden @[30rem]:block",
-            )}
-          />
-        </span>
-      </PopoverTrigger>
-
-      <PopoverContent className="w-[300px] gap-0 p-0 sm:w-[380px]" align="start">
-        {/* Search */}
-        <div className="p-2 pb-1">
-          <div className="relative">
-            <Search className="text-muted-foreground absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" />
-            <Input
-              ref={searchInputRef}
-              type="text"
-              placeholder="Search models..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setHighlightIndex(-1);
-              }}
-              onKeyDown={handleKeyDown}
-              className="h-8 pl-8 text-sm"
-            />
-          </div>
-        </div>
-
-        <Separator />
-
-        {/* Model list */}
-        <ScrollArea className="max-h-[340px]">
-          <div className="p-1" onKeyDown={handleKeyDown}>
             {loading ? (
-              <div className="flex items-center justify-center py-8">
-                <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
-              </div>
-            ) : !hasResults && search ? (
-              <div className="py-8 text-center">
-                <p className="text-muted-foreground text-sm">No models found</p>
-              </div>
-            ) : !hasResults && type === "classifier" ? (
-              <div className="py-8 text-center">
-                <p className="text-muted-foreground text-sm">No decision models</p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Add a llama.cpp endpoint that serves one
-                </p>
-              </div>
-            ) : !hasResults && type === "image" ? (
-              <div className="py-8 text-center">
-                <p className="text-muted-foreground text-sm">No image models</p>
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Connect OpenRouter, or mark one of your own endpoint&apos;s models as an image
-                  model
-                </p>
-              </div>
-            ) : !hasResults ? (
-              <div className="py-8 text-center">
-                <p className="text-muted-foreground text-sm">No models available</p>
-                <p className="text-muted-foreground mt-1 text-xs">Add an API key in Settings</p>
-              </div>
+              <Loader2 className="text-muted-foreground animate-shrink h-3.5 w-3.5" />
             ) : (
-              Object.entries(filteredGroups).map(([providerKey, providerModels]) => (
-                <div key={providerKey}>
-                  {/* stays in view while the provider's own models scroll */}
-                  <div className="bg-popover sticky top-0 z-10 px-2.5 py-1.5">
-                    <span className="console-label">
-                      {providerModels[0]?.providerName ?? providerKey}
-                    </span>
-                  </div>
-
-                  {providerModels.map((model) => {
-                    const modelValue = `${model.provider}/${model.id}`;
-                    const isSelected = modelValue === value;
-                    const isFallback = !value && modelValue === fallback;
-                    const flatIndex = flatList.findIndex(
-                      (item) =>
-                        item.model.id === model.id && item.model.provider === model.provider,
-                    );
-                    const isHighlighted = flatIndex === highlightIndex;
-
-                    return (
-                      <button
-                        key={model.id}
-                        className={cn(
-                          "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-                          isHighlighted ? "bg-accent" : "hover:bg-accent/60",
-                          isSelected && "bg-primary/10",
-                        )}
-                        onClick={() => handleSelect(modelValue)}
-                        onMouseEnter={() => setHighlightIndex(flatIndex)}
-                      >
-                        {/* Check indicator */}
-                        <div className="flex h-4 w-4 shrink-0 items-center justify-center">
-                          {isSelected && <Check className="text-primary h-3.5 w-3.5" />}
-                        </div>
-
-                        {/* the group label already names the provider */}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={cn(
-                                "line-clamp-2 min-w-0 flex-1 text-sm break-words",
-                                isSelected && "font-medium",
-                              )}
-                              title={model.name}
-                            >
-                              {model.name}
-                            </span>
-                            {model.reasoning && (
-                              <Sparkles className="text-muted-foreground h-3 w-3 shrink-0" />
-                            )}
-                            {model.vision && (
-                              <span title="Accepts image input">
-                                <Eye className="text-muted-foreground h-3 w-3 shrink-0" />
-                              </span>
-                            )}
-                            {isFallback && (
-                              <span className="text-muted-foreground shrink-0 text-xs">
-                                default
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-
-                  {/* Separator between providers */}
-                  {Object.keys(filteredGroups).indexOf(providerKey) <
-                    Object.keys(filteredGroups).length - 1 && <Separator className="mx-1 my-1" />}
-                </div>
-              ))
+              <Brain className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
             )}
-          </div>
-        </ScrollArea>
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate text-left text-sm",
+                hideLabelWhenNarrow && "hidden @[30rem]:block",
+              )}
+            >
+              {loading ? "Loading..." : (pickedLabel ?? fallbackLabel ?? placeholder)}
+            </span>
+            <ChevronDown
+              className={cn(
+                "text-muted-foreground h-4 w-4 shrink-0",
+                hideLabelWhenNarrow && "hidden @[30rem]:block",
+              )}
+            />
+          </span>
+        </PopoverTrigger>
 
-        {/* Footer */}
-        {hasResults && (
-          <>
-            <Separator />
-            <div className="px-3 py-1.5">
-              <span className="text-muted-foreground text-[11px]">
-                {totalFiltered}{" "}
-                {type === "classifier" ? "decision " : type === "image" ? "image " : ""}model
-                {totalFiltered !== 1 ? "s" : ""} available
-              </span>
+        <PopoverContent className="w-[300px] gap-0 p-0 sm:w-[380px]" align="start">
+          {/* Search */}
+          <div className="p-2 pb-1">
+            <div className="relative">
+              <Search className="text-muted-foreground absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" />
+              <Input
+                ref={searchInputRef}
+                type="text"
+                placeholder="Search models..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setHighlightIndex(-1);
+                }}
+                onKeyDown={handleKeyDown}
+                className="h-8 pl-8 text-sm"
+              />
             </div>
-          </>
-        )}
-      </PopoverContent>
-    </Popover>
+          </div>
+
+          <Separator />
+
+          {/* Model list */}
+          <ScrollArea className="max-h-[340px]">
+            <div className="p-1" onKeyDown={handleKeyDown}>
+              {loading ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
+                </div>
+              ) : !hasResults && search ? (
+                <div className="py-8 text-center">
+                  <p className="text-muted-foreground text-sm">No models found</p>
+                </div>
+              ) : !hasResults && type === "classifier" ? (
+                <div className="py-8 text-center">
+                  <p className="text-muted-foreground text-sm">No decision models</p>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    Add a llama.cpp endpoint that serves one
+                  </p>
+                </div>
+              ) : !hasResults && type === "image" ? (
+                <div className="py-8 text-center">
+                  <p className="text-muted-foreground text-sm">No image models</p>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    Connect OpenRouter, or mark one of your own endpoint&apos;s models as an image
+                    model
+                  </p>
+                </div>
+              ) : !hasResults ? (
+                <div className="py-8 text-center">
+                  <p className="text-muted-foreground text-sm">No models available</p>
+                  <p className="text-muted-foreground mt-1 text-xs">Add an API key in Settings</p>
+                </div>
+              ) : (
+                Object.entries(filteredGroups).map(([providerKey, providerModels]) => (
+                  <div key={providerKey}>
+                    {/* stays in view while the provider's own models scroll */}
+                    <div className="bg-popover sticky top-0 z-10 px-2.5 py-1.5">
+                      <span className="console-label">
+                        {providerModels[0]?.providerName ?? providerKey}
+                      </span>
+                    </div>
+
+                    {providerModels.map((model) => {
+                      const modelValue = `${model.provider}/${model.id}`;
+                      const isSelected = modelValue === value;
+                      const isFallback = !value && modelValue === fallback;
+                      const flatIndex = flatList.findIndex(
+                        (item) =>
+                          item.model.id === model.id && item.model.provider === model.provider,
+                      );
+                      const isHighlighted = flatIndex === highlightIndex;
+
+                      return (
+                        <button
+                          key={model.id}
+                          className={cn(
+                            "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
+                            isHighlighted ? "bg-accent" : "hover:bg-accent/60",
+                            isSelected && "bg-primary/10",
+                          )}
+                          onClick={() => handleSelect(modelValue)}
+                          onMouseEnter={() => setHighlightIndex(flatIndex)}
+                        >
+                          {/* Check indicator */}
+                          <div className="flex h-4 w-4 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="text-primary h-3.5 w-3.5" />}
+                          </div>
+
+                          {/* the group label already names the provider */}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "line-clamp-2 min-w-0 flex-1 text-sm break-words",
+                                  isSelected && "font-medium",
+                                )}
+                                title={model.name}
+                              >
+                                {model.name}
+                              </span>
+                              {model.reasoning && (
+                                <Sparkles className="text-muted-foreground h-3 w-3 shrink-0" />
+                              )}
+                              {model.reasoning &&
+                                type === "chat" &&
+                                thinkingLevel !== undefined &&
+                                onThinkingChange && (
+                                  // A styled span, never a nested button: the row
+                                  // is the button. Clicking picks the effort, and
+                                  // the model with it when it is not picked yet.
+                                  <span
+                                    className="text-muted-foreground hover:text-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1 text-xs"
+                                    title="Change thinking effort"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openEffortDialog(model);
+                                    }}
+                                  >
+                                    {effortLabel(thinkingLevel)}
+                                  </span>
+                                )}
+                              {model.vision && (
+                                <span title="Accepts image input">
+                                  <Eye className="text-muted-foreground h-3 w-3 shrink-0" />
+                                </span>
+                              )}
+                              {isFallback && (
+                                <span className="text-muted-foreground shrink-0 text-xs">
+                                  default
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+
+                    {/* Separator between providers */}
+                    {Object.keys(filteredGroups).indexOf(providerKey) <
+                      Object.keys(filteredGroups).length - 1 && <Separator className="mx-1 my-1" />}
+                  </div>
+                ))
+              )}
+            </div>
+          </ScrollArea>
+
+          {/* Footer */}
+          {hasResults && (
+            <>
+              <Separator />
+              <div className="px-3 py-1.5">
+                <span className="text-muted-foreground text-[11px]">
+                  {totalFiltered}{" "}
+                  {type === "classifier" ? "decision " : type === "image" ? "image " : ""}model
+                  {totalFiltered !== 1 ? "s" : ""} available
+                </span>
+              </div>
+            </>
+          )}
+        </PopoverContent>
+      </Popover>
+
+      <Dialog open={pendingModel !== null} onOpenChange={(next) => !next && setPendingModel(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Thinking effort</DialogTitle>
+            <DialogDescription>{pendingModel?.name}</DialogDescription>
+          </DialogHeader>
+          <SegmentedControl
+            label="Thinking effort"
+            value={draftLevel}
+            options={effortOptions.map((level) => ({
+              value: level.id,
+              label: level.label,
+              title: level.description,
+            }))}
+            onChange={setDraftLevel}
+            wrap
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingModel(null)}>
+              Cancel
+            </Button>
+            <Button onClick={applyEffort}>Apply</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

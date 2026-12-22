@@ -182,6 +182,8 @@ export function ChatHeader({
           placeholder="No Model"
           hideLabelWhenNarrow
           triggerClassName="@[30rem]:max-w-[200px]"
+          thinkingLevel={settings?.thinkingLevel}
+          onThinkingChange={settings?.onThinkingChange}
         />
         {settings && <ChatSettingsSheet settings={settings} />}
         {onToggleSessionPanel && (
