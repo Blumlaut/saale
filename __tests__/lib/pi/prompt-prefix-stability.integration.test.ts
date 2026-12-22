@@ -1,13 +1,18 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { TranscriptContext } from "@earendil-works/pi-ai";
+import type { TranscriptContext, Usage } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import {
+  DefaultResourceLoader,
   ModelRuntime,
   SettingsManager,
   SessionManager,
   createAgentSession,
+  type ExtensionAPI,
+  type ExtensionFactory,
+  type ResourceLoader,
 } from "@earendil-works/pi-coding-agent";
 import { createSystemPromptLoader } from "@/lib/pi/processing-state";
+import { createPromptStabilityExtension } from "@/lib/pi/prompt-stability";
 
 vi.mock("@/lib/db", () => ({
   prisma: { adminSettings: { findUnique: vi.fn().mockResolvedValue(null) } },
@@ -39,8 +44,15 @@ beforeAll(async () => {
   model = resolved;
 });
 
+interface Turns {
+  /** What the provider was sent, one entry per request. */
+  contexts: TranscriptContext[];
+  /** What each answer cost, as the provider would have billed it. */
+  usage: Usage[];
+}
+
 /** Run two prompts on a fresh session and hand back what the provider was sent. */
-async function twoTurns(): Promise<TranscriptContext[]> {
+async function twoTurns(resourceLoader?: ResourceLoader): Promise<Turns> {
   const contexts: TranscriptContext[] = [];
   faux.setResponses([
     (context) => {
@@ -60,7 +72,7 @@ async function twoTurns(): Promise<TranscriptContext[]> {
     model,
     noTools: "builtin",
     customTools: [],
-    resourceLoader: await createSystemPromptLoader(PROMPT, process.cwd()),
+    resourceLoader: resourceLoader ?? (await createSystemPromptLoader(PROMPT, process.cwd())),
     thinkingLevel: "off",
   });
 
@@ -71,12 +83,49 @@ async function twoTurns(): Promise<TranscriptContext[]> {
     session.dispose();
   }
 
-  return contexts;
+  const usage = contexts.map((_, index) => {
+    const answered = session.agent.state.messages.filter((message) => message.role === "assistant");
+    const answer = answered[index];
+    if (!answer) throw new Error(`The provider's answer ${index + 1} is not in the transcript`);
+    return answer.usage;
+  });
+
+  return { contexts, usage };
+}
+
+/** A loader with the extensions a test needs, in the order they run. */
+async function loaderWith(extensionFactories: ExtensionFactory[]): Promise<ResourceLoader> {
+  const loader = new DefaultResourceLoader({
+    cwd: process.cwd(),
+    agentDir: "/tmp/saale-prompt-stability-test",
+    settingsManager: SettingsManager.inMemory(),
+    systemPrompt: PROMPT,
+    extensionFactories,
+    noExtensions: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+    noSkills: true,
+    appendSystemPrompt: [],
+  });
+  await loader.reload();
+  return loader;
+}
+
+/** A section that describes live state, as Pi's codemode and MCP sections do. */
+function liveSectionExtension(): ExtensionFactory {
+  return (pi: ExtensionAPI) => {
+    let prompts = 0;
+    pi.on("before_agent_start", (event) => {
+      prompts += 1;
+      event.systemPromptOptions.sections.demo = `servers: ${prompts === 1 ? "connecting" : "connected"}`;
+    });
+  };
 }
 
 describe("the request a follow-up turn sends", () => {
   it("repeats the previous request and only appends to it", async () => {
-    const contexts = await twoTurns();
+    const { contexts } = await twoTurns();
     expect(contexts).toHaveLength(2);
     const [first, second] = contexts as [TranscriptContext, TranscriptContext];
 
@@ -93,8 +142,50 @@ describe("the request a follow-up turn sends", () => {
     expect(second.messages.at(-1)?.role).toBe("user");
   });
 
+  it("reads the whole first request from the provider's cache", async () => {
+    const { usage } = await twoTurns();
+    const [first, second] = usage as [Usage, Usage];
+
+    // Every token of the first request is billed again if the prefix moved.
+    expect(second.cacheRead).toBe(first.cacheRead + first.cacheWrite);
+    expect(second.cacheWrite).toBeGreaterThan(0);
+  });
+
   it("sends the prompt the loader was given, in its first message", async () => {
-    const [first] = await twoTurns();
-    expect(JSON.stringify(first!.messages[0])).toContain(PROMPT);
+    const { contexts } = await twoTurns();
+    expect(JSON.stringify(contexts[0]?.messages[0])).toContain(PROMPT);
+  });
+});
+
+describe("a section that describes live state", () => {
+  it("never reaches a later request once the first prompt is sent", async () => {
+    const { contexts, usage } = await twoTurns(
+      await loaderWith([liveSectionExtension(), createPromptStabilityExtension()]),
+    );
+    const [first, second] = contexts as [TranscriptContext, TranscriptContext];
+
+    // The section said "connecting" on the first prompt, and the server was
+    // connected by the second: the request still carries the first state.
+    expect(JSON.stringify(first.messages[0])).toContain("servers: connecting");
+    expect(JSON.stringify(second.messages[0])).toContain("servers: connecting");
+    expect(JSON.stringify(second.messages)).not.toContain("servers: connected");
+
+    // A changed section lands in the conversation as an extra system message
+    // when nothing pins it, and every provider pays for that.
+    expect(second.messages.filter((message) => message.role === "system")).toHaveLength(1);
+    expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
+
+    const [firstUsage, secondUsage] = usage as [Usage, Usage];
+    expect(secondUsage.cacheRead).toBe(firstUsage.cacheRead + firstUsage.cacheWrite);
+  });
+
+  it("is written into the conversation when no one pins it", async () => {
+    // The control: the same session without the stability extension.
+    const { contexts } = await twoTurns(await loaderWith([liveSectionExtension()]));
+    const [first, second] = contexts as [TranscriptContext, TranscriptContext];
+
+    expect(JSON.stringify(second.messages)).toContain("servers: connected");
+    expect(second.messages.filter((message) => message.role === "system")).toHaveLength(2);
+    expect(second.messages).toHaveLength(first.messages.length + 3);
   });
 });

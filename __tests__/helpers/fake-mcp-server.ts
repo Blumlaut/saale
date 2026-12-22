@@ -30,6 +30,8 @@ export interface FakeMcpServerOptions {
   /** `WWW-Authenticate` sent with a 401, for servers that advertise OAuth. */
   challenge?: string;
   tools?: FakeMcpTool[];
+  /** Hold the tool list back this long, for a server that is still connecting on the first prompt. */
+  toolsDelayMs?: number;
   serverName?: string;
   serverVersion?: string;
   instructions?: string;
@@ -91,15 +93,18 @@ export async function startFakeMcpServer(
             ...(options.instructions ? { instructions: options.instructions } : {}),
           });
           return;
-        case "tools/list":
-          respond({
+        case "tools/list": {
+          const list = {
             tools: tools.map((tool) => ({
               name: tool.name,
               description: tool.description,
               inputSchema: { type: "object", properties: {} },
             })),
-          });
+          };
+          if (options.toolsDelayMs) setTimeout(() => respond(list), options.toolsDelayMs);
+          else respond(list);
           return;
+        }
         case "tools/call":
           respond({ content: [{ type: "text", text: `called ${String(message.params)}` }] });
           return;
