@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition, ToolLoadout } from "@earendil-works/pi-coding-agent";
 import type { ToolConfig } from "@/lib/pi/tool-categories";
 
 // Whether commands can run decides whether the terminal tools exist.
@@ -665,6 +665,89 @@ describe("resolveTools", () => {
       });
 
       expect(exposureOf(tools, "memory_search")).toBe("codemode");
+    });
+  });
+
+  describe("directCallError", () => {
+    /** The bits of the loadout the answer reads; the rest is never touched. */
+    const loadoutOf = (tools: {
+      declared?: string[];
+      registered?: string[];
+      callable?: string[];
+    }): ToolLoadout =>
+      ({
+        declared: (tools.declared ?? []).map((name) => ({ name })),
+        registered: (tools.registered ?? []).map((name) => ({ name })),
+        callable: (tools.callable ?? []).map((name) => ({ name })),
+        getExposure: () => "direct",
+        getNamespace: () => undefined,
+        getPromptGuidelines: () => [],
+      }) as unknown as ToolLoadout;
+
+    it("tells the model the user set the tool to Off", async () => {
+      const tools = await resolveTools(
+        userId,
+        sessionId,
+        { ...ALL_OFF, email: true },
+        { ...options, toolPolicies: { mail_list: "off" } },
+      );
+      const tool = tools.find((t) => t.name === "mail_accounts")!;
+
+      expect(tool.directCallError?.("mail_list", loadoutOf({ declared: ["mail_accounts"] }))).toBe(
+        "Tool mail_list is switched off for this chat: the user set it to Off in their tool settings.",
+      );
+    });
+
+    it("tells the model a catalog tool is not enabled for this chat", async () => {
+      // The email category is off, so its tools were never built.
+      const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, web: true }, options);
+      const tool = tools.find((t) => t.name === "web_search")!;
+
+      expect(tool.directCallError?.("mail_list", loadoutOf({ declared: ["web_search"] }))).toBe(
+        "Tool mail_list is not enabled for this chat.",
+      );
+    });
+
+    it("answers nothing for a tool the turn already declares", async () => {
+      // Activated mid-turn by tool_search: it is active but missing from this
+      // request, so Pi wants the plain "not found" for this call.
+      const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, email: true }, options);
+      const tool = tools.find((t) => t.name === "mail_accounts")!;
+
+      expect(
+        tool.directCallError?.("mail_list", loadoutOf({ declared: ["mail_list"], callable: [] })),
+      ).toBeUndefined();
+    });
+
+    it("leaves a codemode-reachable tool to Pi's codemode answer", async () => {
+      const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, email: true }, options);
+      const tool = tools.find((t) => t.name === "mail_accounts")!;
+
+      for (const loadout of [
+        loadoutOf({ registered: ["mail_read"] }),
+        loadoutOf({ callable: ["mail_read"] }),
+      ]) {
+        expect(tool.directCallError?.("mail_read", loadout)).toBeUndefined();
+      }
+    });
+
+    it("answers nothing for a name outside the catalog", async () => {
+      const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, email: true }, options);
+      const tool = tools.find((t) => t.name === "mail_accounts")!;
+
+      expect(tool.directCallError?.("mcp__github__search", loadoutOf({}))).toBeUndefined();
+      expect(tool.directCallError?.("plugin_tool", loadoutOf({}))).toBeUndefined();
+    });
+
+    it("is on every resolved tool and survives the abort wrapper", async () => {
+      const tools = await resolveTools(userId, sessionId, { ...ALL_OFF, web: true }, options);
+
+      expect(tools).toHaveLength(2);
+      for (const tool of tools) {
+        expect(tool.directCallError).toBeTypeOf("function");
+      }
+      // One shared answer, so every active tool replies the same.
+      expect(tools[0]?.directCallError).toBe(tools[1]?.directCallError);
     });
   });
 });

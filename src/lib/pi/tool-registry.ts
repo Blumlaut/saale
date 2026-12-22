@@ -1,4 +1,8 @@
-import { type ModelRuntime, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import {
+  type ModelRuntime,
+  type ToolDefinition,
+  type ToolLoadout,
+} from "@earendil-works/pi-coding-agent";
 import type { ToolConfig, ToolCategoryKey, ToolExposureConfig } from "./tool-categories";
 import { DEFAULT_TOOL_EXPOSURE, TOOL_CATEGORIES } from "./tool-categories";
 import { findToolInfo } from "./tool-infos";
@@ -291,7 +295,40 @@ export async function resolveTools(
   // Pi awaits tool execution and only checks the abort signal between tool
   // calls, so a Stop that arrives during a tool would otherwise not take effect
   // until that tool finishes. Applied here so every resolved tool has it.
-  return exposed.map(withAbortSignal);
+
+  // ── Answer the model's call of a tool this chat does not have ───────
+  // The tools dropped above are gone from the list, so the model calling one
+  // gets Pi's bare "Tool not found". One shared answer covers every left-out
+  // tool, attached after the wrappers so their spreads keep it.
+  const directCallError = createDirectCallError(options.toolPolicies);
+  return exposed.map((tool) => ({ ...withAbortSignal(tool), directCallError }));
+}
+
+/**
+ * What the model reads when it calls a Saale tool this chat does not have.
+ *
+ * Pi asks the active tools for that text, the first answer winning, so one
+ * definition answers for every tool `resolveTools()` left out. Names outside
+ * the catalog (an MCP server's, a plugin's) stay unanswered, keeping Pi's own
+ * wording.
+ */
+function createDirectCallError(
+  toolPolicies: Record<string, string> | null | undefined,
+): (toolName: string, loadout: ToolLoadout) => string | undefined {
+  return (toolName, loadout) => {
+    // A tool activated earlier in the turn is declared already, so the next
+    // turn has it.
+    if (loadout.declared.some((tool) => tool.name === toolName)) return undefined;
+    // Pi's codemode tool answers for the tools scripts reach.
+    if (loadout.registered.some((tool) => tool.name === toolName)) return undefined;
+    if (loadout.callable.some((tool) => tool.name === toolName)) return undefined;
+    if (!findToolInfo(toolName)) return undefined;
+
+    if (resolveToolPolicy(toolName, { toolPolicies }) === "off") {
+      return `Tool ${toolName} is switched off for this chat: the user set it to Off in their tool settings.`;
+    }
+    return `Tool ${toolName} is not enabled for this chat.`;
+  };
 }
 
 /**
