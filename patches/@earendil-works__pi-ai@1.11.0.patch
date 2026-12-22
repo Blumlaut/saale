@@ -1,7 +1,8 @@
 diff --git a/package.json b/package.json
+index e2aa47419b055b432bd1d0e998f50df32d0f130a..d68cfb6bcc9908cdece5d716ba7b7131c546dbb7 100644
 --- a/package.json
 +++ b/package.json
-@@ -13,51 +13,63 @@
+@@ -14,51 +14,63 @@
  	"exports": {
  		".": {
  			"types": "./dist/index.d.ts",

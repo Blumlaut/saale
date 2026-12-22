@@ -1,7 +1,8 @@
 diff --git a/package.json b/package.json
+index 2d258c749a8adfd762d7ee0b3cd50a9524f9634d..5a6513ca39b1f18511b85580fc28d2bfaa4fb033 100644
 --- a/package.json
 +++ b/package.json
-@@ -9,22 +9,26 @@
+@@ -9,17 +9,20 @@
  		".": {
  			"source": "./src/index.ts",
  			"types": "./dist/index.d.ts",
@@ -9,19 +10,12 @@ diff --git a/package.json b/package.json
 +			"import": "./dist/index.js",
 +			"default": "./dist/index.js"
  		},
- 		"./config-schema": {
- 			"source": "./src/config-schema.ts",
- 			"types": "./dist/config-schema.d.ts",
--			"import": "./dist/config-schema.js"
-+			"import": "./dist/config-schema.js",
-+			"default": "./dist/config-schema.js"
- 		},
- 		"./oauth": {
- 			"source": "./src/oauth/index.ts",
- 			"types": "./dist/oauth/index.d.ts",
--			"import": "./dist/oauth/index.js"
-+			"import": "./dist/oauth/index.js",
-+			"default": "./dist/oauth/index.js"
+ 		"./render": {
+ 			"source": "./src/render.ts",
+ 			"types": "./dist/render.d.ts",
+-			"import": "./dist/render.js"
++			"import": "./dist/render.js",
++			"default": "./dist/render.js"
  		},
  		"./testing": {
  			"source": "./src/testing/index.ts",
@@ -31,4 +25,4 @@ diff --git a/package.json b/package.json
 +			"default": "./dist/testing/index.js"
  		}
  	},
- 	"sideEffects": false,
+ 	"files": [
