@@ -621,9 +621,14 @@ describe("buildModelRuntime", () => {
       ];
       expect(config.models.map((model) => model.id)).toEqual(["qwen3-32b", "kev"]);
       expect(config.models[1]).toEqual(
-        expect.objectContaining({ type: "classifier", api: "typesafe-system-one" }),
+        expect.objectContaining({
+          type: "classifier",
+          api: "typesafe-system-one",
+          contextWindow: expect.any(Number),
+        }),
       );
-      expect(Object.keys(config.classifiers ?? {})).toEqual(["typesafe-system-one"]);
+      // Pi registers built-in classifier APIs itself, so Saale sends no block.
+      expect(config.classifiers).toBeUndefined();
       expect(models.map((model) => model.id)).toEqual(["qwen3-32b"]);
     });
 

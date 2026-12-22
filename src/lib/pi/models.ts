@@ -1,4 +1,3 @@
-import { classify } from "@earendil-works/pi-ai/api/typesafe-system-one";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
 import {
@@ -249,11 +248,6 @@ export async function registerDiscoveredModels(
     // The provider serves the OpenAI images API for the image models it lists.
     ...(listing.models.some(isImage)
       ? { images: { [OPENAI_IMAGES_API]: { generateImages: generateOpenAIImages } } }
-      : {}),
-    // `/v1/systemone` is TypeSafe's protocol, so Pi's own implementation calls
-    // the decision models the endpoint serves.
-    ...(listing.models.some((model) => model.decisionModel)
-      ? { classifiers: { "typesafe-system-one": { classify } } }
       : {}),
   });
 
