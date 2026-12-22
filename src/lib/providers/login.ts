@@ -23,6 +23,7 @@ import type { AuthEvent, AuthPrompt, ProviderAuthInteraction } from "@earendil-w
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
 import { getRedis } from "@/lib/redis";
+import { disposeModelRuntime } from "@/lib/pi/dispose-model-runtime";
 import {
   createProviderCredentialStore,
   type ProviderScope,
@@ -67,6 +68,8 @@ export interface ProviderLoginPrompt {
   message: string;
   placeholder?: string;
   options?: { id: string; label: string; description?: string }[];
+  /** The option Pi offers as the default pick, when it named one. */
+  defaultOption?: string;
 }
 
 export interface ProviderLoginState {
@@ -187,6 +190,7 @@ function toLoginPrompt(seq: number, prompt: AuthPrompt): ProviderLoginPrompt {
             label: option.label,
             ...(option.description ? { description: option.description } : {}),
           })),
+          ...(prompt.default ? { defaultOption: prompt.default } : {}),
         }
       : {}),
   };
@@ -304,8 +308,9 @@ async function runProviderLogin(options: {
       });
   }, WAIT_POLL_MS);
 
+  let modelRuntime: ModelRuntime | undefined;
   try {
-    const modelRuntime = await ModelRuntime.create({
+    modelRuntime = await ModelRuntime.create({
       credentials: createProviderCredentialStore(scope),
       modelsPath: null,
     });
@@ -342,6 +347,8 @@ async function runProviderLogin(options: {
     }
   } finally {
     clearInterval(cancelWatch);
+    // Left alive, its catalog refreshes and auth resolutions outlive the sign-in.
+    if (modelRuntime) await disposeModelRuntime(modelRuntime);
     await persist();
     await redis.del(answerKey(id), cancelKey(id));
   }

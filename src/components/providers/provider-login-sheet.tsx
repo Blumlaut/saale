@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { ProviderAuthType, ProviderLoginState } from "@/lib/providers/login";
+import { cn } from "@/lib/utils";
 
 /**
  * Signing in to a provider, rendered from what Pi's flow asks for.
@@ -170,6 +171,12 @@ export function ProviderLoginSheet({
 
   const prompt = state?.prompt ?? null;
   const isSelect = prompt?.kind === "select";
+  // Pi names the option an app may pick without asking. That one comes first
+  // and is the step's single primary action.
+  const defaultOption = prompt?.kind === "select" ? prompt.defaultOption : undefined;
+  const options = [...(prompt?.options ?? [])].sort(
+    (a, b) => Number(b.id === defaultOption) - Number(a.id === defaultOption),
+  );
 
   return (
     <Sheet open={target !== null} onOpenChange={(open) => !open && handleClose()}>
@@ -260,23 +267,31 @@ export function ProviderLoginSheet({
                 <Label className="text-sm">{prompt.message}</Label>
                 {isSelect ? (
                   <div className="space-y-2">
-                    {prompt.options?.map((option) => (
-                      <Button
-                        key={option.id}
-                        variant="secondary"
-                        className="h-auto w-full flex-col items-start gap-1 py-2.5 text-left whitespace-normal"
-                        disabled={busy}
-                        // A choice is the answer. no separate submit.
-                        onClick={() => void submitAnswer(option.id)}
-                      >
-                        <span className="text-sm font-medium">{option.label}</span>
-                        {option.description && (
-                          <span className="text-muted-foreground text-xs font-normal">
-                            {option.description}
-                          </span>
-                        )}
-                      </Button>
-                    ))}
+                    {options.map((option) => {
+                      const isDefault = option.id === defaultOption;
+                      return (
+                        <Button
+                          key={option.id}
+                          variant={isDefault ? "default" : "secondary"}
+                          className="h-auto w-full flex-col items-start gap-1 py-2.5 text-left whitespace-normal"
+                          disabled={busy}
+                          // A choice is the answer. no separate submit.
+                          onClick={() => void submitAnswer(option.id)}
+                        >
+                          <span className="text-sm font-medium">{option.label}</span>
+                          {option.description && (
+                            <span
+                              className={cn(
+                                "text-xs font-normal",
+                                isDefault ? "text-primary-foreground/80" : "text-muted-foreground",
+                              )}
+                            >
+                              {option.description}
+                            </span>
+                          )}
+                        </Button>
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="flex items-start gap-2">

@@ -58,13 +58,21 @@ vi.mock("@/lib/redis", () => ({
   getRedis: () => redis,
 }));
 
+/** The lifecycle hook the flow calls once the sign-in settles. */
+const disposeRuntime = vi.fn(async () => {});
+
 /**
  * A stand-in for Pi's runtime whose `login` runs the real interaction protocol:
  * it prompts, waits for the answer, and only then resolves.
  */
 const createRuntime = vi.fn();
 vi.mock("@earendil-works/pi-coding-agent", () => ({
-  ModelRuntime: { create: (...args: unknown[]) => createRuntime(...args) },
+  ModelRuntime: {
+    create: async (...args: unknown[]) => ({
+      ...(await createRuntime(...args)),
+      dispose: disposeRuntime,
+    }),
+  },
 }));
 
 /** The credential store the login flow is given; its writes are recorded. */
@@ -121,6 +129,7 @@ describe("provider sign-in transport", () => {
     redis.values.clear();
     redis.lists.clear();
     createRuntime.mockReset();
+    disposeRuntime.mockClear();
     storeModify.mockReset();
     storeModify.mockImplementation(async (_providerId, fn) => {
       const credential = await fn(undefined);
@@ -351,5 +360,93 @@ describe("provider sign-in transport", () => {
     }
     expect(deviceIds[0]).toBe(deviceIds[2]);
     expect(deviceIds[0]).not.toBe(deviceIds[1]);
+  });
+
+  it("carries the option Pi picks by default on a select prompt", async () => {
+    createRuntime.mockImplementation(async () => ({
+      login: async (
+        _providerId: string,
+        _authType: string,
+        interaction: { prompt: (prompt: unknown) => Promise<string> },
+      ) => {
+        await interaction.prompt({
+          type: "select",
+          message: "How do you want to sign in?",
+          options: [
+            { id: "headless", label: "Paste the code" },
+            { id: "browser", label: "Sign in with a browser", description: "Opens a page" },
+          ],
+          default: "browser",
+        });
+        // A flow that offers no default sends none.
+        await interaction.prompt({
+          type: "select",
+          message: "Which account?",
+          options: [{ id: "personal", label: "Personal" }],
+        });
+        return { type: "oauth", refresh: "r", access: "a", expires: Date.now() + 3_600_000 };
+      },
+    }));
+
+    const id = await startProviderLogin({
+      scope: userScope,
+      providerId: "openai",
+      authType: "oauth",
+    });
+
+    const first = await waitFor(id, (current) => current.prompt !== null);
+    expect(first.prompt).toMatchObject({ kind: "select", defaultOption: "browser" });
+    expect(first.prompt?.options?.map((option) => option.id)).toEqual(["headless", "browser"]);
+
+    await answerProviderLogin(userScope, id, first.prompt!.seq, "browser");
+
+    const second = await waitFor(id, (current) => current.prompt?.seq === 2);
+    expect(second.prompt).toMatchObject({ kind: "select", message: "Which account?" });
+    expect(second.prompt).not.toHaveProperty("defaultOption");
+  });
+
+  it("disposes the sign-in runtime once the flow settles", async () => {
+    createRuntime
+      .mockImplementationOnce(async () => ({
+        login: async () => ({ type: "api_key", key: "k" }),
+      }))
+      .mockImplementationOnce(async () => ({
+        login: async () => {
+          throw new Error("OpenAI does not support api_key login");
+        },
+      }));
+
+    const okId = await startProviderLogin({
+      scope: userScope,
+      providerId: "groq",
+      authType: "api_key",
+    });
+    await waitFor(okId, (state) => state.status === "succeeded");
+    expect(disposeRuntime).toHaveBeenCalledTimes(1);
+
+    const failedId = await startProviderLogin({
+      scope: userScope,
+      providerId: "openai-codex",
+      authType: "api_key",
+    });
+    await waitFor(failedId, (state) => state.status === "failed");
+    expect(disposeRuntime).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a failure when no runtime can be built, with nothing to dispose", async () => {
+    createRuntime.mockImplementationOnce(async () => {
+      throw new Error("credentials unavailable");
+    });
+
+    const id = await startProviderLogin({
+      scope: userScope,
+      providerId: "groq",
+      authType: "api_key",
+    });
+
+    const state = await waitFor(id, (current) => current.status !== "pending");
+    expect(state.status).toBe("failed");
+    expect(state.error).toBe("credentials unavailable");
+    expect(disposeRuntime).not.toHaveBeenCalled();
   });
 });
