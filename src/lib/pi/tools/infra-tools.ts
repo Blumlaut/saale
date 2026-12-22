@@ -40,6 +40,23 @@ import { userWorkspacePath, workspaceOwner } from "@/lib/sandbox/workspace";
  */
 const REMOTE_ROOT = "/";
 
+/** SFTP's status code for a path that does not exist (SSH_FX_NO_SUCH_FILE). */
+const SFTP_NO_SUCH_FILE = 2;
+
+/** Whether an SFTP stat failure says the path is absent rather than unreachable. */
+function isSftpNoSuchFile(err: unknown): boolean {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { code?: unknown }).code === SFTP_NO_SUCH_FILE
+  ) {
+    return true;
+  }
+  // A machine whose profile prints a banner can fail before a status code arrives.
+  const message = err instanceof Error ? err.message : String(err);
+  return /no such file|not found/i.test(message);
+}
+
 /** Max characters of an edit diff embedded in the tool result. */
 const MAX_DIFF_CHARS = 4000;
 
@@ -259,7 +276,11 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       // The SDK renders a bare SFTP status code for a missing path, which
       // tells the model nothing useful.
       console.error(`Failed to stat ${absolutePath} on the remote machine:`, err);
-      throw new Error(`${absolutePath} does not exist or cannot be read`);
+      const error = new Error(`${absolutePath} does not exist or cannot be read`);
+      if (isSftpNoSuchFile(err)) {
+        Object.assign(error, { code: "ENOENT" });
+      }
+      throw error;
     });
 
     if (stats.type !== "file") {

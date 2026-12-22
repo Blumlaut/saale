@@ -213,10 +213,24 @@ describe("file operations", () => {
     );
   });
 
-  it("reports a missing file as ENOENT, which is what Pi's access check expects", async () => {
-    await expect(operations().read.access(path.join(root, "gone.txt"))).rejects.toThrow(
-      /ENOENT: no such file or directory/,
-    );
+  it("reports a missing file with code ENOENT, which is what Pi's path lookup expects", async () => {
+    const error = await operations()
+      .read.access(path.join(root, "gone.txt"))
+      .catch((err: unknown) => err);
+
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/ENOENT: no such file or directory/),
+      code: "ENOENT",
+    });
+  });
+
+  it("leaves ENOENT off an access failure that is not an absent path", async () => {
+    const error = await operations()
+      .read.access("/etc/passwd")
+      .catch((err: unknown) => err);
+
+    expect(error).toMatchObject({ message: expect.stringMatching(/outside the workspace/) });
+    expect((error as { code?: unknown }).code).not.toBe("ENOENT");
   });
 
   it("streams a file's bytes in chunks, under the workspace rule", async () => {

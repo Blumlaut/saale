@@ -108,7 +108,10 @@ export function createSandboxOperations(options: SandboxOperationsOptions): Sand
   async function accessOp(absolutePath: string): Promise<void> {
     const target = readable(absolutePath);
     if ((await target.provider.stat(target.path)) === null) {
-      throw new Error(`ENOENT: no such file or directory, access '${absolutePath}'`);
+      throw Object.assign(
+        new Error(`ENOENT: no such file or directory, access '${absolutePath}'`),
+        { code: "ENOENT" },
+      );
     }
   }
 

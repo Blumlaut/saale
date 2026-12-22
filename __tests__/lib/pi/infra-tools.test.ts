@@ -703,7 +703,7 @@ describe("createInfraTools", () => {
       expect(content).toEqual(
         expect.arrayContaining([expect.objectContaining({ type: "image", mimeType: "image/png" })]),
       );
-      expect(resultText(result)).toContain("Read image file [image/png]");
+      expect(resultText(result)).toContain("Read image file /var/www/logo.png [image/png]");
       expect(parseMeta(resultText(result))).toMatchObject({
         type: "infra_read_file",
         imageMimeType: "image/png",
@@ -723,14 +723,48 @@ describe("createInfraTools", () => {
       expect(client.readFileRaw).not.toHaveBeenCalled();
     });
 
-    it("reports a missing file as missing, not as an SFTP status code", async () => {
+    it("reports a missing file as ENOENT for Pi's path lookup", async () => {
       vi.mocked(client.statFile).mockRejectedValue(
         Object.assign(new Error("No such file"), { code: 2 }),
       );
 
-      await expect(
-        callExecute(ctx.readFile.execute, { id: "m1", path: "/etc/gone.conf" }),
-      ).rejects.toThrow(/\/etc\/gone\.conf does not exist or cannot be read/);
+      const error = await callExecute(ctx.readFile.execute, {
+        id: "m1",
+        path: "/etc/gone.conf",
+      }).catch((err: unknown) => err);
+
+      expect(error).toMatchObject({
+        message: expect.stringMatching(/\/etc\/gone\.conf does not exist or cannot be read/),
+        code: "ENOENT",
+      });
+      expect(client.readFileRaw).not.toHaveBeenCalled();
+    });
+
+    it("recognises a missing file from a server that sends no status code", async () => {
+      vi.mocked(client.statFile).mockRejectedValue(new Error("No such file"));
+
+      const error = await callExecute(ctx.readFile.execute, {
+        id: "m1",
+        path: "/etc/gone.conf",
+      }).catch((err: unknown) => err);
+
+      expect(error).toMatchObject({ code: "ENOENT" });
+    });
+
+    it("leaves ENOENT off a connection failure", async () => {
+      vi.mocked(client.statFile).mockRejectedValue(
+        Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+      );
+
+      const error = await callExecute(ctx.readFile.execute, {
+        id: "m1",
+        path: "/etc/nginx/nginx.conf",
+      }).catch((err: unknown) => err);
+
+      expect(error).toMatchObject({
+        message: expect.stringMatching(/does not exist or cannot be read/),
+      });
+      expect((error as { code?: unknown }).code).not.toBe("ENOENT");
       expect(client.readFileRaw).not.toHaveBeenCalled();
     });
 
@@ -957,35 +991,39 @@ describe("createInfraTools", () => {
       expect(client.readFileRaw).not.toHaveBeenCalled();
     });
 
-    it("rejects a path that is a directory", async () => {
+    it("rejects a path that is a directory without calling it ENOENT", async () => {
       vi.mocked(client.statFile).mockResolvedValue({
         type: "directory",
         size: 4096,
         modified: new Date("2025-01-01"),
       });
 
-      await expect(
-        callExecute(ctx.editFile.execute, {
-          id: "m1",
-          path: "/etc/nginx",
-          edits: [{ oldText: "listen 80;", newText: "listen 8080;" }],
-        }),
-      ).rejects.toThrow(/is a directory, not a file/);
+      const error = await callExecute(ctx.editFile.execute, {
+        id: "m1",
+        path: "/etc/nginx",
+        edits: [{ oldText: "listen 80;", newText: "listen 8080;" }],
+      }).catch((err: unknown) => err);
+
+      expect(error).toMatchObject({ message: expect.stringMatching(/is a directory, not a file/) });
+      expect((error as { code?: unknown }).code).not.toBe("ENOENT");
       expect(client.readFileRaw).not.toHaveBeenCalled();
     });
 
-    it("reports a missing file as missing, not as an SFTP status code", async () => {
+    it("reports a missing file as ENOENT for Pi's path lookup", async () => {
       vi.mocked(client.statFile).mockRejectedValue(
         Object.assign(new Error("No such file"), { code: 2 }),
       );
 
-      await expect(
-        callExecute(ctx.editFile.execute, {
-          id: "m1",
-          path: "/etc/gone.conf",
-          edits: [{ oldText: "a", newText: "b" }],
-        }),
-      ).rejects.toThrow(/\/etc\/gone\.conf does not exist or cannot be read/);
+      const error = await callExecute(ctx.editFile.execute, {
+        id: "m1",
+        path: "/etc/gone.conf",
+        edits: [{ oldText: "a", newText: "b" }],
+      }).catch((err: unknown) => err);
+
+      // Pi's edit tool reports the access error's code rather than rethrowing it.
+      expect(error).toMatchObject({
+        message: expect.stringMatching(/\/etc\/gone\.conf\. Error code: ENOENT/),
+      });
       expect(client.writeFile).not.toHaveBeenCalled();
     });
 
