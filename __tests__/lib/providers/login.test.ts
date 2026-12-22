@@ -214,6 +214,11 @@ describe("provider sign-in transport", () => {
     expect(done.status).toBe("succeeded");
     expect(llama.registerLlamaProvider).toHaveBeenCalledTimes(1);
     expect(llama.refreshLlamaProvider).toHaveBeenCalledTimes(1);
+    // The sign-in runtime shares the Redis models store, so the refresh's
+    // catalog survives the runtime instead of dying with its in-memory one.
+    expect(createRuntime).toHaveBeenCalledWith(
+      expect.objectContaining({ modelsStore: expect.any(Object) }),
+    );
   });
 
   it("publishes the auth URL and the device code the flow emitted", async () => {

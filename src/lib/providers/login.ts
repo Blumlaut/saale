@@ -33,6 +33,7 @@ import {
   refreshLlamaProvider,
   registerLlamaProvider,
 } from "@/lib/providers/llama";
+import { createModelsStore } from "@/lib/providers/models-store";
 import { evictProviderRuntimes } from "@/lib/providers/evict";
 
 /** Which auth method of a provider to run. */
@@ -318,6 +319,9 @@ async function runProviderLogin(options: {
     modelRuntime = await ModelRuntime.create({
       credentials: createProviderCredentialStore(scope),
       modelsPath: null,
+      // The post-sign-in refresh publishes into this store; without it the
+      // catalog lands in the runtime's in-memory store and is lost on dispose.
+      modelsStore: createModelsStore(scope),
     });
     // Same as every other runtime: llama.cpp is an extension provider.
     await registerLlamaProvider(modelRuntime);
