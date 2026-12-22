@@ -35,9 +35,14 @@ vi.mock("@/lib/pi/models", async (importOriginal) => ({
   buildModelRuntime: vi.fn(),
 }));
 
+vi.mock("@/lib/providers/environment", () => ({
+  environmentConfiguredProviders: vi.fn(async () => new Set<string>()),
+}));
+
 import * as auth from "@/lib/auth";
 import * as db from "@/lib/db";
 import * as piModels from "@/lib/pi/models";
+import * as providerEnv from "@/lib/providers/environment";
 import { DELETE, GET, POST, PATCH } from "@/app/api/providers/route";
 
 const authed = () =>
@@ -510,6 +515,7 @@ describe("DELETE /api/providers", () => {
     vi.mocked(db.prisma.coderProject.updateMany).mockResolvedValue({ count: 0 } as never);
     vi.mocked(db.prisma.appSettings.findMany).mockResolvedValue([] as never);
     vi.mocked(db.prisma.adminSettings.findUnique).mockResolvedValue(null as never);
+    vi.mocked(providerEnv.environmentConfiguredProviders).mockResolvedValue(new Set<string>());
   });
 
   it("removes the credential scoped to the authenticated user", async () => {
@@ -547,6 +553,16 @@ describe("DELETE /api/providers", () => {
 
     expect(db.prisma.chatSession.updateMany).not.toHaveBeenCalled();
     expect(db.prisma.appSettings.findMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps the caller's references when the environment still serves the provider", async () => {
+    vi.mocked(providerEnv.environmentConfiguredProviders).mockResolvedValue(new Set(["anthropic"]));
+
+    await DELETE(
+      new NextRequest("http://localhost/api/providers?provider=anthropic", { method: "DELETE" }),
+    );
+
+    expect(db.prisma.chatSession.updateMany).not.toHaveBeenCalled();
   });
 
   it("requires a provider", async () => {

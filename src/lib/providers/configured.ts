@@ -17,6 +17,7 @@ import { endpointName } from "@/lib/providers/endpoint";
 import { evictProviderRuntimes } from "@/lib/providers/evict";
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/providers/llama";
 import { createModelsStore } from "@/lib/providers/models-store";
+import { environmentConfiguredProviders } from "@/lib/providers/environment";
 import { clearProviderModelReferences } from "@/lib/providers/references";
 import { parseProviderLimits } from "@/lib/providers/limits";
 import {
@@ -318,13 +319,18 @@ export async function deleteConfiguredProvider(
   }
 
   if (owner.userId === null) {
-    // A user who still holds their own credential for the provider keeps its models.
-    const ownRows = await prisma.providerApiKey.findMany({
-      where: { provider, userId: { not: null } },
-      select: { userId: true },
-    });
-    const keepUserIds = ownRows.map((row) => row.userId).filter((id): id is string => id !== null);
-    await clearProviderModelReferences(provider, { keepUserIds, admin: true });
+    // An environment key keeps the provider reachable after its stored row goes.
+    if (!(await environmentConfiguredProviders()).has(provider)) {
+      // A user who still holds their own credential for the provider keeps its models.
+      const ownRows = await prisma.providerApiKey.findMany({
+        where: { provider, userId: { not: null } },
+        select: { userId: true },
+      });
+      const keepUserIds = ownRows
+        .map((row) => row.userId)
+        .filter((id): id is string => id !== null);
+      await clearProviderModelReferences(provider, { keepUserIds, admin: true });
+    }
     await evictProviderRuntimes(null);
   } else {
     const globalRows = await prisma.providerApiKey.findMany({
@@ -332,7 +338,7 @@ export async function deleteConfiguredProvider(
       select: { id: true },
       take: 1,
     });
-    if (globalRows.length === 0) {
+    if (globalRows.length === 0 && !(await environmentConfiguredProviders()).has(provider)) {
       await clearProviderModelReferences(provider, { userIds: [owner.userId] });
     }
     await evictProviderRuntimes(owner.userId);

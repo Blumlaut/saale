@@ -33,4 +33,7 @@ export async function register(): Promise<void> {
 
   const { startArchiveSweep } = await import("@/lib/chat/archive-runner");
   startArchiveSweep();
+
+  const { scheduleStaleReferenceSweep } = await import("@/lib/providers/references");
+  scheduleStaleReferenceSweep();
 }
