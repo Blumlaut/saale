@@ -122,6 +122,22 @@ directory, and `codemode`/`mcp_servers` follow when those tools are on. Pi's
 default `tools`, `rules` and `docs` sections only fill a prompt with no
 `preamble`.
 
+### The prompt never changes mid-session
+
+Providers cache on an exact byte prefix and the system prompt is its head, so a
+prompt that changes between two turns makes the provider process the whole
+conversation again. Pi rebuilds the prompt on every request, so
+`createPromptStabilityExtension` (`src/lib/pi/prompt-stability.ts`) holds it
+still: the session waits for the tool namespaces that are still connecting
+before its first prompt, and every later prompt repeats the sections of that
+first one. It must stay the last entry in `createAgentResourceLoader`'s
+extension factories, after the one that writes `codemode` and the MCP servers.
+
+A section describes the session as it was at its first prompt, and anything it
+reports about live state (a server's connection, a clock) stays frozen there.
+Where a change is genuinely needed, rebuild the session on the next message as
+`syncPooledAgentSession` does.
+
 ### Prompt conventions by feature
 
 | Feature     | Prompt style                                                         | Reference                                               |

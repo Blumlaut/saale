@@ -12,6 +12,7 @@ import {
 import { createUserMcpExtension } from "@/lib/mcp/servers";
 import type { DecisionModelRef } from "./decision-model";
 import { createNestedCallRecorder } from "./nested-attachments";
+import { createPromptStabilityExtension } from "./prompt-stability";
 import { createRequestHeadersExtension } from "./request-headers-extension";
 import { createToolApprovalExtension } from "./tool-approval-extension";
 import {
@@ -402,6 +403,9 @@ export async function createAgentResourceLoader(
 
     if (mcp) extensionFactories.push(mcp.extension);
   }
+
+  // Last: it pins the sections the extensions above wrote into the prompt.
+  extensionFactories.push(createPromptStabilityExtension());
 
   const workspace = options.workspace;
   // Pi reads context files and skills from a working directory. Inside a
