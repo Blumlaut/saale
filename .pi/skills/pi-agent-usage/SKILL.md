@@ -163,6 +163,15 @@ Keep it that way. (Environment-provided keys — `ANTHROPIC_API_KEY` etc. — ar
 still honoured by the SDK, so keep provider keys out of the app's environment
 too.)
 
+**Dispose a runtime you built yourself.** A `ModelRuntime` keeps catalog
+refreshes and auth resolution running in the background. The pooled session owns
+its chat's runtime and `agent-pool.ts` disposes it when the session is evicted;
+a one-shot run (`src/lib/providers/login.ts` in a `finally`, email drafts, queue
+jobs, watcher ticks) disposes its own when it ends. `await modelRuntime.dispose()` stops
+catalog refreshes and auth resolution and waits for in-flight credential writes.
+`disposeModelRuntime()` (`src/lib/pi/dispose-model-runtime.ts`) is the shared
+call, and it logs a failed dispose so teardown continues.
+
 Pi labels its own requests: an OpenRouter app title and referer, an NVIDIA
 billing origin, an OpenCode client. `createRequestHeadersExtension()`
 (`src/lib/pi/request-headers-extension.ts`, added in `baseExtensionFactories()`)
@@ -187,7 +196,11 @@ change here.
   the interaction transported over Redis so a browser can answer it. Browser-OAuth
   flows bind a loopback callback on the _server_, which the user's browser cannot
   reach — Pi's flows all offer a headless path (device code, copy code, or pasting
-  the final redirect URL), and its own instructions tell the user which.
+  the final redirect URL), and its own instructions tell the user which. A select
+  prompt's `default` (the option an app may pick without asking) crosses as
+  `defaultOption`, and `provider-login-sheet.tsx` offers that option first as the
+  step's primary button. The sign-in builds its own runtime and disposes it once
+  the flow settles.
 - **Model lists** come from Pi's catalog, plus the overlay Pi fetches from
   `pi.dev` (cached in Redis, refreshed detached; `PI_OFFLINE` disables it —
   Pi itself only consults that variable on `create()`).
@@ -631,6 +644,13 @@ is how a script ends up matching a marker against its own query.
 A new tool needs no registry entry: `ALL_TOOL_INFOS`, `TOOL_CATEGORIES` and the
 codemode exposure derive it. A new _category_ or _purpose_ is likewise derived.
 
+`directCallError` is attached in `resolveTools()` (`src/lib/pi/tool-registry.ts`),
+so a model that calls a tool the chat left out gets a sentence saying why, where
+Pi would answer `Tool <name> not found`. A tool whose policy is `off` is reported
+as the user's setting, and any other left-out catalog tool as not enabled for
+the chat. Pi's codemode tool answers for the codemode and deferred tools, and the
+shared answer leaves those alone.
+
 ## Subagents
 
 `subagent` (`src/lib/pi/tools/subagent-tools.ts`) hands a task to a new child
@@ -779,3 +799,11 @@ environment (`resolveSpawnContext` copies `process.env`), so passing it on ships
 `DATABASE_URL`, `ENCRYPTION_KEY` and `SANDBOX_API_KEY` into the container, where
 any command the model runs can read them. The sandbox operations pass only the
 user's own variables (`resolveSandboxEnv`) as `docker exec`'s environment.
+
+### Custom `ReadOperations` / `EditOperations`
+
+`src/lib/sandbox/operations.ts` and `src/lib/pi/tools/infra-tools.ts` also
+implement Pi's `ReadOperations` and `EditOperations`. The contract in pi 1.11 is
+that an operation whose path names nothing rejects with `error.code === "ENOENT"`:
+the multi-spelling path lookup only continues past a spelling that rejects with
+that code, and any other rejection ends the lookup.
