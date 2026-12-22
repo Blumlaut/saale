@@ -31,9 +31,16 @@ vi.mock("@/lib/providers/models-store", () => ({
   refreshModelCatalogInBackground: vi.fn(),
 }));
 
+vi.mock("@/lib/providers/llama", () => ({
+  LLAMA_CPP_PROVIDER_ID: "llama.cpp",
+  registerLlamaProvider: vi.fn().mockResolvedValue(undefined),
+  refreshLlamaProvider: vi.fn().mockResolvedValue(undefined),
+}));
+
 import * as db from "@/lib/db";
 import * as crypto from "@/lib/crypto";
 import * as pi from "@earendil-works/pi-coding-agent";
+import * as llama from "@/lib/providers/llama";
 import * as modelsStore from "@/lib/providers/models-store";
 import { buildAdminModelList, buildGlobalModelRuntime, buildModelRuntime } from "@/lib/pi/models";
 
@@ -138,6 +145,16 @@ describe("buildModelRuntime", () => {
     expect(pi.ModelRuntime.create).toHaveBeenCalled();
     expect(result.modelRuntime).toBeDefined();
     expect(result.models).toEqual([]);
+  });
+
+  // llama.cpp ships as a built-in extension, so ModelRuntime.create() never
+  // registers it; every Saale runtime has to register it itself.
+  it("registers Pi's llama.cpp provider", async () => {
+    const runtime = stubRuntime();
+
+    await buildModelRuntime("user-1");
+
+    expect(llama.registerLlamaProvider).toHaveBeenCalledWith(runtime);
   });
 
   // The SDK's default runtime reads the host's ~/.pi/agent/{auth,models}.json.

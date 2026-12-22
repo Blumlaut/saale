@@ -70,9 +70,11 @@ function authMethods(provider: Provider): ProviderAuthMethod[] {
 /**
  * Every provider a scope can configure, with its current model count.
  *
- * A provider Pi serves no chat models for is left out. there would be nothing
- * to select. unless it is configured, so a stored credential always stays
- * visible (and removable) in the UI.
+ * A provider with a way to sign in is listed even before it serves any chat
+ * models: a decision-model-only provider such as TypeSafe has none, and a
+ * llama.cpp router has none until its server answers. Only a provider with
+ * no models and no auth method is left out. unless it is configured, so a
+ * stored credential always stays visible (and removable) in the UI.
  */
 export function providerCatalog(modelRuntime: ModelRuntime): ProviderCatalogEntry[] {
   const entries: ProviderCatalogEntry[] = [];
@@ -83,7 +85,7 @@ export function providerCatalog(modelRuntime: ModelRuntime): ProviderCatalogEntr
 
     const modelCount = provider.getModels().length;
     const configured = modelRuntime.getProviderAuthStatus(provider.id).configured;
-    if (modelCount === 0 && !configured) continue;
+    if (modelCount === 0 && !configured && authMethods(provider).length === 0) continue;
 
     entries.push({
       id: provider.id,

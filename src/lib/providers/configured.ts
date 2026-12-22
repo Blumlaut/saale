@@ -15,6 +15,8 @@ import {
 import { CUSTOM_PROVIDER_ID, endpointProviderId, isEndpointProvider } from "@/lib/providers/config";
 import { endpointName } from "@/lib/providers/endpoint";
 import { evictProviderRuntimes } from "@/lib/providers/evict";
+import { LLAMA_CPP_PROVIDER_ID } from "@/lib/providers/llama";
+import { createModelsStore } from "@/lib/providers/models-store";
 import { parseProviderLimits } from "@/lib/providers/limits";
 import {
   detectAndStoreProviderCapabilities,
@@ -302,6 +304,17 @@ export async function deleteConfiguredProvider(
   await prisma.providerApiKey.deleteMany({
     where: { userId: owner.userId, provider },
   });
+  // A llama.cpp catalog restored from the models store would keep listing
+  // the disconnected server's models, so drop this scope's copy of it.
+  if (provider === LLAMA_CPP_PROVIDER_ID) {
+    try {
+      await createModelsStore(
+        owner.userId ? { kind: "user", userId: owner.userId } : { kind: "global" },
+      ).delete(provider);
+    } catch (err) {
+      console.error(`Failed to drop the cached llama.cpp catalog for ${provider}:`, err);
+    }
+  }
 
   return { ok: true, data: { success: true, provider } };
 }

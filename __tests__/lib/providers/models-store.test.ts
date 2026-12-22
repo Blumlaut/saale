@@ -52,6 +52,20 @@ describe("createModelsStore", () => {
     );
   });
 
+  it("keeps llama.cpp's catalog per owner, since each server runs its own models", async () => {
+    const user = createModelsStore({ kind: "user", userId: "user-1" });
+    const other = createModelsStore({ kind: "user", userId: "user-2" });
+
+    await user.write("llama.cpp", entry);
+    expect(redisSet).toHaveBeenCalledWith(
+      "pi-models-store:llama.cpp:user:user-1",
+      expect.any(String),
+      "EX",
+      expect.any(Number),
+    );
+    await expect(other.read("llama.cpp")).resolves.toBeUndefined();
+  });
+
   it("shares every other provider's catalog across scopes", async () => {
     const user = createModelsStore({ kind: "user", userId: "user-1" });
     const other = createModelsStore({ kind: "user", userId: "user-2" });

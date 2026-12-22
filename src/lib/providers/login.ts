@@ -28,6 +28,11 @@ import {
   createProviderCredentialStore,
   type ProviderScope,
 } from "@/lib/providers/credential-store";
+import {
+  LLAMA_CPP_PROVIDER_ID,
+  refreshLlamaProvider,
+  registerLlamaProvider,
+} from "@/lib/providers/llama";
 import { evictProviderRuntimes } from "@/lib/providers/evict";
 
 /** Which auth method of a provider to run. */
@@ -314,11 +319,15 @@ async function runProviderLogin(options: {
       credentials: createProviderCredentialStore(scope),
       modelsPath: null,
     });
+    // Same as every other runtime: llama.cpp is an extension provider.
+    await registerLlamaProvider(modelRuntime);
 
     // Pi persists the credential through Saale's store before this resolves.
     await modelRuntime.login(providerId, authType, interaction, {
       getDeviceId: () => providerDeviceId(scope),
     });
+    // The router's models only appear once the server has been asked.
+    if (providerId === LLAMA_CPP_PROVIDER_ID) await refreshLlamaProvider(modelRuntime);
     // Pooled chats already built their runtime against the previous credential.
     await evictProviderRuntimes(scope.kind === "global" ? null : scope.userId);
 

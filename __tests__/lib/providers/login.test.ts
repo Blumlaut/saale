@@ -77,6 +77,12 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 
 /** The credential store the login flow is given; its writes are recorded. */
 const storeModify = vi.fn();
+vi.mock("@/lib/providers/llama", () => ({
+  LLAMA_CPP_PROVIDER_ID: "llama.cpp",
+  registerLlamaProvider: vi.fn().mockResolvedValue(undefined),
+  refreshLlamaProvider: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/providers/credential-store", () => ({
   createProviderCredentialStore: () => ({
     read: async () => undefined,
@@ -86,6 +92,7 @@ vi.mock("@/lib/providers/credential-store", () => ({
   }),
 }));
 
+import * as llama from "@/lib/providers/llama";
 import {
   answerProviderLogin,
   cancelProviderLogin,
@@ -183,6 +190,30 @@ describe("provider sign-in transport", () => {
     expect(done.status).toBe("succeeded");
     expect(done.prompt).toBeNull();
     expect(done.error).toBeNull();
+  });
+
+  // llama.cpp is an extension provider, so the sign-in runtime registers it
+  // before the flow can reach its auth, and asks the server for its models
+  // once the credential is stored.
+  it("registers llama.cpp before signing in and refreshes its models", async () => {
+    createRuntime.mockImplementation(async () => ({
+      login: async () => ({
+        type: "api_key",
+        key: "local",
+        env: { LLAMA_BASE_URL: "http://127.0.0.1:9931" },
+      }),
+    }));
+
+    const id = await startProviderLogin({
+      scope: userScope,
+      providerId: "llama.cpp",
+      authType: "api_key",
+    });
+    const done = await waitFor(id, (state) => state.status !== "pending");
+
+    expect(done.status).toBe("succeeded");
+    expect(llama.registerLlamaProvider).toHaveBeenCalledTimes(1);
+    expect(llama.refreshLlamaProvider).toHaveBeenCalledTimes(1);
   });
 
   it("publishes the auth URL and the device code the flow emitted", async () => {

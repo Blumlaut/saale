@@ -1,0 +1,180 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  createLlamaProvider,
+  LLAMA_PROVIDER_ID,
+} from "@earendil-works/pi-coding-agent/extensions/llama/provider";
+import { providerCatalog } from "@/lib/providers/catalog";
+import {
+  LLAMA_CPP_PROVIDER_ID,
+  refreshLlamaProvider,
+  registerLlamaProvider,
+} from "@/lib/providers/llama";
+
+/** A runtime stand-in that records what registration asks it to do. */
+function stubRuntime() {
+  return {
+    registerNativeProvider: vi.fn(),
+    refresh: vi.fn().mockResolvedValue({ errors: new Map() }),
+  };
+}
+
+describe("registerLlamaProvider", () => {
+  it("registers Pi's llama.cpp provider and restores its catalog offline", async () => {
+    const runtime = stubRuntime();
+
+    await registerLlamaProvider(runtime as never);
+
+    expect(runtime.registerNativeProvider).toHaveBeenCalledTimes(1);
+    const provider = runtime.registerNativeProvider.mock.calls[0]![0] as { id: string };
+    expect(provider.id).toBe("llama.cpp");
+    expect(runtime.refresh).toHaveBeenCalledWith({
+      providers: ["llama.cpp"],
+      allowNetwork: false,
+    });
+  });
+
+  it("asks the server for models after sign-in", async () => {
+    const runtime = stubRuntime();
+
+    await refreshLlamaProvider(runtime as never);
+
+    expect(runtime.refresh).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providers: ["llama.cpp"],
+        allowNetwork: true,
+        force: true,
+      }),
+    );
+  });
+});
+
+describe("providerCatalog", () => {
+  function catalogRuntime(providers: unknown[]) {
+    return {
+      getProviders: () => providers,
+      getProviderAuthStatus: () => ({ configured: false }),
+    };
+  }
+
+  it("lists llama.cpp before its server has answered", () => {
+    const entries = providerCatalog(
+      catalogRuntime([
+        {
+          id: LLAMA_PROVIDER_ID,
+          name: "llama.cpp",
+          baseUrl: "http://127.0.0.1:9931/v1",
+          auth: { apiKey: { name: "llama.cpp server" } },
+          getModels: () => [],
+        },
+      ]) as never,
+    );
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: "llama.cpp",
+      name: "llama.cpp",
+      modelCount: 0,
+      methods: [{ type: "api_key", label: "llama.cpp server", subscription: false }],
+    });
+  });
+
+  it("lists a decision-model-only provider with no chat models", () => {
+    const entries = providerCatalog(
+      catalogRuntime([
+        {
+          id: "typesafe",
+          name: "TypeSafe",
+          baseUrl: "https://api.typesafe.example",
+          auth: { apiKey: { name: "TypeSafe API key" } },
+          getModels: () => [],
+        },
+      ]) as never,
+    );
+
+    expect(entries.map((entry) => entry.id)).toEqual(["typesafe"]);
+  });
+
+  it("leaves a provider with no models and no auth method out", () => {
+    const entries = providerCatalog(
+      catalogRuntime([{ id: "faux", name: "Faux", auth: {}, getModels: () => [] }]) as never,
+    );
+
+    expect(entries).toEqual([]);
+  });
+});
+
+describe("Pi's llama.cpp provider against a router", () => {
+  it("discovers chat and decision models, with thinking from /props", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/models")) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                id: "Qwen3-32B",
+                status: { value: "loaded" },
+                meta: { n_ctx: 32_768 },
+                architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+              },
+              {
+                id: "kev",
+                status: { value: "loaded" },
+                architecture: { output_modalities: ["decisions"] },
+              },
+            ],
+          }),
+        };
+      }
+      if (url.includes("/props")) {
+        return {
+          ok: true,
+          json: async () => ({
+            chat_template_caps: { reasoning_effort_levels: ["low", "medium", "high"] },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { provider } = createLlamaProvider();
+    const published: unknown[] = [];
+    await provider.refreshModels?.({
+      credential: { type: "api_key", env: { LLAMA_BASE_URL: "http://127.0.0.1:9931" } },
+      allowNetwork: true,
+      signal: new AbortController().signal,
+      publish: async (publication: { persist?: unknown; update?: () => void }) => {
+        published.push(publication.persist);
+        publication.update?.();
+        return true;
+      },
+    } as never);
+
+    const chat = provider.getModels();
+    expect(chat.map((model) => model.id)).toEqual(["Qwen3-32B"]);
+    expect(chat[0]).toMatchObject({
+      provider: "llama.cpp",
+      baseUrl: "http://127.0.0.1:9931/v1",
+      reasoning: true,
+      contextWindow: 32_768,
+      thinkingLevelMap: expect.objectContaining({ low: "low", medium: "medium", high: "high" }),
+    });
+
+    const classifiers = (provider.getAllModels?.() ?? [])
+      .filter((model) => "type" in model && model.type === "classifier")
+      .sort((a, b) => (a.id < b.id ? -1 : 1));
+    expect(classifiers).toMatchObject([
+      { id: "Qwen3-32B", api: "llama-cpp-classify" },
+      { id: "kev", api: "typesafe-system-one" },
+    ]);
+    expect(published).toHaveLength(1);
+  });
+});
+
+describe("LLAMA_CPP_PROVIDER_ID", () => {
+  it("is Pi's provider id", () => {
+    expect(LLAMA_CPP_PROVIDER_ID).toBe("llama.cpp");
+  });
+});

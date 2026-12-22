@@ -29,8 +29,14 @@ import { getRedis } from "@/lib/redis";
 /** Redis key prefix per provider, e.g. `pi-models-store:anthropic`. */
 const STORE_PREFIX = "pi-models-store:";
 
-/** Providers whose catalog Pi personalises per credential. */
-const SCOPED_PROVIDERS = new Set(["openrouter"]);
+/**
+ * Providers whose catalog depends on the credential, not just the provider.
+ *
+ * OpenRouter narrows its list per key. A llama.cpp catalog is whatever the
+ * configured server runs, so one owner's router must never answer for
+ * another's.
+ */
+const SCOPED_PROVIDERS = new Set(["openrouter", "llama.cpp"]);
 
 /** Cache key for one provider; personalised catalogs are kept per owner. */
 function storeKey(scope: ProviderScope, providerId: string): string {

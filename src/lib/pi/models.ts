@@ -23,6 +23,7 @@ import {
   generateImages as generateOpenAIImages,
   OPENAI_IMAGES_API,
 } from "@/lib/providers/images/openai-images";
+import { registerLlamaProvider } from "@/lib/providers/llama";
 import { isModelAllowed, readGlobalModelConfig } from "@/lib/providers/model-availability";
 import { createModelsStore, refreshModelCatalogInBackground } from "@/lib/providers/models-store";
 import type { SessionBuildContext } from "@/lib/session-context";
@@ -341,6 +342,11 @@ async function buildRuntime(
     // produces is picked up by the next runtime (see below).
     allowModelNetwork: false,
   });
+
+  // llama.cpp is a built-in extension provider, not a built-in one, so
+  // ModelRuntime.create() never registers it. Without this the catalog,
+  // sign-in and model lists have no llama.cpp at all.
+  await registerLlamaProvider(modelRuntime);
 
   const discovered = await registerCustomEndpoints(modelRuntime, scope, ctx);
 
