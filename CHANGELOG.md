@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026.12.13 - 2026-12-22
+
+- ignore the dev redis snapshot (6c1620bd)
+- update the coder panel width test for skeletons (91277c44)
+- add per-build context for session row reads (0a058ccd)
+- fix credential snapshot stampede (f11d7380)
+- use skeletons for loading states (a1633cc4)
+- update the readme screenshots (1216decf)
+- answer subagent approval cards with a message (09a16342)
+- keep a subagent's approval card past done (c94aaf19)
+- snapshot outstanding work before stream replay (0ac0b286)
+- keep subagent approvals off the parent stream buffer (e4920d9b)
+
 ## 2026.12.12 - 2026-12-21
 
 - rebuild stale pooled session on next message (2c539dff)
