@@ -1,3 +1,24 @@
+diff --git a/dist/extensions/llama/provider.js b/dist/extensions/llama/provider.js
+index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..5d0283a7960d37f5c86fbf810a7d98acf42eda3a 100644
+--- a/dist/extensions/llama/provider.js
++++ b/dist/extensions/llama/provider.js
+@@ -36,10 +36,14 @@ async function routerAutoloadEnabled(client, catalog, signal) {
+     if (!catalog.some((model) => model.status.value === "unloaded"))
+         return false;
+     try {
+-        return (await client.props({ signal })).models_autoload === true;
++        const props = await client.props({ signal });
++        // Only an explicit `false` opts out. Swapping proxies such as
++        // llama-swap answer no global /props at all and load on demand, and
++        // older routers omit the field and autoload by default.
++        return props.models_autoload !== false;
+     }
+     catch {
+-        return false;
++        return true;
+     }
+ }
+ function configuredContextWindow(model) {
 diff --git a/package.json b/package.json
 index 50c58b9debc17198cfd4b492a00c9f3e3620975d..1bc5f92fd896e2b17b04aa224df12e0bde9c0d1e 100644
 --- a/package.json

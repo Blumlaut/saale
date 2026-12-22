@@ -173,6 +173,76 @@ describe("Pi's llama.cpp provider against a router", () => {
   });
 });
 
+describe("Pi's llama.cpp provider and unloaded models", () => {
+  // `props` is what the router's global /props answers, or "throw" when it
+  // answers nothing at all, as a swapping proxy such as llama-swap does.
+  async function refreshWith(props: { models_autoload?: boolean } | "throw") {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/models")) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                id: "loaded-one",
+                status: { value: "loaded" },
+                architecture: { output_modalities: ["text"] },
+              },
+              {
+                id: "unloaded-one",
+                status: { value: "unloaded" },
+                architecture: { output_modalities: ["text"] },
+              },
+            ],
+          }),
+        };
+      }
+      if (url.includes("/props")) {
+        // Only the global call fails; a per-model call is answered.
+        if (props === "throw" && !url.includes("model=")) {
+          throw new Error("no model in context");
+        }
+        return { ok: true, json: async () => (props === "throw" ? {} : props) };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { provider } = createLlamaProvider();
+    await provider.refreshModels?.({
+      credential: { type: "api_key", env: { LLAMA_BASE_URL: "http://127.0.0.1:9931" } },
+      allowNetwork: true,
+      signal: new AbortController().signal,
+      publish: async (publication: { update?: () => void }) => {
+        publication.update?.();
+        return true;
+      },
+    } as never);
+    return provider.getModels().map((model) => model.id);
+  }
+
+  it("lists unloaded models when the router autoloads", async () => {
+    await expect(refreshWith({ models_autoload: true })).resolves.toEqual([
+      "loaded-one",
+      "unloaded-one",
+    ]);
+  });
+
+  it("hides unloaded models when the router does not autoload", async () => {
+    await expect(refreshWith({ models_autoload: false })).resolves.toEqual(["loaded-one"]);
+  });
+
+  // llama-swap answers no global /props and loads on demand, so its unloaded
+  // models stay selectable. Only an explicit `false` hides them.
+  it("lists unloaded models when /props says nothing about autoload", async () => {
+    await expect(refreshWith({})).resolves.toEqual(["loaded-one", "unloaded-one"]);
+  });
+
+  it("lists unloaded models when /props answers nothing at all", async () => {
+    await expect(refreshWith("throw")).resolves.toEqual(["loaded-one", "unloaded-one"]);
+  });
+});
+
 describe("LLAMA_CPP_PROVIDER_ID", () => {
   it("is Pi's provider id", () => {
     expect(LLAMA_CPP_PROVIDER_ID).toBe("llama.cpp");
