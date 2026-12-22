@@ -301,16 +301,12 @@ export function ProviderLoginSheet({
                       placeholder={prompt.placeholder ?? ""}
                       onChange={(event) => setAnswer(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter" && answer) void submitAnswer(answer);
+                        if (event.key === "Enter") void submitAnswer(answer);
                       }}
                       className="h-9 text-xs"
                       autoComplete="off"
                     />
-                    <Button
-                      size="sm"
-                      onClick={() => void submitAnswer(answer)}
-                      disabled={busy || !answer}
-                    >
+                    <Button size="sm" onClick={() => void submitAnswer(answer)} disabled={busy}>
                       {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Submit"}
                     </Button>
                   </div>

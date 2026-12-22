@@ -89,6 +89,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("ProviderLoginSheet text prompts", () => {
+  it("submits an empty answer for an optional field", async () => {
+    const state = pendingState({
+      prompt: {
+        seq: 1,
+        kind: "secret",
+        message: "API key (optional)",
+      },
+    });
+    const { answers } = mockLogin(state);
+    renderSheet();
+
+    expect(await screen.findByText("API key (optional)")).toBeInTheDocument();
+    const submit = screen.getByRole("button", { name: "Submit" });
+    expect(submit).not.toBeDisabled();
+
+    fireEvent.click(submit);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(answers[0]).toEqual({ id: "login-1", seq: 1, value: "" });
+  });
+});
+
 describe("ProviderLoginSheet select prompts", () => {
   it("offers the option Pi named as the default first, as the primary action", async () => {
     const state = pendingState();
