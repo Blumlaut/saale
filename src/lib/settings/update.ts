@@ -19,6 +19,7 @@ import { clampToInstanceWindow } from "@/lib/chat/archive-settings";
 import { readInstanceRetentionDays } from "@/lib/chat/archive-window";
 import { isAdminUser } from "@/lib/permissions/check";
 import { withRefreshLock } from "@/lib/refresh-lock";
+import { splitModelReference } from "@/lib/pi/model-ref";
 import { normalizeFeatureOverrides, type FeatureOverrides } from "@/lib/permissions/features";
 import {
   ADMIN_PROPERTIES,
@@ -365,6 +366,203 @@ export async function applyAdminSettingsPatch(
     else if (evictsUser) await evictUserSessions(actorUserId);
     return settings;
   });
+}
+
+// ─── Provider removal cleanup ──────────────────────────────────────────────
+
+/** What a provider removal clears out of the settings rows. */
+export interface ProviderSettingsCleanup {
+  provider: string;
+  /** Accounts to clean. Omitted cleans every account except `keepUserIds`. */
+  userIds?: readonly string[];
+  /** Accounts left alone when cleaning every account. */
+  keepUserIds?: readonly string[];
+  /** Also clear the instance defaults that name the provider. */
+  admin?: boolean;
+}
+
+/** Whether a stored reference names the provider being removed. */
+function referenceNamesProvider(reference: string | null, provider: string): boolean {
+  return splitModelReference(reference)?.provider === provider;
+}
+
+/** The `AppSettings` column patch a provider removal produces (null: nothing matched). */
+function providerSettingsPatch(
+  provider: string,
+  row: Pick<
+    AppSettings,
+    | "defaultModelProvider"
+    | "defaultModelName"
+    | "purposeModelOverrides"
+    | "disabledModels"
+    | "approvalDecisionModel"
+    | "imageModel"
+  >,
+): Prisma.AppSettingsUncheckedUpdateInput | null {
+  const data: Prisma.AppSettingsUncheckedUpdateInput = {};
+  let changed = false;
+
+  if (row.defaultModelProvider === provider) {
+    data.defaultModelProvider = "";
+    data.defaultModelName = "";
+    changed = true;
+  }
+
+  if (
+    row.purposeModelOverrides &&
+    typeof row.purposeModelOverrides === "object" &&
+    !Array.isArray(row.purposeModelOverrides)
+  ) {
+    const source = row.purposeModelOverrides as Record<string, unknown>;
+    const kept: Record<string, unknown> = {};
+    let dropped = false;
+    for (const [purpose, entry] of Object.entries(source)) {
+      const entryProvider =
+        entry && typeof entry === "object" && !Array.isArray(entry)
+          ? (entry as { provider?: unknown }).provider
+          : undefined;
+      if (entryProvider === provider) {
+        dropped = true;
+        continue;
+      }
+      kept[purpose] = entry;
+    }
+    if (dropped) {
+      data.purposeModelOverrides =
+        Object.keys(kept).length > 0 ? (kept as Prisma.InputJsonValue) : Prisma.DbNull;
+      changed = true;
+    }
+  }
+
+  if (Array.isArray(row.disabledModels)) {
+    const stored = row.disabledModels;
+    const kept = stored.filter(
+      (entry) => !(typeof entry === "string" && referenceNamesProvider(entry, provider)),
+    );
+    if (kept.length !== stored.length) {
+      data.disabledModels = kept as Prisma.InputJsonValue;
+      changed = true;
+    }
+  }
+
+  if (referenceNamesProvider(row.approvalDecisionModel, provider)) {
+    data.approvalDecisionModel = null;
+    changed = true;
+  }
+
+  if (referenceNamesProvider(row.imageModel, provider)) {
+    data.imageModel = null;
+    changed = true;
+  }
+
+  return changed ? data : null;
+}
+
+/** The `AdminSettings` column patch a provider removal produces (null: nothing matched). */
+function adminProviderSettingsPatch(
+  provider: string,
+  row: Pick<
+    AdminSettings,
+    | "globalModelProvider"
+    | "globalModelName"
+    | "approvalDecisionModel"
+    | "imageModel"
+    | "globalProviderModels"
+  >,
+): Prisma.AdminSettingsUncheckedUpdateInput | null {
+  const data: Prisma.AdminSettingsUncheckedUpdateInput = {};
+  let changed = false;
+
+  if (row.globalModelProvider === provider) {
+    data.globalModelProvider = "";
+    data.globalModelName = "";
+    changed = true;
+  }
+
+  if (referenceNamesProvider(row.approvalDecisionModel, provider)) {
+    data.approvalDecisionModel = null;
+    changed = true;
+  }
+
+  if (referenceNamesProvider(row.imageModel, provider)) {
+    data.imageModel = null;
+    changed = true;
+  }
+
+  const switches = row.globalProviderModels;
+  if (switches && typeof switches === "object" && !Array.isArray(switches)) {
+    const remaining = { ...(switches as Record<string, Prisma.JsonValue>) };
+    if (provider in remaining) {
+      delete remaining[provider];
+      data.globalProviderModels =
+        Object.keys(remaining).length > 0 ? (remaining as Prisma.InputJsonValue) : Prisma.DbNull;
+      changed = true;
+    }
+  }
+
+  return changed ? data : null;
+}
+
+/**
+ * Drop every stored model reference to a provider from the settings rows.
+ *
+ * Called when a provider is disconnected: a model from it is no longer
+ * reachable, so chats, jobs and settings have to fall back to the default
+ * instead of naming a model neither the picker nor the runtime has.
+ *
+ * @returns The accounts whose `AppSettings` row was cleaned.
+ */
+export async function clearProviderFromSettings(
+  options: ProviderSettingsCleanup,
+): Promise<string[]> {
+  const { provider, userIds, keepUserIds = [], admin = false } = options;
+  const where: Prisma.AppSettingsWhereInput = userIds
+    ? { userId: { in: [...userIds] } }
+    : keepUserIds.length > 0
+      ? { userId: { notIn: [...keepUserIds] } }
+      : {};
+
+  const rows = await prisma.appSettings.findMany({
+    where,
+    select: {
+      userId: true,
+      defaultModelProvider: true,
+      defaultModelName: true,
+      purposeModelOverrides: true,
+      disabledModels: true,
+      approvalDecisionModel: true,
+      imageModel: true,
+    },
+  });
+
+  const touched: string[] = [];
+  for (const row of rows) {
+    const data = providerSettingsPatch(provider, row);
+    if (!data) continue;
+    await prisma.appSettings.update({ where: { userId: row.userId }, data });
+    touched.push(row.userId);
+  }
+
+  if (admin) {
+    const row = await prisma.adminSettings.findUnique({
+      where: { id: "global" },
+      select: {
+        globalModelProvider: true,
+        globalModelName: true,
+        approvalDecisionModel: true,
+        imageModel: true,
+        globalProviderModels: true,
+      },
+    });
+    if (row) {
+      const data = adminProviderSettingsPatch(provider, row);
+      if (data) {
+        await prisma.adminSettings.update({ where: { id: "global" }, data });
+      }
+    }
+  }
+
+  return touched;
 }
 
 // ─── Feature access (admin-set, internal column) ─────────────────────────────

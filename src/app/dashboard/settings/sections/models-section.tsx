@@ -79,7 +79,7 @@ function splitModelValue(value: string): { provider: string; model: string } | n
  * in a fold that starts open.
  */
 export function ModelsSection() {
-  const { settings, update, saveState } = useUserSettings();
+  const { settings, update, refresh, saveState } = useUserSettings();
   const purposes = useMemo(() => getAllPurposes(), []);
 
   const [advancedOpen, setAdvancedOpen] = useState(true);
@@ -420,6 +420,7 @@ export function ModelsSection() {
                 setPickerKey((key) => key + 1);
                 setInventoryLoaded(false);
                 invalidateModelLists();
+                void refresh();
                 if (advancedOpen) void loadInventory();
               }}
             />

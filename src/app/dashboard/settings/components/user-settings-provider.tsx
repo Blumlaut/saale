@@ -22,6 +22,8 @@ interface UserSettingsContextValue {
   saveState: SaveState;
   /** Show a change and save it. */
   update: (change: Partial<UserSettings>) => void;
+  /** Read the settings again, keeping anything still queued for the server. */
+  refresh: () => Promise<void>;
   /**
    * Save a change and wait for the answer. For the one page that keeps a draft
    * and a Save button; true when the change landed.
@@ -125,6 +127,17 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
     return landed;
   }, [flush]);
 
+  const refresh = useCallback(async () => {
+    try {
+      const data = await fetchJson<{ settings: UserSettings }>("/api/settings");
+      const next = { ...data.settings, ...queued.current };
+      latest.current = next;
+      setSettings(next);
+    } catch (err) {
+      console.error("Failed to reload settings:", err);
+    }
+  }, []);
+
   const update = useCallback(
     (change: Partial<UserSettings>) => {
       if (!stage(change)) return;
@@ -139,8 +152,8 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
   );
 
   const value = useMemo<UserSettingsContextValue>(
-    () => ({ settings, loading, saving, saveState, update, save }),
-    [settings, loading, saving, saveState, update, save],
+    () => ({ settings, loading, saving, saveState, update, refresh, save }),
+    [settings, loading, saving, saveState, update, refresh, save],
   );
 
   return <UserSettingsContext.Provider value={value}>{children}</UserSettingsContext.Provider>;

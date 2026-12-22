@@ -15,6 +15,12 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(),
       deleteMany: vi.fn(),
     },
+    chatSession: { updateMany: vi.fn() },
+    queueTask: { updateMany: vi.fn() },
+    scriptWatcher: { updateMany: vi.fn() },
+    coderProject: { updateMany: vi.fn() },
+    appSettings: { findMany: vi.fn(), update: vi.fn() },
+    adminSettings: { findUnique: vi.fn(), update: vi.fn() },
   },
 }));
 
@@ -496,11 +502,17 @@ describe("DELETE /api/providers", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authed();
+    vi.mocked(db.prisma.providerApiKey.deleteMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(db.prisma.providerApiKey.findMany).mockResolvedValue([] as never);
+    vi.mocked(db.prisma.chatSession.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(db.prisma.queueTask.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(db.prisma.scriptWatcher.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(db.prisma.coderProject.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(db.prisma.appSettings.findMany).mockResolvedValue([] as never);
+    vi.mocked(db.prisma.adminSettings.findUnique).mockResolvedValue(null as never);
   });
 
   it("removes the credential scoped to the authenticated user", async () => {
-    vi.mocked(db.prisma.providerApiKey.deleteMany).mockResolvedValue({ count: 1 } as never);
-
     const response = await DELETE(
       new NextRequest("http://localhost/api/providers?provider=anthropic", { method: "DELETE" }),
     );
@@ -509,6 +521,32 @@ describe("DELETE /api/providers", () => {
     expect(db.prisma.providerApiKey.deleteMany).toHaveBeenCalledWith({
       where: { userId: "user-1", provider: "anthropic" },
     });
+  });
+
+  it("clears the caller's references once no global credential remains", async () => {
+    await DELETE(
+      new NextRequest("http://localhost/api/providers?provider=anthropic", { method: "DELETE" }),
+    );
+
+    expect(db.prisma.chatSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: { in: ["user-1"] }, modelProvider: "anthropic" },
+      data: { modelProvider: null, modelName: null },
+    });
+    expect(db.prisma.queueTask.updateMany).toHaveBeenCalledWith({
+      where: { userId: { in: ["user-1"] }, modelId: { startsWith: "anthropic:" } },
+      data: { modelId: null },
+    });
+  });
+
+  it("keeps the caller's references when the admin still serves the provider", async () => {
+    vi.mocked(db.prisma.providerApiKey.findMany).mockResolvedValue([{ id: "global-1" }] as never);
+
+    await DELETE(
+      new NextRequest("http://localhost/api/providers?provider=anthropic", { method: "DELETE" }),
+    );
+
+    expect(db.prisma.chatSession.updateMany).not.toHaveBeenCalled();
+    expect(db.prisma.appSettings.findMany).not.toHaveBeenCalled();
   });
 
   it("requires a provider", async () => {

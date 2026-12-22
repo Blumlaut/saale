@@ -17,6 +17,7 @@ import { endpointName } from "@/lib/providers/endpoint";
 import { evictProviderRuntimes } from "@/lib/providers/evict";
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/providers/llama";
 import { createModelsStore } from "@/lib/providers/models-store";
+import { clearProviderModelReferences } from "@/lib/providers/references";
 import { parseProviderLimits } from "@/lib/providers/limits";
 import {
   detectAndStoreProviderCapabilities,
@@ -314,6 +315,27 @@ export async function deleteConfiguredProvider(
     } catch (err) {
       console.error(`Failed to drop the cached llama.cpp catalog for ${provider}:`, err);
     }
+  }
+
+  if (owner.userId === null) {
+    // A user who still holds their own credential for the provider keeps its models.
+    const ownRows = await prisma.providerApiKey.findMany({
+      where: { provider, userId: { not: null } },
+      select: { userId: true },
+    });
+    const keepUserIds = ownRows.map((row) => row.userId).filter((id): id is string => id !== null);
+    await clearProviderModelReferences(provider, { keepUserIds, admin: true });
+    await evictProviderRuntimes(null);
+  } else {
+    const globalRows = await prisma.providerApiKey.findMany({
+      where: { userId: null, provider },
+      select: { id: true },
+      take: 1,
+    });
+    if (globalRows.length === 0) {
+      await clearProviderModelReferences(provider, { userIds: [owner.userId] });
+    }
+    await evictProviderRuntimes(owner.userId);
   }
 
   return { ok: true, data: { success: true, provider } };
