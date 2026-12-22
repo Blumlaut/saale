@@ -11,6 +11,7 @@ vi.mock("@/lib/sandbox/client", () => ({
   kill: hoisted.kill,
 }));
 
+import { createReadTool } from "@earendil-works/pi-coding-agent";
 import { createSandboxOperations, type SandboxEnv } from "@/lib/sandbox/operations";
 import { FileNotFoundError, isNotFoundError } from "@/lib/files/errors";
 
@@ -231,6 +232,22 @@ describe("file operations", () => {
 
     expect(error).toMatchObject({ message: expect.stringMatching(/outside the workspace/) });
     expect((error as { code?: unknown }).code).not.toBe("ENOENT");
+  });
+
+  it("lets Pi's read tool find a name whose narrow space was typed as a plain space", async () => {
+    const actualName = "Screen Shot 2026-01-01 at 10.00.00\u202FAM.txt";
+    await fs.writeFile(path.join(root, actualName), "shot notes");
+    const read = createReadTool(root, { operations: operations().read });
+
+    const result = await read.execute(
+      "read-1",
+      { path: "Screen Shot 2026-01-01 at 10.00.00 AM.txt" },
+      undefined,
+      undefined,
+    );
+    const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
+
+    expect(text).toContain("shot notes");
   });
 
   it("streams a file's bytes in chunks, under the workspace rule", async () => {
