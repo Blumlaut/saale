@@ -253,10 +253,48 @@ describe("the subagent tool", () => {
     expect(metaOf(result)?.reply).toBe(report);
   });
 
-  it("fails the call when the child's turn ends in an error", async () => {
+  it("reports the call when the child's turn ends in an error", async () => {
     mockRespondInChat.mockResolvedValue({ reply: "", error: "rate limited" });
 
-    await expect(callExecute({ role: "scout", task: "look" })).rejects.toThrow("rate limited");
+    const result = await callExecute({ role: "scout", task: "look" });
+
+    expect(metaOf(result)?.reply).toContain("rate limited");
+    expect(result.content.map((block: { text?: string }) => block.text ?? "").join("\n")).toContain(
+      "rate limited",
+    );
+  });
+
+  it("keeps a partial reply when the child's turn dies partway", async () => {
+    mockRespondInChat.mockResolvedValue({
+      reply: "The lock is taken twice.",
+      error: "Provider finish_reason: repetition",
+      answered: true,
+    });
+
+    const result = await callExecute({ role: "scout", task: "look" });
+
+    expect(metaOf(result)?.reply).toContain("Provider finish_reason: repetition");
+    expect(metaOf(result)?.reply).toContain("The lock is taken twice.");
+  });
+
+  it("reports a child that settled with no answer at all", async () => {
+    mockRespondInChat.mockResolvedValue({ reply: "", error: null, answered: false });
+
+    const result = await callExecute({ role: "scout", task: "look" });
+
+    expect(metaOf(result)?.reply).toContain("stopped without a reply");
+  });
+
+  it("delivers a failure report for a background child that settled unanswered", async () => {
+    mockRespondInChat.mockResolvedValue({ reply: "", error: null, answered: false });
+
+    await callExecute({ role: "scout", task: "look", background: true });
+
+    await vi.waitFor(() => {
+      expect(mockDeliver).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.stringContaining("stopped without a reply") }),
+      );
+    });
   });
 });
 

@@ -153,7 +153,14 @@ async function promptChild(
         allowSubagent: true,
       });
       if (result.error) {
-        throw new Error(`${ref.role.label} stopped with an error: ${result.error}`);
+        // Keep whatever the child did write before it died.
+        const partial = result.reply.trim() ? `\n\nPartial reply:\n${result.reply}` : "";
+        throw new Error(`${ref.role.label} stopped with an error: ${result.error}${partial}`);
+      }
+      if (result.answered === false) {
+        // The run settled with no assistant turn at all. Report that, rather
+        // than handing the parent an empty reply that reads as an answer.
+        throw new Error(`${ref.role.label} stopped without a reply: the run produced no answer.`);
       }
       return result.reply;
     } catch (err) {
@@ -316,7 +323,16 @@ async function runChildTurn(ref: SubagentChild, message: string, options: ChildT
   } catch (err) {
     const { ChatBusyError } = await import("@/lib/chat/respond-in-chat");
     if (err instanceof ChatBusyError) throw new Error(busyMessage(ref, followUp));
-    throw err;
+    // A child that died still reports: the call answers with the failure
+    // instead of throwing, so the parent gets a result it can act on.
+    const failure = errorMessage(err);
+    return childResult(ref, {
+      reply: failure,
+      text:
+        `${role.label} "${name}" stopped with an error:\n\n${failure}\n\n` +
+        "Its transcript is in that chat if you need more.",
+      followUp,
+    });
   } finally {
     waited.dispose();
   }
