@@ -49,7 +49,7 @@ the error string.
 - **Run only checks relevant to changed code.** Prefer targeted tests over full suites.
   - Run eslint `--fix` on changed files; use `prettier --write` for `.md` and `e2e/` files.
   - Run `pnpm exec vitest run <specific test paths>` for tests covering changed behavior.
-  - Run `pnpm exec tsc --noEmit` only when broader type checking is warranted.
+  - Run `pnpm exec tsc --noEmit` for any `.ts` or `.tsx` change. It is incremental and takes seconds, and eslint plus vitest do not typecheck.
 - Never test untouched code, run the same check twice, or run the full suite just to be safe. Retest only when relevant code changes.
 - Run `pnpm run check` only for broad or cross-cutting changes (e.g. shared primitives, Prisma schema, agent runtime), or when it's cheap.
 - CI (`.github/workflows/checks.yml`) checks touched files and runs cached project-wide `tsc`. Add broader checks only when the change warrants them.
