@@ -11,6 +11,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { CONFIG_DIR_NAME, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { prisma } from "@/lib/db";
+import { loadChatCheckout } from "@/lib/coder/checkout";
 import { resolveCoderPath, worktreePath } from "@/lib/coder/paths";
 import { isNotFoundError } from "@/lib/files/errors";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
@@ -33,6 +34,9 @@ export async function chatPromptDirectory(
 ): Promise<string | null> {
   if (!chatSession.projectId) return userWorkspacePath(userId);
 
+  const checkout = await loadChatCheckout(userId, chatSession.id);
+  if (checkout) return resolveCoderPath(userId, checkout.path);
+
   const project = await prisma.coderProject.findFirst({
     where: { id: chatSession.projectId, userId },
     select: { slug: true },
@@ -40,8 +44,7 @@ export async function chatPromptDirectory(
   if (!project) return null;
 
   try {
-    // Derived, not read from `CoderWorktree`: the first message is expanded
-    // before the worktree row exists.
+    // Derived for a chat whose first message is expanded before its worktree row exists.
     return resolveCoderPath(userId, worktreePath(project.slug, chatSession.id));
   } catch (err) {
     console.error(`Failed to resolve the prompt directory of chat ${chatSession.id}:`, err);
