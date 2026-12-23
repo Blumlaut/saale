@@ -16,6 +16,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { migrateLegacyPiSessionDirs } from "@/lib/pi/legacy-session-dirs";
+import { readTranscriptHeader } from "@/lib/pi/session-transcripts";
 
 const USER = "user-1";
 const NEW_ID = "abc123def456";
@@ -23,19 +24,36 @@ const OLD_ID = "11111111-2222-3333-4444-555555555555";
 
 let base: string;
 let root: string;
+let entry: number = 0;
 
-function line(text: string, timestamp: string): string {
+function line(text: string, timestamp: string, parentId: string | null = null): string {
+  entry += 1;
   return JSON.stringify({
     type: "message",
+    id: `m${entry}`,
+    parentId,
     timestamp,
     message: { role: "user", content: [{ type: "text", text }] },
   });
 }
 
-async function writeSession(user: string, id: string, lines: string[]): Promise<void> {
+async function writeSession(
+  user: string,
+  id: string,
+  lines: string[],
+  options: { name?: string; cwd?: string; started?: string } = {},
+): Promise<void> {
   const dir = path.join(root, user, id);
   await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, "session.jsonl"), `${lines.join("\n")}\n`);
+  const name = options.name ?? "session.jsonl";
+  const header = JSON.stringify({
+    type: "session",
+    version: 3,
+    id: `h-${name}`,
+    timestamp: options.started ?? "2026-12-22T09:00:00.000Z",
+    cwd: options.cwd ?? dir,
+  });
+  await writeFile(path.join(dir, name), `${[header, ...lines].join("\n")}\n`);
 }
 
 beforeEach(async () => {
@@ -64,11 +82,18 @@ describe("migrateLegacyPiSessionDirs", () => {
 
     const report = await migrateLegacyPiSessionDirs({ root });
 
-    expect(report.moved).toEqual([
-      { userId: USER, oldId: OLD_ID, sessionId: NEW_ID, method: "content" },
-    ]);
-    const moved = await readFile(path.join(root, USER, NEW_ID, "session.jsonl"), "utf8");
-    expect(moved).toContain("Where did my chat go?");
+    expect(report.moved).toHaveLength(1);
+    expect(report.moved[0]).toMatchObject({
+      userId: USER,
+      oldId: OLD_ID,
+      sessionId: NEW_ID,
+      method: "content",
+    });
+    const moved = path.join(root, USER, NEW_ID, "session.jsonl");
+    expect(await readFile(moved, "utf8")).toContain("Where did my chat go?");
+    // Pi only resumes a file whose header names the directory it is in.
+    expect((await readTranscriptHeader(moved))?.cwd).toBe(path.join(root, USER, NEW_ID));
+    expect(report.moved[0]?.repair.cwdFixed).toEqual(["session.jsonl"]);
     await expect(readFile(path.join(root, USER, OLD_ID, "session.jsonl"))).rejects.toThrow();
   });
 
@@ -81,25 +106,38 @@ describe("migrateLegacyPiSessionDirs", () => {
 
     const report = await migrateLegacyPiSessionDirs({ root });
 
-    expect(report.moved).toEqual([
-      { userId: USER, oldId: OLD_ID, sessionId: NEW_ID, method: "worktree" },
-    ]);
+    expect(report.moved).toHaveLength(1);
+    expect(report.moved[0]).toMatchObject({
+      userId: USER,
+      oldId: OLD_ID,
+      sessionId: NEW_ID,
+      method: "worktree",
+    });
   });
 
-  it("keeps a transcript already written under the new id", async () => {
-    await writeSession(USER, OLD_ID, [line("Where did my chat go?", "2026-12-22T10:00:00.100Z")]);
-    await writeSession(USER, NEW_ID, [line("hello after deploy", "2026-12-23T09:00:00.000Z")]);
+  it("merges a transcript already written under the new id", async () => {
+    await writeSession(USER, OLD_ID, [line("Where did my chat go?", "2026-12-22T10:00:00.100Z")], {
+      name: "2026-12-22T09-00-00-000Z_old.jsonl",
+      started: "2026-12-22T09:00:00.000Z",
+    });
+    await writeSession(USER, NEW_ID, [line("hello after deploy", "2026-12-23T09:00:00.000Z")], {
+      name: "2026-12-23T08-00-00-000Z_new.jsonl",
+      started: "2026-12-23T08:00:00.000Z",
+    });
 
     const report = await migrateLegacyPiSessionDirs({ root, now: () => 123 });
 
     const archived = path.join(base, "pi_sessions_replaced", USER, `${NEW_ID}-123`);
-    expect(report.moved[0]?.replacedTranscript).toBe(archived);
-    expect(await readFile(path.join(archived, "session.jsonl"), "utf8")).toContain(
-      "hello after deploy",
+    expect(report.moved[0]?.repair.archiveDir).toBe(archived);
+    expect(
+      await readFile(path.join(archived, "2026-12-23T08-00-00-000Z_new.jsonl"), "utf8"),
+    ).toContain("hello after deploy");
+    const merged = await readFile(
+      path.join(root, USER, NEW_ID, "2026-12-22T09-00-00-000Z_old.jsonl"),
+      "utf8",
     );
-    expect(await readFile(path.join(root, USER, NEW_ID, "session.jsonl"), "utf8")).toContain(
-      "Where did my chat go?",
-    );
+    expect(merged).toContain("Where did my chat go?");
+    expect(merged).toContain("hello after deploy");
   });
 
   it("uses the saved time to tell duplicate chats apart", async () => {

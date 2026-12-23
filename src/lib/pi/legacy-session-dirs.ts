@@ -9,6 +9,10 @@
  * The old id cannot be derived from the new one, so a directory is matched by
  * the two things that still line up: a coder chat's worktree slug (the old id's
  * prefix) or the content and timestamp of messages the database kept.
+ *
+ * A transcript carries the directory it was written in, so a moved one has to
+ * have that header rewritten, and one already written under the new id is
+ * merged rather than dropped: see `./session-transcripts`.
  */
 
 import { createHash } from "node:crypto";
@@ -19,15 +23,22 @@ import readline from "node:readline";
 import { prisma } from "@/lib/db";
 import { coderChatSlug } from "@/lib/coder/slug";
 import { isNotFoundError } from "@/lib/files/errors";
-import { getUploadsDir } from "@/lib/uploads";
+import {
+  childDirs,
+  repairSessionDir,
+  repairSessionDirs,
+  sessionsRoot,
+  transcriptFiles,
+  type TranscriptDirRepair,
+} from "@/lib/pi/session-transcripts";
 
 export interface LegacySessionMove {
   userId: string;
   oldId: string;
   sessionId: string;
   method: "worktree" | "content";
-  /** Where a transcript created under the new id was kept, when one existed. */
-  replacedTranscript?: string;
+  /** What the chat's directory needed after the move: cwd fixes and merges. */
+  repair: TranscriptDirRepair;
 }
 
 export interface LegacySessionDirReport {
@@ -69,8 +80,11 @@ function messageTexts(content: unknown): string[] {
   return texts;
 }
 
+/** How many user messages of a legacy transcript are read to match it to a chat. */
+const MAX_MATCH_TEXTS = 10;
+
 /** User messages read from a chat's old Pi transcript, stopping once enough identify it. */
-async function readSessionTexts(file: string, limit = 10): Promise<SessionText[]> {
+async function readSessionTexts(file: string, limit = MAX_MATCH_TEXTS): Promise<SessionText[]> {
   const texts: SessionText[] = [];
   const lines = readline.createInterface({
     input: createReadStream(/*turbopackIgnore: true*/ file, { encoding: "utf8" }),
@@ -107,36 +121,12 @@ async function readSessionTexts(file: string, limit = 10): Promise<SessionText[]
   return texts;
 }
 
-/** JSONL files under a chat's session directory. */
-async function sessionFiles(dir: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(/*turbopackIgnore: true*/ dir, { withFileTypes: true });
-    return entries
-      .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
-      .map((entry) => path.join(dir, entry.name));
-  } catch (err) {
-    if (isNotFoundError(err)) return [];
-    throw err;
-  }
-}
-
 async function exists(target: string): Promise<boolean> {
   try {
     await fs.stat(/*turbopackIgnore: true*/ target);
     return true;
   } catch (err) {
     if (isNotFoundError(err)) return false;
-    throw err;
-  }
-}
-
-/** Directory names below `root`, or none when the volume is not mounted. */
-async function userDirs(root: string): Promise<string[]> {
-  try {
-    const entries = await fs.readdir(/*turbopackIgnore: true*/ root, { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  } catch (err) {
-    if (isNotFoundError(err)) return [];
     throw err;
   }
 }
@@ -188,11 +178,10 @@ function bestChatForTexts(
 }
 
 /**
- * Move `pi_sessions/<userId>/<oldId>` to the chat's current id.
+ * Move `pi_sessions/<userId>/<oldId>` to the chat's current id and repair it.
  *
- * A transcript already written under the current id is moved to a sibling
- * `pi_sessions_replaced/` directory instead of being deleted, so turns from
- * after the broken deploy stay on disk.
+ * A transcript already written under the current id is merged in rather than
+ * dropped, and the merged-in files are kept in `pi_sessions_replaced/`.
  */
 export async function migrateLegacyPiSessionDirs(
   options: {
@@ -200,7 +189,7 @@ export async function migrateLegacyPiSessionDirs(
     now?: () => number;
   } = {},
 ): Promise<LegacySessionDirReport> {
-  const root = options.root ?? path.join(getUploadsDir(), "pi_sessions");
+  const root = options.root ?? sessionsRoot();
   const report: LegacySessionDirReport = { moved: [], unmatched: [], ambiguous: [] };
 
   const sessions = await prisma.chatSession.findMany({ select: { id: true, userId: true } });
@@ -253,7 +242,7 @@ export async function migrateLegacyPiSessionDirs(
   }[] = [];
   const matchedTargets = new Map<string, { userId: string; oldIds: string[] }>();
 
-  for (const userId of await userDirs(root)) {
+  for (const userId of await childDirs(root)) {
     const allowed = byUser.get(userId);
     if (!allowed) continue;
     let entries;
@@ -277,8 +266,7 @@ export async function migrateLegacyPiSessionDirs(
         sessionId = [...worktreeMatches][0] ?? null;
       } else {
         method = "content";
-        const files = await sessionFiles(dir);
-        const texts = files[0] ? await readSessionTexts(files[0]) : [];
+        const texts = await readDirUserTexts(dir);
         const match = bestChatForTexts(texts, messagesByKey, allowed);
         if (match.ambiguous.length > 0) {
           report.ambiguous.push(`${userId}/${entry.name} matches ${match.ambiguous.join(", ")}`);
@@ -307,40 +295,76 @@ export async function migrateLegacyPiSessionDirs(
     }
   }
 
-  const archiveRoot = path.join(path.dirname(root), "pi_sessions_replaced");
   for (const candidate of candidates) {
     if (ambiguousIds.has(`${candidate.userId}/${candidate.oldId}`)) continue;
     const from = path.join(root, candidate.userId, candidate.oldId);
     const to = path.join(root, candidate.userId, candidate.sessionId);
-    let replacedTranscript: string | undefined;
-    if (await exists(to)) {
-      const files = await sessionFiles(to);
-      if (files.length > 0) {
-        const archived = path.join(
-          archiveRoot,
-          candidate.userId,
-          `${candidate.sessionId}-${options.now?.() ?? Date.now()}`,
-        );
-        await fs.mkdir(/*turbopackIgnore: true*/ path.dirname(archived), { recursive: true });
-        await fs.rename(/*turbopackIgnore: true*/ to, archived);
-        replacedTranscript = archived;
-      } else {
-        await fs.rm(/*turbopackIgnore: true*/ to, { recursive: true, force: true });
-      }
-    }
     try {
-      await fs.rename(/*turbopackIgnore: true*/ from, to);
+      await moveSessionDir(from, to);
     } catch (err) {
       if (isNotFoundError(err)) continue;
-      throw err;
+      console.error(`Failed to move Pi session directory ${from} to ${to}:`, err);
+      continue;
     }
-    report.moved.push({
-      ...candidate,
-      ...(replacedTranscript ? { replacedTranscript } : {}),
-    });
+    const repair = await repairSessionDir(to, options);
+    report.moved.push({ ...candidate, repair });
   }
 
   return report;
+}
+
+/**
+ * Move the forms in an old session directory into the chat's current one.
+ *
+ * A missing target takes the whole directory. An existing one keeps its
+ * transcripts and gains the old ones beside them; `repairSessionDir` then
+ * merges the lot. A name already taken there gets a suffix.
+ */
+async function moveSessionDir(from: string, to: string): Promise<void> {
+  if (!(await exists(to))) {
+    await fs.rename(/*turbopackIgnore: true*/ from, to);
+    return;
+  }
+  await fs.mkdir(/*turbopackIgnore: true*/ to, { recursive: true });
+  const names = await listFiles(from);
+  for (const name of names) {
+    const dest = await freeName(to, name);
+    await fs.rename(/*turbopackIgnore: true*/ path.join(from, name), dest);
+  }
+  const left = await listFiles(from);
+  if (left.length === 0) {
+    await fs.rm(/*turbopackIgnore: true*/ from, { recursive: true, force: true });
+  }
+}
+
+async function listFiles(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(/*turbopackIgnore: true*/ dir, { withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name)
+    .sort();
+}
+
+async function freeName(dir: string, name: string): Promise<string> {
+  const taken = new Set(await listFiles(dir));
+  if (!taken.has(name)) return path.join(dir, name);
+  const ext = path.extname(name);
+  const stem = name.slice(0, name.length - ext.length);
+  for (let n = 2; ; n += 1) {
+    const candidate = `${stem}-${n}${ext}`;
+    if (!taken.has(candidate)) return path.join(dir, candidate);
+  }
+}
+
+/** User messages of every transcript in a legacy directory, for matching. */
+async function readDirUserTexts(dir: string): Promise<SessionText[]> {
+  const texts: SessionText[] = [];
+  for (const name of await transcriptFiles(dir)) {
+    const remaining = MAX_MATCH_TEXTS - texts.length;
+    if (remaining <= 0) break;
+    texts.push(...(await readSessionTexts(path.join(dir, name), remaining)));
+  }
+  return texts;
 }
 
 /**
@@ -350,20 +374,19 @@ export async function migrateLegacyPiSessionDirs(
  * over one bad transcript.
  */
 export async function migratePiSessionDirsOnBoot(source: string): Promise<void> {
+  let report: LegacySessionDirReport | null = null;
   try {
-    const report = await migrateLegacyPiSessionDirs();
+    report = await migrateLegacyPiSessionDirs();
+  } catch (err) {
+    console.error(`[${source}] Pi session directory migration failed, nothing was moved:`, err);
+  }
+  if (report) {
     if (report.moved.length > 0) {
       console.warn(
         `[${source}] moved ${report.moved.length} Pi session director${report.moved.length === 1 ? "y" : "ies"} to their current chat ids`,
       );
     }
-    for (const move of report.moved) {
-      if (move.replacedTranscript) {
-        console.warn(
-          `[${source}] kept the transcript written under the new id at ${move.replacedTranscript}`,
-        );
-      }
-    }
+    for (const move of report.moved) logRepair(source, move.sessionId, move.repair);
     for (const entry of report.ambiguous) {
       console.error(`[${source}] left ${entry} alone`);
     }
@@ -372,7 +395,31 @@ export async function migratePiSessionDirsOnBoot(source: string): Promise<void> 
         `[${source}] ${report.unmatched.length} Pi session director${report.unmatched.length === 1 ? "y has" : "ies have"} no matching chat`,
       );
     }
+  }
+
+  // Every other chat directory, including ones a previous boot moved early.
+  try {
+    for (const repair of await repairSessionDirs())
+      logRepair(source, path.basename(repair.dir), repair);
   } catch (err) {
-    console.error(`[${source}] Pi session directory migration failed, nothing was moved:`, err);
+    console.error(`[${source}] Pi transcript repair failed, nothing was changed:`, err);
+  }
+}
+
+function logRepair(source: string, sessionId: string, repair: TranscriptDirRepair): void {
+  if (repair.cwdFixed.length > 0) {
+    console.warn(
+      `[${source}] pointed ${repair.cwdFixed.length} Pi transcript${repair.cwdFixed.length === 1 ? "" : "s"} of ${sessionId} at their chat directory`,
+    );
+  }
+  if (repair.merged.length > 1) {
+    console.warn(
+      `[${source}] merged ${repair.merged.length} Pi transcripts of ${sessionId} into one`,
+    );
+  }
+  if (repair.archiveDir) {
+    console.warn(
+      `[${source}] kept the merged-in transcripts of ${sessionId} at ${repair.archiveDir}`,
+    );
   }
 }
