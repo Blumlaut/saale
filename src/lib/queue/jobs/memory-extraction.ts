@@ -4,6 +4,7 @@ import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import { aiResultList, readAiJson } from "@/lib/pi/ai-json";
 import { dispatchAiJob } from "@/lib/queue/job-handler";
 import { titleWordOverlap } from "./_helpers";
+import { newId } from "@/lib/ids";
 
 export const metadata = {
   type: "memory_extraction",
@@ -266,6 +267,7 @@ Output JSON:
         // New memory
         await prisma.memory.create({
           data: {
+            id: newId(),
             userId,
             collection: candidate.collection,
             title: candidate.title,

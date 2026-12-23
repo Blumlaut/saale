@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
  * person's message does.
  */
 
-const CHAT_ID = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+const CHAT_ID = "chat1234567";
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -27,6 +27,8 @@ vi.mock("@/lib/chat/create-session", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/chat/create-session")>();
   return { ...actual, createChatSessionRow: vi.fn() };
 });
+
+vi.mock("@/lib/ids", () => ({ newId: () => CHAT_ID }));
 
 import { prisma } from "@/lib/db";
 import { getActiveSessions } from "@/lib/redis";
@@ -90,7 +92,7 @@ describe("fireBranch", () => {
   it("names a per-fire branch after the watcher and the fire", () => {
     expect(
       fireBranch({ watcherName: "Review pull requests", sessionId: CHAT_ID, mode: "per-fire" }),
-    ).toBe("watch/review-pull-requests/c-3f2504e0");
+    ).toBe("watch/review-pull-requests/c-chat1234");
   });
 
   it("gives a sticky watcher one branch for the whole thread", () => {
@@ -103,7 +105,7 @@ describe("fireBranch", () => {
 describe("dispatchWatcherRun", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal("crypto", { randomUUID: () => CHAT_ID });
+
     findProject.mockResolvedValue({ id: "project-1" });
     findChat.mockResolvedValue(null);
     findChats.mockResolvedValue([]);
@@ -148,7 +150,7 @@ describe("dispatchWatcherRun", () => {
       projectId: "project-1",
       origin: "watcher",
       originId: "w-1",
-      worktreeBranch: "watch/pr-bot/c-3f2504e0",
+      worktreeBranch: "watch/pr-bot/c-chat1234",
     });
     // No model named, so the chat resolves the user's default when it runs.
     expect(createdChat()?.modelProvider).toBeUndefined();

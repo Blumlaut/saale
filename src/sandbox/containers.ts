@@ -12,7 +12,6 @@
  */
 
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { PassThrough, type Duplex } from "node:stream";
 import type Dockerode from "dockerode";
@@ -37,6 +36,7 @@ import {
   type ExecRegistry,
   type RunningExec,
 } from "./registry";
+import { newId } from "@/lib/ids";
 
 /** The slice of a container this module uses. */
 export interface ContainerHandle {
@@ -452,7 +452,7 @@ export function createContainerManager(options: ContainerManagerOptions): Contai
     const interactive = tty || request.interactive === true;
 
     const container = await ensure(id);
-    const execId = randomUUID();
+    const execId = newId();
     const pgidFile = `/tmp/.saale-${execId}.pgid`;
     const cwd = confineCwd(id, request.cwd, config);
     // A pty is its own session already, so its shell writes its own pgid.

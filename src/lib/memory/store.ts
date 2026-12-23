@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import type { Memory, Prisma } from "@prisma/client";
+import { newId } from "@/lib/ids";
 
 /**
  * Shared persistence for the memory store.
@@ -89,6 +90,7 @@ export async function findMemoryByTitle(
 export async function createMemory(userId: string, draft: MemoryDraft): Promise<Memory> {
   return prisma.memory.create({
     data: {
+      id: newId(),
       userId,
       collection: normalizeCollection(draft.collection),
       title: draft.title.trim(),

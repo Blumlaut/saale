@@ -26,6 +26,7 @@ import {
   type SsoProviderStatus,
 } from "@/lib/auth/sso-config";
 import { getPublicUrl } from "@/lib/public-url";
+import { newId } from "@/lib/ids";
 
 const WELL_KNOWN_SUFFIX = "/.well-known/openid-configuration";
 /** 6 bytes make 12 hex characters, short enough to read in a callback URL. */
@@ -334,6 +335,7 @@ export async function createSsoProvider(
 
   const created = await prisma.instanceSso.create({
     data: {
+      id: newId(),
       slug: newSlug(),
       name: patch.name.trim(),
       enabled: patch.enabled ?? true,

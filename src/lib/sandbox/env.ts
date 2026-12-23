@@ -15,6 +15,7 @@ import { prisma } from "@/lib/db";
 import { evictUserSessions } from "@/lib/pi/agent-pool";
 import type { SessionBuildContext } from "@/lib/session-context";
 import { envNameError, envValueError, isValidEnvName } from "./env-rules";
+import { newId } from "@/lib/ids";
 
 /** Variables one identity may carry. */
 export const MAX_ENV_VARS = 32;
@@ -161,7 +162,7 @@ export async function setSandboxEnvVar(userId: string, name: string, value: stri
 
   await prisma.sandboxEnvVar.upsert({
     where: { userId_name: { userId, name: key } },
-    create: { userId, name: key, encryptedValue: encrypt(plaintext) },
+    create: { id: newId(), userId, name: key, encryptedValue: encrypt(plaintext) },
     update: { encryptedValue: encrypt(plaintext) },
   });
 

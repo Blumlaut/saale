@@ -45,8 +45,22 @@ describe("recordOutboundMessages", () => {
 
     expect(mockOutbound.createMany).toHaveBeenCalledWith({
       data: [
-        { userId, botId: "global", chatId, messageId: BigInt(41), sessionId: "sess-1" },
-        { userId, botId: "global", chatId, messageId: BigInt(42), sessionId: "sess-1" },
+        {
+          id: expect.any(String),
+          userId,
+          botId: "global",
+          chatId,
+          messageId: BigInt(41),
+          sessionId: "sess-1",
+        },
+        {
+          id: expect.any(String),
+          userId,
+          botId: "global",
+          chatId,
+          messageId: BigInt(42),
+          sessionId: "sess-1",
+        },
       ],
       skipDuplicates: true,
     });
@@ -61,7 +75,16 @@ describe("recordOutboundMessages", () => {
     await recordOutboundMessages({ userId, chatId, messageIds: [7] });
 
     expect(mockOutbound.createMany).toHaveBeenCalledWith({
-      data: [{ userId, botId: "global", chatId, messageId: BigInt(7), sessionId: null }],
+      data: [
+        {
+          id: expect.any(String),
+          userId,
+          botId: "global",
+          chatId,
+          messageId: BigInt(7),
+          sessionId: null,
+        },
+      ],
       skipDuplicates: true,
     });
     expect(mockLink.updateMany).not.toHaveBeenCalled();

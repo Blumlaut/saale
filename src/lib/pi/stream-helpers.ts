@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import type { TurnStats } from "./turn-stats";
+import { newId } from "@/lib/ids";
 
 /** A tool call as persisted on an assistant message. */
 export interface SavedToolCall {
@@ -81,6 +82,7 @@ export async function saveAssistantMessage(
 
   return prisma.chatMessage.create({
     data: {
+      id: newId(),
       sessionId,
       role: "assistant",
       ...data,

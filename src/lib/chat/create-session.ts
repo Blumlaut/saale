@@ -11,6 +11,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { resolveCoderToolConfig, sparseToolConfig } from "@/lib/pi/coder-tools";
+import { newId } from "@/lib/ids";
 
 /** Longest title the UI renders; longer titles are truncated everywhere. */
 const MAX_TITLE_LENGTH = 50;
@@ -101,7 +102,7 @@ export async function createChatSessionRow(
 
   const chatSession = await prisma.chatSession.create({
     data: {
-      id: input.id ?? crypto.randomUUID(),
+      id: input.id ?? newId(),
       userId,
       title,
       lastActivityAt: now,

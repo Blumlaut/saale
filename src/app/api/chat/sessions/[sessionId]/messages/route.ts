@@ -48,6 +48,7 @@ import {
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
 import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
 import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
+import { newId } from "@/lib/ids";
 
 /**
  * Messages one page of the transcript carries.
@@ -388,6 +389,7 @@ export async function POST(
     // conversation until the server delivers them.
     const userMessage = await prisma.chatMessage.create({
       data: {
+        id: newId(),
         sessionId,
         role: "user",
         content: promptContent,
@@ -395,6 +397,7 @@ export async function POST(
         ...(attachments.length > 0 && {
           attachments: {
             create: attachments.map((att) => ({
+              id: newId(),
               storageId: att.stored.storageId,
               fileName: att.fileName,
               mimeType: att.mimeType,

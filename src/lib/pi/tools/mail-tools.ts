@@ -31,6 +31,7 @@ import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/f
 import { fileMessage } from "@/lib/email/file-message";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import type { RawHeader } from "@/lib/email/header";
+import { newId } from "@/lib/ids";
 
 /** Fetch all account IDs belonging to a user. Used for user-isolated queries. */
 export async function getUserAccountIds(userId: string): Promise<string[]> {
@@ -1407,6 +1408,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
           ? await prisma.emailMessage
               .create({
                 data: {
+                  id: newId(),
                   accountId: account.id,
                   uid,
                   fromName: null,

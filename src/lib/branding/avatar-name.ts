@@ -4,8 +4,7 @@
  * `sharp` into every process that reads a setting.
  */
 
-const AVATAR_NAME_PATTERN =
-  /^avatar-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$/;
+const AVATAR_NAME_PATTERN = /^avatar-[0-9A-Za-z]{12}\.png$/;
 
 /** Whether a stored name is one this app generated. */
 export function isBrandingAvatarName(value: string): boolean {

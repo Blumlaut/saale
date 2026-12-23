@@ -46,6 +46,7 @@ import { sweepUserWorktreesOnUse } from "./sweep";
 import { clearSetupFailure, recordSetupFailure } from "./setup-failure";
 import { coderBranchName, coderChatSlug, isWorktreeBranch } from "./slug";
 import { normalizeChatMode, type ChatMode } from "./checkout";
+import { newId } from "@/lib/ids";
 
 /** The branch and directory a chat runs in. */
 export interface EnsuredWorktree {
@@ -366,7 +367,7 @@ async function resolveWorktree(
 
   try {
     await prisma.coderWorktree.create({
-      data: { projectId: project.id, sessionId, path, branch, baseSha },
+      data: { id: newId(), projectId: project.id, sessionId, path, branch, baseSha },
     });
   } catch (err) {
     // Two processes raced for the same chat. The path and branch are derived

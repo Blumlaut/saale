@@ -393,7 +393,13 @@ describe("project thread pins", () => {
         projectId_kind_number: { projectId: PROJECT_ID, kind: "issue", number: 4 },
         project: { userId: USER },
       },
-      create: { projectId: PROJECT_ID, kind: "issue", number: 4, title: "Issue 4" },
+      create: {
+        id: expect.any(String),
+        projectId: PROJECT_ID,
+        kind: "issue",
+        number: 4,
+        title: "Issue 4",
+      },
       update: { title: "Issue 4" },
     });
   });

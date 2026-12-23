@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { taskToResponse } from "@/lib/tasks/task-api-helpers";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/tasks. List tasks with optional filters
@@ -71,6 +72,7 @@ export async function POST(request: NextRequest) {
 
   const task = await prisma.task.create({
     data: {
+      id: newId(),
       userId: authResult.user.id,
       title,
       description: description ?? null,

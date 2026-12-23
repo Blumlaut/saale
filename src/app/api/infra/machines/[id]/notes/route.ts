@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/infra/machines/[id]/notes. List notes for a machine
@@ -72,6 +73,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const note = await prisma.infraNote.create({
     data: {
+      id: newId(),
       machineId: id,
       title,
       content,

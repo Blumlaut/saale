@@ -32,6 +32,7 @@ import { createLocalFileProvider } from "@/lib/files/local-provider";
 import type { FileProvider } from "@/lib/files/provider";
 import { requireWithinRoot } from "@/lib/files/paths";
 import { userWorkspacePath, workspaceOwner } from "@/lib/sandbox/workspace";
+import { newId } from "@/lib/ids";
 
 /**
  * Base the SDK's file tools resolve paths against when they are handed no tool
@@ -442,6 +443,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
 
         const machine = await prisma.infraMachine.create({
           data: {
+            id: newId(),
             userId,
             name: params.name,
             host: params.host,
@@ -1200,7 +1202,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
           });
         } else {
           note = await prisma.infraNote.create({
-            data: { ...data, machineId: params.machineId },
+            data: { id: newId(), ...data, machineId: params.machineId },
           });
         }
 

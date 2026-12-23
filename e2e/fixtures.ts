@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 
 import { mailAttachmentDir } from "@/lib/email/attachments";
+import { newId } from "@/lib/ids";
 import { storedBodyHtml } from "@/lib/email/sanitize-html";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import { E2E_EMAIL } from "./utils";
@@ -33,6 +34,7 @@ export async function seedTranscript(sessionId: string, count: number): Promise<
   await withDb((db) =>
     db.chatMessage.createMany({
       data: Array.from({ length: count }, (_, index) => ({
+        id: newId(),
         sessionId,
         role: index % 2 === 0 ? "user" : "assistant",
         content: `seeded message ${index + 1}`,
@@ -57,12 +59,14 @@ export async function seedAttachmentMessage(sessionId: string, names: string[]):
   await withDb((db) =>
     db.chatMessage.create({
       data: {
+        id: newId(),
         sessionId,
         role: "user",
         content: "seeded attachments",
         createdAt: new Date(Date.UTC(2026, 0, 2)),
         attachments: {
           create: names.map((fileName, index) => ({
+            id: newId(),
             storageId: `e2e-${sessionId}-${index}`,
             fileName,
             mimeType: "text/plain",
@@ -140,6 +144,7 @@ export async function seedMailbox(count: number): Promise<string> {
     const account = await db.emailAccount.upsert({
       where: { userId_email: { userId, email } },
       create: {
+        id: newId(),
         userId,
         email,
         imapHost: "imap.invalid",
@@ -177,6 +182,7 @@ export async function seedMailbox(count: number): Promise<string> {
     await db.emailMessage.deleteMany({ where: { accountId: account.id } });
     await db.emailMessage.createMany({
       data: Array.from({ length: count }, (_, index) => ({
+        id: newId(),
         accountId: account.id,
         uid: String(index + 1),
         fromName: `Sender ${index + 1}`,
@@ -201,6 +207,7 @@ export async function seedMailbox(count: number): Promise<string> {
     // has a thread to open. The headers are what group them.
     await db.emailMessage.createMany({
       data: SEEDED_THREAD_SENDERS.map((sender, index) => ({
+        id: newId(),
         accountId: account.id,
         uid: String(count + index + 1),
         fromName: sender,
@@ -224,6 +231,7 @@ export async function seedMailbox(count: number): Promise<string> {
     // message and nowhere else.
     const imageMail = await db.emailMessage.create({
       data: {
+        id: newId(),
         accountId: account.id,
         uid: String(count + SEEDED_THREAD_SENDERS.length + 1),
         fromName: "AVM",
@@ -285,6 +293,7 @@ export async function seedMailbox(count: number): Promise<string> {
           ),
         },
       ].map((entry, index) => ({
+        id: newId(),
         accountId: account.id,
         uid: String(count + SEEDED_THREAD_SENDERS.length + 2 + index),
         fromName: "Shop",
@@ -300,6 +309,7 @@ export async function seedMailbox(count: number): Promise<string> {
 
     await db.emailMessage.create({
       data: {
+        id: newId(),
         accountId: account.id,
         uid: "1",
         fromName: null,
@@ -320,6 +330,7 @@ export async function seedMailbox(count: number): Promise<string> {
 
     await db.emailMessage.create({
       data: {
+        id: newId(),
         accountId: account.id,
         uid: String(count + SEEDED_THREAD_SENDERS.length + 9),
         fromName: null,

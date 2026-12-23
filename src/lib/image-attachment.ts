@@ -1,8 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
-import { randomUUID } from "crypto";
 import sharp from "sharp";
 import { chownWorkspacePath, userWorkspacePath, workspacesDir } from "@/lib/sandbox/workspace";
+import { newId } from "@/lib/ids";
 
 // Max dimension for re-encoded images (keeps token costs reasonable for vision models)
 const MAX_DIMENSION = 2048;
@@ -66,7 +66,7 @@ async function writeWorkspaceImage(
   const imageDir = path.join(userWorkspacePath(userId), dir);
   await fs.mkdir(imageDir, { recursive: true });
 
-  const storageId = randomUUID();
+  const storageId = newId();
   const storagePath = `${dir}/${storageId}.png`;
   const fullPath = path.join(userWorkspacePath(userId), storagePath);
 

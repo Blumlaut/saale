@@ -15,6 +15,7 @@ import { isSessionActive } from "@/lib/redis";
 import { ForkPointMissingError, forkTranscript } from "@/lib/pi/fork-transcript";
 import { chatHref } from "./chat-href";
 import { insertClonedSession } from "./clone-session";
+import { newId } from "@/lib/ids";
 
 /** Why a chat cannot be forked at the message that was picked. */
 export type ForkRefusal =
@@ -102,7 +103,7 @@ export async function forkChatSession(input: {
 
   const kept = messages.slice(0, forkIndex + 1);
   const turns = kept.filter((message) => message.role === "assistant");
-  const id = crypto.randomUUID();
+  const id = newId();
   const targetDir = getSessionDir(userId, id);
 
   let transcript: string | null;

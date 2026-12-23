@@ -26,6 +26,7 @@ describe("saveAssistantMessage", () => {
 
     expect(mockChatMessageCreate).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         sessionId: "session-1",
         role: "assistant",
         content: "Hello world",

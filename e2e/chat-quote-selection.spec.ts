@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 import { createChatSession, discardChatSessions, sessionContext } from "./utils";
+import { newId } from "@/lib/ids";
 
 /**
  * Selection quote guardrail.
@@ -41,6 +42,7 @@ async function seedTranscript(): Promise<void> {
     const base = Date.now() - MESSAGE_COUNT * 60_000;
     await prisma.chatMessage.createMany({
       data: Array.from({ length: MESSAGE_COUNT }, (_, i) => ({
+        id: newId(),
         sessionId,
         role: i % 2 === 0 ? ("user" as const) : ("assistant" as const),
         content: `Turn ${i + 1}  ${WORD} keeps this line long enough to mark.`,

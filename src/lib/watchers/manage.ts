@@ -24,6 +24,7 @@ import {
 } from "./delivery";
 import { scheduleWatcher, syncWatcherSchedule, unscheduleWatcher } from "@/lib/queue";
 import { normalizeThinkingLevelSetting } from "@/lib/pi/thinking-levels";
+import { newId } from "@/lib/ids";
 
 /** Longest cooldown an automation may be given: a week, in minutes. */
 export const MAX_COOLDOWN_MINUTES = 7 * 24 * 60;
@@ -276,7 +277,7 @@ export async function createWatcher(params: {
   }
 
   const watcher = await prisma.scriptWatcher.create({
-    data: { userId, ...fields, originSessionId },
+    data: { id: newId(), userId, ...fields, originSessionId },
   });
 
   await scheduleWatcher(watcher).catch((err) => {

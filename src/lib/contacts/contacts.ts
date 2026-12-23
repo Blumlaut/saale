@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { splitEmailAddresses } from "@/lib/email/utils";
 import { folderTargetFrom, specialFolder } from "@/lib/email/folders";
 import { searchContacts } from "@/lib/search/sources";
+import { newId } from "@/lib/ids";
 
 // ─── Address parsing ─────────────────────────────────────────────────────────
 
@@ -164,6 +165,7 @@ export async function createContact(
   try {
     const contact = await prisma.contact.create({
       data: {
+        id: newId(),
         userId,
         name: data.name,
         email: normalizeEmail(data.email),
@@ -214,6 +216,7 @@ export async function upsertContact(userId: string, data: UpsertContactInput): P
   }
   const contact = await prisma.contact.create({
     data: {
+      id: newId(),
       userId,
       name: data.name,
       email,

@@ -9,6 +9,7 @@ import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { notifyNewMail, type NewMailSummary } from "@/lib/notifications/new-email";
 import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
 import { PENDING_UID_PREFIX } from "@/lib/email/drafts";
+import { newId } from "@/lib/ids";
 
 /** createMany binds every column of every row (10 here); keep batches well under the cap. */
 const CREATE_BATCH_SIZE = 2000;
@@ -150,7 +151,7 @@ async function upsertEmailMessages(
   let created = 0;
   const createdMessages: ParsedEmailRow["data"][] = [];
   for (const batch of chunk(toCreate, CREATE_BATCH_SIZE)) {
-    const rows = batch.map((p) => ({ ...p.data, accountId }));
+    const rows = batch.map((p) => ({ id: newId(), ...p.data, accountId }));
     try {
       await prisma.emailMessage.createMany({ data: rows });
       created += rows.length;

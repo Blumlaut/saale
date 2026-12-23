@@ -29,6 +29,7 @@ import { z } from "zod";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { withRefreshLock } from "@/lib/refresh-lock";
+import { newId } from "@/lib/ids";
 
 /** Which of Saale's two credential scopes a runtime reads and writes. */
 export type ProviderScope = { kind: "user"; userId: string } | { kind: "global" };
@@ -238,6 +239,7 @@ export function createProviderCredentialStore(scope: ProviderScope): CredentialS
           })
         : prisma.providerApiKey.create({
             data: {
+              id: newId(),
               userId: null,
               provider: providerId,
               encryptedKey: encrypt(""),
@@ -250,6 +252,7 @@ export function createProviderCredentialStore(scope: ProviderScope): CredentialS
     await prisma.providerApiKey.upsert({
       where: { userId_provider: { userId, provider: providerId } },
       create: {
+        id: newId(),
         userId,
         provider: providerId,
         encryptedKey: encrypt(""),

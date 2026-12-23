@@ -17,6 +17,7 @@ import { loadWatcherToolAccess } from "./access";
 import { announceTickFailure, failureNoticeEarned } from "./failure";
 import { applyStoreWrites, isFiring, runWatcherScript } from "./runner";
 import { deliverWake, WakeDeferredError } from "./wake";
+import { newId } from "@/lib/ids";
 
 /** Ticks kept per automation. Older rows are pruned after each tick. */
 export const TICK_HISTORY_LIMIT = 50;
@@ -223,6 +224,7 @@ async function recordTick(options: {
 
   await prisma.scriptWatcherTick.create({
     data: {
+      id: newId(),
       watcherId: options.watcherId,
       status: outcome.status,
       value: encodeValue(outcome.value),

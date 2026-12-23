@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { TELEGRAM_BOT_ID } from "./bot";
+import { newId } from "@/lib/ids";
 
 /**
  * Linking a Telegram account to a Saale user.
@@ -97,6 +98,7 @@ async function bindLink(
 
   return tx.telegramLink.create({
     data: {
+      id: newId(),
       botId: TELEGRAM_BOT_ID,
       userId: params.userId,
       telegramUserId: params.telegramUserId,
@@ -120,7 +122,7 @@ export async function issueLinkCode(userId: string): Promise<{ code: string; exp
   // hash in the same row, atomically.
   await prisma.telegramLinkCode.upsert({
     where: { userId },
-    create: { codeHash: hashLinkCode(code), userId, expiresAt },
+    create: { id: newId(), codeHash: hashLinkCode(code), userId, expiresAt },
     update: { codeHash: hashLinkCode(code), expiresAt },
   });
 

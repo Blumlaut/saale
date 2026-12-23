@@ -3,6 +3,7 @@
  */
 import { prisma } from "@/lib/db";
 import type { PushDeviceKind } from "./device";
+import { newId } from "@/lib/ids";
 
 /** What a browser's `PushSubscription` carries that Saale needs. */
 export interface PushSubscriptionInput {
@@ -34,7 +35,7 @@ export async function savePushSubscription(
 
   await prisma.pushSubscription.upsert({
     where: { endpoint: subscription.endpoint },
-    create: { endpoint: subscription.endpoint, ...data },
+    create: { id: newId(), endpoint: subscription.endpoint, ...data },
     update: data,
   });
 }

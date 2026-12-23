@@ -5,6 +5,7 @@ import { sanitizeError } from "@/lib/auth";
 import { connectCalDAV } from "@/lib/calendar/caldav";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
+import { newId } from "@/lib/ids";
 
 /**
  * POST /api/calendar/accounts/:accountId/test-connection. Test CalDAV connection
@@ -45,6 +46,7 @@ export async function POST(
     const encryptedPassword = encrypt(password);
     const tempAccount = await prisma.calendarAccount.create({
       data: {
+        id: newId(),
         userId: authResult.user.id,
         name: "Test Connection",
         serverUrl,
@@ -88,6 +90,7 @@ export async function POST(
           ctag: remoteCal.ctag ?? null,
         },
         create: {
+          id: newId(),
           accountId: testAccountId,
           remoteId: (remoteCal.url as string) || "",
           name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",

@@ -167,6 +167,7 @@ describe("POST notes", () => {
     expect(body.note.category).toBe("quirks");
     expect(mockInfraNoteCreate).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         machineId: MACHINE_ID,
         title: "DNS quirk",
         content: "resolv.conf is regenerated",

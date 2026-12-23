@@ -152,7 +152,9 @@ describe("createPrompt", () => {
 
     const result = await createPrompt(OWNER, VALID);
 
-    expect(mockPrompt.create).toHaveBeenCalledWith({ data: { userId: "user-1", ...VALID } });
+    expect(mockPrompt.create).toHaveBeenCalledWith({
+      data: { id: expect.any(String), userId: "user-1", ...VALID },
+    });
     expect(result).toEqual({ ok: true, prompt: row() });
   });
 
@@ -249,7 +251,7 @@ describe("instance prompts", () => {
 
     const result = await createPrompt(INSTANCE_PROMPTS, VALID);
 
-    expect(mockShared.create).toHaveBeenCalledWith({ data: VALID });
+    expect(mockShared.create).toHaveBeenCalledWith({ data: { id: expect.any(String), ...VALID } });
     expect(result).toMatchObject({ ok: true });
   });
 

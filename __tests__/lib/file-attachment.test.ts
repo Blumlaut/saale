@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import { randomUUID } from "node:crypto";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import sharp from "sharp";
 import { userIdentity } from "@/lib/sandbox/identity";
+import { newId } from "@/lib/ids";
 
 let attachmentsModule: typeof import("@/lib/file-attachment");
 let errorsModule: typeof import("@/lib/files/errors");
@@ -38,7 +38,7 @@ beforeEach(async () => {
 
 /** Leave bytes where the upload chunks would have, and name them. */
 async function stage(bytes: Buffer): Promise<string> {
-  const uploadId = randomUUID();
+  const uploadId = newId();
   const staging = path.join(userRoot, ".tmp");
   await fs.mkdir(staging, { recursive: true });
   await fs.writeFile(path.join(staging, `upload-${uploadId}`), bytes);
@@ -95,7 +95,7 @@ describe("adoptChatUpload", () => {
       ref(uploadId, "report.pdf", "application/pdf", content.length),
     );
 
-    expect(result.stored.storagePath).toMatch(/^files\/[0-9a-f-]{36}-report\.pdf$/);
+    expect(result.stored.storagePath).toMatch(/^files\/[0-9A-Za-z]{12}-report\.pdf$/);
     expect(result.stored.safeName).toBe("report.pdf");
     expect(result.stored.width).toBeUndefined();
     expect(result.agentPath).toBe(
@@ -148,7 +148,7 @@ describe("adoptChatUpload", () => {
       ref(uploadId, "photo.png", "image/png", TINY_PNG.length),
     );
 
-    expect(result.stored.storagePath).toMatch(/^images\/[0-9a-f-]{36}\.png$/);
+    expect(result.stored.storagePath).toMatch(/^images\/[0-9A-Za-z]{12}\.png$/);
     expect(result.stored.width).toBe(1);
     expect(result.stored.height).toBe(1);
     expect(await fs.readFile(result.agentPath)).toEqual(TINY_PNG);
@@ -232,7 +232,7 @@ describe("adoptChatUpload", () => {
 
   it("refuses an upload that is not staged", async () => {
     await expect(
-      attachmentsModule.adoptChatUpload("user-1", ref(randomUUID(), "gone.txt", "text/plain", 4)),
+      attachmentsModule.adoptChatUpload("user-1", ref(newId(), "gone.txt", "text/plain", 4)),
     ).rejects.toBeInstanceOf(errorsModule.FileNotFoundError);
   });
 

@@ -21,6 +21,7 @@ import { createChatSessionRow, sanitizeChatTitle } from "@/lib/chat/create-sessi
 import { coderChatSlug, toCoderSlug, watcherBranchName } from "@/lib/coder/slug";
 import { splitModelReference } from "@/lib/pi/model-ref";
 import { isWorktreeMode, type WorktreeMode } from "@/lib/watchers/delivery";
+import { newId } from "@/lib/ids";
 
 /** Longest piece of the fire's own value that goes into a title. */
 const TITLE_SUMMARY_LENGTH = 30;
@@ -185,7 +186,7 @@ export async function dispatchWatcherRun(options: DispatchTarget): Promise<{ ses
       : null;
 
   if (!sessionId) {
-    const id = crypto.randomUUID();
+    const id = newId();
     const model = splitModelReference(options.modelId);
     const created = await createChatSessionRow(userId, {
       id,

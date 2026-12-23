@@ -6,6 +6,7 @@ import { encrypt } from "@/lib/crypto";
 import { CALENDAR_ACCOUNT_SELECT, serializeCalendarAccount } from "@/lib/calendar/account-summary";
 import { discoverCalendars } from "@/lib/calendar/caldav";
 import { syncCalendarAccount } from "@/lib/calendar/sync";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/calendar/accounts. List user's CalDAV accounts with their calendars
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
 
   const account = await prisma.calendarAccount.create({
     data: {
+      id: newId(),
       userId: authResult.user.id,
       name,
       serverUrl,
@@ -74,6 +76,7 @@ export async function POST(request: NextRequest) {
             ctag: remoteCal.ctag ?? null,
           },
           create: {
+            id: newId(),
             accountId: account.id,
             remoteId: (remoteCal.url as string) || "",
             name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { syncQueueTaskSchedule } from "@/lib/queue";
 import { toStoredModelId } from "@/lib/pi/model-ref";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/jobs. List user's jobs
@@ -100,6 +101,7 @@ export async function POST(request: NextRequest) {
 
   const job = await prisma.queueTask.create({
     data: {
+      id: newId(),
       userId: authResult.user.id,
       type,
       enabled: enabled !== false,

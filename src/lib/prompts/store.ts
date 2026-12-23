@@ -18,6 +18,7 @@ import {
   isReservedPromptName,
   type PromptScope,
 } from "./rules";
+import { newId } from "@/lib/ids";
 
 /** A prompt row, whichever table it came from. */
 export type PromptRecord = Omit<Prompt, "userId">;
@@ -125,7 +126,7 @@ function storeFor(owner: PromptOwner): PromptStore {
       list: () => prisma.sharedPrompt.findMany({ orderBy: { name: "asc" } }),
       findByName: (name) => prisma.sharedPrompt.findFirst({ where: { name } }),
       findById: (id) => prisma.sharedPrompt.findFirst({ where: { id } }),
-      create: (data) => prisma.sharedPrompt.create({ data }),
+      create: (data) => prisma.sharedPrompt.create({ data: { id: newId(), ...data } }),
       update: (id, data) => prisma.sharedPrompt.update({ where: { id }, data }),
       remove: async (id) => (await prisma.sharedPrompt.deleteMany({ where: { id } })).count,
     };
@@ -136,7 +137,7 @@ function storeFor(owner: PromptOwner): PromptStore {
     list: () => prisma.prompt.findMany({ where: { userId }, orderBy: { name: "asc" } }),
     findByName: (name) => prisma.prompt.findFirst({ where: { userId, name } }),
     findById: (id) => prisma.prompt.findFirst({ where: { id, userId } }),
-    create: (data) => prisma.prompt.create({ data: { userId, ...data } }),
+    create: (data) => prisma.prompt.create({ data: { id: newId(), userId, ...data } }),
     update: (id, data) => prisma.prompt.update({ where: { id, userId }, data }),
     remove: async (id) => (await prisma.prompt.deleteMany({ where: { id, userId } })).count,
   };

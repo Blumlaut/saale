@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /**
  * Save a compaction summary as a chat message so it appears in the UI.
@@ -17,6 +18,7 @@ export async function saveCompactionMessage({
   try {
     await prisma.chatMessage.create({
       data: {
+        id: newId(),
         sessionId,
         role: "compaction",
         content: summary,

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { askForJson, scanUnreadEmails } from "@/lib/email/extraction-scan";
 import { findDuplicateTasks } from "@/lib/tasks/task-api-helpers";
+import { newId } from "@/lib/ids";
 
 export interface ExtractedTask {
   title: string;
@@ -155,6 +156,7 @@ async function createTask(
 ): Promise<void> {
   await prisma.task.create({
     data: {
+      id: newId(),
       userId,
       title: task.title,
       description: task.description ?? null,

@@ -135,6 +135,7 @@ describe("a linked user adds the bot", () => {
     expect(mockUpsert).toHaveBeenCalledWith({
       where: { chatId: BigInt(GROUP_ID) },
       create: {
+        id: expect.any(String),
         botId: "global",
         ownerUserId: "user-1",
         chatId: BigInt(GROUP_ID),

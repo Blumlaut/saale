@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 import { syncQueueTaskSchedule, unscheduleQueueTask } from "@/lib/queue";
 
 /**
@@ -27,6 +28,7 @@ function autoSyncJobName(accountId: string): string {
 export async function createMailboxRefreshJob(userId: string, accountId: string): Promise<void> {
   const job = await prisma.queueTask.create({
     data: {
+      id: newId(),
       userId,
       name: autoSyncJobName(accountId),
       type: AUTO_SYNC_TYPE_PREFIX,

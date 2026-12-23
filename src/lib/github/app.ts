@@ -55,6 +55,7 @@ import {
   type GithubTokenScope,
   type GithubUserTokens,
 } from "./app-client";
+import { newId } from "@/lib/ids";
 
 /** The single row that holds this instance's app. */
 const GITHUB_APP_ID = "global";
@@ -832,6 +833,7 @@ export async function syncGithubInstallations(
     const installation = await prisma.githubInstallation.upsert({
       where: { installationId: summary.installationId },
       create: {
+        id: newId(),
         installationId: summary.installationId,
         accountLogin: summary.accountLogin,
         accountType: summary.accountType,

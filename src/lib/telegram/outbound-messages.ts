@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { TELEGRAM_BOT_ID } from "./bot";
+import { newId } from "@/lib/ids";
 
 /**
  * The outbound ledger: every message Saale sent into Telegram, and the chat it
@@ -46,6 +47,7 @@ export async function recordOutboundMessages(params: {
   await prisma.$transaction([
     prisma.telegramOutboundMessage.createMany({
       data: messageIds.map((messageId) => ({
+        id: newId(),
         userId,
         botId: TELEGRAM_BOT_ID,
         chatId,

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { parseICS, type ParsedEvent } from "./ics-import";
+import { newId } from "@/lib/ids";
 
 /**
  * The shared columns written for a subscription event, create and update alike.
@@ -162,6 +163,7 @@ export async function syncSubscription(
   for (const batch of chunk(toCreate, CREATE_BATCH_SIZE)) {
     await prisma.calendarEvent.createMany({
       data: batch.map((evt) => ({
+        id: newId(),
         calendarId: subscription.calendarId,
         uid: evt.uid,
         ...subscriptionEventData(evt),

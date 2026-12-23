@@ -4,6 +4,7 @@ import { requireCalendarAccountOwner } from "@/lib/auth";
 import { sanitizeError } from "@/lib/auth";
 import { discoverCalendars } from "@/lib/calendar/caldav";
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /**
  * POST /api/calendar/accounts/:accountId/discover. Discover remote calendars
@@ -38,6 +39,7 @@ export async function POST(
             syncToken: remoteCal.syncToken ?? null,
           },
           create: {
+            id: newId(),
             accountId,
             remoteId: remoteCal.url || "",
             name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
@@ -10,6 +9,7 @@ import { learnContactsFromSend } from "@/lib/contacts/contacts";
 
 import { sanitizePostgresString, splitEmailAddresses } from "@/lib/email/utils";
 import type { MailDraft, MailDraftInput } from "@/types/mail";
+import { newId } from "@/lib/ids";
 
 /** How much of a draft's body the list snippet holds. */
 const BODY_PREVIEW_CHARS = 500;
@@ -181,7 +181,7 @@ export async function saveDraft({
     }
   }
 
-  const id = existing?.id ?? randomUUID();
+  const id = existing?.id ?? newId();
   const row = {
     accountId: account.id,
     folder: appended.folder,

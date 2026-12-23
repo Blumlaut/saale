@@ -1,5 +1,4 @@
 import path from "path";
-import { randomUUID } from "crypto";
 import { processAndStoreImage } from "@/lib/image-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
 import { openUserFileTarget } from "@/lib/files/targets";
@@ -11,6 +10,7 @@ import {
   MAX_CHAT_IMAGE_BYTES,
   isImageMime,
 } from "@/lib/chat/attachment-limits";
+import { newId } from "@/lib/ids";
 
 /**
  * Workspace-relative directory where files uploaded in chat are placed so the
@@ -116,7 +116,7 @@ export async function adoptChatUpload(
     };
   }
 
-  const storageId = randomUUID();
+  const storageId = newId();
   const storagePath = `files/${storageId}-${safeName}`;
   await provider.rename(staged, `${root}/${storagePath}`);
   await provider.copy(`${root}/${storagePath}`, agentPath);

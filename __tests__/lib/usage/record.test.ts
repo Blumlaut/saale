@@ -74,6 +74,7 @@ describe("recordUsage", () => {
 
     expect(mocks.createEvent).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         userId: USER_ID,
         kind: "job",
         provider: "openai",

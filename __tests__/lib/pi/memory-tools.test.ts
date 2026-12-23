@@ -289,6 +289,7 @@ describe("createMemoryTools", () => {
       expect(text.memory.id).toBe("mem-1");
       expect(mockMemory.create).toHaveBeenCalledWith({
         data: {
+          id: expect.any(String),
           userId,
           collection: "preferences",
           title: "Likes dark mode",

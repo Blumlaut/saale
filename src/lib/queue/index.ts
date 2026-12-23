@@ -1,5 +1,6 @@
 import { Queue, Worker, type JobSchedulerJson, type Processor } from "bullmq";
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 // ─── Connection ──────────────────────────────────────────────────────────────
 
@@ -39,6 +40,7 @@ export async function addJobRun(
 ): Promise<{ id: string }> {
   const run = await prisma.taskRun.create({
     data: {
+      id: newId(),
       taskId,
       status,
       ...(input ? { input } : {}),

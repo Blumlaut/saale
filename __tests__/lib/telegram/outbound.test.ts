@@ -81,7 +81,12 @@ describe("recordOutboundMessage", () => {
     });
 
     expect(mockChatMessage.create).toHaveBeenCalledWith({
-      data: { sessionId: "sess-source", role: "assistant", content: "CVE-2026-1 affects lodash" },
+      data: {
+        id: expect.any(String),
+        sessionId: "sess-source",
+        role: "assistant",
+        content: "CVE-2026-1 affects lodash",
+      },
     });
     expect(mockChatSession.update).toHaveBeenCalledWith({
       where: { id: "sess-source" },
@@ -109,7 +114,12 @@ describe("recordOutboundMessage", () => {
     // whole text would read as something said to the user privately.
     const recorded = '[sent to "CVEs"] Two new CVEs today.';
     expect(mockChatMessage.create).toHaveBeenCalledWith({
-      data: { sessionId: "sess-source", role: "assistant", content: recorded },
+      data: {
+        id: expect.any(String),
+        sessionId: "sess-source",
+        role: "assistant",
+        content: recorded,
+      },
     });
     expect(mockAppendCustomMessageEntry).toHaveBeenCalledWith(
       "job_output",

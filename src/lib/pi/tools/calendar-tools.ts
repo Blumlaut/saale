@@ -10,6 +10,7 @@ import {
   resolveNewEventTimes,
 } from "@/lib/calendar/event-times";
 import { formatWallClock } from "@/lib/calendar/timezone";
+import { newId } from "@/lib/ids";
 
 /** Shape a stored event the way every read-only calendar tool reports it. */
 function serializeEvent(e: CalendarEventHit) {
@@ -393,6 +394,7 @@ export function createCalendarTools(userId: string): ToolDefinition[] {
 
         const event = await prisma.calendarEvent.create({
           data: {
+            id: newId(),
             calendarId: params.calendarId,
             ...eventData,
             source: "manual",

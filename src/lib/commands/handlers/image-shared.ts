@@ -6,6 +6,7 @@ import { publishSessionEvent } from "@/lib/pi/session-events";
 import { saveAssistantMessage } from "@/lib/pi/stream-helpers";
 import { defaultImageSize, imageSizeShape, pickImageSize } from "@/lib/providers/images/sizes";
 import type { CommandOption } from "../types";
+import { newId } from "@/lib/ids";
 
 /**
  * The parts `/image` and `/edit` share: both reach the same image model, and
@@ -84,7 +85,7 @@ export async function renderWithCard(input: {
   toolName: "generate_image" | "edit_image";
   args: Record<string, unknown>;
 }): Promise<{ image: RenderedImage; sentence: string }> {
-  const callId = crypto.randomUUID();
+  const callId = newId();
   const { id: messageId } = await saveAssistantMessage({
     sessionId: input.sessionId,
     content: "",

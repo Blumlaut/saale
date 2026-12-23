@@ -29,6 +29,7 @@ import type {
 import { CoderProjectError } from "./project-error";
 import { isDocumentsProject } from "./project-kind";
 import { githubRepoFromRemote, type GithubRepoRef } from "./remote-url";
+import { newId } from "@/lib/ids";
 
 /** Issues one list read starts triaging at most. */
 const MAX_AUTO_TRIAGES = 3;
@@ -306,7 +307,7 @@ export async function setProjectThreadPin(
         projectId_kind_number: { projectId, kind, number },
         project: { userId },
       },
-      create: { projectId, kind, number, title: thread.title },
+      create: { id: newId(), projectId, kind, number, title: thread.title },
       update: { title: thread.title },
     });
   } else {

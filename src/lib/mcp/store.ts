@@ -34,6 +34,7 @@ import {
   type McpToolPolicy,
   type McpTransport,
 } from "./shared";
+import { newId } from "@/lib/ids";
 
 /** A server row, whichever table it came from. */
 export type McpServerRecord = Omit<McpServer, "userId">;
@@ -339,6 +340,7 @@ export async function createMcpServer(
       ? asInstanceRecord(
           await prisma.sharedMcpServer.create({
             data: {
+              id: newId(),
               name: data.name,
               url: data.url ?? "",
               description: data.description ?? "",
@@ -350,7 +352,7 @@ export async function createMcpServer(
             },
           }),
         )
-      : await prisma.mcpServer.create({ data: { userId: owner.userId, ...data } });
+      : await prisma.mcpServer.create({ data: { id: newId(), userId: owner.userId, ...data } });
 
   // Pooled chats were built against the previous server list.
   await evictFor(owner);

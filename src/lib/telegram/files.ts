@@ -8,6 +8,7 @@ import { sendTelegramFile } from "./client";
 import { prisma } from "@/lib/db";
 import { voiceConfig } from "@/lib/voice/config";
 import { transcribeRecording } from "@/lib/voice/transcribe";
+import { newId } from "@/lib/ids";
 
 /** Workspace-relative directory where Telegram documents are stored */
 export const TELEGRAM_FILES_DIR = "telegram_files";
@@ -81,8 +82,9 @@ export async function recordTelegramDocumentAttachment(params: {
 
   await prisma.chatAttachment.create({
     data: {
+      id: newId(),
       messageId,
-      storageId: crypto.randomUUID(),
+      storageId: newId(),
       fileName: file.fileName,
       mimeType: file.mimeType,
       size: file.size ?? 0,

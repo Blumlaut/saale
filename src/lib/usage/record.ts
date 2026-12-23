@@ -12,6 +12,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /** What ran a model call. */
 export const USAGE_KINDS = ["chat", "coder", "job", "automation", "email_draft"] as const;
@@ -104,6 +105,7 @@ export async function recordUsage(record: UsageRecord): Promise<void> {
     const scope = await providerScope(record.userId, record.provider);
     await prisma.usageEvent.create({
       data: {
+        id: newId(),
         userId: record.userId,
         kind: record.kind,
         provider: record.provider,

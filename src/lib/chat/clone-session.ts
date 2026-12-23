@@ -10,6 +10,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { sanitizeChatTitle } from "./create-session";
+import { newId } from "@/lib/ids";
 
 /**
  * An attachment a clone re-points at the same file under a new public id.
@@ -88,6 +89,7 @@ export async function insertClonedSession(input: ClonedSessionInput): Promise<{ 
       ...(input.lastSummarizedAt ? { lastSummarizedAt: input.lastSummarizedAt } : {}),
       messages: {
         create: input.messages.map((message) => ({
+          id: newId(),
           role: message.role,
           content: message.content,
           thinking: message.thinking ?? null,
@@ -100,7 +102,8 @@ export async function insertClonedSession(input: ClonedSessionInput): Promise<{ 
             ? {
                 attachments: {
                   create: message.attachments.map((attachment) => ({
-                    storageId: crypto.randomUUID(),
+                    id: newId(),
+                    storageId: newId(),
                     ...attachment,
                   })),
                 },

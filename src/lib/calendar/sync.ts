@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { connectCalDAV } from "./caldav";
 import { parseICS, type ParsedEvent } from "./ics-import";
+import { newId } from "@/lib/ids";
 
 /**
  * Sync a single calendar account from CalDAV.
@@ -59,6 +60,7 @@ export async function syncCalendarAccount(accountId: string): Promise<{
             syncToken: remoteCal.syncToken ?? null,
           },
           create: {
+            id: newId(),
             accountId,
             remoteId: remoteCal.url || "",
             name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
@@ -315,7 +317,7 @@ async function upsertCalendarEvents(
 
   for (const batch of chunk(toCreate, CREATE_BATCH_SIZE)) {
     await prisma.calendarEvent.createMany({
-      data: batch.map((entry) => ({ ...entry.data, calendarId })),
+      data: batch.map((entry) => ({ id: newId(), ...entry.data, calendarId })),
     });
   }
 

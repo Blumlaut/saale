@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { askForJson, scanUnreadEmails } from "@/lib/email/extraction-scan";
+import { newId } from "@/lib/ids";
 
 export interface ExtractedEvent {
   title: string;
@@ -245,6 +246,7 @@ async function createCalendarEvent(
 
   await prisma.calendarEvent.create({
     data: {
+      id: newId(),
       calendarId,
       uid,
       summary: event.title,

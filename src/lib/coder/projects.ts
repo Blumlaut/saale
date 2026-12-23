@@ -47,6 +47,7 @@ import {
   workspaceDirectoryExists,
 } from "./paths";
 import { isCoderSlug, repoSlugFromUrl, toCoderSlug, uniqueSlug } from "./slug";
+import { newId } from "@/lib/ids";
 
 /** Branch a fresh repo starts on, and the fallback for a detached clone. */
 const DEFAULT_BRANCH = "main";
@@ -387,6 +388,7 @@ export async function createProject(
     try {
       return await prisma.coderProject.create({
         data: {
+          id: newId(),
           userId,
           name,
           slug,

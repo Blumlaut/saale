@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vitest";
-import { randomUUID } from "node:crypto";
 import fs from "fs/promises";
 import os from "os";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
+import { newId } from "@/lib/ids";
 import { chatUploadFileName } from "@/lib/file-attachment";
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
@@ -113,7 +113,7 @@ async function stageUpload(
   data: Uint8Array,
   type: string,
 ): Promise<{ uploadId: string; fileName: string; mimeType: string; size: number }> {
-  const uploadId = randomUUID();
+  const uploadId = newId();
   const staging = path.join(userRoot, ".tmp");
   await fs.mkdir(staging, { recursive: true });
   await fs.writeFile(path.join(staging, `upload-${uploadId}`), data);
@@ -197,7 +197,7 @@ describe("POST with staged attachments", () => {
     const att = createData().attachments!.create[0]!;
     expect(att.fileName).toBe("report.pdf");
     expect(att.mimeType).toBe("application/pdf");
-    expect(att.storagePath).toMatch(/^files\/[0-9a-f-]{36}-report\.pdf$/);
+    expect(att.storagePath).toMatch(/^files\/[0-9A-Za-z]{12}-report\.pdf$/);
     expect(att.width).toBeNull();
     expect(att.height).toBeNull();
 
@@ -300,7 +300,7 @@ describe("upload validation", () => {
     const res = await POST(
       attachmentRequest("hi", [
         {
-          uploadId: randomUUID(),
+          uploadId: newId(),
           fileName: "big.png",
           mimeType: "image/png",
           size: 16 * 1024 * 1024,
@@ -316,7 +316,7 @@ describe("upload validation", () => {
   it("rejects an attachment that was never staged", async () => {
     const res = await POST(
       attachmentRequest("hi", [
-        { uploadId: randomUUID(), fileName: "gone.pdf", mimeType: "application/pdf", size: 4 },
+        { uploadId: newId(), fileName: "gone.pdf", mimeType: "application/pdf", size: 4 },
       ]),
       params(),
     );

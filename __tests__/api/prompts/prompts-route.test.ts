@@ -136,7 +136,9 @@ describe("POST /api/prompts", () => {
     const res = await post(BODY);
 
     expect(res.status).toBe(200);
-    expect(hoisted.db.prompt.create).toHaveBeenCalledWith({ data: { userId: USER, ...BODY } });
+    expect(hoisted.db.prompt.create).toHaveBeenCalledWith({
+      data: { id: expect.any(String), userId: USER, ...BODY },
+    });
     await expect(res.json()).resolves.toMatchObject({ prompt: { name: "review" } });
   });
 

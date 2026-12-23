@@ -1,5 +1,6 @@
 import type { ChatMessage, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /**
  * Add a message to a chat and move the chat's metadata with it.
@@ -18,7 +19,12 @@ export async function appendChatMessage(options: {
   sessionData?: Prisma.ChatSessionUpdateInput | null;
 }): Promise<ChatMessage> {
   const message = await prisma.chatMessage.create({
-    data: { sessionId: options.sessionId, role: options.role, content: options.content },
+    data: {
+      id: newId(),
+      sessionId: options.sessionId,
+      role: options.role,
+      content: options.content,
+    },
   });
 
   await prisma.chatSession.update({

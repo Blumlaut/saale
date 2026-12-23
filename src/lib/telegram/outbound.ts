@@ -5,6 +5,7 @@ import { getUploadsDir } from "@/lib/uploads";
 import { isSessionBusy } from "@/lib/redis";
 import { getLinkByUserId } from "./links";
 import { withChatLock } from "./chat-lock";
+import { newId } from "@/lib/ids";
 
 /** Custom-entry type used when replaying outbound job messages into the Pi transcript. */
 const JOB_OUTPUT_CUSTOM_TYPE = "job_output";
@@ -78,7 +79,7 @@ export async function recordOutboundMessage(params: {
   const recorded = sentTo ? buildGroupBreadcrumb(content, sentTo) : content;
 
   await prisma.chatMessage.create({
-    data: { sessionId, role: "assistant", content: recorded },
+    data: { id: newId(), sessionId, role: "assistant", content: recorded },
   });
 
   // New chat content. advance lastActivityAt so the session list sorts it

@@ -26,6 +26,7 @@ import {
   rejectUnconfigurableProvider,
   setProviderModelSettings,
 } from "@/lib/providers/provider-capabilities";
+import { newId } from "@/lib/ids";
 
 /** Whose credentials a call reads and writes. `null` is the global config. */
 export interface ProviderOwner {
@@ -198,7 +199,7 @@ export async function saveCustomEndpoint(
   } else {
     const id = await unusedEndpointProviderId(owner, typeof label === "string" ? label : "");
     key = await prisma.providerApiKey.create({
-      data: { userId: owner.userId, provider: id, ...fields },
+      data: { id: newId(), userId: owner.userId, provider: id, ...fields },
     });
   }
 

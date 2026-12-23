@@ -81,8 +81,8 @@ describe("automation_create", () => {
     mockWatcher.findFirst.mockResolvedValue(null);
     mockChat.findFirst.mockResolvedValue({ id: "chat-1" });
     mockWatcher.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
-      id: "w-2",
       ...data,
+      id: "w-2",
     }));
 
     const result = await callExecute(getTool("automation_create"), {

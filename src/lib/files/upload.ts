@@ -12,16 +12,16 @@
  * directory, which the sandbox service empties.
  */
 
-import { randomUUID } from "node:crypto";
 import { MAX_UPLOAD_BYTES_PER_FILE, MAX_UPLOAD_CHUNK_BYTES } from "./config";
 import { FileConflictError, FileLimitError, FileNotFoundError, FileUploadError } from "./errors";
 import { isSafeEntryName, requireWithinRoot } from "./paths";
 import { WORKSPACE_TMP_DIR } from "@/lib/sandbox/workspace";
 import { formatFileSize } from "@/lib/utils";
 import type { OpenedFileTarget } from "./targets";
+import { newId } from "@/lib/ids";
 
 /** The staged name of an upload. Random, so one uploader cannot name another's. */
-const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UPLOAD_ID = /^[0-9A-Za-z]{12}$/;
 
 /** Where a chunked upload is assembled until it is finished. */
 export function stagedUploadPath(root: string, uploadId: string): string {
@@ -82,7 +82,7 @@ export async function beginUpload(
   }
 
   await opened.provider.createDirectory(stagingDir(opened.info.root));
-  return { uploadId: randomUUID() };
+  return { uploadId: newId() };
 }
 
 /**

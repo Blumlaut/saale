@@ -87,6 +87,7 @@ describe("memory store", () => {
 
       expect(mockMemory.create).toHaveBeenCalledWith({
         data: {
+          id: expect.any(String),
           userId: "user-123",
           collection: "facts",
           title: "Title",

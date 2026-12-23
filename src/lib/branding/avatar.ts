@@ -7,12 +7,12 @@
  * before it is ever joined onto a path.
  */
 
-import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { isBrandingAvatarName } from "@/lib/branding/avatar-name";
 import { getUploadsDir } from "@/lib/uploads";
+import { newId } from "@/lib/ids";
 
 /** Square edge of the stored avatar, enough for the mark at 2x everywhere. */
 const AVATAR_SIZE = 256;
@@ -54,7 +54,7 @@ export function validateAvatarUpload(file: File): string | null {
 
 /** Decode, square-crop and store an uploaded image. Returns the stored name. */
 export async function storeBrandingAvatar(buffer: Buffer): Promise<string> {
-  const fileName = `avatar-${randomUUID()}.png`;
+  const fileName = `avatar-${newId()}.png`;
   const directory = avatarDir();
   await fs.mkdir(directory, { recursive: true });
 

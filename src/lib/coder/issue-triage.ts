@@ -17,6 +17,7 @@ import { respondInChat } from "@/lib/chat/respond-in-chat";
 import { resolveModelForPurpose } from "@/lib/pi/model-resolution";
 import { READ_ONLY_CHECKOUT_TOOL_CONFIG } from "@/lib/pi/subagent-roles";
 import { parseTriageAnswer, triagePrompt, type PromptThread } from "./issue-triage-rules";
+import { newId } from "@/lib/ids";
 
 /** A project's triage setup, as the row carries it. */
 export interface TriageProject {
@@ -59,6 +60,7 @@ export async function startTriage(
         project: { userId },
       },
       create: {
+        id: newId(),
         projectId: project.id,
         kind: thread.kind,
         number: thread.number,

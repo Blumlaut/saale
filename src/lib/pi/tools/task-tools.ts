@@ -8,6 +8,7 @@ import {
   buildTaskUpdateData,
   findDuplicateTasks,
 } from "@/lib/tasks/task-api-helpers";
+import { newId } from "@/lib/ids";
 
 /**
  * A matched task costs the reader a few lines, so a search returns the best few.
@@ -103,6 +104,7 @@ export function createTaskTools(userId: string): ToolDefinition[] {
 
         const task = await prisma.task.create({
           data: {
+            id: newId(),
             userId,
             title: params.title,
             description: params.description ?? null,

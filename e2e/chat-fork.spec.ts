@@ -4,6 +4,7 @@ import path from "node:path";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 
 import { getSessionDir } from "@/lib/pi/agent-pool";
+import { newId } from "@/lib/ids";
 import { closeRedis, registerActiveSession, unregisterActiveSession } from "@/lib/redis";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import { withDb } from "./db";
@@ -32,6 +33,7 @@ interface Turn {
   /** A tool call the turn made, which the next transcript entry answers. */
   tool?: { id: string; name: string; result: string };
   attachment?: {
+    id: string;
     storageId: string;
     fileName: string;
     mimeType: string;
@@ -118,6 +120,7 @@ async function seedChat(
     for (const [index, turn] of turns.entries()) {
       const row = await db.chatMessage.create({
         data: {
+          id: newId(),
           sessionId,
           role: turn.role,
           content: turn.text,
@@ -301,12 +304,14 @@ test.describe("chat fork", () => {
       db.chatMessage.createMany({
         data: [
           {
+            id: newId(),
             sessionId: sourceId,
             role: "user",
             content: "was this recorded",
             createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 0)),
           },
           {
+            id: newId(),
             sessionId: sourceId,
             role: "assistant",
             content: "nothing to branch from",
@@ -458,6 +463,7 @@ test.describe("chat fork", () => {
     const childId = await withDb(async (db) => {
       const child = await db.chatSession.create({
         data: {
+          id: newId(),
           userId,
           title: "scout the repo",
           titleSource: "user",
@@ -508,6 +514,7 @@ test.describe("chat fork", () => {
         role: "user",
         text: "look at this file",
         attachment: {
+          id: newId(),
           storageId: `e2e-fork-attachment-${sourceId}`,
           fileName: "branch.txt",
           mimeType: "text/plain",
@@ -570,6 +577,7 @@ test.describe("chat fork", () => {
     const seededProject = await withDb(async (db) => {
       const project = await db.coderProject.create({
         data: {
+          id: newId(),
           userId,
           name: "e2e fork project",
           slug: `e2e-fork-project-${Date.now()}`,
@@ -582,6 +590,7 @@ test.describe("chat fork", () => {
     const chatId = await withDb(async (db) => {
       const chat = await db.chatSession.create({
         data: {
+          id: newId(),
           userId,
           title: "e2e fork project chat",
           titleSource: "user",

@@ -51,6 +51,7 @@ describe("push subscription route", () => {
     expect(mockPushSubscription.upsert).toHaveBeenCalledWith({
       where: { endpoint: ENDPOINT },
       create: {
+        id: expect.any(String),
         endpoint: ENDPOINT,
         userId: USER_ID,
         p256dh: "p256dh-key",

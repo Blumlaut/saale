@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { parseICS, type ParsedEvent } from "@/lib/calendar/ics-import";
 import { resolveNewEventTimes } from "@/lib/calendar/event-times";
+import { newId } from "@/lib/ids";
 
 /** createMany binds every column of every row (17 here); keep batches far under the cap. */
 const CREATE_BATCH_SIZE = 1000;
@@ -149,6 +150,7 @@ export async function POST(request: NextRequest) {
 
   const event = await prisma.calendarEvent.create({
     data: {
+      id: newId(),
       calendarId,
       uid,
       summary: summary ?? "(no title)",
@@ -259,6 +261,7 @@ export async function PUT(request: NextRequest) {
   for (const batch of chunk(toCreate, CREATE_BATCH_SIZE)) {
     await prisma.calendarEvent.createMany({
       data: batch.map((evt) => ({
+        id: newId(),
         calendarId: targetCalendarId,
         uid: evt.uid,
         summary: evt.summary,

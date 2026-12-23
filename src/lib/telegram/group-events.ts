@@ -9,6 +9,7 @@ import {
 } from "./client";
 import { getTelegramChatByChatId } from "./chats";
 import { getLinkByTelegramUserId } from "./links";
+import { newId } from "@/lib/ids";
 
 /**
  * Group membership, decided from the service messages Telegram sends.
@@ -114,6 +115,7 @@ async function onBotAdded(params: {
   await prisma.telegramChat.upsert({
     where: { chatId },
     create: {
+      id: newId(),
       botId: TELEGRAM_BOT_ID,
       ownerUserId: link.userId,
       chatId,

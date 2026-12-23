@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/calendar/ensure-local-account. Ensure the user has a local calendar account.
@@ -33,11 +34,13 @@ export async function GET() {
   if (!localAccount) {
     const created = await prisma.calendarAccount.create({
       data: {
+        id: newId(),
         userId: authResult.user.id,
         accountType: "local",
         name: "Local",
         calendars: {
           create: {
+            id: newId(),
             name: "My Calendar",
             color: "#3b82f6",
           },

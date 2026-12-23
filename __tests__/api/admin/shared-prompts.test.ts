@@ -119,6 +119,7 @@ describe("shared prompts are the instance's rows", () => {
     expect(response.status).toBe(200);
     const { data } = mocks.create.mock.calls[0]![0] as { data: Record<string, unknown> };
     expect(data).toEqual({
+      id: expect.any(String),
       name: "wip",
       description: VALID.description,
       argumentHint: VALID.argumentHint,

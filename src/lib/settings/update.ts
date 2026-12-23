@@ -32,6 +32,7 @@ import {
   type PropertyScope,
   type UserProperty,
 } from "./properties";
+import { newId } from "@/lib/ids";
 
 /** A rejected settings change (unknown key, invalid value, wrong scope). */
 export class SettingsError extends Error {
@@ -72,7 +73,7 @@ export { isAdminUser };
 export async function ensureUserSettings(userId: string): Promise<AppSettings> {
   return prisma.appSettings.upsert({
     where: { userId },
-    create: { userId },
+    create: { id: newId(), userId },
     update: {},
   });
 }
@@ -586,7 +587,7 @@ export async function setUserFeatures(userId: string, features: FeatureOverrides
     const value = Object.keys(wanted).length ? (wanted as Prisma.InputJsonValue) : Prisma.DbNull;
     await prisma.appSettings.upsert({
       where: { userId },
-      create: { userId, features: value },
+      create: { id: newId(), userId, features: value },
       update: { features: value },
     });
 

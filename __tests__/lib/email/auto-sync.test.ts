@@ -66,6 +66,7 @@ describe("Mailbox refresh auto-sync job", () => {
 
     expect(mockQueueTaskCreate).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         userId: "user-1",
         name: "mailbox-refresh:acc-1",
         type: "email_sync",

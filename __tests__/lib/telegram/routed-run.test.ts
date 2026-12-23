@@ -157,7 +157,12 @@ describe("runRoutedTelegramMessage", () => {
 
     // The user's words are what the thread shows.
     expect(mockChatMessage.create).toHaveBeenCalledWith({
-      data: { sessionId, role: "user", content: "what did that alert mean?" },
+      data: {
+        id: expect.any(String),
+        sessionId,
+        role: "user",
+        content: "what did that alert mean?",
+      },
     });
     expect(mockBeginChatRun).toHaveBeenCalledWith({
       userId,
@@ -195,6 +200,7 @@ describe("runRoutedTelegramMessage", () => {
 
     expect(mockChatMessage.create).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         sessionId,
         role: "user",
         content:

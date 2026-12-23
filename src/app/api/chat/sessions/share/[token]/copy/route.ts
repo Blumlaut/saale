@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { insertClonedSession } from "@/lib/chat/clone-session";
 import { redactStoredToolCalls } from "@/lib/chat/redact-tool-calls";
+import { newId } from "@/lib/ids";
 
 /**
  * POST /api/chat/sessions/share/:token/copy. Clone a shared session into the current user's account.
@@ -69,7 +70,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ to
   });
 
   const clonedSession = await insertClonedSession({
-    id: crypto.randomUUID(),
+    id: newId(),
     userId: authResult.user.id,
     title: sourceSession.title,
     // a copy keeps its title, the title job must not rename it back

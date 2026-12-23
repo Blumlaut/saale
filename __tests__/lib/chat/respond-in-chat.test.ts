@@ -123,7 +123,7 @@ describe("respondInChat", () => {
       where: { id: TARGET, userId: USER_ID },
     });
     expect(mockMessageCreate).toHaveBeenCalledWith({
-      data: { sessionId: TARGET, role: "user", content: "How did it go?" },
+      data: { id: expect.any(String), sessionId: TARGET, role: "user", content: "How did it go?" },
     });
     expect(mockEnsureChatAgent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -165,6 +165,7 @@ describe("respondInChat", () => {
 
     expect(mockMessageCreate).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         sessionId: TARGET,
         role: "system",
         content: 'Automation "Watch" failed: the script threw.',
@@ -258,7 +259,7 @@ describe("respondInChat", () => {
       allowSubagent: true,
     });
     expect(mockMessageCreate).toHaveBeenCalledWith({
-      data: { sessionId: TARGET, role: "user", content: "hi" },
+      data: { id: expect.any(String), sessionId: TARGET, role: "user", content: "hi" },
     });
   });
 

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { newId } from "@/lib/ids";
 import { withDb } from "./db";
 import {
   E2E_EMAIL,
@@ -41,6 +42,7 @@ async function seedUnreadChat(userId: string, title: string, projectId?: string)
   return withDb(async (db) => {
     const chat = await db.chatSession.create({
       data: {
+        id: newId(),
         userId,
         title,
         titleSource: "user",
@@ -135,6 +137,7 @@ test.describe("unread dots", () => {
       await db.coderProject.deleteMany({ where: { userId, slug: PROJECT_SLUG } });
       const project = await db.coderProject.create({
         data: {
+          id: newId(),
           userId,
           name: PROJECT_NAME,
           slug: PROJECT_SLUG,

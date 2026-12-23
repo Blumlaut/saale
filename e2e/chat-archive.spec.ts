@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import { newId } from "@/lib/ids";
 import { withDb } from "./db";
 import {
   E2E_EMAIL,
@@ -42,6 +43,7 @@ async function seedArchivedProjectChat(
   return withDb(async (db) => {
     const project = await db.coderProject.create({
       data: {
+        id: newId(),
         userId,
         name: PROJECT_NAME,
         slug: PROJECT_SLUG,
@@ -50,6 +52,7 @@ async function seedArchivedProjectChat(
     });
     const chat = await db.chatSession.create({
       data: {
+        id: newId(),
         userId,
         title: PROJECT_CHAT,
         titleSource: "user",

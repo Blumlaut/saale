@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { createMailboxRefreshJob } from "@/lib/email/auto-sync";
 import { syncEmailAccount } from "@/lib/email/sync";
+import { newId } from "@/lib/ids";
 
 /**
  * How long the create request waits for the first mailbox sync.
@@ -147,6 +148,7 @@ export async function POST(request: NextRequest) {
 
   const account = await prisma.emailAccount.create({
     data: {
+      id: newId(),
       userId: authResult.user.id,
       email,
       imapHost,

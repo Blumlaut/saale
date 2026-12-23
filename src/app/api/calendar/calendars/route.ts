@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/calendar/calendars. List all calendars for the user
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
   if (!localAccount) {
     localAccount = await prisma.calendarAccount.create({
       data: {
+        id: newId(),
         userId: authResult.user.id,
         accountType: "local",
         name: "Local",
@@ -97,6 +99,7 @@ export async function POST(request: NextRequest) {
 
   const calendar = await prisma.calendar.create({
     data: {
+      id: newId(),
       accountId: targetAccountId,
       name,
       color: color ?? "#3b82f6",

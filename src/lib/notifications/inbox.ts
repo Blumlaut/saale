@@ -6,6 +6,7 @@
  * looking. A delivered notification can have one, the other, or both.
  */
 import { getRedis } from "@/lib/redis";
+import { newId } from "@/lib/ids";
 
 const NOTIFICATION_KEY = "notifications:";
 
@@ -43,7 +44,7 @@ export async function addInboxNotification(
   const redis = getRedis();
   const key = `${NOTIFICATION_KEY}${userId}`;
   const entry = {
-    id: crypto.randomUUID(),
+    id: newId(),
     type: notification.type,
     title: notification.title,
     message: notification.message,

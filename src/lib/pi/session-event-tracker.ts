@@ -48,7 +48,6 @@
  * pair of its own when the script's call ends (see `nested-attachments.ts`).
  */
 
-import crypto from "crypto";
 import type { AgentSession, AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -67,6 +66,7 @@ import { nextTextStep } from "./streamed-text";
 import { saveAssistantMessage, type SavedToolCall } from "./stream-helpers";
 import { buildTurnStats, imageRenderCost, type TurnStats } from "./turn-stats";
 import { recordUsage, usageFromSession, type UsageKind } from "@/lib/usage/record";
+import { newId } from "@/lib/ids";
 
 export interface SessionEventTrackerOptions {
   sessionId: string;
@@ -235,7 +235,7 @@ export function createSessionEventTracker(
     // fallback covers a turn whose start event was missed (a replay).
     currentTurnStartedAt ??= new Date();
     if (!currentTurnId) {
-      currentTurnId = crypto.randomUUID();
+      currentTurnId = newId();
       textSnapshotAt.clear();
       publishSessionEvent(sessionId, "turn_start", {
         turnId: currentTurnId,
@@ -674,7 +674,7 @@ export function createSessionEventTracker(
       case "turn_end": {
         log("turn_end", `turnIndex=${turnIndex}, textLen=${currentTurnText.length}`);
 
-        const turnId = currentTurnId ?? crypto.randomUUID();
+        const turnId = currentTurnId ?? newId();
 
         // Flush final token/thinking before turn_end
         if (currentTurnText) {
@@ -911,7 +911,7 @@ export function createSessionEventTracker(
             );
             const allToolCalls = withNestedCalls(toolCalls);
             const errorMessage = extractProviderError(lastAssistant as ProviderErrorSource);
-            const turnId = currentTurnId ?? crypto.randomUUID();
+            const turnId = currentTurnId ?? newId();
 
             // Finalize: update existing message (multi-turn) or create new
             // (single-turn). Chain after turn_end save if still pending.

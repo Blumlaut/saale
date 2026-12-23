@@ -200,9 +200,7 @@ describe("settings validation", () => {
     expect(accepts("admin.themeColors", { light: { background: "#ffffff" } })).toBe(false);
     expect(accepts("admin.themeColors", { sepia: { primary: "#ffffff" } })).toBe(false);
     expect(accepts("admin.brandingAvatar", "")).toBe(true);
-    expect(accepts("admin.brandingAvatar", "avatar-2f1c0e4a-1b2c-4d5e-8f90-123456789abc.png")).toBe(
-      true,
-    );
+    expect(accepts("admin.brandingAvatar", "avatar-2f1c0e4a1b2c.png")).toBe(true);
     expect(accepts("admin.brandingAvatar", "../../etc/passwd")).toBe(false);
   });
 
@@ -431,7 +429,7 @@ describe("settings projections", () => {
   it("stores the agent avatar file name, and clears it back to the mark", () => {
     const property = findProperty("admin.brandingAvatar")!;
     if (property.scope !== "admin") throw new Error("expected an admin property");
-    const name = "avatar-2f1c0e4a-1b2c-4d5e-8f90-123456789abc.png";
+    const name = "avatar-2f1c0e4a1b2c.png";
     const row = adminRow();
 
     expect(property.read(adminRow({ brandingAvatar: name }))).toBe(name);

@@ -148,7 +148,7 @@ describe("announceTickFailure", () => {
 
     const text = failureText(watcher.name, outcome().reason!);
     expect(mockCreateMessage).toHaveBeenCalledWith({
-      data: { sessionId: "chat-1", role: "system", content: text },
+      data: { id: expect.any(String), sessionId: "chat-1", role: "system", content: text },
     });
     expect(mockUpdateSession).toHaveBeenCalledWith({
       where: { id: "chat-1", userId: "user-1" },

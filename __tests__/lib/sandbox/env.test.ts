@@ -137,7 +137,12 @@ describe("setSandboxEnvVar", () => {
     expect(hoisted.encrypt).toHaveBeenCalledWith("ghp_secret");
     expect(hoisted.upsert).toHaveBeenCalledWith({
       where: { userId_name: { userId: "user-1", name: "GH_TOKEN" } },
-      create: { userId: "user-1", name: "GH_TOKEN", encryptedValue: "enc:ghp_secret" },
+      create: {
+        id: expect.any(String),
+        userId: "user-1",
+        name: "GH_TOKEN",
+        encryptedValue: "enc:ghp_secret",
+      },
       update: { encryptedValue: "enc:ghp_secret" },
     });
     expect(hoisted.evict).toHaveBeenCalledWith("user-1");

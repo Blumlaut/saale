@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { generateSshKeyPair } from "@/lib/infra/client";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/infra/machines. List user's infrastructure machines
@@ -72,6 +73,7 @@ export async function POST(request: NextRequest) {
 
     const machine = await prisma.infraMachine.create({
       data: {
+        id: newId(),
         userId: authResult.user.id,
         name,
         host,

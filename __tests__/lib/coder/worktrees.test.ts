@@ -342,6 +342,7 @@ describe("ensureWorktree", () => {
     });
     expect(mocks.createWorktree).toHaveBeenCalledWith({
       data: {
+        id: expect.any(String),
         projectId: PROJECT.id,
         sessionId: "chat-1",
         path: "worktrees/saale/c-chat1",

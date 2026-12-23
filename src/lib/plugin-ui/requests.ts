@@ -12,9 +12,9 @@
  * than denied — the user never said no, they were not there.
  */
 
-import { randomUUID } from "node:crypto";
 import { getRedis } from "@/lib/redis";
 import { publishSessionEvent, subscribeSessionEvents } from "@/lib/pi/session-events";
+import { newId } from "@/lib/ids";
 
 /** How long a plugin dialog waits for an answer before it is cancelled. */
 export const PLUGIN_UI_TIMEOUT_MS = 5 * 60 * 1000;
@@ -242,7 +242,7 @@ export async function requestPluginUi(
 
   const full: PluginUiRequest = {
     ...request,
-    id: randomUUID(),
+    id: newId(),
     createdAt: Date.now(),
     expiresAt: Date.now() + (options.timeoutMs ?? PLUGIN_UI_TIMEOUT_MS),
   };

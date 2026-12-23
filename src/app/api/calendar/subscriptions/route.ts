@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
+import { newId } from "@/lib/ids";
 
 /**
  * GET /api/calendar/subscriptions. List user's ICS subscriptions
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest) {
 
   const subscription = await prisma.calendarSubscription.create({
     data: {
+      id: newId(),
       userId: authResult.user.id,
       calendarId,
       name,

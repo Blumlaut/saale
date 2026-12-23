@@ -6,6 +6,7 @@ import { jobTypeSchemas } from "@/lib/queue/job-schemas";
 import { buildModelRuntime } from "@/lib/pi/models";
 import { defineStructuredTool } from "@/lib/pi/tools/tool-result";
 import { toStoredModelId } from "@/lib/pi/model-ref";
+import { newId } from "@/lib/ids";
 
 /** A job as job_list reports it (config parsed, dates as ISO strings). */
 const jobListEntrySchema = Type.Object({
@@ -501,6 +502,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
 
         const job = await prisma.queueTask.create({
           data: {
+            id: newId(),
             userId,
             type: params.type,
             enabled: params.enabled !== false,
