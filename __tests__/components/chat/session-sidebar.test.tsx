@@ -794,6 +794,52 @@ describe("SessionSidebar multi-select", () => {
     expect(screen.getByText("Conversations")).toBeInTheDocument();
   });
 
+  it("keeps mass-archived rows greyed and unselected while the list lags", async () => {
+    // The server marks chats only when the request lands, so a refetch
+    // while it is in flight still answers with the old, unmarked rows.
+    let releaseArchive: (() => void) | null = null;
+    let marked = new Set<string>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url === "/api/chat/sessions/archive") {
+          const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+          return new Promise<Response>((resolve) => {
+            releaseArchive = () => {
+              marked = new Set(ids);
+              resolve(new Response(JSON.stringify({ archived: ids, failed: [] }), { status: 200 }));
+            };
+          });
+        }
+        const sessions = SESSIONS.map((chat) => ({
+          ...chat,
+          archiving: marked.has(String(chat.id)),
+        }));
+        return Promise.resolve(
+          new Response(JSON.stringify({ sessions, project: null, archivedCount: 0 }), {
+            status: 200,
+          }),
+        );
+      }),
+    );
+    await renderSidebar();
+
+    fireEvent.click(rowLink("Fresh chat"), { ctrlKey: true });
+    fireEvent.click(rowLink("Recent chat"), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Archive 2 selected chats" }));
+
+    // A refetch landing before the answer must not make the rows clickable.
+    act(() => broadcastChatsChanged());
+    await waitFor(() => expect(rowOf("Fresh chat")).toHaveAttribute("aria-busy", "true"));
+    expect(rowOf("Recent chat")).toHaveAttribute("aria-busy", "true");
+
+    act(() => releaseArchive!());
+    await waitFor(() => expect(screen.getByText("Conversations")).toBeInTheDocument());
+    // Still in the list, but greyed and not picked.
+    expect(rowOf("Fresh chat")).toHaveAttribute("aria-busy", "true");
+    expect(rowLink("Fresh chat")).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("asks once for a selection whose checkouts hold work", async () => {
     mockSessions(
       [coderChat("s-one", "First chat"), coderChat("s-two", "Second chat")],

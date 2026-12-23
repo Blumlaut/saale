@@ -196,6 +196,43 @@ export function useChatSessionList({
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [archivedLoading, setArchivedLoading] = useState(false);
   const archivedLoaded = useRef(false);
+  // Work asked for here but not yet answered by the server. A refetch that
+  // lands first answers with the old marks, and must not grey the row back.
+  // Once the request settles, the server's mark is the answer, so the guard
+  // drops at the next refetch instead of greying a row the server gave back.
+  const pendingDeleting = useRef(new Set<string>());
+  const pendingArchiving = useRef(new Set<string>());
+  const answeredWork = useRef(new Set<string>());
+
+  // A refetched row keeps the busy mark the server has, or the one asked
+  // for here while the request is still in flight.
+  const keepWork = (row: ChatSession): ChatSession => {
+    const guard = (pending: Set<string>, serverBusy: boolean): boolean => {
+      if (serverBusy) {
+        pending.delete(row.id);
+        answeredWork.current.delete(row.id);
+        return true;
+      }
+      if (!pending.has(row.id)) return false;
+      if (answeredWork.current.has(row.id)) {
+        pending.delete(row.id);
+        answeredWork.current.delete(row.id);
+        return false;
+      }
+      return true;
+    };
+    return {
+      ...row,
+      deleting: guard(pendingDeleting.current, row.deleting),
+      archiving: guard(pendingArchiving.current, row.archiving),
+    };
+  };
+
+  // The request behind a pending mark has answered, so refetches follow
+  // the server from here on.
+  const answerWork = (ids: ReadonlySet<string>) => {
+    for (const id of ids) answeredWork.current.add(id);
+  };
   // The delete waiting for an answer: chats, one from the row menu or several
   // from the selection bar, or every child of one chat.
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -220,7 +257,19 @@ export function useChatSessionList({
         project?: ChatProjectHeader | null;
         archivedCount?: number;
       }>(listUrl);
-      setSessions(data.sessions);
+      const next = data.sessions.map(keepWork);
+      setSessions(next);
+      // A picked chat on its way out is not a pick any more: the row is
+      // greyed, and the selection bar would offer it again.
+      setSelectedIds(
+        (prev) =>
+          new Set(
+            [...prev].filter((id) => {
+              const row = next.find((candidate) => candidate.id === id);
+              return row !== undefined && !row.deleting && !row.archiving;
+            }),
+          ),
+      );
       setHeader(data.project ?? null);
       setArchivedCount(data.archivedCount ?? 0);
     } catch (err) {
@@ -234,7 +283,7 @@ export function useChatSessionList({
     setArchivedLoading(true);
     try {
       const data = await fetchJson<{ sessions: ChatSession[] }>(archivedUrl);
-      setArchivedSessions(data.sessions);
+      setArchivedSessions(data.sessions.map(keepWork));
       archivedLoaded.current = true;
     } catch (err) {
       console.error("Failed to load the archived chats:", err);
@@ -295,6 +344,15 @@ export function useChatSessionList({
     const asked = new Set(ids);
     // A chat can be deleted from the archive's fold as well as from the list.
     const mark = (value: boolean, which: ReadonlySet<string>) => {
+      for (const id of which) {
+        if (value) {
+          pendingDeleting.current.add(id);
+          answeredWork.current.delete(id);
+        } else {
+          pendingDeleting.current.delete(id);
+          answeredWork.current.delete(id);
+        }
+      }
       const patch = { deleting: value };
       setSessions((prev) => markPending(prev, which, patch));
       setArchivedSessions((prev) => markPending(prev, which, patch));
@@ -305,6 +363,7 @@ export function useChatSessionList({
       mark(false, asked);
       throw err;
     });
+    answerWork(asked);
 
     const going = new Set(result.queued);
     mark(false, new Set(result.failed.map((f) => f.sessionId)));
@@ -392,6 +451,15 @@ export function useChatSessionList({
 
   // A row the server is archiving stays greyed until the archive lands.
   const markArchiving = useCallback((value: boolean, which: ReadonlySet<string>) => {
+    for (const id of which) {
+      if (value) {
+        pendingArchiving.current.add(id);
+        answeredWork.current.delete(id);
+      } else {
+        pendingArchiving.current.delete(id);
+        answeredWork.current.delete(id);
+      }
+    }
     const patch = { archiving: value };
     setSessions((prev) => markPending(prev, which, patch));
     setArchivedSessions((prev) => markPending(prev, which, patch));
@@ -415,6 +483,7 @@ export function useChatSessionList({
         toast.error(err instanceof Error ? err.message : "Could not archive the chat");
         return;
       }
+      answerWork(asked);
 
       const failedIds = result.failed.map((failure) => failure.sessionId);
       // Whatever failed is still selected for a retry, and loses its spinner.
@@ -550,6 +619,7 @@ export function useChatSessionList({
       markArchiving(false, asked);
       throw err;
     }
+    answerWork(asked);
 
     const failedIds = result.failed.map((failure) => failure.sessionId);
     markArchiving(false, new Set(failedIds));
