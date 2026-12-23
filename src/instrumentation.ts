@@ -23,6 +23,9 @@ export async function register(): Promise<void> {
   const { migrateWorkspaceIdentitiesOnBoot } = await import("@/lib/sandbox/legacy-identities");
   await migrateWorkspaceIdentitiesOnBoot("web");
 
+  const { migratePiSessionDirsOnBoot } = await import("@/lib/pi/legacy-session-dirs");
+  await migratePiSessionDirsOnBoot("web");
+
   // The pass loads Pi and the tool registry when it has a run to resume, so
   // boot waits for none of it.
   const { scheduleInterruptedRunRecovery } = await import("@/lib/chat/resume-interrupted-runs");
