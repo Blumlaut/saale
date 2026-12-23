@@ -36,6 +36,21 @@ describe("LightboxImage", () => {
     expect(lightboxImg!.className).toContain("object-contain");
   });
 
+  it("closes when the backdrop around the image is clicked, but not the image itself", () => {
+    const onOpenChange = vi.fn();
+    render(<ImageLightbox open={true} onOpenChange={onOpenChange} src={SRC} alt="photo.png" />);
+
+    const dialog = document.querySelector('[data-slot="dialog-content"]')!;
+    const backdrop = dialog.querySelector('[data-slot="image-lightbox-backdrop"]')!;
+    const img = backdrop.querySelector("img")!;
+
+    fireEvent.click(img);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.click(backdrop);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("closes with the close button and reports onOpenChange", () => {
     const onOpenChange = vi.fn();
     const { rerender } = render(

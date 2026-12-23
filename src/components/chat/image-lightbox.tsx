@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /**
- * Full-viewport image viewer. Clicking outside or pressing Escape closes it.
+ * Full-viewport image viewer. Clicking the area around the image or pressing
+ * Escape closes it.
  */
 export function ImageLightbox({
   open,
@@ -26,7 +27,16 @@ export function ImageLightbox({
           opts out of the centered-card geometry (size, radius, translate). */}
       <DialogContent className="inset-0 top-0 left-0 flex h-full max-h-full w-full translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none">
         <DialogTitle className="sr-only">{alt}</DialogTitle>
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-black/90 p-2 md:p-4">
+        {/* The popup covers the viewport, so Base UI sees every click as inside
+            it and its outside-press dismissal never fires. The dark area is the
+            backdrop: a click that lands on it, not on the image, closes. */}
+        <div
+          data-slot="image-lightbox-backdrop"
+          className="flex min-h-0 flex-1 items-center justify-center bg-black/90 p-2 md:p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) onOpenChange(false);
+          }}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element -- dynamic image served by the app */}
           <img src={src} alt={alt} className="max-h-full max-w-full object-contain" />
         </div>
