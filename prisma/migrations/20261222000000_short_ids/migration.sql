@@ -213,6 +213,13 @@ UPDATE "TelegramOutboundMessage" c SET "sessionId" = m.new_id FROM "id_map_ChatS
 UPDATE "ChatRun" c SET "messageId" = m.new_id FROM "id_map_ChatMessage" m WHERE c."messageId" = m.old_id;
 
 UPDATE "UsageEvent" c SET "refId" = m.new_id FROM "id_map_ChatSession" m WHERE c."refId" = m.old_id;
+
+-- Job configs carry account and calendar ids inside their JSON, so they
+-- follow the same remap. The two account maps are tried in turn: a given
+-- old id belongs to one table or the other, never both.
+UPDATE "QueueTask" c SET config = (c.config::jsonb || jsonb_build_object('accountId', m.new_id))::text FROM "id_map_EmailAccount" m WHERE c.config::jsonb ->> 'accountId' = m.old_id;
+UPDATE "QueueTask" c SET config = (c.config::jsonb || jsonb_build_object('accountId', m.new_id))::text FROM "id_map_CalendarAccount" m WHERE c.config::jsonb ->> 'accountId' = m.old_id;
+UPDATE "QueueTask" c SET config = (c.config::jsonb || jsonb_build_object('targetCalendarId', m.new_id))::text FROM "id_map_Calendar" m WHERE c.config::jsonb ->> 'targetCalendarId' = m.old_id;
 UPDATE "UsageEvent" c SET "refId" = m.new_id FROM "id_map_TaskRun" m WHERE c."refId" = m.old_id;
 UPDATE "UsageEvent" c SET "refId" = m.new_id FROM "id_map_ScriptWatcher" m WHERE c."refId" = m.old_id;
 UPDATE "UsageEvent" c SET "refId" = m.new_id FROM "id_map_EmailMessage" m WHERE c."refId" = m.old_id;
