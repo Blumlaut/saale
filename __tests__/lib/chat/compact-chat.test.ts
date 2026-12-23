@@ -2,28 +2,22 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 /**
  * `/compact` can be the request that brings a chat's agent into the pool (after
- * eviction, a restart, or a cold session). Tools are only approval-gated when
- * the session is built, so this path must build the same session the stream
- * route does  otherwise the pooled session runs tools without the user's
- * policy for the rest of its life.
+ * eviction, a restart, or a cold session). It has to use the same build path as
+ * a run so the pooled session gets the worktree and approval gate fixed there.
  */
 
 const {
   mockChatSessionFindFirst,
-  mockCreateAndPool,
-  mockLoadChatUserSettings,
   mockResolveChatModel,
-  mockCreateChatAgentSession,
+  mockEnsureChatAgent,
   mockCompact,
   mockSaveCompactionMessage,
   mockMarkCompactionInProgress,
   mockClearCompactionInProgress,
 } = vi.hoisted(() => ({
   mockChatSessionFindFirst: vi.fn(),
-  mockCreateAndPool: vi.fn(),
-  mockLoadChatUserSettings: vi.fn(),
   mockResolveChatModel: vi.fn(),
-  mockCreateChatAgentSession: vi.fn(),
+  mockEnsureChatAgent: vi.fn(),
   mockCompact: vi.fn(),
   mockSaveCompactionMessage: vi.fn(),
   mockMarkCompactionInProgress: vi.fn().mockResolvedValue(undefined),
@@ -34,15 +28,12 @@ vi.mock("@/lib/db", () => ({
   prisma: { chatSession: { findFirst: mockChatSessionFindFirst } },
 }));
 
-vi.mock("@/lib/pi/agent-pool", () => ({
-  getPoolKey: (userId: string, sessionId: string) => `${userId}:${sessionId}`,
-  createAndPool: mockCreateAndPool,
+vi.mock("@/lib/chat/agent-run", () => ({
+  ensureChatAgent: mockEnsureChatAgent,
 }));
 
 vi.mock("@/lib/pi/chat-session-factory", () => ({
-  loadChatUserSettings: mockLoadChatUserSettings,
   resolveChatModel: mockResolveChatModel,
-  createChatAgentSession: mockCreateChatAgentSession,
 }));
 
 vi.mock("@/lib/chat/compaction", () => ({
@@ -69,6 +60,10 @@ const CHAT_SESSION = {
   modelName: "claude-sonnet-4-5",
   thinkingLevel: "default",
   toolConfig: { terminal: true },
+  projectId: null,
+  origin: "user",
+  parentSessionId: null,
+  agentRole: null,
 };
 
 function compact() {
@@ -80,33 +75,27 @@ describe("compactChatSession", () => {
     vi.clearAllMocks();
     mockChatSessionFindFirst.mockResolvedValue(CHAT_SESSION);
     mockResolveChatModel.mockResolvedValue({ provider: "anthropic", name: "claude-sonnet-4-5" });
-    mockLoadChatUserSettings.mockResolvedValue({
-      customInstructions: "Be brief.",
-      toolPolicies: { bash: "off" },
-    });
-    // createAndPool runs the factory and returns its result (as the real one does
-    // on a pool miss).
-    mockCreateAndPool.mockImplementation((_key: string, createFn: () => unknown) => createFn());
-    mockCreateChatAgentSession.mockResolvedValue({
-      session: { compact: mockCompact },
-      sessionDir: "/tmp/compact",
-      modelRuntime: { dispose: vi.fn() },
+    mockEnsureChatAgent.mockResolvedValue({
+      entry: {
+        session: { compact: mockCompact },
+        sessionDir: "/tmp/compact",
+        modelRuntime: { dispose: vi.fn() },
+      },
+      existedAlready: false,
     });
     mockCompact.mockResolvedValue({ summary: "Sum", tokensBefore: 1000 });
   });
 
-  it("builds the chat session with the user's approval channel", async () => {
+  it("gets the chat's agent through the shared run builder", async () => {
     const result = await compact();
     expect(result).toEqual({ ok: true, tokensBefore: 1000 });
 
-    expect(mockCreateChatAgentSession).toHaveBeenCalledTimes(1);
-    const options = mockCreateChatAgentSession.mock.calls[0]![0] as {
-      customInstructions: string | null;
-      emitApprovalRequest: (request: unknown) => void;
-    };
-    expect(options.customInstructions).toBe("Be brief.");
-    // The gate lives in the session's extensions and publishes through this.
-    expect(typeof options.emitApprovalRequest).toBe("function");
+    expect(mockEnsureChatAgent).toHaveBeenCalledWith({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      chatSession: CHAT_SESSION,
+      model: { provider: "anthropic", name: "claude-sonnet-4-5" },
+    });
   });
 
   it("persists the summary so the chat shows it", async () => {
@@ -127,7 +116,7 @@ describe("compactChatSession", () => {
     expect(mockChatSessionFindFirst).toHaveBeenCalledWith({
       where: { id: SESSION_ID, userId: USER_ID },
     });
-    expect(mockCreateAndPool).not.toHaveBeenCalled();
+    expect(mockEnsureChatAgent).not.toHaveBeenCalled();
   });
 
   it("rejects a chat with no resolvable model", async () => {
@@ -136,7 +125,7 @@ describe("compactChatSession", () => {
     const result = await compact();
 
     expect(result).toMatchObject({ ok: false, code: "no-model" });
-    expect(mockCreateAndPool).not.toHaveBeenCalled();
+    expect(mockEnsureChatAgent).not.toHaveBeenCalled();
   });
 
   it("reports Pi's already-compacted error without treating it as a failure", async () => {

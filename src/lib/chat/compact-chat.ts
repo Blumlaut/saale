@@ -1,12 +1,7 @@
 import { prisma } from "@/lib/db";
 import { saveCompactionMessage } from "@/lib/chat/compaction";
-import { getPoolKey, createAndPool } from "@/lib/pi/agent-pool";
-import {
-  createChatAgentSession,
-  loadChatUserSettings,
-  resolveChatModel,
-} from "@/lib/pi/chat-session-factory";
-import { createChatApprovalEmitter } from "@/lib/pi/tool-approval-gate";
+import { ensureChatAgent } from "@/lib/chat/agent-run";
+import { resolveChatModel } from "@/lib/pi/chat-session-factory";
 import { createSessionBuildContext } from "@/lib/session-context";
 import { clearCompactionInProgress, markCompactionInProgress } from "@/lib/redis";
 
@@ -85,28 +80,10 @@ export async function compactChatSession(params: {
     return { ok: false, code: "no-model", message: "No AI model configured" };
   }
 
-  // Get or create pooled agent (recreates from JSONL if evicted). The approval
-  // channel must be built here too: this route can be the one that puts the
-  // session into the pool, and the gate is fixed when the agent is built.
-  const poolKey = getPoolKey(userId, sessionId);
-  const userSettings = await loadChatUserSettings(userId, sessionContext);
-  const emitApprovalRequest = createChatApprovalEmitter(sessionId);
-
-  const pooled = await createAndPool(poolKey, () =>
-    createChatAgentSession({
-      userId,
-      sessionId,
-      chatSession,
-      model,
-      customInstructions: userSettings.customInstructions,
-      coderCustomInstructions: userSettings.coderCustomInstructions,
-      toolPolicies: userSettings.toolPolicies,
-      approvalDecisionModel: userSettings.approvalDecisionModel,
-      toolExposure: userSettings.toolExposure,
-      emitApprovalRequest,
-      sessionContext,
-    }),
-  );
+  // Compaction can be the request that puts a chat's agent into the pool, so it
+  // goes through the same builder as every run: the approval gate and a coder
+  // chat's worktree are fixed at build time.
+  const { entry } = await ensureChatAgent({ userId, sessionId, chatSession, model });
 
   // A compaction holds the session until its summarization finishes. Mark it so
   // a message sent meanwhile is queued rather than prompted into Pi's "Cannot
@@ -119,7 +96,7 @@ export async function compactChatSession(params: {
   }, COMPACTION_FLAG_REFRESH_MS);
 
   try {
-    const result = await pooled.session.compact();
+    const result = await entry.session.compact();
 
     // Save compaction summary to DB so it appears in the chat
     if (result?.summary) {
