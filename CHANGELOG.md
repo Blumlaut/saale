@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026.12.14 - 2026-12-23
+
+- keep every chat transcript through the session dir move (e6a2ee15)
+- move orphaned pi sessions back to their chats (388f308b)
+- read project prompts from a chat's checkout (c827fda9)
+- build compacted chats in their worktree (70bb6b48)
+- migrate existing row ids to short ids (974ce5f3)
+- use short ids for app-owned rows (c775da6d)
+- Bump the production-dependencies group with 26 updates (ab1be6d8)
+- sweep stale model references on boot (83d849dc)
+- clear model references when a provider is removed (8a5bf5d7)
+- pick thinking effort from the model list (3c576d8e)
+- list unloaded models behind swapping proxies (fabefe2f)
+- cover prompt stability across turns and MCP connects (dd828109)
+- hold a session's prompt still for the provider (056c9641)
+- allow empty answers in the sign-in sheet (5d346541)
+- persist llama.cpp catalog from the sign-in runtime (6e3c4b28)
+- Bump the dev-dependencies group across 1 directory with 13 updates (aa72a305)
+- register llama.cpp provider in every runtime (782320ab)
+- export llama provider from pi-coding-agent patch (7a916412)
+- repair four tests stale on main (8879327f)
+- exercise pi 1.11 path lookup and classifiers (957265e2)
+- cover the sign-in sheet's default option (1a6a5fb1)
+- note pi 1.11 rules in the agent skill (b30875c9)
+- answer direct calls of switched-off tools (7edbbb6d)
+- keep openrouter's catalog per owner (9f8881c5)
+- let pi run the decision model classifier api (0e1847b9)
+- carry pi's sign-in default and dispose its runtime (c323daa0)
+- dispose model runtimes with their sessions (5322e837)
+- return ENOENT for absent file tool paths (a37608c8)
+- upgrade pi to 1.11.0 (f7defca7)
+
 ## 2026.12.13 - 2026-12-22
 
 - ignore the dev redis snapshot (6c1620bd)
