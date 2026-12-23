@@ -223,8 +223,8 @@ export function useChatSessionList({
     };
     return {
       ...row,
-      deleting: guard(pendingDeleting.current, row.deleting),
-      archiving: guard(pendingArchiving.current, row.archiving),
+      deleting: guard(pendingDeleting.current, row.deleting ?? false),
+      archiving: guard(pendingArchiving.current, row.archiving ?? false),
     };
   };
 
