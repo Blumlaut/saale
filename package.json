@@ -118,7 +118,7 @@
     "remark-math": "^6.0.0",
     "sharp": "^0.35.6",
     "sonner": "^2.0.8",
-    "ssh2": "^1.17.0",
+    "ssh2": "^2.0.0",
     "sshpk": "^1.18.0",
     "tailwind-merge": "^3.7.3",
     "telegram-markdown-v2": "^0.0.5",
