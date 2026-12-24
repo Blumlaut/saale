@@ -92,9 +92,13 @@ function describeRead(toolCall: ToolCallData, path: string): ToolCardModel {
   };
 }
 
-/** The MIME type of an image a read returned, taken from the notice it opens with. */
+/**
+ * The MIME type of an image a read returned, taken from the notice it opens
+ * with: `Read image file <path> [image/png]`.
+ */
 function imageMimeType(result: string | undefined): string | undefined {
-  return /^Read image file \[([^\]]+)\]/.exec(result ?? "")?.[1];
+  const firstLine = result?.split("\n", 1)[0] ?? "";
+  return /^Read image file (?:.* )?\[([^\]]+)\]$/.exec(firstLine)?.[1];
 }
 
 /** The window a read asked for, when it asked for one. */

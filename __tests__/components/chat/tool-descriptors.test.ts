@@ -660,9 +660,13 @@ describe("file descriptor", () => {
 
   it("previews an image a read looked at, with its type in place of a line range", () => {
     const model = fileToolDescriptor.describe(
-      call("read", "Read image file [image/png]", {
-        args: { path: "reports/mobile-overflow.png" },
-      }),
+      call(
+        "read",
+        "Read image file reports/mobile-overflow.png [image/png]\n[downscaled to 1280px]",
+        {
+          args: { path: "reports/mobile-overflow.png" },
+        },
+      ),
     );
 
     expect(firstBlock(model, "facts").items.map((fact) => fact.text)).toEqual(["image/png"]);

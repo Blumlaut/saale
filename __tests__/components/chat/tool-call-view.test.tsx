@@ -309,12 +309,12 @@ describe("tool card shell", () => {
     expect(screen.getByText("Read")).toBeInTheDocument();
     expect(screen.getByText("reports/mobile-overflow.png")).toBeInTheDocument();
     // Nothing is fetched until the user asks to see it.
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "mobile-overflow.png" })).not.toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalled();
 
     fireEvent.click(header(/Read/));
     expect(screen.getByText("image/png")).toBeInTheDocument();
-    expect(await screen.findByRole("img")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "mobile-overflow.png" })).toBeInTheDocument();
   });
 
   it("hands a result it cannot read to the generic card rather than hiding the call", () => {
