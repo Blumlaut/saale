@@ -75,25 +75,50 @@ function lastGitArgs(): string[] {
 }
 
 describe("push", () => {
-  it("sets the upstream when the branch has never been pushed", async () => {
-    await runGitAction(USER, SESSION, { action: "push" });
+  const PUSH_ARGS = ["push", "--set-upstream", "origin", "HEAD:wt/c-1a2b3c4d"];
 
-    expect(lastGitArgs()).toEqual(["push", "--set-upstream", "origin", "wt/c-1a2b3c4d"]);
-  });
-
-  it("pushes bare once the branch follows a remote", async () => {
+  /** Point the checkout at an upstream, as `git status` would report it. */
+  function withUpstream(upstream: string) {
     mocks.readStatus.mockResolvedValue({
       branch: "wt/c-1a2b3c4d",
-      upstream: "origin/wt/c-1a2b3c4d",
+      upstream,
       ahead: 1,
       behind: 0,
       head: "abc",
       files: [],
     });
+  }
+
+  it("names the destination and sets the upstream when the branch has never been pushed", async () => {
+    await runGitAction(USER, SESSION, { action: "push" });
+
+    expect(lastGitArgs()).toEqual(PUSH_ARGS);
+  });
+
+  it("names the destination when the upstream tracks another branch", async () => {
+    // A worktree branch inherits its base's upstream, so this is the usual
+    // case: a bare push would refuse, the upstream's name differs.
+    withUpstream("origin/main");
 
     await runGitAction(USER, SESSION, { action: "push" });
 
-    expect(lastGitArgs()).toEqual(["push"]);
+    expect(lastGitArgs()).toEqual(PUSH_ARGS);
+  });
+
+  it("pushes to the same-named remote branch once it follows one", async () => {
+    withUpstream("origin/wt/c-1a2b3c4d");
+
+    await runGitAction(USER, SESSION, { action: "push" });
+
+    expect(lastGitArgs()).toEqual(PUSH_ARGS);
+  });
+
+  it("keeps the upstream's remote when it is not origin", async () => {
+    withUpstream("upstream/main");
+
+    await runGitAction(USER, SESSION, { action: "push" });
+
+    expect(lastGitArgs()).toEqual(["push", "--set-upstream", "upstream", "HEAD:wt/c-1a2b3c4d"]);
   });
 
   it("logs in with GH_TOKEN and never writes it to a file", async () => {

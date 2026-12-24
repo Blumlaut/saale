@@ -210,9 +210,12 @@ async function performAction(
       const auth = await remoteAuth(userId);
       const branch = status.branch;
       if (!branch) throw new GitActionRefusedError("A detached HEAD has no branch to push.");
-      const args = status.upstream
-        ? [...auth.args, "push"]
-        : [...auth.args, "push", "--set-upstream", "origin", branch];
+      // A worktree branch inherits its base's upstream, so `wt/c-…` often
+      // tracks `origin/main`. A bare push then refuses, since the upstream's
+      // name differs from the branch's. Name the destination instead, on the
+      // upstream's remote when there is one.
+      const remote = status.upstream.split("/")[0] || "origin";
+      const args = [...auth.args, "push", "--set-upstream", remote, `HEAD:${branch}`];
       const result = await runGit(userId, {
         cwd: dir,
         args,
