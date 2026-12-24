@@ -197,6 +197,7 @@ describe("Pi's llama.cpp provider and unloaded models", () => {
   async function refreshWith(
     props: { models_autoload?: boolean } | "throw",
     perModel: "levels" | "throw" | "empty" = "empty",
+    unloadedExtra: Record<string, unknown> = {},
   ) {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith("/models")) {
@@ -213,6 +214,7 @@ describe("Pi's llama.cpp provider and unloaded models", () => {
                 id: "unloaded-one",
                 status: { value: "unloaded" },
                 architecture: { output_modalities: ["text"] },
+                ...unloadedExtra,
               },
             ],
           }),
@@ -285,6 +287,27 @@ describe("Pi's llama.cpp provider and unloaded models", () => {
     expect(models.find((model) => model.id === "unloaded-one")).toMatchObject({
       reasoning: true,
       thinkingLevelMap: expect.objectContaining({ low: "low", medium: "medium", high: "high" }),
+    });
+  });
+
+  // llama-swap reports a model's discovered reasoning levels on the listing
+  // once it has loaded, even while unloaded and /props answers nothing.
+  it("shows thinking for an unloaded model whose listing reports reasoning", async () => {
+    const models = await refreshWith({ models_autoload: true }, "throw", {
+      reasoning: { supported_efforts: ["low", "medium", "high", "xhigh"] },
+      capabilities: { thinking: { supported: true } },
+    });
+
+    expect(models.find((model) => model.id === "unloaded-one")).toMatchObject({
+      reasoning: true,
+      thinkingLevelMap: expect.objectContaining({
+        low: "low",
+        medium: "medium",
+        high: "high",
+        xhigh: "xhigh",
+        minimal: null,
+        max: null,
+      }),
     });
   });
 

@@ -1,5 +1,5 @@
 diff --git a/dist/extensions/llama/provider.js b/dist/extensions/llama/provider.js
-index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..2b1242f4068cce066a4d0f3edcca45e3ded5df3f 100644
+index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..909691c14fe99409e703b52896c2b3f4fe46c5d6 100644
 --- a/dist/extensions/llama/provider.js
 +++ b/dist/extensions/llama/provider.js
 @@ -36,10 +36,14 @@ async function routerAutoloadEnabled(client, catalog, signal) {
@@ -19,7 +19,76 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..2b1242f4068cce066a4d0f3edcca45e3
      }
  }
  function configuredContextWindow(model) {
-@@ -278,20 +282,28 @@ export function createLlamaProvider() {
+@@ -127,19 +131,59 @@ const EFFORT_KWARGS = {
+  * capability for that, so the template text is searched. Older servers report no effort levels,
+  * so their thinking models also take this path.
+  */
+-function thinkingFromProps(props) {
+-    const levels = props.chat_template_caps?.reasoning_effort_levels ?? [];
+-    if (EFFORT_LEVELS.some((level) => levels.includes(level))) {
+-        // `off: null` would hide off, so a template without a "none" level leaves off unmapped.
+-        const thinkingLevelMap = levels.includes("none") ? { off: "none" } : {};
+-        for (const level of EFFORT_LEVELS)
+-            thinkingLevelMap[level] = levels.includes(level) ? level : null;
++function thinkingForEffortLevels(levels) {
++    // `off: null` would hide off, so a template without a "none" level leaves off unmapped.
++    const thinkingLevelMap = levels.includes("none") ? { off: "none" } : {};
++    for (const level of EFFORT_LEVELS)
++        thinkingLevelMap[level] = levels.includes(level) ? level : null;
++    return {
++        reasoning: true,
++        thinkingLevelMap,
++        compat: { supportsReasoningEffort: false, thinkingFormat: "chat-template", chatTemplateKwargs: EFFORT_KWARGS },
++    };
++}
++/**
++ * How a model thinks, from the `/models` listing alone. Swapping proxies such as llama-swap
++ * discover a model's capabilities the first time it loads and then report them on every
++ * listing, loaded or not, while `/props?autoload=false` still answers 409 for an unloaded
++ * model. The shapes are the ones llama-swap and llama.cpp publish: `reasoning`,
++ * `reasoning_options`, Anthropic's `capabilities.effort` and `meta.llamaswap.reasoning`.
++ */
++function thinkingFromListing(model) {
++    const listed = [
++        model.reasoning?.supported_efforts,
++        model.reasoning_options?.find((option) => option?.type === "effort")?.values,
++        model.capabilities?.reasoning_efforts,
++        model.meta?.llamaswap?.reasoning?.efforts,
++    ];
++    for (const levels of listed) {
++        if (Array.isArray(levels) && EFFORT_LEVELS.some((level) => levels.includes(level)))
++            return thinkingForEffortLevels(levels);
++    }
++    const effort = model.capabilities?.effort;
++    if (effort && typeof effort === "object") {
++        const levels = Object.entries(effort)
++            .filter(([level, value]) => level !== "supported" && value?.supported)
++            .map(([level]) => level);
++        if (EFFORT_LEVELS.some((level) => levels.includes(level)))
++            return thinkingForEffortLevels(levels);
++    }
++    if (model.capabilities?.thinking?.supported === true ||
++        model.meta?.llamaswap?.reasoning?.supported === true ||
++        (Array.isArray(model.tags) && model.tags.includes("reasoning"))) {
+         return {
+             reasoning: true,
+-            thinkingLevelMap,
+-            compat: { supportsReasoningEffort: false, thinkingFormat: "chat-template", chatTemplateKwargs: EFFORT_KWARGS },
++            thinkingLevelMap: { off: "off", minimal: null, low: null, medium: "medium", high: null, xhigh: null },
++            compat: { supportsReasoningEffort: false, thinkingFormat: "qwen-chat-template" },
+         };
+     }
++    return undefined;
++}
++function thinkingFromProps(props) {
++    const levels = props.chat_template_caps?.reasoning_effort_levels ?? [];
++    if (EFFORT_LEVELS.some((level) => levels.includes(level))) {
++        return thinkingForEffortLevels(levels);
++    }
+     if (props.chat_template?.includes("enable_thinking")) {
+         return {
+             reasoning: true,
+@@ -278,20 +322,28 @@ export function createLlamaProvider() {
              if (context.signal.aborted)
                  return;
              const selectable = selectableEntries(catalog, routerAutoload);
@@ -28,8 +97,8 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..2b1242f4068cce066a4d0f3edcca45e3
 -            // models would have to load, so they keep the thinking support found while they last ran (#10702).
 +            // A per-model `/props` asks with `autoload: false`, so an unloaded model answers
 +            // from its template without loading, and a router that cannot answer that way
-+            // errors instead. Those fall back to the thinking support found while the model
-+            // last ran, so a never-loaded model still shows its thinking levels.
++            // errors instead. Those fall back to what the listing itself reports, then to
++            // the thinking support found while the model last ran.
              // Decision models need no template, and llama.cpp reports them in the catalog regardless of status.
              const refreshed = await Promise.all(selectable
                  .filter((entry) => isChatModel(entry.model))
@@ -37,6 +106,7 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..2b1242f4068cce066a4d0f3edcca45e3
                  const { id, status } = entry.model;
                  const cachedContextWindow = cachedContextWindows.get(id);
 -                if (status.value !== "loaded" && status.value !== "sleeping") {
+-                    return toPiModel(entry, serverUrl, cachedThinking.get(id), cachedContextWindow);
 +                if (status.value === "loaded" || status.value === "sleeping") {
 +                    const props = await client.props({ model: id, signal: context.signal });
 +                    return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
@@ -47,7 +117,7 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..2b1242f4068cce066a4d0f3edcca45e3
 +                }
 +                catch (error) {
 +                    console.error(`Failed to read thinking support for unloaded llama.cpp model ${id}:`, error);
-                     return toPiModel(entry, serverUrl, cachedThinking.get(id), cachedContextWindow);
++                    return toPiModel(entry, serverUrl, thinkingFromListing(entry.model) ?? cachedThinking.get(id), cachedContextWindow);
                  }
 -                const props = await client.props({ model: id, signal: context.signal });
 -                return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
