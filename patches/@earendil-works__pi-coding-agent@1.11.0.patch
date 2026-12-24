@@ -1,5 +1,5 @@
 diff --git a/dist/extensions/llama/provider.js b/dist/extensions/llama/provider.js
-index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..5d0283a7960d37f5c86fbf810a7d98acf42eda3a 100644
+index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..2b1242f4068cce066a4d0f3edcca45e3ded5df3f 100644
 --- a/dist/extensions/llama/provider.js
 +++ b/dist/extensions/llama/provider.js
 @@ -36,10 +36,14 @@ async function routerAutoloadEnabled(client, catalog, signal) {
@@ -19,6 +19,41 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..5d0283a7960d37f5c86fbf810a7d98ac
      }
  }
  function configuredContextWindow(model) {
+@@ -278,20 +282,28 @@ export function createLlamaProvider() {
+             if (context.signal.aborted)
+                 return;
+             const selectable = selectableEntries(catalog, routerAutoload);
+-            // Loaded and sleeping models report their chat template without loading anything: a sleeping
+-            // model answers `/props` from the props it cached when it fell asleep, and stays asleep. Unloaded
+-            // models would have to load, so they keep the thinking support found while they last ran (#10702).
++            // A per-model `/props` asks with `autoload: false`, so an unloaded model answers
++            // from its template without loading, and a router that cannot answer that way
++            // errors instead. Those fall back to the thinking support found while the model
++            // last ran, so a never-loaded model still shows its thinking levels.
+             // Decision models need no template, and llama.cpp reports them in the catalog regardless of status.
+             const refreshed = await Promise.all(selectable
+                 .filter((entry) => isChatModel(entry.model))
+                 .map(async (entry) => {
+                 const { id, status } = entry.model;
+                 const cachedContextWindow = cachedContextWindows.get(id);
+-                if (status.value !== "loaded" && status.value !== "sleeping") {
++                if (status.value === "loaded" || status.value === "sleeping") {
++                    const props = await client.props({ model: id, signal: context.signal });
++                    return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
++                }
++                try {
++                    const props = await client.props({ model: id, signal: context.signal });
++                    return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
++                }
++                catch (error) {
++                    console.error(`Failed to read thinking support for unloaded llama.cpp model ${id}:`, error);
+                     return toPiModel(entry, serverUrl, cachedThinking.get(id), cachedContextWindow);
+                 }
+-                const props = await client.props({ model: id, signal: context.signal });
+-                return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
+             }));
+             const refreshedClassifiers = selectable.map((entry) => toPiClassifierModel(entry, serverUrl, cachedContextWindows.get(entry.model.id)));
+             if (context.signal.aborted)
 diff --git a/package.json b/package.json
 index 50c58b9debc17198cfd4b492a00c9f3e3620975d..1bc5f92fd896e2b17b04aa224df12e0bde9c0d1e 100644
 --- a/package.json

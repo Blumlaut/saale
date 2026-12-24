@@ -192,7 +192,12 @@ describe("Pi's llama.cpp provider against a router", () => {
 describe("Pi's llama.cpp provider and unloaded models", () => {
   // `props` is what the router's global /props answers, or "throw" when it
   // answers nothing at all, as a swapping proxy such as llama-swap does.
-  async function refreshWith(props: { models_autoload?: boolean } | "throw") {
+  // `perModel` is what a per-model /props answers: "levels" reports effort
+  // levels, "throw" fails as a router does for an unloaded model.
+  async function refreshWith(
+    props: { models_autoload?: boolean } | "throw",
+    perModel: "levels" | "throw" | "empty" = "empty",
+  ) {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith("/models")) {
         return {
@@ -214,11 +219,25 @@ describe("Pi's llama.cpp provider and unloaded models", () => {
         };
       }
       if (url.includes("/props")) {
+        if (url.includes("model=")) {
+          if (perModel === "throw" && url.includes("model=unloaded-one")) {
+            throw new Error("model is not loaded");
+          }
+          if (perModel === "levels") {
+            return {
+              ok: true,
+              json: async () => ({
+                chat_template_caps: { reasoning_effort_levels: ["low", "medium", "high"] },
+              }),
+            };
+          }
+          return { ok: true, json: async () => ({}) };
+        }
         // Only the global call fails; a per-model call is answered.
-        if (props === "throw" && !url.includes("model=")) {
+        if (props === "throw") {
           throw new Error("no model in context");
         }
-        return { ok: true, json: async () => (props === "throw" ? {} : props) };
+        return { ok: true, json: async () => props };
       }
       throw new Error(`Unexpected fetch: ${url}`);
     });
@@ -234,28 +253,49 @@ describe("Pi's llama.cpp provider and unloaded models", () => {
         return true;
       },
     } as never);
-    return provider.getModels().map((model) => model.id);
+    return provider.getModels();
   }
+  const idsOf = (models: Awaited<ReturnType<typeof refreshWith>>) =>
+    models.map((model) => model.id);
 
   it("lists unloaded models when the router autoloads", async () => {
-    await expect(refreshWith({ models_autoload: true })).resolves.toEqual([
+    await expect(idsOf(await refreshWith({ models_autoload: true }))).toEqual([
       "loaded-one",
       "unloaded-one",
     ]);
   });
 
   it("hides unloaded models when the router does not autoload", async () => {
-    await expect(refreshWith({ models_autoload: false })).resolves.toEqual(["loaded-one"]);
+    await expect(idsOf(await refreshWith({ models_autoload: false }))).toEqual(["loaded-one"]);
   });
 
   // llama-swap answers no global /props and loads on demand, so its unloaded
   // models stay selectable. Only an explicit `false` hides them.
   it("lists unloaded models when /props says nothing about autoload", async () => {
-    await expect(refreshWith({})).resolves.toEqual(["loaded-one", "unloaded-one"]);
+    await expect(idsOf(await refreshWith({}))).toEqual(["loaded-one", "unloaded-one"]);
   });
 
   it("lists unloaded models when /props answers nothing at all", async () => {
-    await expect(refreshWith("throw")).resolves.toEqual(["loaded-one", "unloaded-one"]);
+    await expect(idsOf(await refreshWith("throw"))).toEqual(["loaded-one", "unloaded-one"]);
+  });
+
+  it("shows thinking for an unloaded model that answers per-model /props", async () => {
+    const models = await refreshWith({ models_autoload: true }, "levels");
+
+    expect(models.find((model) => model.id === "unloaded-one")).toMatchObject({
+      reasoning: true,
+      thinkingLevelMap: expect.objectContaining({ low: "low", medium: "medium", high: "high" }),
+    });
+  });
+
+  // A router answers no template for a model it has not loaded. The model
+  // still lists, and only without thinking support it never reported.
+  it("keeps an unloaded model when per-model /props fails", async () => {
+    const models = await refreshWith({ models_autoload: true }, "throw");
+
+    expect(models.find((model) => model.id === "unloaded-one")).toMatchObject({
+      reasoning: false,
+    });
   });
 });
 
