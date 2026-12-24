@@ -36,7 +36,11 @@ import {
   withRefreshLock,
 } from "@/lib/refresh-lock";
 import { getRedis } from "@/lib/redis";
-import { missingGithubAppPermissions, type GithubAppPermission } from "./shared";
+import {
+  missingGithubAppPermissions,
+  sameGithubAppPermissions,
+  type GithubAppPermission,
+} from "./shared";
 import {
   GithubApiError,
   createAppJwt,
@@ -1028,7 +1032,7 @@ async function refreshGithubAppPermissions(
     const fresh = identity.permissions ?? null;
     // No set to store: an update with empty data would still bump `updatedAt`.
     if (!fresh) return null;
-    if (!samePermissions(fresh, stored.permissions)) {
+    if (!sameGithubAppPermissions(fresh, stored.permissions)) {
       await prisma.githubApp.update({
         where: { id: GITHUB_APP_ID },
         data: { permissions: fresh as Prisma.InputJsonValue },
@@ -1039,19 +1043,6 @@ async function refreshGithubAppPermissions(
     console.error("Failed to re-read the GitHub App's permissions:", err);
     return stored.permissions;
   }
-}
-
-/** Whether two permission sets say the same thing, in whatever order they arrive. */
-function samePermissions(
-  fresh: Record<string, string>,
-  stored: Record<string, string> | null | undefined,
-): boolean {
-  if (!stored) return false;
-  const names = Object.keys(fresh);
-  return (
-    names.length === Object.keys(stored).length &&
-    names.every((name) => fresh[name] === stored[name])
-  );
 }
 
 /**

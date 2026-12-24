@@ -16,6 +16,8 @@ vi.mock("@/lib/github/reconcile", () => reconcile);
 const app = vi.hoisted(() => ({
   githubInstallationForOwner: vi.fn(),
   mintGithubInstallationToken: vi.fn(),
+  readGithubAppSummary: vi.fn(),
+  readGithubAppSummaryFresh: vi.fn(),
   readGithubUserAccess: vi.fn(),
 }));
 vi.mock("@/lib/github/app", () => app);
@@ -93,6 +95,8 @@ beforeEach(() => {
     coder.loadCoderSession,
     app.githubInstallationForOwner,
     app.mintGithubInstallationToken,
+    app.readGithubAppSummary,
+    app.readGithubAppSummaryFresh,
     app.readGithubUserAccess,
     credentials.writeGithubCredentialFile,
     sandboxEnv.resolveSandboxEnvVar,
@@ -105,6 +109,16 @@ beforeEach(() => {
   reconcile.ensureGithubSource.mockResolvedValue(undefined);
   coder.loadCoderSession.mockResolvedValue(coderSession("https://github.com/acme/saale.git"));
   app.githubInstallationForOwner.mockResolvedValue(installation());
+  app.readGithubAppSummaryFresh.mockResolvedValue(null);
+  app.readGithubAppSummary.mockResolvedValue({
+    permissions: {
+      contents: "write",
+      pull_requests: "write",
+      workflows: "write",
+      checks: "read",
+      metadata: "read",
+    },
+  });
   app.mintGithubInstallationToken.mockResolvedValue({
     token: "ghs_one_repo",
     expiresAt: new Date(Date.now() + 60 * 60_000),
