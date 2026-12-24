@@ -1354,7 +1354,7 @@ async function mockCoderChat(page: Page) {
         ],
         scripts: [],
         commitsTruncated: false,
-        remotes: [],
+        remotes: [{ name: "origin", url: "https://github.com/acme/saale.git" }],
         stashes: 0,
       },
     }),
@@ -2442,6 +2442,17 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     open: async (page) => {
       await click(page, '[aria-label="Open worktree panel"]');
       await click(page, 'button:has-text("Commit…")');
+    },
+  },
+  {
+    name: "coder · create pull request dialog",
+    path: "/dashboard/coder/e2e-project/e2e-coder-chat",
+    sources: ["src/components/coder/create-pull-request-dialog.tsx"],
+    mock: mockCoderChat,
+    open: async (page) => {
+      await click(page, '[aria-label="Open worktree panel"]');
+      await click(page, '[aria-label="More git actions"]');
+      await click(page, '[role="menuitem"]:has-text("Create pull request")');
     },
   },
   {

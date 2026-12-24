@@ -13,13 +13,11 @@ import {
   GitBranch,
   GitBranchPlus,
   GitPullRequestCreate,
-  GitPullRequestDraft,
   Loader2,
   MoreVertical,
   RefreshCw,
   Undo2,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,7 +31,7 @@ import {
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { remoteHostName, repoWebUrl } from "@/lib/coder/remote-url";
-import { postJson } from "@/lib/http";
+import { CreatePullRequestDialog } from "./create-pull-request-dialog";
 import { NewBranchDialog } from "./branch-dialog";
 import { PullRequestBadge } from "./pull-request-badge";
 import { useBranches, type CoderPullRequest, type CoderSessionState } from "./use-coder-data";
@@ -60,7 +58,7 @@ export function SyncRow({
 }) {
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [newBranchOpen, setNewBranchOpen] = useState(false);
-  const [creatingPr, setCreatingPr] = useState(false);
+  const [createPrOpen, setCreatePrOpen] = useState(false);
   const branches = useBranches(sessionId, branchMenuOpen);
 
   const hasRemote = state.remotes.length > 0;
@@ -69,25 +67,6 @@ export function SyncRow({
   const remoteName = origin ? remoteHostName(origin.url) : null;
   const hasUpstream = state.upstream !== "";
   const dirty = state.changes.length > 0;
-
-  const createPullRequest = async (draft: boolean) => {
-    setCreatingPr(true);
-    try {
-      const body = await postJson<{ pullRequest: CoderPullRequest }>(
-        `/api/coder/sessions/${encodeURIComponent(sessionId)}/pull-request`,
-        { draft },
-      );
-      toast.success("Pull request opened", { description: body.pullRequest.url || undefined });
-      onRefresh();
-    } catch (err) {
-      console.error(`Failed to open a pull request for ${sessionId}:`, err);
-      toast.error("Could not open a pull request", {
-        description: err instanceof Error ? err.message.slice(0, 300) : undefined,
-      });
-    } finally {
-      setCreatingPr(false);
-    }
-  };
 
   const switchTo = async (name: string) => {
     setBranchMenuOpen(false);
@@ -236,15 +215,11 @@ export function SyncRow({
                   variant="ghost"
                   size="icon-xs"
                   aria-label="More git actions"
-                  disabled={actions.busy || creatingPr}
+                  disabled={actions.busy}
                 />
               }
             >
-              {creatingPr ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <MoreVertical className="h-3.5 w-3.5" />
-              )}
+              <MoreVertical className="h-3.5 w-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-52">
               <DropdownMenuItem onClick={onRefresh}>
@@ -290,22 +265,10 @@ export function SyncRow({
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               {pullRequest === null && (
-                <>
-                  <DropdownMenuItem
-                    onClick={() => void createPullRequest(false)}
-                    disabled={!hasRemote}
-                  >
-                    <GitPullRequestCreate className="h-3.5 w-3.5" />
-                    Create pull request
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => void createPullRequest(true)}
-                    disabled={!hasRemote}
-                  >
-                    <GitPullRequestDraft className="h-3.5 w-3.5" />
-                    Create draft pull request
-                  </DropdownMenuItem>
-                </>
+                <DropdownMenuItem onClick={() => setCreatePrOpen(true)} disabled={!hasRemote}>
+                  <GitPullRequestCreate className="h-3.5 w-3.5" />
+                  Create pull request
+                </DropdownMenuItem>
               )}
               {remotePage && (
                 <DropdownMenuItem render={<a href={remotePage} target="_blank" rel="noreferrer" />}>
@@ -330,6 +293,15 @@ export function SyncRow({
         </div>
       )}
 
+      <CreatePullRequestDialog
+        open={createPrOpen}
+        onOpenChange={(next) => {
+          setCreatePrOpen(next);
+          if (!next) onRefresh();
+        }}
+        sessionId={sessionId}
+        branch={state.branch}
+      />
       <NewBranchDialog
         open={newBranchOpen}
         onOpenChange={setNewBranchOpen}

@@ -3,6 +3,7 @@ import { GitActionRefusedError } from "@/lib/coder/actions";
 import {
   createPullRequest,
   parsePullRequest,
+  parsePullRequestDraft,
   refreshStalePullRequests,
   syncPullRequest,
 } from "@/lib/coder/pull-request";
@@ -155,6 +156,30 @@ describe("syncPullRequest", () => {
   });
 });
 
+describe("parsePullRequestDraft", () => {
+  it("reads a title and body from a fenced JSON answer", () => {
+    expect(
+      parsePullRequestDraft('```json\n{"title": "Add the thing", "body": "## Changes\\n- x"}\n```'),
+    ).toEqual({
+      title: "Add the thing",
+      body: "## Changes\n- x",
+    });
+  });
+
+  it("defaults the body to empty and trims the title", () => {
+    expect(parsePullRequestDraft('{"title": "  Add the thing  "}')).toEqual({
+      title: "Add the thing",
+      body: "",
+    });
+  });
+
+  it("is null without a usable title", () => {
+    expect(parsePullRequestDraft("not json")).toBeNull();
+    expect(parsePullRequestDraft('{"body": "only a body"}')).toBeNull();
+    expect(parsePullRequestDraft('{"title": "  "}')).toBeNull();
+  });
+});
+
 describe("refreshStalePullRequests", () => {
   const longAgo = new Date(Date.now() - 60 * 60_000).toISOString();
   const justNow = new Date().toISOString();
@@ -281,6 +306,23 @@ describe("createPullRequest", () => {
 
     const create = mocks.runInWorkspace.mock.calls[0]?.[1] as { env: Record<string, string> };
     expect(create.env.GH_TOKEN).toBe("installation-token");
+  });
+
+  it("opens it with the dialog's title and body instead of --fill", async () => {
+    mocks.runInWorkspace
+      .mockResolvedValueOnce({ stdout: `${CREATED}\n`, stderr: "", exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: JSON.stringify(OPEN_PR), stderr: "", exitCode: 0 });
+
+    await createPullRequest("u1", "c1", {
+      draft: false,
+      title: "Add the git actions",
+      body: "## Changes\n- actions",
+    });
+
+    const create = mocks.runInWorkspace.mock.calls[0]?.[1] as { command: string };
+    expect(create.command).toContain("--title");
+    expect(create.command).toContain("--body");
+    expect(create.command).not.toContain("--fill");
   });
 
   it("says what gh said when the pull request could not be opened", async () => {

@@ -302,16 +302,45 @@ async function pushBranch(userId: string, sessionId: string): Promise<void> {
   }
 }
 
+/** A title and description the dialog handed over, before the forge sees them. */
+export interface PullRequestDraft {
+  title: string;
+  body: string;
+}
+
 /**
- * Open a pull request for the branch, filled from its commits.
+ * The model answers as JSON, sometimes fenced. Pull the draft out, or null
+ * when the answer carries no usable title.
+ */
+export function parsePullRequestDraft(text: string): PullRequestDraft | null {
+  const fenced = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
+  const start = fenced.indexOf("{");
+  const end = fenced.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fenced.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const value = parsed as Record<string, unknown>;
+  const title = typeof value.title === "string" ? value.title.trim().slice(0, 256) : "";
+  if (!title) return null;
+  return { title, body: typeof value.body === "string" ? value.body.trim() : "" };
+}
+
+/**
+ * Open a pull request for the branch.
  *
- * `--fill` is what makes this one click: the title comes from the branch's first
- * commit and the body from the rest, and the user edits it on the forge.
+ * A title from the dialog goes to `gh` as written. Without one, `--fill`
+ * keeps the old behaviour: the title comes from the branch's first commit and
+ * the body from the rest.
  */
 export async function createPullRequest(
   userId: string,
   sessionId: string,
-  options: { draft: boolean },
+  options: { draft: boolean; title?: string | undefined; body?: string | undefined },
 ): Promise<CoderPullRequest> {
   const target = await ghTarget(userId, sessionId);
   if (!target) throw new PullRequestError("This chat has no checkout to open a pull request from.");
@@ -327,7 +356,9 @@ export async function createPullRequest(
     return {};
   });
 
-  const args = ["pr", "create", "--fill"];
+  const title = options.title?.trim() ?? "";
+  const args = title ? ["pr", "create", "--title", title] : ["pr", "create", "--fill"];
+  if (title && options.body?.trim()) args.push("--body", options.body.trim());
   if (options.draft) args.push("--draft");
   const result = await runInWorkspace(userId, {
     cwd: target.dir,

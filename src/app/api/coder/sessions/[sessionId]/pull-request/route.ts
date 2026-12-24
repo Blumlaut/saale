@@ -25,7 +25,11 @@ export async function GET(
   return NextResponse.json({ pullRequest });
 }
 
-const createSchema = z.object({ draft: z.boolean().default(false) });
+const createSchema = z.object({
+  draft: z.boolean().default(false),
+  title: z.string().trim().max(256).optional(),
+  body: z.string().max(20000).optional(),
+});
 
 /** POST /api/coder/sessions/:id/pull-request. Open one for the branch. */
 export async function POST(
@@ -42,12 +46,14 @@ export async function POST(
   });
   const parsed = createSchema.safeParse(body ?? {});
   if (!parsed.success) {
-    return NextResponse.json({ error: "Expected { draft? }" }, { status: 400 });
+    return NextResponse.json({ error: "Expected { draft?, title?, body? }" }, { status: 400 });
   }
 
   try {
     const pullRequest = await createPullRequest(authResult.user.id, sessionId, {
       draft: parsed.data.draft,
+      title: parsed.data.title,
+      body: parsed.data.body,
     });
     return NextResponse.json({ pullRequest });
   } catch (err) {
