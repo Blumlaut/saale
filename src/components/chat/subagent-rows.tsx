@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bot, ChevronRight, Loader2 } from "lucide-react";
+import { Bot, ChevronRight } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { ChatRowMenu } from "@/components/chat/chat-list";
 import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
@@ -188,7 +188,7 @@ export function SubagentRows({
         <div className="flex flex-col">
           {subagents === null ? (
             <div className="flex items-center gap-2 py-1.5 pl-7">
-              <Loader2 className="text-muted-foreground h-3 w-3 animate-spin" />
+              <Spinner className="text-muted-foreground h-3 w-3" />
               <span className="text-muted-foreground text-xs">Reading…</span>
             </div>
           ) : (
@@ -225,7 +225,7 @@ function SubagentPanelList({
   if (subagents === null) {
     return (
       <div className="flex items-center gap-2 px-3 py-3">
-        {loading && <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />}
+        {loading && <Spinner className="text-muted-foreground h-3.5 w-3.5" />}
         <span className="text-muted-foreground text-xs">Reading the subagents…</span>
       </div>
     );

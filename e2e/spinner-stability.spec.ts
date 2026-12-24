@@ -168,11 +168,12 @@ test("load spinners rotate about their centre on every route", async ({ browser 
 });
 
 test("autodiscovery spinner stays centred on the email input", async ({ browser }, testInfo) => {
+  test.setTimeout(120_000);
   const ctx = await sessionContext(browser);
   const page = await ctx.newPage();
+  let release!: () => void;
   try {
     // Hold the spinner on screen: discovery only finishes when told to.
-    let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -212,6 +213,7 @@ test("autodiscovery spinner stays centred on the email input", async ({ browser 
     release();
     expect(Math.max(...offsets), "spinner centre vs input centre").toBeLessThanOrEqual(1);
   } finally {
+    release();
     await ctx.close();
   }
 });

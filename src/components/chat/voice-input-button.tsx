@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, Mic, Square, X } from "lucide-react";
+import { Mic, Square, X } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useVoiceRecorder, type VoiceState } from "@/hooks/use-voice-recorder";
@@ -155,7 +156,7 @@ export function VoiceInputButton({ onText }: VoiceInputButtonProps) {
         disabled
         aria-label="Transcribing the recording"
       >
-        <Loader2 className="h-4 w-4 animate-spin" />
+        <Spinner className="h-4 w-4" />
       </Button>
     );
   }

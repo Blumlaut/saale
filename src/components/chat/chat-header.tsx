@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { MobileSessionSheet } from "./mobile-session-sheet";
 import { TemporaryToggle } from "./temporary-toggle";
 import Link from "next/link";
-import { Bot, Loader2, Ghost, Pencil, MessageSquarePlus, Radar, FolderTree } from "lucide-react";
+import { Bot, Ghost, Pencil, MessageSquarePlus, Radar, FolderTree } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { resolveSubagentRole } from "@/lib/pi/subagent-roles";
 import type { SubagentParent } from "./use-chat-session-state";
 import { ShareButton } from "./share-button";
@@ -147,7 +148,7 @@ export function ChatHeader({
           <span className="hidden max-w-[160px] truncate @[34rem]:inline">{subagentOf.title}</span>
         </Link>
       )}
-      {isLoading && <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />}
+      {isLoading && <Spinner className="text-muted-foreground h-3.5 w-3.5" />}
 
       <ShareButton sessionId={sessionId} />
 

@@ -51,7 +51,6 @@ import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { UserAvatar } from "@/components/profile/user-avatar";
 import type { ApprovalData, Message, AttachmentData, ToolCallData } from "./types";
 import {
-  Loader2,
   CheckCircle,
   ChevronDown,
   ChevronRight,
@@ -561,7 +560,7 @@ export const MessageList = memo(
         return (
           <div className="flex flex-1 items-center justify-center">
             <div className="text-muted-foreground flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Spinner className="h-4 w-4" />
               <span className="text-sm">
                 {activeTool?.name ? (
                   <>
@@ -879,7 +878,7 @@ function UserMessageItem({
               disabled={!editDraft.trim() || isSaving}
             >
               {isSaving ? (
-                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                <Spinner className="mr-1 h-3 w-3" />
               ) : (
                 <CheckCircle className="mr-1 h-3 w-3" />
               )}
@@ -1218,7 +1217,7 @@ function AssistantGroupImpl({
                         {isActiveTurn(message) ? "Thinking..." : "Thought process"}
                       </span>
                       {isActiveTurn(message) && isThinkingNow(message) && (
-                        <Loader2 className="text-muted-foreground h-3 w-3 animate-spin" />
+                        <Spinner className="text-muted-foreground h-3 w-3" />
                       )}
                       {!expandedThinking.has(messageKey(message)) &&
                         message.thinking.length > 60 && (

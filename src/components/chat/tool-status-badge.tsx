@@ -2,7 +2,8 @@
 
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle, AlertCircle, Loader2 } from "lucide-react";
+import { CheckCircle, AlertCircle } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import type { ToolStatus, ToolStatusTone } from "./tool-status";
 
 /** Badge tone per status. the only place a tool status is coloured. */
@@ -30,10 +31,9 @@ const TONE_ICON: Record<Exclude<ToolStatusTone, "running">, typeof CheckCircle> 
 export function ToolStatusBadge({ status }: { status: ToolStatus }) {
   if (status.tone === "running") {
     return (
-      <Loader2
-        role="img"
-        aria-label={status.label}
-        className="text-muted-foreground ml-auto h-2.5 w-2.5 shrink-0 animate-spin"
+      <Spinner
+        label={status.label}
+        className="text-muted-foreground ml-auto h-2.5 w-2.5 shrink-0"
       />
     );
   }

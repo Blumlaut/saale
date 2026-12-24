@@ -1,6 +1,7 @@
 "use client";
 
-import { Download, Image as ImageIcon, FileText, File, Loader2, AlertCircle } from "lucide-react";
+import { Download, Image as ImageIcon, FileText, File, AlertCircle } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { downloadFile } from "@/lib/download";
 import { LightboxImage } from "./image-lightbox";
@@ -138,7 +139,7 @@ function SharedImageTile({ file }: { file: SharedFile }) {
               </span>
             </>
           ) : (
-            <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
+            <Spinner className="text-muted-foreground h-4 w-4" />
           )}
         </div>
       )}
@@ -160,7 +161,7 @@ function SharedImageTile({ file }: { file: SharedFile }) {
 function SharedFilePending() {
   return (
     <div className="bg-muted border-border flex min-w-0 items-center gap-3 rounded-xl border px-4 py-3">
-      <Loader2 className="text-muted-foreground h-4 w-4 shrink-0 animate-spin" />
+      <Spinner className="text-muted-foreground h-4 w-4 shrink-0" />
       <p className="text-muted-foreground text-xs">Preparing file…</p>
     </div>
   );

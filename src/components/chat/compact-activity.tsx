@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Lightbulb, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { plural, truncate } from "@/lib/format";
 import { FaviconMark } from "./favicon-mark";
@@ -123,7 +124,7 @@ function ReasoningRow({
         >
           {snippet}
         </span>
-        {isThinking && <Loader2 className="text-muted-foreground size-3 shrink-0 animate-spin" />}
+        {isThinking && <Spinner className="text-muted-foreground size-3 shrink-0" />}
       </Button>
 
       {open && (
@@ -195,9 +196,7 @@ function ToolsRow({
           ))}
         </span>
 
-        {isWorking && (
-          <Loader2 className="text-muted-foreground ml-auto size-3 shrink-0 animate-spin" />
-        )}
+        {isWorking && <Spinner className="text-muted-foreground ml-auto size-3 shrink-0" />}
       </Button>
 
       {open && (

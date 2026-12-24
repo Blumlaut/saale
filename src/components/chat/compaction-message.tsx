@@ -4,7 +4,8 @@ import { useState, useCallback } from "react";
 import { formatTokens } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./markdown-renderer";
-import { ChevronDown, ChevronRight, Sparkles, Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import type { Message } from "./types";
 
 /**
@@ -50,7 +51,7 @@ export function CompactionMessage({
           >
             {isCompacting ? (
               <>
-                <Loader2 className="h-3 w-3 animate-spin" />
+                <Spinner className="h-3 w-3" />
                 <span className="text-muted-foreground">Summarizing conversation…</span>
               </>
             ) : (

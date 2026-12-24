@@ -12,7 +12,6 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Paperclip,
   Send,
-  Loader2,
   ListPlus,
   ListFilter,
   ToggleLeft,
@@ -22,6 +21,7 @@ import {
   File as FileIcon,
   FolderGit2,
 } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { cn, formatFileSize } from "@/lib/utils";
 import { getCommandMeta, searchCommands } from "@/lib/commands/catalog";
 import { argumentHints, commandReady, readCommandDraft } from "@/lib/commands/composer";
@@ -628,7 +628,7 @@ export function InputBar({
             onClick={onStop}
             aria-label="Stop generating"
           >
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Spinner className="h-4 w-4" />
           </Button>
         )}
         <Button

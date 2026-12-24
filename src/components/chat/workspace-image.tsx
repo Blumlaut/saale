@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { ImageFrame } from "./image-tile";
 import { LightboxImage } from "./image-lightbox";
 import { basename, PREVIEW_FAILURE_COPY, useFilePreview } from "./workspace-file";
@@ -37,7 +38,7 @@ export function WorkspaceImage({
               </span>
             </>
           ) : (
-            <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
+            <Spinner className="text-muted-foreground h-4 w-4" />
           )}
         </div>
       </ImageFrame>

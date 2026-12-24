@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ArrowUp, Clock, Loader2, Paperclip, Pencil, X } from "lucide-react";
+import { ArrowUp, Clock, Paperclip, Pencil, X } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { stripAttachmentPromptText } from "@/lib/strip-attachment-prompt";
 import { isSendKey } from "@/lib/chat/enter-to-send";
 import type { Message } from "./types";
@@ -137,7 +138,7 @@ export function QueuedMessages({
                     aria-label="Send this message now"
                     title="Send now. before the current run finishes"
                   >
-                    {sendingId === message.id ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+                    {sendingId === message.id ? <Spinner className="h-6 w-6" /> : <ArrowUp />}
                   </Button>
                   <Button
                     variant="ghost"

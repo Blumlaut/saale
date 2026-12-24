@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Shield, Check, X, Loader2, ChevronDown, ChevronRight } from "lucide-react";
+import { Shield, Check, X, ChevronDown, ChevronRight } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -128,7 +129,7 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
           variant="secondary"
           className="ml-auto shrink-0 rounded-full bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-600"
         >
-          <Loader2 className="mr-1 h-2.5 w-2.5 animate-spin" />
+          <Spinner className="mr-1 h-2.5 w-2.5" />
           Awaiting approval
         </Badge>
       </button>
@@ -185,7 +186,7 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
                 disabled={status !== "pending"}
               >
                 {status === "approving" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Spinner className="h-3.5 w-3.5" />
                 ) : (
                   <Check className="h-3.5 w-3.5" />
                 )}
@@ -199,7 +200,7 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
                 disabled={status !== "pending"}
               >
                 {status === "denying" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Spinner className="h-3.5 w-3.5" />
                 ) : (
                   <X className="h-3.5 w-3.5" />
                 )}

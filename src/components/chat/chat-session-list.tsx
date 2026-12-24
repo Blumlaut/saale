@@ -26,7 +26,7 @@ import {
 } from "@/lib/chat/archive-chat";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
 import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
-import { Archive, Trash2, Loader2, Ghost, GitBranch, ChevronRight, Radar, X } from "lucide-react";
+import { Archive, Trash2, Ghost, GitBranch, ChevronRight, Radar, X } from "lucide-react";
 
 /**
  * A chat list, the same in the chat view and in a coder project's rail.
@@ -821,7 +821,7 @@ function ChatArchivedFold({ list }: { list: ChatSessionList }) {
       <CollapsibleContent>
         {list.archivedLoading && list.archivedSessions.length === 0 ? (
           <div className="flex items-center justify-center py-3">
-            <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
+            <Spinner className="text-muted-foreground h-4 w-4" />
           </div>
         ) : (
           list.archivedSessions.map((session) => (
