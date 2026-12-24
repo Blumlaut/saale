@@ -75,6 +75,7 @@ const mockArchiveChat = vi.fn(
     const chat = chats.get(sessionId);
     if (chat) chat.archivedAt = new Date();
     marked.delete(sessionId);
+    return true;
   },
 );
 
@@ -226,6 +227,17 @@ describe("runArchives", () => {
     expect(marked.has("chat-1")).toBe(false);
     // The chat is still live: nothing was half-archived behind the failure.
     expect(chats.get("chat-1")?.archivedAt).toBeNull();
+  });
+
+  it("drops a stale claim and carries on instead of asking for the same row forever", async () => {
+    mockArchiveChat.mockResolvedValueOnce(false);
+
+    await queueChatArchives(USER_ID, ["chat-1", "chat-2"]);
+    await runArchives();
+
+    expect(mockArchiveChat).toHaveBeenCalledTimes(2);
+    expect(marked.has("chat-1")).toBe(false);
+    expect(chats.get("chat-2")?.archivedAt).not.toBeNull();
   });
 
   it("carries on with the rest of the queue after a failure", async () => {

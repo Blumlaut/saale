@@ -157,21 +157,30 @@ async function drain(): Promise<void> {
  */
 async function archive(next: QueuedArchive): Promise<boolean> {
   try {
-    await archiveChat(next.userId, next.id, next.archivingForce, { claim: next.archivingAt });
-    return true;
+    if (await archiveChat(next.userId, next.id, next.archivingForce, { claim: next.archivingAt })) {
+      return true;
+    }
+    // The claim no longer holds, so this pass did not land the archive. Drop
+    // the stale mark and move on, instead of asking for the same row forever.
+    return clearClaim(next);
   } catch (err) {
     console.error(`Failed to archive chat session ${next.id}:`, err);
+    return clearClaim(next);
+  }
+}
+
+/** Drop a queued mark only while it is still the claim this pass read. */
+async function clearClaim(next: QueuedArchive): Promise<boolean> {
+  try {
     // The row comes back, so a chat that stayed is not a chat that quietly
-    // stayed greyed.
-    try {
-      await prisma.chatSession.updateMany({
-        where: { id: next.id },
-        data: { archivingAt: null, archivingForce: false },
-      });
-      return true;
-    } catch (clearErr) {
-      console.error(`Failed to unmark chat session ${next.id}:`, clearErr);
-      return false;
-    }
+    // stayed greyed. A newer queue entry for the same chat keeps its mark.
+    await prisma.chatSession.updateMany({
+      where: { id: next.id, userId: next.userId, archivingAt: next.archivingAt },
+      data: { archivingAt: null, archivingForce: false },
+    });
+    return true;
+  } catch (clearErr) {
+    console.error(`Failed to unmark chat session ${next.id}:`, clearErr);
+    return false;
   }
 }

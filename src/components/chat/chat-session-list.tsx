@@ -200,13 +200,18 @@ export function useChatSessionList({
   // lands first answers with the old marks, and must not grey the row back.
   // Once the request settles, the server's mark is the answer, so the guard
   // drops at the next refetch instead of greying a row the server gave back.
+  // A refetch started before the request settled may still be in flight when
+  // it answers, and its rows predate the server's mark, so it carries the
+  // fetch sequence it started at and only a fetch started after the answer
+  // can drop the guard.
   const pendingDeleting = useRef(new Set<string>());
   const pendingArchiving = useRef(new Set<string>());
-  const answeredWork = useRef(new Set<string>());
+  const answeredWork = useRef(new Map<string, number>());
+  const fetchSeq = useRef(0);
 
   // A refetched row keeps the busy mark the server has, or the one asked
   // for here while the request is still in flight.
-  const keepWork = (row: ChatSession): ChatSession => {
+  const keepWork = (row: ChatSession, seq: number): ChatSession => {
     const guard = (pending: Set<string>, serverBusy: boolean): boolean => {
       if (serverBusy) {
         pending.delete(row.id);
@@ -214,7 +219,8 @@ export function useChatSessionList({
         return true;
       }
       if (!pending.has(row.id)) return false;
-      if (answeredWork.current.has(row.id)) {
+      const answeredAt = answeredWork.current.get(row.id);
+      if (answeredAt !== undefined && seq > answeredAt) {
         pending.delete(row.id);
         answeredWork.current.delete(row.id);
         return false;
@@ -231,7 +237,7 @@ export function useChatSessionList({
   // The request behind a pending mark has answered, so refetches follow
   // the server from here on.
   const answerWork = (ids: ReadonlySet<string>) => {
-    for (const id of ids) answeredWork.current.add(id);
+    for (const id of ids) answeredWork.current.set(id, fetchSeq.current);
   };
   // The delete waiting for an answer: chats, one from the row menu or several
   // from the selection bar, or every child of one chat.
@@ -251,13 +257,14 @@ export function useChatSessionList({
   const selecting = selectedIds.size > 0;
 
   const fetchSessions = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     try {
       const data = await fetchJson<{
         sessions: ChatSession[];
         project?: ChatProjectHeader | null;
         archivedCount?: number;
       }>(listUrl);
-      const next = data.sessions.map(keepWork);
+      const next = data.sessions.map((row) => keepWork(row, seq));
       setSessions(next);
       // A picked chat on its way out is not a pick any more: the row is
       // greyed, and the selection bar would offer it again.
@@ -280,10 +287,11 @@ export function useChatSessionList({
   }, [listUrl]);
 
   const fetchArchived = useCallback(async () => {
+    const seq = ++fetchSeq.current;
     setArchivedLoading(true);
     try {
       const data = await fetchJson<{ sessions: ChatSession[] }>(archivedUrl);
-      setArchivedSessions(data.sessions.map(keepWork));
+      setArchivedSessions(data.sessions.map((row) => keepWork(row, seq)));
       archivedLoaded.current = true;
     } catch (err) {
       console.error("Failed to load the archived chats:", err);

@@ -346,6 +346,75 @@ describe("SessionSidebar archive", () => {
     await waitFor(() => expect(screen.queryByText("Fresh chat")).not.toBeInTheDocument());
   });
 
+  it("keeps the row greyed when a refetch started before the answer lands after it", async () => {
+    const rows: Array<Record<string, unknown>> = [
+      session("s-fresh", "Fresh chat", 0.2),
+      session("s-recent", "Recent chat", 3),
+    ];
+    mockSessions(rows);
+    serveList(rows);
+    await renderSidebar();
+    const answer = fetchMock.getMockImplementation() as unknown as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    // The archive answer does not move the row: the runner has not landed it.
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/chat/sessions/archive")
+        return new Response(JSON.stringify({ archived: ["s-fresh"], failed: [] }), {
+          status: 200,
+        });
+      return answer(url, init);
+    });
+    const staleSnapshot = JSON.parse(JSON.stringify(rows)) as Array<Record<string, unknown>>;
+    let releaseStale: ((response: Response) => void) | null = null;
+    const stale = new Promise<Response>((resolve) => {
+      releaseStale = resolve;
+    });
+    let staleHeld = true;
+    const base = fetchMock.getMockImplementation() as unknown as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === listUrl && staleHeld) {
+        staleHeld = false;
+        return stale;
+      }
+      return base(url, init);
+    });
+    rows[0] = { ...rows[0]!, archiving: true };
+
+    await revealRowActions("Fresh chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
+    // A refetch started while the request was still in flight, before the
+    // server marked anything. Its rows predate the mark.
+    act(() => broadcastChatsChanged());
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    act(() =>
+      releaseStale?.(
+        new Response(JSON.stringify({ sessions: staleSnapshot, project: null, archivedCount: 0 }), {
+          status: 200,
+        }),
+      ),
+    );
+    await waitFor(() => {
+      expect(rowOf("Fresh chat")).toHaveAttribute("aria-busy", "true");
+      expect(document.querySelector('svg[aria-label="Archiving"]')).not.toBeNull();
+    });
+
+    // A refetch started after the answer sees the mark, and the row goes when
+    // the archive lands.
+    rows.splice(0, 1);
+    act(() => broadcastChatsChanged());
+    await waitFor(() => expect(screen.queryByText("Fresh chat")).not.toBeInTheDocument());
+  });
+
   it("brings an archived chat back from the fold", async () => {
     mockSessions(SESSIONS, undefined, undefined, [
       { ...session("s-old", "Old chat", 30), archived: true, canUnarchive: true },
