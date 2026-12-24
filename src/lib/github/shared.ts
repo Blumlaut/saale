@@ -221,6 +221,42 @@ export function missingGithubAppPermissions(
   return GITHUB_APP_PERMISSIONS.filter((entry) => !coversLevel(held?.[entry.name], entry.level));
 }
 
+/**
+ * A requested permission set, cut down to what the app actually holds.
+ *
+ * Anything the app does not hold is left out and named in `dropped`; an unknown
+ * set (never read) passes through untouched.
+ */
+export function trimGithubAppPermissions<Level extends string>(
+  requested: Record<string, Level>,
+  held: Record<string, string> | null | undefined,
+): { permissions: Record<string, Level>; dropped: string[] } {
+  if (!held) return { permissions: { ...requested }, dropped: [] };
+
+  const permissions: Record<string, Level> = {};
+  const dropped: string[] = [];
+  for (const [name, level] of Object.entries(requested)) {
+    if (coversLevel(held[name], level)) {
+      permissions[name] = level;
+    } else {
+      dropped.push(name);
+    }
+  }
+  return { permissions, dropped };
+}
+
+/** Whether two permission sets say the same thing, in whatever order `jsonb` returns them. */
+export function sameGithubAppPermissions(
+  one: Record<string, string>,
+  other: Record<string, string> | null | undefined,
+): boolean {
+  if (!other) return false;
+  const names = Object.keys(one);
+  return (
+    names.length === Object.keys(other).length && names.every((name) => one[name] === other[name])
+  );
+}
+
 /** The entry gh keeps itself, skipping any it was handed through the environment. */
 function storedCredential(entries: { host: string; entry: HostEntry }[]): GithubCredential | null {
   for (const { host, entry } of entries) {

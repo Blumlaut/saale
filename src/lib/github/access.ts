@@ -19,15 +19,23 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import { coderWorkspaceRoot } from "@/lib/coder/paths";
 import { isNotFoundError } from "@/lib/files/errors";
+import { getRedis } from "@/lib/redis";
 import { resolveSandboxEnvVar } from "@/lib/sandbox/env";
 import {
   githubInstallationForOwner,
   mintGithubInstallationToken,
+  readGithubAppSummary,
+  readGithubAppSummaryFresh,
   readGithubUserAccess,
 } from "./app";
+import { GithubApiError } from "./app-client";
 import { GITHUB_CLI_HOSTS_FILE, writeGithubCredentialFile } from "./credentials";
 import { readGithubTokenPrecedence, readStoredGithubSource } from "./policy";
-import { GITHUB_HOST } from "./shared";
+import { GITHUB_HOST, sameGithubAppPermissions, trimGithubAppPermissions } from "./shared";
+
+/** How long one fresh `GET /app` is trusted, instance-wide. */
+const PERMISSIONS_RECHECK_SECONDS = 300;
+const PERMISSIONS_RECHECK_KEY = "github-app-permissions-recheck";
 
 /** What a credential is for, so a caller can tell them apart in logs and tests. */
 export type GithubAccessKind = "app-installation" | "app-user" | "cli" | "variable";
@@ -150,19 +158,109 @@ async function resolveInstallationToken(
     );
   }
 
-  try {
-    const minted = await mintGithubInstallationToken({
-      userId,
-      installationId: installation.rowId,
-      scope: { permissions: GITHUB_CHAT_PERMISSIONS },
-    });
-    return { token: minted.token, kind: "app-installation" };
-  } catch (err) {
-    // A refused mint leaves nothing narrower to use, and the workspace's own
-    // credential would reach more than the call is allowed.
-    console.error(`Failed to mint a GitHub token for ${repository.owner}:`, err);
+  // Ask only for what the app holds: a mint naming a permission the app was not
+  // registered with is refused as a whole, and that costs the chat its whole
+  // credential. A stored set that does not cover the ask is re-read once, which
+  // also refreshes the row for the commands after this one.
+  let { permissions, dropped } = trimGithubAppPermissions(
+    GITHUB_CHAT_PERMISSIONS,
+    await readHeldPermissions(),
+  );
+  if (dropped.length > 0) {
+    const fresh = await readFreshHeldPermissions();
+    const refreshed = fresh ? trimGithubAppPermissions(GITHUB_CHAT_PERMISSIONS, fresh) : null;
+    if (refreshed && refreshed.dropped.length < dropped.length) {
+      ({ permissions, dropped } = refreshed);
+    }
+  }
+  for (const name of dropped) {
+    console.warn(`The GitHub App holds no ${name} permission, so a chat's token goes without it.`);
+  }
+  if (Object.keys(permissions).length === 0) {
+    console.warn(
+      `The GitHub App holds none of the chat's permissions, so commands carry no credential for ${repository.owner}.`,
+    );
     return null;
   }
+
+  const mintToken = (ask: Readonly<Record<string, "read" | "write">>) =>
+    mintGithubInstallationToken({
+      userId,
+      installationId: installation.rowId,
+      scope: { permissions: ask },
+    });
+
+  try {
+    const minted = await mintToken(permissions);
+    return { token: minted.token, kind: "app-installation" };
+  } catch (err) {
+    // 422: the stored set claims a permission the app no longer holds. Retry
+    // once with what it holds now; with no narrower set the chat carries no
+    // credential rather than a wider one.
+    const refused = err instanceof GithubApiError && err.status === 422;
+    if (!refused) {
+      // A refused mint leaves nothing narrower to use, and the workspace's own
+      // credential would reach more than the call is allowed.
+      console.error(`Failed to mint a GitHub token for ${repository.owner}:`, err);
+      return null;
+    }
+    const fresh = await readFreshHeldPermissions();
+    const current = fresh ? trimGithubAppPermissions(GITHUB_CHAT_PERMISSIONS, fresh) : null;
+    if (
+      !current ||
+      Object.keys(current.permissions).length === 0 ||
+      sameGithubAppPermissions(current.permissions, permissions)
+    ) {
+      console.error(`Failed to mint a GitHub token for ${repository.owner}:`, err);
+      return null;
+    }
+    try {
+      const minted = await mintToken(current.permissions);
+      console.warn(
+        `The GitHub App no longer holds every permission the stored set claimed, so the token for ${repository.owner} goes without the rest.`,
+      );
+      return { token: minted.token, kind: "app-installation" };
+    } catch (retryErr) {
+      console.error(
+        `Failed to mint a GitHub token for ${repository.owner} with the app's current permissions:`,
+        retryErr,
+      );
+      return null;
+    }
+  }
+}
+
+/** The app's permissions from the stored row, or null when never read. */
+async function readHeldPermissions(): Promise<Record<string, string> | null> {
+  return readGithubAppSummary()
+    .then((summary) => summary?.permissions ?? null)
+    .catch((err: unknown) => {
+      console.error("Failed to read the GitHub App's permissions:", err);
+      return null;
+    });
+}
+
+/**
+ * The app's permissions as GitHub has them now, refreshing the stored row on the
+ * way — at most once per window, because a chat asks with every command and an
+ * app that really lacks a permission must not turn each into a `GET /app`.
+ */
+async function readFreshHeldPermissions(): Promise<Record<string, string> | null> {
+  const claimed = await getRedis()
+    .set(PERMISSIONS_RECHECK_KEY, "1", "EX", PERMISSIONS_RECHECK_SECONDS, "NX")
+    .catch((err: unknown) => {
+      console.error("Failed to claim a GitHub App permissions re-check:", err);
+      // Redis down: still read, one call is cheap.
+      return "OK";
+    });
+  if (claimed !== "OK") return null;
+
+  return readGithubAppSummaryFresh()
+    .then((summary) => summary?.permissions ?? null)
+    .catch((err: unknown) => {
+      console.error("Failed to re-read the GitHub App's permissions:", err);
+      return null;
+    });
 }
 
 /**

@@ -20,9 +20,24 @@ vi.mock("@/lib/settings/update", () => settings);
 const app = vi.hoisted(() => ({
   githubInstallationForOwner: vi.fn(),
   mintGithubInstallationToken: vi.fn(),
+  readGithubAppSummary: vi.fn(),
+  readGithubAppSummaryFresh: vi.fn(),
   readGithubUserAccess: vi.fn(),
 }));
 vi.mock("@/lib/github/app", () => app);
+
+const redis = vi.hoisted(() => {
+  const store = new Map<string, string>();
+  return {
+    store,
+    set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
+      if (args.includes("NX") && store.has(key)) return null;
+      store.set(key, value);
+      return "OK";
+    }),
+  };
+});
+vi.mock("@/lib/redis", () => ({ getRedis: () => redis }));
 
 const files = vi.hoisted(() => ({ writeGithubCredentialFile: vi.fn() }));
 vi.mock("@/lib/github/credentials", async (importOriginal) => ({
@@ -68,18 +83,33 @@ beforeEach(() => {
   for (const fn of [
     app.githubInstallationForOwner,
     app.mintGithubInstallationToken,
+    app.readGithubAppSummary,
+    app.readGithubAppSummaryFresh,
     app.readGithubUserAccess,
     files.writeGithubCredentialFile,
     sandboxEnv.resolveSandboxEnvVar,
   ]) {
     fn.mockReset();
   }
+  redis.store.clear();
+  redis.set.mockClear();
+  warn.mockClear();
   settings.ensureUserSettings.mockResolvedValue({ githubSource: "app" });
   settings.ensureAdminSettings.mockResolvedValue({ githubTokenPrecedence: "app" });
   app.githubInstallationForOwner.mockResolvedValue(installation());
   app.mintGithubInstallationToken.mockResolvedValue({
     token: "ghs_install",
     expiresAt: new Date(Date.now() + 60 * 60_000),
+  });
+  app.readGithubAppSummaryFresh.mockResolvedValue(null);
+  app.readGithubAppSummary.mockResolvedValue({
+    permissions: {
+      contents: "write",
+      pull_requests: "write",
+      workflows: "write",
+      checks: "read",
+      metadata: "read",
+    },
   });
   app.readGithubUserAccess.mockResolvedValue({ accessToken: "ghu_person", login: "Blumlaut" });
   files.writeGithubCredentialFile.mockResolvedValue(undefined);
@@ -97,6 +127,217 @@ describe("resolveGithubAccess with the app as the source", () => {
       userId: USER,
       installationId: "row-1",
       scope: { permissions: expect.objectContaining({ contents: "write" }) },
+    });
+  });
+
+  it("asks for every chat permission the app holds", async () => {
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toEqual({ token: "ghs_install", kind: "app-installation" });
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          workflows: "write",
+          checks: "read",
+        },
+      },
+    });
+  });
+
+  it("leaves out a permission the app was not registered with instead of failing the mint", async () => {
+    app.readGithubAppSummary.mockResolvedValue({
+      permissions: {
+        contents: "write",
+        pull_requests: "write",
+        checks: "read",
+        metadata: "read",
+      },
+    });
+
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toEqual({ token: "ghs_install", kind: "app-installation" });
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          checks: "read",
+        },
+      },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("holds no workflows permission"));
+  });
+
+  it("asks GitHub again when the stored permissions do not cover the chat's", async () => {
+    app.readGithubAppSummary.mockResolvedValue({
+      permissions: {
+        contents: "write",
+        pull_requests: "write",
+        checks: "read",
+        metadata: "read",
+      },
+    });
+    app.readGithubAppSummaryFresh.mockResolvedValue({
+      permissions: {
+        contents: "write",
+        pull_requests: "write",
+        workflows: "write",
+        checks: "read",
+        metadata: "read",
+      },
+    });
+
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toEqual({ token: "ghs_install", kind: "app-installation" });
+    expect(app.readGithubAppSummaryFresh).toHaveBeenCalledTimes(1);
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          workflows: "write",
+          checks: "read",
+        },
+      },
+    });
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining("holds no workflows permission"));
+  });
+
+  it("does not ask GitHub when the stored permissions already cover the chat's", async () => {
+    await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(app.readGithubAppSummaryFresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps the narrower set when GitHub confirms the app does not hold the permission", async () => {
+    const withoutWorkflows = {
+      contents: "write",
+      pull_requests: "write",
+      checks: "read",
+      metadata: "read",
+    };
+    app.readGithubAppSummary.mockResolvedValue({ permissions: withoutWorkflows });
+    app.readGithubAppSummaryFresh.mockResolvedValue({ permissions: withoutWorkflows });
+
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toEqual({ token: "ghs_install", kind: "app-installation" });
+    expect(app.readGithubAppSummaryFresh).toHaveBeenCalledTimes(1);
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          checks: "read",
+        },
+      },
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("holds no workflows permission"));
+  });
+
+  it("asks GitHub at most once per window when the app really lacks a permission", async () => {
+    const withoutWorkflows = {
+      contents: "write",
+      pull_requests: "write",
+      checks: "read",
+      metadata: "read",
+    };
+    app.readGithubAppSummary.mockResolvedValue({ permissions: withoutWorkflows });
+    app.readGithubAppSummaryFresh.mockResolvedValue({ permissions: withoutWorkflows });
+
+    await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+    await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(app.readGithubAppSummaryFresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("mints a narrower token when GitHub refuses the stored set", async () => {
+    const { GithubApiError } = await import("@/lib/github/app-client");
+    app.mintGithubInstallationToken
+      .mockRejectedValueOnce(new GithubApiError("Invalid permissions", 422))
+      .mockResolvedValueOnce({
+        token: "ghs_narrow",
+        expiresAt: new Date(Date.now() + 60 * 60_000),
+      });
+    app.readGithubAppSummaryFresh.mockResolvedValue({
+      permissions: {
+        contents: "write",
+        pull_requests: "write",
+        checks: "read",
+        metadata: "read",
+      },
+    });
+
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toEqual({ token: "ghs_narrow", kind: "app-installation" });
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledTimes(2);
+    expect(app.mintGithubInstallationToken).toHaveBeenLastCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          checks: "read",
+        },
+      },
+    });
+  });
+
+  it("gives nothing when GitHub refuses the mint and holds nothing narrower", async () => {
+    const { GithubApiError } = await import("@/lib/github/app-client");
+    app.mintGithubInstallationToken.mockRejectedValue(
+      new GithubApiError("Invalid permissions", 422),
+    );
+
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toBeNull();
+    // Nothing narrower to try: the app holds what the stored set already asked for.
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives nothing when the app holds none of the chat's permissions", async () => {
+    app.readGithubAppSummary.mockResolvedValue({ permissions: { metadata: "read" } });
+
+    const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(access).toBeNull();
+    expect(app.mintGithubInstallationToken).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("holds none of the chat's permissions"),
+    );
+  });
+
+  it("asks for the full chat scope when the app's permissions were never read", async () => {
+    app.readGithubAppSummary.mockResolvedValue(null);
+
+    await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
+
+    expect(app.mintGithubInstallationToken).toHaveBeenCalledWith({
+      userId: USER,
+      installationId: "row-1",
+      scope: {
+        permissions: {
+          contents: "write",
+          pull_requests: "write",
+          workflows: "write",
+          checks: "read",
+        },
+      },
     });
   });
 

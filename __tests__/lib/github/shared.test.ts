@@ -4,6 +4,8 @@ import {
   findDeviceCode,
   missingGithubAppPermissions,
   parseGithubHosts,
+  sameGithubAppPermissions,
+  trimGithubAppPermissions,
 } from "@/lib/github/shared";
 
 /** A `gh auth status --json hosts` answer, as gh 2.103 prints it. */
@@ -210,5 +212,48 @@ describe("missingGithubAppPermissions", () => {
     expect(missingGithubAppPermissions(null).map((entry) => entry.name)).toEqual(
       GITHUB_APP_PERMISSIONS.map((entry) => entry.name),
     );
+  });
+});
+
+describe("trimGithubAppPermissions", () => {
+  const chat = { contents: "write", checks: "read", workflows: "write" };
+
+  it("keeps what the app holds and names what it does not", () => {
+    expect(trimGithubAppPermissions(chat, { contents: "write", checks: "write" })).toEqual({
+      permissions: { contents: "write", checks: "read" },
+      dropped: ["workflows"],
+    });
+  });
+
+  it("drops a write ask the app only holds as read", () => {
+    expect(
+      trimGithubAppPermissions(chat, { contents: "read", checks: "read", workflows: "write" }),
+    ).toEqual({
+      permissions: { checks: "read", workflows: "write" },
+      dropped: ["contents"],
+    });
+  });
+
+  it("passes the ask through when the app's permissions were never read", () => {
+    expect(trimGithubAppPermissions(chat, null)).toEqual({ permissions: chat, dropped: [] });
+  });
+});
+
+describe("sameGithubAppPermissions", () => {
+  it("treats the same set in another key order as equal", () => {
+    expect(
+      sameGithubAppPermissions(
+        { contents: "write", workflows: "write" },
+        { workflows: "write", contents: "write" },
+      ),
+    ).toBe(true);
+  });
+
+  it("sees a different level, an extra name and a missing set", () => {
+    expect(sameGithubAppPermissions({ contents: "write" }, { contents: "read" })).toBe(false);
+    expect(
+      sameGithubAppPermissions({ contents: "write" }, { contents: "write", checks: "read" }),
+    ).toBe(false);
+    expect(sameGithubAppPermissions({ contents: "write" }, null)).toBe(false);
   });
 });

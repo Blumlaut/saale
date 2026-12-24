@@ -127,8 +127,12 @@ those credentials to reach it.
 In a **coder chat** Saale mints an installation token with the chat's
 permissions (`contents`, `pull_requests`, `workflows` write, `checks` read) and
 puts it in the command's `GH_TOKEN`, which both the git helper and the shim
-prefer. The installation token is a token of the app, so the shim hands the
-token file to the `gh` commands GitHub attributes to their author. The token is the installation's, not one repository's: a change leaves
+prefer. The ask is trimmed to what the app holds: a missing permission is
+logged and left out instead of costing the chat its credential. A stored set
+that does not cover the ask is checked against `GET /app` once (at most one read
+per few minutes), and a mint GitHub refuses with 422 is retried once with the
+app's current permissions. The installation token is a token of the app, so
+the shim hands the token file to the `gh` commands GitHub attributes to their author. The token is the installation's, not one repository's: a change leaves
 the repository it started in — a branch on a fork, a pull request against the
 upstream it was forked from, a second repository read on the way — so the ceiling
 is whatever GitHub approved for this account, and a push anywhere else is refused
