@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.15 - 2026-12-24
+
+- show llama.cpp's configured server URL in the catalog (d8e14486)
+- always report failed subagents to the parent (7bfb7a6b)
+- require typecheck on TS changes, check main pushes (b10fbbca)
+- typecheck the optional busy flags in keepWork (1da8ce90)
+- keep mass-archived chats greyed and unselected (57043f17)
+- close image lightbox on backdrop click (32e2e3e3)
+
 ## 2026.12.14 - 2026-12-23
 
 - keep every chat transcript through the session dir move (e6a2ee15)
