@@ -169,7 +169,7 @@ async function resolveInstallationToken(
   if (dropped.length > 0) {
     const fresh = await readFreshHeldPermissions();
     const refreshed = fresh ? trimGithubAppPermissions(GITHUB_CHAT_PERMISSIONS, fresh) : null;
-    if (refreshed && refreshed.dropped.length < dropped.length) {
+    if (refreshed && !sameGithubAppPermissions(refreshed.permissions, permissions)) {
       ({ permissions, dropped } = refreshed);
     }
   }
