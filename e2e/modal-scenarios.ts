@@ -1298,7 +1298,7 @@ async function mockCoderDocsChat(page: Page) {
 }
 
 /** A chat inside a project, so the coder chat header's sheets have somewhere to open from. */
-async function mockCoderChat(page: Page) {
+export async function mockCoderChat(page: Page) {
   await mockCoderProjects(page);
   await page.route(new RegExp(`/api/coder/sessions/[^/]+/status(\\?|$)`), (route) =>
     route.fulfill({
@@ -1369,9 +1369,39 @@ async function mockCoderChat(page: Page) {
       },
     }),
   );
-  await page.route(new RegExp(`/api/coder/sessions/[^/]+/pull-request$`), (route) =>
-    route.fulfill({ json: { pullRequest: null } }),
+  await page.route(new RegExp(`/api/coder/sessions/[^/]+/pull-request/generate$`), (route) =>
+    route.fulfill({
+      json: {
+        draft: {
+          title: "Add the git actions",
+          body: "## Changes\n- git actions in the panel",
+        },
+      },
+    }),
   );
+  await page.route(new RegExp(`/api/coder/sessions/[^/]+/pull-request$`), async (route) => {
+    if (route.request().method() === "POST") {
+      const posted = route.request().postDataJSON() as {
+        title?: string;
+        body?: string;
+        draft?: boolean;
+      };
+      return route.fulfill({
+        json: {
+          pullRequest: {
+            number: 42,
+            title: posted.title ?? "",
+            state: "OPEN",
+            url: "https://github.com/acme/saale/pull/42",
+            draft: posted.draft ?? false,
+            reviewDecision: null,
+            checks: null,
+          },
+        },
+      });
+    }
+    return route.fulfill({ json: { pullRequest: null } });
+  });
   await page.route(/\/api\/chat\/sessions\/[^/]+\/messages/, (route) =>
     route.fulfill({ json: { messages: [] } }),
   );

@@ -19,12 +19,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { postJson } from "@/lib/http";
 import type { CoderPullRequest } from "./use-coder-data";
 
-export interface PullRequestInput {
-  title: string;
-  body: string;
-  draft: boolean;
-}
-
 /**
  * The pull request to open, in a dialog.
  *
@@ -137,6 +131,7 @@ export function CreatePullRequestDialog({
               onChange={(event) => setBody(event.target.value)}
               rows={8}
               placeholder="Why this change, and what it changes"
+              maxLength={20000}
               aria-label="Pull request description"
               className="min-h-32 resize-y text-sm"
               disabled={busy}

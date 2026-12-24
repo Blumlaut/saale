@@ -330,7 +330,8 @@ export async function createPullRequest(
 
   const title = options.title?.trim() ?? "";
   const args = title ? ["pr", "create", "--title", title] : ["pr", "create", "--fill"];
-  if (title && options.body?.trim()) args.push("--body", options.body.trim());
+  // gh prompts for a body when only --title is given, so pass one either way.
+  if (title) args.push("--body", options.body?.trim() ?? "");
   if (options.draft) args.push("--draft");
   const result = await runInWorkspace(userId, {
     cwd: target.dir,

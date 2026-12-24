@@ -300,6 +300,19 @@ describe("createPullRequest", () => {
     expect(create.command).not.toContain("--fill");
   });
 
+  it("passes an empty body with a title, so gh does not prompt for one", async () => {
+    mocks.runInWorkspace
+      .mockResolvedValueOnce({ stdout: `${CREATED}\n`, stderr: "", exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: JSON.stringify(OPEN_PR), stderr: "", exitCode: 0 });
+
+    await createPullRequest("u1", "c1", { draft: false, title: "Add the git actions" });
+
+    const create = mocks.runInWorkspace.mock.calls[0]?.[1] as { command: string };
+    expect(create.command).toContain("--title");
+    expect(create.command).toContain("--body");
+    expect(create.command).not.toContain("--fill");
+  });
+
   it("says what gh said when the pull request could not be opened", async () => {
     mocks.runInWorkspace.mockResolvedValueOnce({
       stdout: "",
