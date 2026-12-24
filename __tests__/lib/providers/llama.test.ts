@@ -79,6 +79,22 @@ describe("providerCatalog", () => {
     });
   });
 
+  it("shows the configured llama.cpp server URL rather than the provider default", () => {
+    const entries = providerCatalog(
+      catalogRuntime([
+        {
+          id: LLAMA_PROVIDER_ID,
+          name: "llama.cpp",
+          baseUrl: "http://127.0.0.1:9931/v1",
+          auth: { apiKey: { name: "llama.cpp server" } },
+          getModels: () => [{ id: "Qwen3-32B", baseUrl: "https://llama.example.com/v1" }],
+        },
+      ]) as never,
+    );
+
+    expect(entries[0]).toMatchObject({ baseUrl: "https://llama.example.com/v1" });
+  });
+
   it("lists a decision-model-only provider with no chat models", () => {
     const entries = providerCatalog(
       catalogRuntime([

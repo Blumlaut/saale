@@ -83,14 +83,17 @@ export function providerCatalog(modelRuntime: ModelRuntime): ProviderCatalogEntr
     // An endpoint Saale registered is listed from its row, with its own name.
     if (isEndpointProvider(provider.id)) continue;
 
-    const modelCount = provider.getModels().length;
+    const models = provider.getModels();
+    const modelCount = models.length;
     const configured = modelRuntime.getProviderAuthStatus(provider.id).configured;
     if (modelCount === 0 && !configured && authMethods(provider).length === 0) continue;
 
     entries.push({
       id: provider.id,
       name: provider.name,
-      baseUrl: provider.baseUrl ?? null,
+      // A provider with a stored server URL (llama.cpp) builds its models
+      // against that URL; `provider.baseUrl` only holds its default.
+      baseUrl: models[0]?.baseUrl ?? provider.baseUrl ?? null,
       methods: authMethods(provider),
       modelCount,
       modelsConfigurable: definesProviderModels(provider.id),

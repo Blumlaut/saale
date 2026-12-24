@@ -82,6 +82,7 @@ vi.mock("@/lib/redis", () => ({
 }));
 
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { providerCatalog } from "@/lib/providers/catalog";
 import { createProviderCredentialStore } from "@/lib/providers/credential-store";
 import {
   LLAMA_CPP_PROVIDER_ID,
@@ -172,6 +173,11 @@ describe("llama.cpp sign-in through Saale's stores", () => {
     expect(fresh.getModels(LLAMA_CPP_PROVIDER_ID)).toMatchObject([
       { id: "Qwen3-32B", baseUrl: `${SERVER_URL}/v1` },
     ]);
+    expect(
+      providerCatalog(fresh).find((entry) => entry.id === LLAMA_CPP_PROVIDER_ID),
+    ).toMatchObject({
+      baseUrl: `${SERVER_URL}/v1`,
+    });
     await fresh.refresh({ providers: [LLAMA_CPP_PROVIDER_ID], allowNetwork: true, force: true });
     expect(fetchCalls.every((url) => url.startsWith(SERVER_URL))).toBe(true);
     await fresh.dispose();
