@@ -302,34 +302,6 @@ async function pushBranch(userId: string, sessionId: string): Promise<void> {
   }
 }
 
-/** A title and description the dialog handed over, before the forge sees them. */
-export interface PullRequestDraft {
-  title: string;
-  body: string;
-}
-
-/**
- * The model answers as JSON, sometimes fenced. Pull the draft out, or null
- * when the answer carries no usable title.
- */
-export function parsePullRequestDraft(text: string): PullRequestDraft | null {
-  const fenced = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "");
-  const start = fenced.indexOf("{");
-  const end = fenced.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(fenced.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== "object") return null;
-  const value = parsed as Record<string, unknown>;
-  const title = typeof value.title === "string" ? value.title.trim().slice(0, 256) : "";
-  if (!title) return null;
-  return { title, body: typeof value.body === "string" ? value.body.trim() : "" };
-}
-
 /**
  * Open a pull request for the branch.
  *

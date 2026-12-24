@@ -3,7 +3,6 @@ import { GitActionRefusedError } from "@/lib/coder/actions";
 import {
   createPullRequest,
   parsePullRequest,
-  parsePullRequestDraft,
   refreshStalePullRequests,
   syncPullRequest,
 } from "@/lib/coder/pull-request";
@@ -153,30 +152,6 @@ describe("syncPullRequest", () => {
       where: { id: "c1", userId: "u1" },
       data: { prCheckedAt: expect.any(Date) },
     });
-  });
-});
-
-describe("parsePullRequestDraft", () => {
-  it("reads a title and body from a fenced JSON answer", () => {
-    expect(
-      parsePullRequestDraft('```json\n{"title": "Add the thing", "body": "## Changes\\n- x"}\n```'),
-    ).toEqual({
-      title: "Add the thing",
-      body: "## Changes\n- x",
-    });
-  });
-
-  it("defaults the body to empty and trims the title", () => {
-    expect(parsePullRequestDraft('{"title": "  Add the thing  "}')).toEqual({
-      title: "Add the thing",
-      body: "",
-    });
-  });
-
-  it("is null without a usable title", () => {
-    expect(parsePullRequestDraft("not json")).toBeNull();
-    expect(parsePullRequestDraft('{"body": "only a body"}')).toBeNull();
-    expect(parsePullRequestDraft('{"title": "  "}')).toBeNull();
   });
 });
 
