@@ -11,10 +11,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
  * user was looking at.
  */
 
+vi.mock("@/components/coder/use-ports", () => ({
+  usePorts: () => ({ data: null, error: null, load: () => {}, stop: async () => {} }),
+}));
+
 const http = vi.hoisted(() => ({ fetchJson: vi.fn() }));
 vi.mock("@/lib/http", () => ({ fetchJson: http.fetchJson }));
 
 import { ChangesView } from "@/components/coder/changes-view";
+import { useGitActions } from "@/components/coder/use-git-actions";
 import type { CoderChange, CoderSessionState } from "@/components/coder/use-coder-data";
 
 const STATE: CoderSessionState = {
@@ -56,19 +61,11 @@ function change(path: string): CoderChange {
 }
 
 function renderChanges(changes: CoderChange[]) {
-  return render(
-    <ChangesView
-      sessionId="s-1"
-      state={{ ...STATE, changes }}
-      onRefresh={() => {}}
-      refreshing={false}
-      activeCommitSha={null}
-      onOpenCommitFile={() => {}}
-      pullRequest={null}
-      onLoadMoreCommits={() => {}}
-      loadingMoreCommits={false}
-    />,
-  );
+  function Harness() {
+    const actions = useGitActions("s-1", () => {});
+    return <ChangesView sessionId="s-1" state={{ ...STATE, changes }} actions={actions} />;
+  }
+  return render(<Harness />);
 }
 
 beforeEach(() => {

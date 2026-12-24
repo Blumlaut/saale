@@ -84,7 +84,7 @@ async function mockChatFiles(page: Page, sessionId: string) {
         messages: TRANSCRIPT,
         hasEarlier: false,
         queuedMessages: [],
-        session: { title: "A chat with a report" },
+        session: { title: "A chat with a report", toolConfig: { web: false, email: false } },
       },
     }),
   );
@@ -159,6 +159,34 @@ test.describe("chat session panel", () => {
     await discardChatSessions(request, sessionId ? [sessionId] : []);
   });
 
+  test("switches the tools this chat may use from its own tab", async () => {
+    await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
+    await putAway(page);
+    await rail(page).getByRole("button", { name: "Tools", exact: true }).click();
+    await expect(panel(page)).toBeVisible();
+
+    await expect(panel(page).getByRole("switch", { name: "Web" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await expect(panel(page).getByRole("switch", { name: "Terminal" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+
+    await panel(page).getByRole("textbox", { name: "Filter tools" }).fill("web");
+    await expect(panel(page).getByRole("switch", { name: "Web" })).toBeVisible();
+    await expect(panel(page).getByRole("switch", { name: "Terminal" })).toHaveCount(0);
+    await panel(page).getByRole("textbox", { name: "Filter tools" }).fill("");
+
+    const saved = page.waitForRequest(
+      (request) =>
+        request.url().endsWith(`/api/chat/sessions/${sessionId}`) && request.method() === "PATCH",
+    );
+    await panel(page).getByRole("switch", { name: "Web" }).click();
+    expect((await saved).postDataJSON()).toMatchObject({ toolConfig: { web: true } });
+  });
+
   test("opens the file the chat shared beside the transcript", async () => {
     await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
 
@@ -189,9 +217,9 @@ test.describe("chat session panel", () => {
     await rail(page).getByRole("button", { name: "Status", exact: true }).click();
     await expect(panel(page)).toBeVisible();
 
-    // The context block is the card the transcript reports, not a new number.
+    // The context block is the donut the transcript reports, not a new number.
     await expect(panel(page).getByText("31%")).toBeVisible();
-    await expect(panel(page).getByText("61.2K / 200K")).toBeVisible();
+    await expect(panel(page).getByText("of the 200K token window")).toBeVisible();
     await expect(panel(page).getByText("claude-sonnet-4.5")).toBeVisible();
     // The automations posting into this chat sit in the same view.
     await expect(panel(page).getByText("deploy-watch")).toBeVisible();

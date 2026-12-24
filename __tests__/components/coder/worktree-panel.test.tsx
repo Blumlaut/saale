@@ -88,6 +88,10 @@ const PANEL_PROPS = {
   loadingMoreCommits: false,
 };
 
+function openHistory() {
+  fireEvent.click(screen.getByRole("button", { name: "History" }));
+}
+
 function renderPanel(state: CoderSessionState | null, gone = false) {
   return render(
     <WorktreePanel
@@ -137,6 +141,7 @@ describe("WorktreePanel: a commit in the list", () => {
   it("unfolds its files in place, and opens a file's diff from there", async () => {
     mockCommitDiff();
     renderPanel({ ...STATE, commits: [commit] });
+    openHistory();
 
     // Folded, so the panel asks git for nothing.
     expect(http.fetchJson).not.toHaveBeenCalled();
@@ -171,6 +176,7 @@ describe("WorktreePanel: a commit in the list", () => {
           }),
     );
     renderPanel({ ...STATE, commits: [commit] });
+    openHistory();
 
     fireEvent.click(screen.getByTitle(commit.sha));
     fireEvent.click(await screen.findByText("a.png"));
@@ -183,15 +189,16 @@ describe("WorktreePanel: a commit in the list", () => {
     expect(screen.queryByText("Binary file")).toBeNull();
   });
 
-  it("keeps the unfolded commit when another tab is opened", async () => {
+  it("keeps the unfolded commit when another view is opened", async () => {
     mockCommitDiff();
     renderPanel({ ...STATE, commits: [commit] });
+    openHistory();
 
     fireEvent.click(screen.getByTitle(commit.sha));
     expect(await screen.findByText("app.ts")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
-    fireEvent.click(screen.getByRole("tab", { name: "Project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Files" }));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
 
     // A panel that unmounted would come back folded, and would ask git again.
     expect(screen.getByText("app.ts")).toBeTruthy();
@@ -200,15 +207,14 @@ describe("WorktreePanel: a commit in the list", () => {
 });
 
 describe("WorktreePanel: a file from the Files tab", () => {
-  it("opens it as a tab in the panel, and closes back to the browser", async () => {
+  it("opens it in the panel, and closes back to the browser", async () => {
     renderPanel(STATE);
 
-    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    fireEvent.click(screen.getByRole("button", { name: "Files" }));
     fireEvent.click(screen.getByRole("button", { name: "open notes" }));
 
     // The editor gets the panel's width, which a sheet would not.
     expect(await screen.findByTestId("file-view")).toHaveTextContent("notes.md");
-    expect(screen.getByRole("tab", { name: /notes\.md/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Close the file tab" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Download notes.md" })).toBeTruthy();
 
@@ -226,7 +232,7 @@ describe("WorktreePanel: a failed setup script", () => {
     expect(screen.queryByText("Setup script failed")).toBeNull();
   });
 
-  it("warns above the tabs, so no tab can hide it", async () => {
+  it("warns above the header, so no view can hide it", async () => {
     renderPanel({
       ...STATE,
       setupFailure: {
@@ -286,7 +292,7 @@ describe("WorktreePanel: a chat on its way out", () => {
     renderPanel({ ...STATE, worktree: null, deleting: true });
 
     expect(screen.getByText("Deleting this chat")).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: /Project/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Files" })).toBeNull();
   });
 
   it("says the chat was deleted once the server no longer has it", () => {

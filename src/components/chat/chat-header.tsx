@@ -2,7 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import { ModelPicker } from "@/components/shared/model-picker";
-import { ChatSettingsSheet, type ChatSettings } from "./chat-settings-sheet";
+
 import { Button } from "@/components/ui/button";
 import { MobileSessionSheet } from "./mobile-session-sheet";
 import { TemporaryToggle } from "./temporary-toggle";
@@ -39,8 +39,8 @@ interface ChatHeaderProps {
   /** False when the view has no temporary mode (a coder chat). */
   onNewChat: () => void;
   linksCount: number;
-  /** Thinking level and tools, opened from the button beside the model. */
-  settings?: ChatSettings;
+  /** The thinking level the model picker offers. */
+  settings?: { thinkingLevel?: string; onThinkingChange?: (value: string) => void };
   linksOpen: boolean;
   onToggleLinks: () => void;
   /** Replaces the chat session sheet on phones (the coder chat lists a project). */
@@ -186,7 +186,6 @@ export function ChatHeader({
           thinkingLevel={settings?.thinkingLevel}
           onThinkingChange={settings?.onThinkingChange}
         />
-        {settings && <ChatSettingsSheet settings={settings} />}
         {onToggleSessionPanel && (
           <Button
             variant="ghost"

@@ -1161,13 +1161,7 @@ export function ChatInterface({
               modelId={modelId}
               defaultModelId={defaultModelId}
               onModelChange={setModelId}
-              settings={{
-                modelId,
-                thinkingLevel,
-                onThinkingChange: setThinkingLevel,
-                toolConfig,
-                onToggleTool: toggleTool,
-              }}
+              settings={{ thinkingLevel, onThinkingChange: setThinkingLevel }}
               onTitleChange={setTitleDraft}
               onStartEditing={() => {
                 setEditingTitle(true);
@@ -1324,6 +1318,8 @@ export function ChatInterface({
                 links={links}
                 sharedFile={latestShare}
                 messages={messages}
+                toolConfig={toolConfig}
+                onToggleTool={toggleTool}
               />
             </div>
           </>
@@ -1339,6 +1335,8 @@ export function ChatInterface({
             links={links}
             sharedFile={latestShare}
             messages={messages}
+            toolConfig={toolConfig}
+            onToggleTool={toggleTool}
           />
         )}
       </div>

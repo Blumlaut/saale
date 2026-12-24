@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, FolderTree } from "lucide-react";
+import { Activity, FolderTree, Search, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { ToolCategory } from "@/lib/pi/tool-categories";
 import { FileBrowser } from "@/components/files/file-browser";
 import {
   SessionPanel,
@@ -15,7 +17,53 @@ import { fetchJson, type FetchError } from "@/lib/http";
 import type { FileEntry } from "@/lib/files/types";
 import type { ShownFile } from "@/lib/chat/shown-file";
 import type { Message } from "./types";
+import type { ToolCategoryKey, ToolConfig } from "@/lib/pi/tool-categories";
 import { AutomationsJobsLink, SessionLinksContent, type SessionLink } from "./session-links-panel";
+import { useFeatures } from "@/components/providers/features-provider";
+import { ToolCategoryList } from "@/components/shared/tool-category-list";
+import { availableToolCategories } from "@/lib/permissions/tool-gating";
+
+/** The Tools tab: a filter over the categories this account may use. */
+function ToolsTabContent({
+  categories,
+  config,
+  onToggle,
+}: {
+  categories: readonly ToolCategory[];
+  config: ToolConfig;
+  onToggle: (category: ToolCategoryKey) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const shown = needle
+    ? categories.filter(
+        (category) =>
+          category.label.toLowerCase().includes(needle) ||
+          category.description.toLowerCase().includes(needle),
+      )
+    : categories;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="relative shrink-0 px-3 pt-3 pb-2">
+        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-6 h-3.5 w-3.5 -translate-y-1/2" />
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter tools…"
+          aria-label="Filter tools"
+          className="h-8 pl-8 text-xs"
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+        {shown.length === 0 ? (
+          <p className="text-muted-foreground px-1 py-2 text-xs">No tools match “{query}”.</p>
+        ) : (
+          <ToolCategoryList categories={shown} config={config} onToggle={onToggle} />
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** What `GET /api/chat/workspace-files?stat=1` answers: one file, and the root it sits in. */
 export interface StatResponse {
@@ -39,6 +87,8 @@ export function ChatPanel({
   links,
   sharedFile,
   messages,
+  toolConfig,
+  onToggleTool,
   collapsed = false,
   onExpand,
   onCollapse,
@@ -52,11 +102,15 @@ export function ChatPanel({
   sharedFile: ShownFile | null;
   /** The transcript as the chat has it, for what its turns cost. */
   messages: readonly Message[];
+  /** Which tools this chat may use, and how to change them. */
+  toolConfig?: ToolConfig;
+  onToggleTool?: (category: ToolCategoryKey) => void;
   /** The panel is put away: only its rail of tabs shows. */
   collapsed?: boolean;
   onExpand?: () => void;
   onCollapse?: () => void;
 }) {
+  const categories = availableToolCategories(useFeatures());
   const files = useFileTab({
     target: "user",
     onClose: () => {
@@ -115,11 +169,28 @@ export function ChatPanel({
       content: (
         <SessionStatusTab
           turns={messages.map((message) => message.stats)}
+          messages={messages}
           automations={<SessionLinksContent links={links} />}
           automationsAction={<AutomationsJobsLink />}
         />
       ),
     },
+    ...(toolConfig && onToggleTool
+      ? [
+          {
+            id: "tools",
+            label: "Tools",
+            icon: <Wrench className="h-3.5 w-3.5" />,
+            content: (
+              <ToolsTabContent
+                categories={categories}
+                config={toolConfig}
+                onToggle={onToggleTool}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: "files",
       label: "Files",

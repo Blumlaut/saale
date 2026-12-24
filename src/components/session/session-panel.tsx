@@ -111,6 +111,10 @@ export function SessionPanel({
   onValueChange,
   tabs,
   notice,
+  header,
+  footer,
+  showTabStrip = true,
+  railTabs,
   className,
   label = "session panel",
   collapsed = false,
@@ -123,6 +127,14 @@ export function SessionPanel({
   tabs: SessionPanelTab[];
   /** Above the strip: something about the session as a whole. */
   notice?: ReactNode;
+  /** Above the strip too, below the notice: the session's own heading row. */
+  header?: ReactNode;
+  /** Below the tabs, above the panel's edge: the session's one action row. */
+  footer?: ReactNode;
+  /** Hide the strip and let the footer or a header button pick the tab. */
+  showTabStrip?: boolean;
+  /** The rail's buttons, when the tabs themselves are not the navigation. */
+  railTabs?: SessionPanelTab[];
   className?: string;
   /** The panel's own name, read on the controls that open and close it. */
   label?: string;
@@ -142,7 +154,7 @@ export function SessionPanel({
 
   const rail = collapsed ? (
     <SessionRail
-      tabs={tabs}
+      tabs={railTabs ?? tabs}
       value={value}
       label={label}
       onSelect={(id) => {
@@ -165,6 +177,7 @@ export function SessionPanel({
       {rail}
 
       {notice && !collapsed ? notice : null}
+      {header && !collapsed ? header : null}
 
       <div
         className={cn(
@@ -180,43 +193,57 @@ export function SessionPanel({
           onValueChange={onValueChange}
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
-          {/* A container query, because the panel is 280px on a phone sheet and
-            720px when dragged wide; the icons only earn their room when it is. */}
-          <div className="@container flex items-center gap-1 border-b">
-            <PageTabStrip className="min-w-0 flex-1 px-2 py-1.5">
-              <TabsList>
-                {tabs.map((tab) => (
-                  <TabsTrigger
-                    key={tab.id}
-                    value={tab.id}
-                    {...(tab.ariaLabel ? { "aria-label": tab.ariaLabel } : {})}
-                    className="gap-1.5 text-xs"
-                  >
-                    {tab.icon ? (
-                      <span className={tab.pinIcon ? "flex" : "hidden @min-[390px]:flex"}>
-                        {tab.icon}
-                      </span>
-                    ) : null}
-                    {tab.label}
-                    {tab.badge}
-                    {tab.trailing}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </PageTabStrip>
-            {onCollapse && (
+          {showTabStrip ? (
+            /* A container query, because the panel is 280px on a phone sheet and
+            720px when dragged wide; the icons only earn their room when it is. */
+            <div className="@container flex items-center gap-1 border-b">
+              <PageTabStrip className="min-w-0 flex-1 px-2 py-1.5">
+                <TabsList>
+                  {tabs.map((tab) => (
+                    <TabsTrigger
+                      key={tab.id}
+                      value={tab.id}
+                      {...(tab.ariaLabel ? { "aria-label": tab.ariaLabel } : {})}
+                      className="gap-1.5 text-xs"
+                    >
+                      {tab.icon ? (
+                        <span className={tab.pinIcon ? "flex" : "hidden @min-[390px]:flex"}>
+                          {tab.icon}
+                        </span>
+                      ) : null}
+                      {tab.label}
+                      {tab.badge}
+                      {tab.trailing}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </PageTabStrip>
+              {onCollapse && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="mr-1.5 shrink-0"
+                  aria-label={`Hide the ${label}`}
+                  title={`Hide the ${label}`}
+                  onClick={onCollapse}
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
+          ) : onCollapse ? (
+            <div className="flex shrink-0 items-center justify-end border-b px-2 py-1.5">
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="mr-1.5 shrink-0"
                 aria-label={`Hide the ${label}`}
                 title={`Hide the ${label}`}
                 onClick={onCollapse}
               >
                 <ChevronRight className="h-3.5 w-3.5" />
               </Button>
-            )}
-          </div>
+            </div>
+          ) : null}
 
           {tabs.map((tab) => (
             <TabsContent
@@ -229,6 +256,7 @@ export function SessionPanel({
             </TabsContent>
           ))}
         </Tabs>
+        {footer}
       </div>
     </GlassPanel>
   );
