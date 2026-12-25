@@ -116,8 +116,8 @@ export function ProjectDocsRail({
   }, [dir, reloadKey]);
 
   // The folder the project shares is the one its chats write, so the rail reads
-  // again as soon as a write lands: a document the agent makes shows up while
-  // the turn is still running.
+  // again at the end of each writing turn: a document the agent makes shows up
+  // while the run is still going.
   const reread = useCallback(() => setReloadKey((key) => key + 1), []);
   useFilesChanged(reread, { poll: false });
 

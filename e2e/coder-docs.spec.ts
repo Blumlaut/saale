@@ -286,7 +286,13 @@ test.describe("documents project", () => {
           route.fulfill({
             status: 200,
             contentType: "text/event-stream",
-            body: 'event: turn_end\ndata: {"turnId":"e2e-turn"}\n\n',
+            body:
+              `event: tool_end\ndata: ${JSON.stringify({
+                turnId: "e2e-turn",
+                toolCallId: "e2e-call",
+                toolName: "write",
+                result: "ok",
+              })}\n\n` + `event: turn_end\ndata: {"turnId":"e2e-turn"}\n\n`,
           }),
         );
       },

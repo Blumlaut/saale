@@ -236,7 +236,7 @@ describe("GET /api/files/list", () => {
 });
 
 describe("GET /api/files/raw", () => {
-  it("serves a file with a content ETag that revalidates to 304", async () => {
+  it("serves a file with an ETag that revalidates to 304", async () => {
     useTree();
 
     const response = await get(rawRoute, `?path=${at("notes.md")}`);
@@ -252,6 +252,23 @@ describe("GET /api/files/raw", () => {
       }),
     );
     expect(revalidated.status).toBe(304);
+  });
+
+  it("revalidates a preview from the stat without reading the file", async () => {
+    const provider = useTree();
+    const read = vi.spyOn(provider, "read");
+
+    const first = await get(rawRoute, `?path=${at("notes.md")}`);
+    const etag = first.headers.get("etag") as string;
+    expect(read).toHaveBeenCalledTimes(1);
+
+    const revalidated = await rawRoute(
+      new NextRequest(`http://localhost/api/files/raw?path=${at("notes.md")}`, {
+        headers: { "If-None-Match": etag },
+      }),
+    );
+    expect(revalidated.status).toBe(304);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("reports the mtime its bytes were served at, so a save is checked against the read", async () => {

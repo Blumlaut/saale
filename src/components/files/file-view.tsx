@@ -24,8 +24,8 @@ const MonacoView = dynamic(
 
 type View = "code" | "preview";
 
-/** A file as it stands on disk: the text, and the mtime it was read at. */
-type LoadedFile = { text: string; modified: number };
+/** A file as it stands on disk: the text, the mtime and ETag it was read at. */
+type LoadedFile = { text: string; modified: number; etag: string | null };
 
 /**
  * One file's bytes, rendered.
@@ -94,7 +94,8 @@ export function FileView({
     baseModified: file?.modified ?? null,
     enabled: editable,
     saved: file?.text ?? null,
-    onSaved: (text, modified) => setFile({ text, modified }),
+    // The written file has a new ETag. The next read learns it fresh.
+    onSaved: (text, modified) => setFile({ text, modified, etag: null }),
   });
 
   // A new file: reset state and pick the opening view. Media has no code
@@ -130,16 +131,22 @@ export function FileView({
 
     void (async () => {
       try {
-        const response = await fetch(rawFileUrl(target, filePath), { cache: "no-store" });
+        const response = await fetch(rawFileUrl(target, filePath), {
+          cache: "no-store",
+          ...(file.etag ? { headers: { "If-None-Match": file.etag } } : {}),
+        });
+        // Unchanged according to the ETag: no body to read or decode.
+        if (response.status === 304) return;
         if (!response.ok) return;
         const bytes = new Uint8Array(await response.arrayBuffer());
         if (looksBinary(bytes)) return;
         const text = new TextDecoder().decode(bytes);
         const modified = modifiedOf(response, entry.modified);
+        const etag = response.headers.get("etag");
         setFile((current) =>
-          current && current.text === text && current.modified === modified
+          current && current.text === text && current.modified === modified && current.etag === etag
             ? current
-            : { text, modified },
+            : { text, modified, etag },
         );
       } catch (err) {
         console.error("[file-view] failed to re-read the file:", err);
@@ -181,6 +188,7 @@ export function FileView({
         setFile({
           text: new TextDecoder().decode(bytes),
           modified: modifiedOf(response, entry.modified),
+          etag: response.headers.get("etag"),
         });
       } catch (err) {
         if (controller.signal.aborted) return;
