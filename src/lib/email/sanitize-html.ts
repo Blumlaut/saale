@@ -86,8 +86,7 @@ function postProcess(html: string): string {
 export function sanitizeEmailHtml(html: string | null | undefined): string | null {
   if (!html) return null;
 
-  // Phase 1: DOMPurify structural sanitization
-  const sanitized = purify.sanitize(html, {
+  const options = {
     // Allow standard email formatting elements
     ADD_TAGS: [
       "table",
@@ -200,13 +199,17 @@ export function sanitizeEmailHtml(html: string | null | undefined): string | nul
 
     // Return string (default). post-processing handles the rest
     RETURN_DOM_FRAGMENT: false,
-  });
+  };
 
+  // Phase 1: DOMPurify structural sanitization
+  const sanitized = purify.sanitize(html, options);
   if (!sanitized) return null;
 
   // Phase 2: Post-processing for CSS and link hardening
   const hardened = postProcess(sanitized as string);
-  return hardened || null;
+  if (!hardened) return null;
+  // A second pass over the serialized form catches markup a re-parse reveals.
+  return (purify.sanitize(hardened, options) as string) || null;
 }
 
 /**

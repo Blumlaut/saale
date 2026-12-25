@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { syncQueueTaskSchedule } from "@/lib/queue";
 import { toStoredModelId } from "@/lib/pi/model-ref";
 import { newId } from "@/lib/ids";
+import { validateJobConfig } from "@/lib/queue/job-schemas";
 
 /**
  * GET /api/jobs. List user's jobs
@@ -88,12 +89,12 @@ export async function POST(request: NextRequest) {
   const body = await request.json();
   const { type, enabled, config, modelId } = body;
 
-  if (!type) {
-    return NextResponse.json({ error: "Job type is required" }, { status: 400 });
-  }
-
   // Extract modelId from config if not provided at top level
   const jobConfig = config ?? {};
+  const validationError = validateJobConfig(type, jobConfig);
+  if (validationError) {
+    return NextResponse.json({ error: validationError }, { status: 400 });
+  }
   const rawModelId = (modelId ?? jobConfig.modelId) as string | null | undefined;
   const resolvedModelId = rawModelId ? toStoredModelId(rawModelId) : null;
   // Remove modelId from config (it's stored separately on the QueueTask model)
