@@ -257,21 +257,19 @@ export function ProjectDocsRail({
       className={cn("relative flex min-h-0", className)}
       {...dropZoneProps}
     >
-      <GlassPanel className="flex min-h-0 w-full flex-col overflow-hidden">
-        <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-2 py-2">
+      <GlassPanel className="flex min-h-0 w-full flex-col overflow-hidden rounded-none border-0 md:rounded-2xl">
+        <div className="border-border/30 flex shrink-0 items-center gap-1 border-b px-2 py-2">
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon-sm"
             aria-label="All projects"
             onClick={() => router.push("/dashboard/coder")}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium">{project.name}</p>
-            <p className="text-muted-foreground truncate font-mono text-[10px]">
-              {project.repoPath}
-            </p>
+            <p className="truncate text-sm font-medium">{project.name}</p>
+            <p className="text-muted-foreground truncate text-xs">{project.repoPath}</p>
           </div>
         </div>
 

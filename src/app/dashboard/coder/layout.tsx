@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { FolderGit2, PanelRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatInterface } from "@/components/chat/chat-interface";
-import { MobileAreaGrid } from "@/components/layout/mobile-areas";
+import { MobileNavSheet } from "@/components/layout/mobile-nav-sheet";
 import { SessionSidebar, projectUp } from "@/components/chat/session-sidebar";
 import { ProjectsIndex } from "@/components/coder/projects-index";
 import { ProjectPage } from "@/components/coder/project-page";
@@ -40,7 +40,6 @@ import { useMinWidth } from "@/hooks/use-min-width";
 import { isBoolean, usePersistedState } from "@/hooks/use-persisted-state";
 import { PanelResizeHandle, PanelResizeSpacer } from "@/components/layout/panel-resize-handle";
 import { SESSION_RAIL_WIDTH, SessionPanelSheet } from "@/components/session/session-panel";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 /** How often an open coder chat re-reads its worktree while visible. */
@@ -315,20 +314,15 @@ export default function CoderLayout() {
                 <ProvisioningNotice sessionId={sessionId} waiting={waiting} />
               )}
               mobileListTrigger={
-                <Sheet>
-                  <SheetTrigger aria-label="Open chat list">
+                <MobileNavSheet
+                  triggerLabel="Open chat list"
+                  rail={chatRail}
+                  trigger={
                     <span className="hover:bg-accent/60 inline-flex h-8 w-8 items-center justify-center rounded transition-colors">
                       <FolderGit2 className="h-4 w-4" />
                     </span>
-                  </SheetTrigger>
-                  <SheetContent side="left" className="w-4/5 max-w-[300px] gap-0 p-0 pt-11">
-                    <SheetHeader className="sr-only">
-                      <SheetTitle>Project chats</SheetTitle>
-                    </SheetHeader>
-                    <div className="flex min-h-0 flex-1">{chatRail}</div>
-                    <MobileAreaGrid />
-                  </SheetContent>
-                </Sheet>
+                  }
+                />
               }
               headerActions={
                 <>
