@@ -271,6 +271,24 @@ describe("classifyCommand", () => {
       expect(classifyCommand("unzip -p archive.zip").safety).toBe("safe");
     });
 
+    it.each([
+      "curl -sO https://example.com/script.sh",
+      "curl -c cookies.txt https://example.com",
+      "curl -D headers.txt https://example.com",
+      "curl -K config.txt https://example.com",
+      "curl --json '{\"a\":1}' https://example.com",
+      "curl --cookie-jar cookies.txt https://example.com",
+      "curl --dump-header headers.txt https://example.com",
+      "curl --config config.txt https://example.com",
+      "curl --remote-name https://example.com/script.sh",
+    ])("curl flags that write files or send bodies are risky: %s", (cmd) => {
+      expect(classifyCommand(cmd).safety).toBe("risky");
+    });
+
+    it("tar --wildcards -tf only lists, it does not write", () => {
+      expect(classifyCommand("tar --wildcards -tf archive.tar").safety).toBe("safe");
+    });
+
     it("tar with --create is risky", () => {
       expect(classifyCommand("tar --create -f archive.tar /path").safety).toBe("risky");
     });
