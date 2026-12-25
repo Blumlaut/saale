@@ -89,6 +89,10 @@ export async function POST(request: NextRequest) {
   const body = await request.json();
   const { type, enabled, config, modelId } = body;
 
+  if (enabled !== undefined && typeof enabled !== "boolean") {
+    return NextResponse.json({ error: "enabled must be a boolean" }, { status: 400 });
+  }
+
   // Extract modelId from config if not provided at top level
   const jobConfig = config ?? {};
   const validationError = validateJobConfig(type, jobConfig);

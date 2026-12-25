@@ -15,7 +15,21 @@ describe("validateJobConfig", () => {
     expect(validateJobConfig("task_reminders", { cronExpression: "61 * * * *" })).toMatch(
       /Invalid cronExpression/,
     );
-    expect(validateJobConfig("task_reminders", { cronExpression: "0 * * * *" })).toBeNull();
+    // Bounds: minute 0-59, hour 0-23, day-of-month 1-31, month 1-12, day-of-week 0-7
+    expect(validateJobConfig("task_reminders", { cronExpression: "0 30 * * *" })).toMatch(
+      /Invalid cronExpression/,
+    );
+    expect(validateJobConfig("task_reminders", { cronExpression: "0 0 1 13 *" })).toMatch(
+      /Invalid cronExpression/,
+    );
+    expect(validateJobConfig("task_reminders", { cronExpression: "0 0 25 * *" })).toBeNull();
+    expect(validateJobConfig("task_reminders", { cronExpression: "0 0 0 * *" })).toMatch(
+      /Invalid cronExpression/,
+    );
+    expect(validateJobConfig("task_reminders", { cronExpression: "0 0 1 0 *" })).toMatch(
+      /Invalid cronExpression/,
+    );
+    expect(validateJobConfig("task_reminders", { cronExpression: "0 0 1 * *" })).toBeNull();
     expect(validateJobConfig("task_reminders", "nope")).toMatch(/must be an object/);
     expect(
       validateJobConfig("task_reminders", { cronExpression: "0 * * * *", surprise: 1 }),
