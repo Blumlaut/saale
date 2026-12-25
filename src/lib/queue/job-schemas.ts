@@ -56,19 +56,32 @@ export function getJobSchema(type: string): JobTypeSchema | undefined {
   return _jobTypeSchemas.find((s) => s.type === type);
 }
 
-const CRON_BOUNDS = [59, 59, 23, 31, 7];
+// minute, hour, day-of-month, month, day-of-week
+const CRON_BOUNDS = [
+  { min: 0, max: 59 },
+  { min: 0, max: 23 },
+  { min: 1, max: 31 },
+  { min: 1, max: 12 },
+  { min: 0, max: 7 },
+];
 
-function isValidCronField(field: string, max: number): boolean {
+function isValidCronField(field: string, bounds: { min: number; max: number }): boolean {
   if (field === "") return false;
   for (const part of field.split(",")) {
     const [range, step] = part.split("/");
     if (!range || (step !== undefined && (!/^\d+$/.test(step) || Number(step) <= 0))) return false;
     if (range === "*") continue;
     const [low, high] = range.split("-");
-    if (low === undefined || !/^\d+$/.test(low) || Number(low) > max) return false;
+    if (
+      low === undefined ||
+      !/^\d+$/.test(low) ||
+      Number(low) < bounds.min ||
+      Number(low) > bounds.max
+    )
+      return false;
     if (
       high !== undefined &&
-      (!/^\d+$/.test(high) || Number(high) > max || Number(high) < Number(low))
+      (!/^\d+$/.test(high) || Number(high) > bounds.max || Number(high) < Number(low))
     )
       return false;
   }
@@ -89,7 +102,7 @@ export function validateJobConfig(type: unknown, config: unknown): string | null
   const cronFields = cron.trim().split(/\s+/);
   if (
     cronFields.length !== 5 ||
-    !cronFields.every((field, i) => isValidCronField(field, CRON_BOUNDS[i] ?? 0))
+    !cronFields.every((field, i) => isValidCronField(field, CRON_BOUNDS[i] ?? { min: 0, max: 0 }))
   ) {
     return `Invalid cronExpression: ${cron}`;
   }
