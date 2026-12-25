@@ -2,76 +2,36 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // ─── Redis mocks ────────────────────────────────────────────────────────────
 //
-// The buffer talks to Redis through two MULTI transactions per buffered event
-// (counter increment, then sorted-set write), so the mock records each
-// transaction as a chain of commands and resolves exec() with results for
-// them.
+// `writeSessionEvent` is a Lua script, so the mock records the call the buffer
+// hands the client (its KEYS and ARGV) and the client's other commands.
 
-interface FakeChain {
-  commands: Array<[command: string, args: unknown[]]>;
-  incr: (...args: unknown[]) => FakeChain;
-  expire: (...args: unknown[]) => FakeChain;
-  zadd: (...args: unknown[]) => FakeChain;
-  zremrangebyrank: (...args: unknown[]) => FakeChain;
-  exec: ReturnType<typeof vi.fn>;
+interface ScriptCall {
+  keys: string[];
+  args: string[];
 }
 
-const chains: FakeChain[] = [];
+const scriptCalls: ScriptCall[] = [];
 let nextId = 1;
 
-function makeChain(): FakeChain {
-  const commands: FakeChain["commands"] = [];
-  const chain: FakeChain = {
-    commands,
-    incr: (...args) => {
-      commands.push(["incr", args]);
-      return chain;
-    },
-    expire: (...args) => {
-      commands.push(["expire", args]);
-      return chain;
-    },
-    zadd: (...args) => {
-      commands.push(["zadd", args]);
-      return chain;
-    },
-    zremrangebyrank: (...args) => {
-      commands.push(["zremrangebyrank", args]);
-      return chain;
-    },
-    exec: vi.fn().mockImplementation(async () => {
-      // ioredis resolves exec() with [error, value] pairs, one per command.
-      return Promise.all(
-        commands.map(([command]) => {
-          if (command === "incr") return [null, nextId++];
-          if (command === "expire") return [null, 1];
-          if (command === "zadd") return [null, true];
-          return [null, 0];
-        }),
-      );
-    }),
-  };
-  return chain;
-}
-
-const mockRedisMulti = vi.fn(() => {
-  const chain = makeChain();
-  chains.push(chain);
-  return chain;
+const mockScript = vi.fn((...call: string[]) => {
+  scriptCalls.push({ keys: call.slice(0, 2), args: call.slice(2) });
+  return Promise.resolve(call[2] === "notice" ? -1 : nextId++);
 });
 const mockRedisZrangebyscore = vi.fn().mockResolvedValue([]);
 const mockRedisDel = vi.fn().mockResolvedValue(1);
 
-vi.mock("@/lib/redis", () => ({
-  getRedis: () => ({
-    multi: mockRedisMulti,
-    zrangebyscore: mockRedisZrangebyscore,
-    del: mockRedisDel,
-  }),
-}));
+/** A fresh client per test, the way a Redis restart hands the app a new one. */
+let redisClient: {
+  defineCommand: ReturnType<typeof vi.fn>;
+  writeSessionEvent: typeof mockScript;
+  zrangebyscore: typeof mockRedisZrangebyscore;
+  del: typeof mockRedisDel;
+};
+
+vi.mock("@/lib/redis", () => ({ getRedis: () => redisClient }));
 
 import {
-  bufferEvent,
+  writeSessionEvent,
   getBufferedEvents,
   getLiveRunEvents,
   liveRunEvents,
@@ -84,31 +44,37 @@ function makePayload(id: number, event: string, data: unknown): string {
   return JSON.stringify({ id, event, data });
 }
 
-/** All commands recorded so far, with the issuing chain index. */
-function recordedCommands(): Array<{ chain: number; command: string; args: unknown[] }> {
-  return chains.flatMap((chain, chainIndex) =>
-    chain.commands.map((entry) => ({ chain: chainIndex, command: entry[0], args: entry[1] })),
-  );
+/** The payload the script would assemble for the recorded call, given its ID. */
+function recordedPayload(call: ScriptCall, id: number): string {
+  const [, head, tail] = call.args;
+  return `${head}${id}${tail}`;
 }
 
-/** Buffer one event, advancing the clock first so cumulative snapshots are not throttled. */
-async function bufferEventNoThrottle(
+/** Write one event, advancing the clock first so cumulative snapshots are not throttled. */
+async function writeNoThrottle(
   sessionId: string,
   event: string,
   data: unknown,
+  channel = `chat:events:${sessionId}`,
 ): Promise<number> {
   vi.advanceTimersByTime(1100);
-  return bufferEvent(sessionId, event, data);
+  return writeSessionEvent({ sessionId, event, data, channel });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  chains.length = 0;
+  scriptCalls.length = 0;
   nextId = 1;
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2025-01-01T00:00:00Z"));
   mockRedisZrangebyscore.mockResolvedValue([]);
   mockRedisDel.mockResolvedValue(1);
+  redisClient = {
+    defineCommand: vi.fn(),
+    writeSessionEvent: mockScript,
+    zrangebyscore: mockRedisZrangebyscore,
+    del: mockRedisDel,
+  };
 });
 
 afterEach(() => {
@@ -117,91 +83,203 @@ afterEach(() => {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-describe("nextEventId (via bufferEvent)", () => {
-  it("increments the per-session counter and refreshes its TTL in one transaction", async () => {
-    await bufferEvent("session-1", "done", {});
-
-    // The "done" event is not throttled, so two transactions: counter, then write.
-    expect(chains).toHaveLength(2);
-    expect(chains[0]!.commands).toEqual([
-      ["incr", ["chat:sse:buf:session-1:counter"]],
-      ["expire", ["chat:sse:buf:session-1:counter", 86400]],
-    ]);
-    // 24h: a tool call can run for many minutes without emitting events. If
-    // the counter expired, IDs would restart at 1 and clients holding a
-    // higher Last-Event-ID would silently skip every new event.
-  });
-
-  it("returns incrementing IDs", async () => {
-    expect(await bufferEventNoThrottle("s-incr-a", "token", { text: "a" })).toBe(1);
-    expect(await bufferEventNoThrottle("s-incr-a", "token", { text: "b" })).toBe(2);
-    expect(await bufferEventNoThrottle("s-incr-a", "token", { text: "c" })).toBe(3);
-  });
-
-  it("uses separate counters per session", async () => {
-    await bufferEventNoThrottle("session-a", "done", {});
-    await bufferEventNoThrottle("session-b", "done", {});
-
-    const incrKeys = recordedCommands()
-      .filter((c) => c.command === "incr")
-      .map((c) => c.args[0]);
-    expect(incrKeys).toEqual(["chat:sse:buf:session-a:counter", "chat:sse:buf:session-b:counter"]);
-  });
-});
-
-describe("bufferEvent", () => {
-  it("stores event in sorted set with ID as score, trimmed, TTL refreshed. one transaction", async () => {
-    const id = await bufferEvent("s-store", "token", { text: "hello" });
+describe("writeSessionEvent", () => {
+  it("assigns the id, buffers the event and publishes it in one script call", async () => {
+    const id = await writeSessionEvent({
+      sessionId: "session-1",
+      event: "done",
+      data: {},
+      channel: "chat:events:session-1",
+    });
 
     expect(id).toBe(1);
-    expect(chains).toHaveLength(2);
-    expect(chains[1]!.commands).toEqual([
-      ["zadd", ["chat:sse:buf:s-store", 1, makePayload(1, "token", { text: "hello" })]],
-      ["zremrangebyrank", ["chat:sse:buf:s-store", 0, -(500 + 1)]],
-      ["expire", ["chat:sse:buf:s-store", 1800]],
+    expect(scriptCalls).toHaveLength(1);
+    expect(scriptCalls[0]!.keys).toEqual([
+      "chat:sse:buf:session-1:counter",
+      "chat:sse:buf:session-1",
+    ]);
+    expect(scriptCalls[0]!.args).toEqual([
+      "store",
+      '{"id":',
+      ',"event":"done","data":{}}',
+      "500", // buffer cap
+      "1800", // buffer TTL: replays survive a long tool call
+      "86400", // counter TTL: IDs stay monotonic across a long idle stretch
+      "chat:events:session-1",
     ]);
   });
 
-  it("returns the assigned ID", async () => {
-    const id = await bufferEvent("s-return-id", "done", {});
-    expect(id).toBe(1);
+  it("builds the stored payload in the wire shape the readers parse", async () => {
+    const id = await writeSessionEvent({
+      sessionId: "session-1",
+      event: "token",
+      data: { turnId: "t1", text: "hi" },
+      channel: "chat:events:session-1",
+    });
+
+    expect(recordedPayload(scriptCalls[0]!, id)).toBe(
+      JSON.stringify({ id, event: "token", data: { turnId: "t1", text: "hi" } }),
+    );
   });
 
-  it("still assigns an ID to a skipped cumulative snapshot, without writing the buffer", async () => {
-    expect(await bufferEvent("s-skip", "token", { text: "first" })).toBe(1);
-    // Inside the 1s window: ID advances, no sorted-set write.
-    const id = await bufferEvent("s-skip", "token", { text: "second" });
-    expect(id).toBe(2);
-    // First token: counter + write. Second (throttled): counter only.
-    expect(chains).toHaveLength(3);
-    expect(chains[2]!.commands).toEqual([
-      ["incr", ["chat:sse:buf:s-skip:counter"]],
-      ["expire", ["chat:sse:buf:s-skip:counter", 86400]],
-    ]);
+  it("serializes a missing payload as null so the entry stays valid JSON", async () => {
+    const id = await writeSessionEvent({
+      sessionId: "session-1",
+      event: "ping",
+      data: undefined,
+      channel: "chat:events:session-1",
+    });
+
+    const payload = recordedPayload(scriptCalls[0]!, id);
+    expect(JSON.parse(payload)).toEqual({ id, event: "ping", data: null });
   });
 
-  it("buffers a new cumulative snapshot once the interval has passed", async () => {
-    await bufferEvent("s-interval", "token", { text: "first" });
+  it("serializes the payload once", async () => {
+    let serialized = 0;
+    const data = {
+      toJSON: () => {
+        serialized += 1;
+        return { text: "once" };
+      },
+    };
+
+    await writeSessionEvent({
+      sessionId: "session-1",
+      event: "token",
+      data,
+      channel: "chat:events:session-1",
+    });
+
+    expect(serialized).toBe(1);
+  });
+
+  it("registers the script on the client once", async () => {
+    await writeSessionEvent({
+      sessionId: "session-1",
+      event: "token",
+      data: {},
+      channel: "chat:events:session-1",
+    });
+    await writeSessionEvent({
+      sessionId: "session-1",
+      event: "done",
+      data: {},
+      channel: "chat:events:session-1",
+    });
+
+    expect(redisClient.defineCommand).toHaveBeenCalledTimes(1);
+    const [name, definition] = redisClient.defineCommand.mock.calls[0] as [
+      string,
+      { numberOfKeys: number; lua: string },
+    ];
+    expect(name).toBe("writeSessionEvent");
+    expect(definition.numberOfKeys).toBe(2);
+    for (const operation of ["INCR", "ZADD", "ZREMRANGEBYRANK", "PUBLISH"]) {
+      expect(definition.lua).toContain(operation);
+    }
+  });
+
+  it("still assigns an ID to a throttled cumulative snapshot, without buffering it", async () => {
+    expect(
+      await writeSessionEvent({
+        sessionId: "s-skip",
+        event: "token",
+        data: { text: "first" },
+        channel: "chat:events:s-skip",
+      }),
+    ).toBe(1);
+    // Inside the 1s window: the script announces the event without storing it.
+    expect(
+      await writeSessionEvent({
+        sessionId: "s-skip",
+        event: "token",
+        data: { text: "second" },
+        channel: "chat:events:s-skip",
+      }),
+    ).toBe(2);
+
+    expect(scriptCalls.map((call) => call.args[0])).toEqual(["store", "live"]);
+  });
+
+  it("buffers a cumulative snapshot again once the interval has passed", async () => {
+    await writeSessionEvent({
+      sessionId: "s-interval",
+      event: "token",
+      data: { text: "first" },
+      channel: "chat:events:s-interval",
+    });
     vi.advanceTimersByTime(1000);
-    await bufferEvent("s-interval", "token", { text: "second" });
-    expect(chains).toHaveLength(4); // counter + write, twice
-    expect(chains[3]!.commands[0]).toEqual([
-      "zadd",
-      ["chat:sse:buf:s-interval", 2, makePayload(2, "token", { text: "second" })],
-    ]);
+    await writeSessionEvent({
+      sessionId: "s-interval",
+      event: "token",
+      data: { text: "second" },
+      channel: "chat:events:s-interval",
+    });
+
+    expect(scriptCalls.map((call) => call.args[0])).toEqual(["store", "store"]);
   });
 
   it("never throttles non-cumulative events, even back to back", async () => {
-    await bufferEvent("s-nottl", "tool_start", { toolCallId: "1" });
-    await bufferEvent("s-nottl", "tool_end", { toolCallId: "1" });
-    await bufferEvent("s-nottl", "done", {});
-    expect(chains).toHaveLength(6); // counter + write for each
+    await writeSessionEvent({
+      sessionId: "s-tools",
+      event: "tool_start",
+      data: { toolCallId: "1" },
+      channel: "chat:events:s-tools",
+    });
+    await writeSessionEvent({
+      sessionId: "s-tools",
+      event: "tool_end",
+      data: { toolCallId: "1" },
+      channel: "chat:events:s-tools",
+    });
+    await writeSessionEvent({
+      sessionId: "s-tools",
+      event: "done",
+      data: {},
+      channel: "chat:events:s-tools",
+    });
+
+    expect(scriptCalls.map((call) => call.args[0])).toEqual(["store", "store", "store"]);
   });
 
   it("throttles per session, not globally", async () => {
-    await bufferEvent("s-thr-a", "token", { text: "a" });
-    await bufferEvent("s-thr-b", "token", { text: "b" });
-    expect(chains).toHaveLength(4); // both buffered
+    await writeSessionEvent({
+      sessionId: "s-thr-a",
+      event: "token",
+      data: { text: "a" },
+      channel: "chat:events:s-thr-a",
+    });
+    await writeSessionEvent({
+      sessionId: "s-thr-b",
+      event: "token",
+      data: { text: "b" },
+      channel: "chat:events:s-thr-b",
+    });
+
+    expect(scriptCalls.map((call) => call.args[0])).toEqual(["store", "store"]);
+  });
+
+  it("assigns incrementing IDs and separate keys per session", async () => {
+    expect(await writeNoThrottle("session-a", "done", {})).toBe(1);
+    expect(await writeNoThrottle("session-b", "done", {})).toBe(2);
+
+    expect(scriptCalls.map((call) => call.keys)).toEqual([
+      ["chat:sse:buf:session-a:counter", "chat:sse:buf:session-a"],
+      ["chat:sse:buf:session-b:counter", "chat:sse:buf:session-b"],
+    ]);
+  });
+
+  it("publishes a notice with no event ID and no buffer entry", async () => {
+    const id = await writeSessionEvent({
+      sessionId: "session-1",
+      event: "tool_approval_request",
+      data: { toolCallId: "tc-1" },
+      channel: "chat:events:session-1",
+      notice: true,
+    });
+
+    expect(id).toBe(-1);
+    expect(scriptCalls[0]!.args[0]).toBe("notice");
   });
 });
 
@@ -311,16 +389,24 @@ describe("clearBuffer", () => {
   });
 
   it("forgets the throttle state so the next generation's first snapshot is buffered", async () => {
-    await bufferEvent("s-new-gen", "token", { text: "first" });
+    await writeSessionEvent({
+      sessionId: "s-new-gen",
+      event: "token",
+      data: { text: "first" },
+      channel: "chat:events:s-new-gen",
+    });
     // A second generation starting inside the throttle window: without the
     // reset its first cumulative snapshot would be dropped from the (already
     // cleared) buffer, leaving a reconnecting client nothing to replay.
     await clearBuffer("s-new-gen");
-    await bufferEvent("s-new-gen", "token", { text: "second" });
+    await writeSessionEvent({
+      sessionId: "s-new-gen",
+      event: "token",
+      data: { text: "second" },
+      channel: "chat:events:s-new-gen",
+    });
 
-    const writes = recordedCommands().filter((c) => c.command === "zadd");
-    expect(writes).toHaveLength(2);
-    expect(writes[1]!.args[2]).toBe(makePayload(2, "token", { text: "second" }));
+    expect(scriptCalls.map((call) => call.args[0])).toEqual(["store", "store"]);
   });
 
   it("handles Redis errors gracefully", async () => {
@@ -334,11 +420,11 @@ describe("clearBuffer", () => {
 describe("SSE buffer lifecycle", () => {
   it("full lifecycle: buffer events, read them back, clear", async () => {
     // Buffer three events (spaced out so cumulative snapshots are not throttled)
-    const id1 = await bufferEventNoThrottle("s-lifecycle", "token", { text: "hello" });
+    const id1 = await writeNoThrottle("s-lifecycle", "token", { text: "hello" });
     expect(id1).toBe(1);
-    const id2 = await bufferEventNoThrottle("s-lifecycle", "tool_end", { toolCallId: "t1" });
+    const id2 = await writeNoThrottle("s-lifecycle", "tool_end", { toolCallId: "t1" });
     expect(id2).toBe(2);
-    const id3 = await bufferEventNoThrottle("s-lifecycle", "done", {});
+    const id3 = await writeNoThrottle("s-lifecycle", "done", {});
     expect(id3).toBe(3);
 
     // Read back events after ID 0 (all events)

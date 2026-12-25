@@ -176,6 +176,8 @@ export interface MemoryRedisClient {
   mget(keys: string[]): Promise<Array<string | null>>;
   // transactions
   multi(): MemoryMultiQueue;
+  // scripts
+  defineCommand(name: string, definition: { lua: string; numberOfKeys?: number }): void;
   // pub/sub
   publish(channel: string, message: string): Promise<number>;
   subscribe(...channels: string[]): Promise<unknown>;
@@ -385,6 +387,23 @@ function createClient(): MemoryRedisClient {
       return createMultiQueue(client);
     },
 
+    // ── scripts ──────────────────────────────────────────────────────────
+
+    defineCommand(name, definition) {
+      const mirror = SCRIPT_MIRRORS[name];
+      if (!mirror) {
+        throw new Error(`in-memory redis has no mirror for the "${name}" script`);
+      }
+      const numberOfKeys = definition.numberOfKeys ?? 0;
+      // ioredis hangs the script off the client under its name.
+      (client as unknown as Record<string, unknown>)[name] = (...args: unknown[]) =>
+        mirror(
+          client,
+          args.slice(0, numberOfKeys).map(String),
+          args.slice(numberOfKeys).map(String),
+        );
+    },
+
     // ── pub/sub ────────────────────────────────────────────────────────────
 
     async publish(channel, message) {
@@ -445,6 +464,47 @@ function createClient(): MemoryRedisClient {
   clientHandlers.set(client, handlers);
   return client;
 }
+
+// ─── Scripts ────────────────────────────────────────────────────────────────
+
+/** A script the app registers, mirrored as the commands it would run. */
+type ScriptMirror = (client: MemoryRedisClient, keys: string[], args: string[]) => Promise<unknown>;
+
+/**
+ * Mirrors of the Lua scripts the app runs, by the name it defines them under.
+ *
+ * There is no Lua here, so a script has to be spelled out in terms of the fake's
+ * own commands. A name without a mirror throws rather than silently doing
+ * nothing.
+ */
+const SCRIPT_MIRRORS: Record<string, ScriptMirror> = {
+  // `writeSessionEvent` in src/lib/pi/sse-buffer.ts.
+  async writeSessionEvent(client, keys, args) {
+    const [counterKey, bufferKey] = keys as [string, string];
+    const [mode, head, tail, maxSize, bufferTtl, counterTtl, channel] = args as [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    let id = -1;
+    if (mode !== "notice") {
+      id = await client.incr(counterKey);
+      await client.expire(counterKey, Number(counterTtl));
+    }
+    const payload = `${head}${id}${tail}`;
+    if (mode === "store") {
+      await client.zadd(bufferKey, id, payload);
+      await client.zremrangebyrank(bufferKey, 0, -(Number(maxSize) + 1));
+      await client.expire(bufferKey, Number(bufferTtl));
+    }
+    await client.publish(channel, payload);
+    return id;
+  },
+};
 
 // ─── Module exports (mirrors `@/lib/redis`) ─────────────────────────────────
 
