@@ -240,7 +240,7 @@ async function main() {
   console.log("[worker] Starting BullMQ worker...");
   console.log("");
   console.log("[worker] DATABASE_URL:", process.env.DATABASE_URL ? "set" : "missing");
-  console.log("[worker] REDIS_URL:", process.env.REDIS_URL ?? "redis://localhost:6379");
+  console.log("[worker] REDIS_URL:", process.env.REDIS_URL ? "set" : "missing");
   console.log("[worker] WORKER_APP_URL:", APP_URL);
   console.log("");
 

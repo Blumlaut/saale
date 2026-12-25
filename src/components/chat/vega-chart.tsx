@@ -179,12 +179,16 @@ function encodedFields(encoding: unknown): string[] {
   return fields;
 }
 
-/** Whether the spec points its data at a url instead of carrying it inline. */
+/** Whether any part of the spec points its data at a url instead of carrying it inline. */
 function fetchesData(spec: ChartSpec): boolean {
-  if (isUrlData(spec.data)) return true;
-  const datasets = spec.datasets;
-  if (typeof datasets !== "object" || datasets === null) return false;
-  return Object.values(datasets).some(isUrlData);
+  const seen = new Set<object>();
+  const walk = (value: unknown): boolean => {
+    if (typeof value !== "object" || value === null || seen.has(value)) return false;
+    seen.add(value);
+    if ("data" in value && isUrlData((value as { data?: unknown }).data)) return true;
+    return Object.values(value).some(walk);
+  };
+  return walk(spec);
 }
 
 function isUrlData(data: unknown): boolean {

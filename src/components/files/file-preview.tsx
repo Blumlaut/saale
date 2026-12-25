@@ -130,7 +130,12 @@ function PdfPreview({
   return (
     <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
       {url ? (
-        <iframe title={entry.name} src={url} className="h-full w-full border-0 bg-white" />
+        <iframe
+          title={entry.name}
+          sandbox=""
+          src={url}
+          className="h-full w-full border-0 bg-white"
+        />
       ) : (
         <div className="flex h-full items-center justify-center">
           <Loader2 className="text-muted-foreground h-5 w-5 animate-spin" />
