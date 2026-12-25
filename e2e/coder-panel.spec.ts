@@ -772,6 +772,24 @@ test.describe("coder panel", () => {
     await context.close();
   });
 
+  test("flips a tool switch from the panel's tools tab", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+    await shown(page, '[role="tab"]:text-is("Tools")').click();
+
+    const web = shown(page, '[role="switch"][aria-label="Web"]');
+    await expect(web).toHaveAttribute("aria-checked", "true");
+
+    const saved = page.waitForRequest(
+      (request) =>
+        request.url().endsWith(`/api/coder/projects/${PROJECT_ID}`) && request.method() === "PATCH",
+    );
+    await web.click();
+    expect((await saved).postDataJSON()).toMatchObject({ toolConfig: { web: false } });
+    await expect(web).toHaveAttribute("aria-checked", "false");
+
+    await context.close();
+  });
+
   test("stops a dev server from the port row menu", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
     await shown(page, '[role="tab"]:text-is("Ports")').click();

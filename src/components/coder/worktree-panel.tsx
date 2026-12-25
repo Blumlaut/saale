@@ -11,6 +11,7 @@ import {
   Loader2,
   SquareTerminal,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { Skeleton, SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton";
@@ -18,7 +19,10 @@ import { FileBrowser } from "@/components/files/file-browser";
 import { CloseTab, useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
 import { SubagentRows } from "@/components/chat/subagent-rows";
-import { useFeature } from "@/components/providers/features-provider";
+import { ToolsTabContent } from "@/components/chat/chat-panel";
+import { useFeature, useFeatures } from "@/components/providers/features-provider";
+import { availableToolCategories } from "@/lib/permissions/tool-gating";
+import type { ToolCategoryKey, ToolConfig } from "@/lib/pi/tool-categories";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
 import { ChangesView } from "./changes-view";
 import { CommitDiffView } from "./commit-diff-view";
@@ -147,6 +151,8 @@ export function WorktreePanel({
   pullRequest,
   onLoadMoreCommits,
   loadingMoreCommits,
+  toolConfig = null,
+  onToggleTool,
   collapsed = false,
   onExpand,
   onCollapse,
@@ -162,6 +168,9 @@ export function WorktreePanel({
   pullRequest: CoderPullRequest | null;
   onLoadMoreCommits: () => void;
   loadingMoreCommits: boolean;
+  /** The project's tool switches; the Tools tab offers them once they load. */
+  toolConfig?: ToolConfig | null;
+  onToggleTool?: (key: ToolCategoryKey) => void;
   /** The panel is put away: only its rail of tabs shows. */
   collapsed?: boolean;
   onExpand?: () => void;
@@ -169,11 +178,12 @@ export function WorktreePanel({
 }) {
   // Diff and File hold a target, so only a plain tab is remembered here.
   const [tab, setTab] = usePersistedState<string>("coder:panelTab", "changes", {
-    validate: oneOf("changes", "files", "terminal", "ports", "agents"),
+    validate: oneOf("changes", "tools", "files", "terminal", "ports", "agents"),
   });
   // An account without subagents has no tab for them, and a remembered one
   // falls back instead of opening on nothing.
   const hasSubagents = useFeature("subagents");
+  const toolCategories = availableToolCategories(useFeatures());
   const activeTab = hasSubagents || tab !== "agents" ? tab : "changes";
   // The commit the Diff tab shows, or null for no tab at all.
   const [diffTarget, setDiffTarget] = useState<{ commit: CoderCommit; path: string } | null>(null);
@@ -259,6 +269,22 @@ export function WorktreePanel({
           />
         ),
     },
+    ...(toolConfig && onToggleTool
+      ? [
+          {
+            id: "tools",
+            label: "Tools",
+            icon: <Wrench className="h-3.5 w-3.5" />,
+            content: (
+              <ToolsTabContent
+                categories={toolCategories}
+                config={toolConfig}
+                onToggle={onToggleTool}
+              />
+            ),
+          },
+        ]
+      : []),
     {
       id: "files",
       label: "Files",

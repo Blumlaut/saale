@@ -24,7 +24,7 @@ import { ToolCategoryList } from "@/components/shared/tool-category-list";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
 
 /** The Tools tab: a filter over the categories this account may use. */
-function ToolsTabContent({
+export function ToolsTabContent({
   categories,
   config,
   onToggle,

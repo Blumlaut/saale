@@ -54,6 +54,7 @@ vi.mock("@/components/files/file-view", () => ({
 }));
 
 import { WorktreePanel } from "@/components/coder/worktree-panel";
+import { DEFAULT_TOOL_CONFIG } from "@/lib/pi/tool-config";
 import type { CoderSessionState } from "@/components/coder/use-coder-data";
 import type { FileEntry } from "@/lib/files/types";
 
@@ -89,7 +90,7 @@ const PANEL_PROPS = {
 };
 
 function openHistory() {
-  fireEvent.click(screen.getByRole("button", { name: "History" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Project" }));
 }
 
 function renderPanel(state: CoderSessionState | null, gone = false) {
@@ -197,8 +198,8 @@ describe("WorktreePanel: a commit in the list", () => {
     fireEvent.click(screen.getByTitle(commit.sha));
     expect(await screen.findByText("app.ts")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Files" }));
-    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Project" }));
 
     // A panel that unmounted would come back folded, and would ask git again.
     expect(screen.getByText("app.ts")).toBeTruthy();
@@ -210,7 +211,7 @@ describe("WorktreePanel: a file from the Files tab", () => {
   it("opens it in the panel, and closes back to the browser", async () => {
     renderPanel(STATE);
 
-    fireEvent.click(screen.getByRole("button", { name: "Files" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
     fireEvent.click(screen.getByRole("button", { name: "open notes" }));
 
     // The editor gets the panel's width, which a sheet would not.
@@ -299,5 +300,36 @@ describe("WorktreePanel: a chat on its way out", () => {
     renderPanel(null, true);
 
     expect(screen.getByText("This chat was deleted")).toBeTruthy();
+  });
+});
+
+describe("WorktreePanel: the tools tab", () => {
+  it("offers the project's switches and reports a flip", () => {
+    const onToggleTool = vi.fn();
+    render(
+      <WorktreePanel
+        sessionId="s-1"
+        state={STATE}
+        loading={false}
+        error={null}
+        gone={false}
+        onRefresh={() => {}}
+        refreshing={false}
+        {...PANEL_PROPS}
+        toolConfig={DEFAULT_TOOL_CONFIG}
+        onToggleTool={onToggleTool}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Web" }));
+
+    expect(onToggleTool).toHaveBeenCalledWith("web");
+  });
+
+  it("has no tools tab until the project's tools load", () => {
+    renderPanel(STATE);
+
+    expect(screen.queryByRole("tab", { name: "Tools" })).toBeNull();
   });
 });
