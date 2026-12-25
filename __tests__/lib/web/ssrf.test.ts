@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("node:dns/promises", () => ({ lookup: vi.fn() }));
 
 import { lookup } from "node:dns/promises";
-import { isPrivateIpAddress, resolvePublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
+import {
+  DnsResolutionError,
+  isPrivateIpAddress,
+  resolvePublicUrl,
+  SsrfBlockedError,
+} from "@/lib/web/ssrf";
 
 const mockedLookup = vi.mocked(lookup);
 
@@ -26,16 +31,30 @@ describe("isPrivateIpAddress", () => {
     "::ffff:10.0.0.1",
     "ff02::1",
     "2001:db8::1",
+    // 192.0.0.0/24 (IANA) and 192.0.2.0/24 (TEST-NET-1) are special-use, the
+    // rest of 192.0.0.0/16 is not
+    "192.0.0.53",
+    "192.0.2.1",
+    // 6to4 and NAT64 carry an embedded IPv4 that must be vetted too
+    "2002:c0a8:0101::", // 6to4 of 192.168.1.1
+    "64:ff9b::a9fe:a9fe", // NAT64 of 169.254.169.254
   ])("blocks %s", (ip) => {
     expect(isPrivateIpAddress(ip)).toBe(true);
   });
 
-  it.each(["93.184.216.34", "8.8.8.8", "172.32.0.1", "2606:2800::1", "::ffff:8.8.8.8"])(
-    "allows %s",
-    (ip) => {
-      expect(isPrivateIpAddress(ip)).toBe(false);
-    },
-  );
+  it.each([
+    "93.184.216.34",
+    "8.8.8.8",
+    "172.32.0.1",
+    "2606:2800::1",
+    "::ffff:8.8.8.8",
+    "192.0.1.1",
+    "192.0.3.1",
+    "2002:0808:0808::", // 6to4 of 8.8.8.8
+    "64:ff9b::808:808", // NAT64 of 8.8.8.8
+  ])("allows %s", (ip) => {
+    expect(isPrivateIpAddress(ip)).toBe(false);
+  });
 });
 
 describe("resolvePublicUrl", () => {
@@ -58,6 +77,13 @@ describe("resolvePublicUrl", () => {
     mockedLookup.mockResolvedValue([{ address: "10.0.0.5", family: 4 }] as never);
     await expect(resolvePublicUrl("http://rebind.example/")).rejects.toBeInstanceOf(
       SsrfBlockedError,
+    );
+  });
+
+  it("reports a DNS failure as a resolution error, not a block", async () => {
+    mockedLookup.mockRejectedValue(new Error("EAI_AGAIN"));
+    await expect(resolvePublicUrl("http://example.com/")).rejects.toBeInstanceOf(
+      DnsResolutionError,
     );
   });
 

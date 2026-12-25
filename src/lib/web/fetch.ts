@@ -10,7 +10,7 @@
 
 import { Defuddle } from "defuddle/node";
 import { fetchRedditUrl, isRedditHost } from "./reddit";
-import { isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "./ssrf";
+import { fetchPinned, isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "./ssrf";
 
 // Lazy-load wreq-js to avoid native module errors during Next.js SSR
 let wreqFetch: typeof import("wreq-js").fetch | null = null;
@@ -349,14 +349,19 @@ async function fetchWithRedirects(
             statusCode: undefined,
           };
         }
+        // Resolver hiccups and parse failures are network errors: retryable, not blocked.
         throw err;
       }
       if (useFallback) {
-        response = await globalThis.fetch(currentUrl, {
-          headers: requestHeaders,
-          redirect: "manual",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
+        response = await fetchPinned(
+          currentUrl,
+          {
+            headers: requestHeaders,
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+          },
+          addresses,
+        );
       } else {
         const wreqOptions: Record<string, unknown> = {
           browser,

@@ -1,7 +1,45 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { Agent } from "undici";
 
 export class SsrfBlockedError extends Error {}
+/** The hostname could not be resolved; a transient DNS failure, not a block. */
+export class DnsResolutionError extends Error {}
+
+const pinnedAgents = new Map<string, InstanceType<typeof Agent>>();
+
+/**
+ * Fetch pinned to the vetted addresses, so DNS cannot rebind between the check
+ * and the connect. Both the global-fetch fallback and ICS sync use this.
+ */
+export function fetchPinned(
+  url: string,
+  init: RequestInit,
+  addresses: string[],
+): Promise<Response> {
+  const hostname = new URL(url).hostname;
+  let agent = pinnedAgents.get(hostname);
+  if (!agent) {
+    agent = new Agent({
+      connect: {
+        lookup: (_hostname, options, callback) => {
+          if (options.all) {
+            callback(
+              null,
+              addresses.map((address) => ({ address, family: isIP(address) || 4 })),
+            );
+          } else {
+            const first = addresses[0] ?? "";
+            callback(null, first, isIP(first) || 4);
+          }
+        },
+      },
+    });
+    pinnedAgents.set(hostname, agent);
+  }
+  // the dispatcher option is undici's, the DOM RequestInit type does not know it
+  return globalThis.fetch(url, { ...init, dispatcher: agent } as RequestInit);
+}
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -18,7 +56,7 @@ function isPrivateIPv4(ip: string): boolean {
   ) {
     return true;
   }
-  const [a, b] = parts as [number, number];
+  const [a, b, c] = parts as [number, number, number];
   return (
     a === 0 ||
     a === 10 ||
@@ -26,11 +64,11 @@ function isPrivateIPv4(ip: string): boolean {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 0) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) ||
-    (a === 198 && b === 51 && parts[2] === 100) ||
-    (a === 203 && b === 0 && parts[2] === 113) ||
+    (a === 198 && b === 51 && c === 100) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   );
 }
@@ -77,6 +115,21 @@ function isPrivateIPv6(ip: string): boolean {
   if (first >= 0xff00) return true; // ff00::/8 multicast
   if (first === 0x2001 && groups[1] === 0x0db8) return true; // 2001:db8::/32 documentation
   if ((first & 0xffc0) === 0x100) return true; // 100::/64 discard
+  // 6to4 (2002::/16) embeds the IPv4 in groups 1-2, NAT64 (64:ff9b::/96) in groups 6-7
+  if (first === 0x2002) {
+    const a = (groups[1] ?? 0) >> 8;
+    const b = (groups[1] ?? 0) & 0xff;
+    const c = (groups[2] ?? 0) >> 8;
+    const d = (groups[2] ?? 0) & 0xff;
+    return isPrivateIPv4(`${a}.${b}.${c}.${d}`);
+  }
+  if (first === 0x0064 && groups[1] === 0xff9b) {
+    const a = (groups[6] ?? 0) >> 8;
+    const b = (groups[6] ?? 0) & 0xff;
+    const c = (groups[7] ?? 0) >> 8;
+    const d = (groups[7] ?? 0) & 0xff;
+    return isPrivateIPv4(`${a}.${b}.${c}.${d}`);
+  }
   // IPv4-mapped ::ffff:a.b.c.d
   if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
     const a = (groups[6] ?? 0) >> 8;
@@ -127,7 +180,7 @@ export async function resolvePublicUrl(raw: string): Promise<PublicUrl> {
     const results = await lookup(hostname, { all: true, verbatim: true });
     addresses = results.map((result) => result.address);
   } catch {
-    throw new SsrfBlockedError(`Could not resolve host: ${hostname}`);
+    throw new DnsResolutionError(`Could not resolve host: ${hostname}`);
   }
   if (addresses.length === 0 || addresses.some((address) => isPrivateIpAddress(address))) {
     throw new SsrfBlockedError(`Access to internal addresses is not allowed: ${hostname}`);
