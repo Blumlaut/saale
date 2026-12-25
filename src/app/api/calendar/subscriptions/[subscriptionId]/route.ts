@@ -4,6 +4,7 @@ import { requireCalendarSubscriptionOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
+import { assertPublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
 
 /**
  * PATCH /api/calendar/subscriptions/:id. Update a subscription
@@ -18,6 +19,16 @@ export async function PATCH(
   if (!authResult.ok) return authResult.response;
 
   const body = await request.json();
+  if (body.url !== undefined) {
+    try {
+      await assertPublicUrl(body.url);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof SsrfBlockedError ? err.message : "Invalid subscription URL" },
+        { status: 400 },
+      );
+    }
+  }
   const updateData: Record<string, unknown> = {};
 
   if (body.name !== undefined) updateData.name = body.name;
