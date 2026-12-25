@@ -3,57 +3,37 @@
 import { useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
-  ArrowDownToLine,
-  Archive,
-  ArchiveRestore,
-  CloudDownload,
-  ExternalLink,
+  Bot,
   FolderTree,
   GitBranch,
+  Globe,
   GitCommitHorizontal,
-  GitPullRequestCreate,
   Loader2,
-  MoreVertical,
-  Play,
-  RefreshCw,
   SquareTerminal,
   Trash2,
-  Undo2,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { GlassPanel } from "@/components/ui/glass-panel";
-import { SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton";
 import { FileBrowser } from "@/components/files/file-browser";
 import { CloseTab, useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
-import { cn } from "@/lib/utils";
+import { SubagentRows } from "@/components/chat/subagent-rows";
+import { useFeature } from "@/components/providers/features-provider";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
-import { remoteHostName, repoWebUrl } from "@/lib/coder/remote-url";
-import { BranchHeader } from "./branch-header";
 import { ChangesView } from "./changes-view";
-import { CommitDialog } from "./commit-dialog";
 import { CommitDiffView } from "./commit-diff-view";
-import { CommitList } from "./commit-list";
-import { CreatePullRequestDialog } from "./create-pull-request-dialog";
+import { PortsView } from "./ports-view";
 import { PROVISIONING_STEP_COPY } from "./provisioning-copy";
-import { RunView } from "./run-view";
 import { SetupFailureNotice } from "./setup-failure-notice";
-import { useGitActions } from "./use-git-actions";
 import type {
   CoderCommit,
   CoderProvisioning,
   CoderPullRequest,
   CoderSessionState,
 } from "./use-coder-data";
+import { usePorts } from "./use-ports";
 
-/** xterm is a large library, and the terminal view is often read without one open. */
+/** xterm is a large library, and the panel is often read without a terminal open. */
 const TerminalView = dynamic(() => import("./terminal-view").then((m) => m.TerminalView), {
   ssr: false,
 });
@@ -105,31 +85,56 @@ function NoWorktree({ provisioning }: { provisioning: CoderProvisioning | null }
   );
 }
 
-/** The main area while the chat's state is still being read. */
+/** The panel's body while the chat's state is still being read. */
 function WorktreeSkeleton() {
   return (
     <SkeletonRegion label="Reading the worktree" className="flex flex-col">
-      {[0, 1, 2, 3].map((index) => (
+      <div className="flex items-center justify-between gap-2 border-b px-3 pt-2.5 pb-2">
+        <Skeleton className="h-3.5 w-32 rounded-md" />
+        <Skeleton className="h-5 w-5 rounded-md" />
+      </div>
+      <div className="flex flex-col gap-1 border-b px-3 py-2">
+        <div className="flex items-center gap-1.5">
+          <Skeleton className="h-3.5 w-3.5 rounded-md" />
+          <Skeleton className="h-3 w-28 rounded-md" />
+        </div>
+        <div className="flex items-center justify-end gap-1">
+          <Skeleton className="h-4 w-4 rounded-md" />
+          <Skeleton className="h-4 w-4 rounded-md" />
+          <Skeleton className="h-4 w-4 rounded-md" />
+        </div>
+      </div>
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <Skeleton className="h-3 flex-1 rounded-md" />
+        <Skeleton className="h-6 w-20 rounded-lg" />
+      </div>
+      {[0, 1, 2].map((index) => (
         <SkeletonRow key={index} index={index} className="px-3 py-1.5" trailing />
       ))}
+      <div className="flex items-center gap-2 border-t px-3 py-2">
+        <Skeleton className="h-2.5 w-16 rounded-md" />
+      </div>
+      <SkeletonRow index={1} className="px-3 py-1.5" />
+      <SkeletonRow index={2} className="px-3 py-1.5" />
     </SkeletonRegion>
   );
 }
 
-/** The five views a coder chat's panel holds. Files and diffs sit beside them. */
-type PanelView = "activity" | "files" | "terminal" | "history" | "run";
-
 /**
- * The coder chat's panel, on the same `SessionPanel` as a plain chat.
+ * The coder chat's panel: what changed, what is in the worktree, and where the
+ * branch stands.
  *
- * The shell, the rail and the sheet are shared; what differs is the content.
- * A plain chat's panel is about the conversation, this one is about a
- * checkout, and a documents chat's is about its folder. The tab strip is
- * hidden here because the footer picks the view instead: one primary action
- * for the state, then Files, Terminal, History and Run as quiet links.
+ * The panel itself is `SessionPanel`, the same one a plain chat shows; this
+ * fills it with the worktree's tabs. A chat that has not sent its first message
+ * has no worktree yet, so the tabs say that instead of rendering a browser over
+ * the wrong directory.
  *
- * The setup failure notice sits above the header, because it is about the
- * checkout itself and not about one view of it.
+ * Above the tabs, because a failed setup script is about the checkout itself and
+ * not about one view of it: an install that broke matters as much in Files as in
+ * Terminal, and a warning that only lives in one tab is a warning nobody reads.
+ *
+ * The terminal keeps running while another tab is open, which is what
+ * `SessionPanel` promises every tab.
  */
 export function WorktreePanel({
   sessionId,
@@ -157,36 +162,54 @@ export function WorktreePanel({
   pullRequest: CoderPullRequest | null;
   onLoadMoreCommits: () => void;
   loadingMoreCommits: boolean;
-  /** The panel is put away: only its rail shows. */
+  /** The panel is put away: only its rail of tabs shows. */
   collapsed?: boolean;
   onExpand?: () => void;
   onCollapse?: () => void;
 }) {
-  const [view, setView] = usePersistedState<PanelView>("coder:panelView", "activity", {
-    validate: oneOf("activity", "files", "terminal", "history", "run"),
+  // Diff and File hold a target, so only a plain tab is remembered here.
+  const [tab, setTab] = usePersistedState<string>("coder:panelTab", "changes", {
+    validate: oneOf("changes", "files", "terminal", "ports", "agents"),
   });
+  // An account without subagents has no tab for them, and a remembered one
+  // falls back instead of opening on nothing.
+  const hasSubagents = useFeature("subagents");
+  const activeTab = hasSubagents || tab !== "agents" ? tab : "changes";
+  // The commit the Diff tab shows, or null for no tab at all.
   const [diffTarget, setDiffTarget] = useState<{ commit: CoderCommit; path: string } | null>(null);
-  const [activeCommitSha, setActiveCommitSha] = useState<string | null>(null);
-  const [commitOpen, setCommitOpen] = useState(false);
-  const [createPrOpen, setCreatePrOpen] = useState(false);
   const files = useFileTab({
     target: "user",
     rootPath: state?.worktree?.path ?? "",
-    onClose: () => setView("files"),
+    onClose: () => {
+      if (tab === "file") setTab("files");
+    },
   });
+
+  // Closing the tab from inside it would strand the panel on a value that has
+  // no content, so the previous tab comes back first.
+  const closeDiffTab = () => {
+    if (tab === "diff") setTab("changes");
+    setDiffTarget(null);
+  };
 
   const terminalRunRef = useRef<((command: string) => void) | null>(null);
   // A command asked for before the terminal has been opened waits for it.
   const pendingTerminalRun = useRef<string | null>(null);
-  const actions = useGitActions(sessionId, onRefresh);
+  // Lifted out of the tab, because the badge has to light while another tab is
+  // open. The poll slows down when Ports is not the visible one.
+  const closing = gone || state?.deleting === true;
+  const ports = usePorts(closing ? null : sessionId, activeTab === "ports");
 
+  // The panel keeps the terminal mounted once visited, so its shell survives a
+  // tab switch; the first command waits for the mount.
   const launchInTerminal = (command: string) => {
     if (terminalRunRef.current) terminalRunRef.current(command);
     else pendingTerminalRun.current = command;
-    setView("terminal");
+    setTab("terminal");
   };
 
-  const closing = gone || state?.deleting === true;
+  // The chat is on its way out: its checkout is already gone, so the panel says
+  // what is happening instead of asking git about it.
   if (closing) {
     return (
       <GlassPanel className="flex h-full min-w-0 flex-col overflow-hidden">
@@ -195,68 +218,46 @@ export function WorktreePanel({
     );
   }
 
-  const hasRemote = (state?.remotes.length ?? 0) > 0;
-  const origin = state?.remotes.find((remote) => remote.name === "origin") ?? state?.remotes[0];
-  const remotePage = origin ? repoWebUrl(origin.url) : null;
-  const remoteName = origin ? remoteHostName(origin.url) : null;
-  const hasUpstream = (state?.upstream ?? "") !== "";
-  const dirty = (state?.changes.length ?? 0) > 0;
-
-  // The one action the state asks for. Everything else is in the menu.
-  const primary: { label: string; onClick: () => void } | null = !state?.worktree
-    ? null
-    : dirty
-      ? { label: "Commit…", onClick: () => setCommitOpen(true) }
-      : state.ahead > 0
-        ? { label: "Push", onClick: () => void actions.run({ action: "push" }) }
-        : pullRequest
-          ? {
-              label: "View pull request",
-              onClick: () => window.open(pullRequest.url, "_blank", "noreferrer"),
-            }
-          : hasRemote
-            ? { label: "Create pull request", onClick: () => setCreatePrOpen(true) }
-            : null;
-
-  const activity =
-    loading && !state ? (
-      <WorktreeSkeleton />
-    ) : error ? (
-      <p className="text-destructive px-3 py-3 text-xs break-words">{error}</p>
-    ) : !state?.worktree ? (
-      <NoWorktree provisioning={state?.provisioning ?? null} />
-    ) : (
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <ChangesView sessionId={sessionId} state={state} actions={actions} />
-      </div>
-    );
-
-  const openDiff = (commit: CoderCommit, path: string) => {
-    setDiffTarget({ commit, path });
-    setActiveCommitSha(commit.sha);
-  };
-
-  // The strip is hidden, so the file's close control rides in its view.
-  const fileTab: SessionPanelTab | null = files.tab
-    ? {
-        ...files.tab,
-        content: (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <div className="flex shrink-0 items-center justify-end gap-1 border-b px-2 py-1">
-              {files.tab.trailing}
-            </div>
-            {files.tab.content}
-          </div>
-        ),
-      }
-    : null;
-
   const tabs: SessionPanelTab[] = [
     {
-      id: "activity",
-      label: "Activity",
+      id: "changes",
+      label: "Project",
       icon: <GitBranch className="h-3.5 w-3.5" />,
-      content: activity,
+      ...(state?.changes.length
+        ? {
+            badge: (
+              <span className="text-muted-foreground text-[10px] tabular-nums">
+                {state.changes.length}
+              </span>
+            ),
+          }
+        : {}),
+      content:
+        loading && !state ? (
+          <WorktreeSkeleton />
+        ) : error ? (
+          <p className="text-destructive px-3 py-3 text-xs break-words">{error}</p>
+        ) : !state?.worktree ? (
+          <NoWorktree provisioning={state?.provisioning ?? null} />
+        ) : (
+          <ChangesView
+            sessionId={sessionId}
+            state={state}
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+            onRunScript={(command) => {
+              launchInTerminal(command);
+            }}
+            activeCommitSha={diffTarget?.commit.sha ?? null}
+            onOpenCommitFile={(commit, path) => {
+              setDiffTarget({ commit, path });
+              setTab("diff");
+            }}
+            pullRequest={pullRequest}
+            onLoadMoreCommits={onLoadMoreCommits}
+            loadingMoreCommits={loadingMoreCommits}
+          />
+        ),
     },
     {
       id: "files",
@@ -267,12 +268,34 @@ export function WorktreePanel({
           target="user"
           rootPath={state.worktree.path}
           dense
-          onOpenFile={(entry) => files.open(entry)}
+          onOpenFile={(entry) => {
+            files.open(entry);
+            setTab("file");
+          }}
         />
       ) : (
         <NoWorktree provisioning={state?.provisioning ?? null} />
       ),
     },
+    ...(diffTarget
+      ? [
+          {
+            id: "diff",
+            label: "Diff",
+            icon: <GitCommitHorizontal className="h-3.5 w-3.5" />,
+            trailing: <CloseTab label="Close the diff tab" onClose={closeDiffTab} />,
+            content: (
+              <CommitDiffView
+                sessionId={sessionId}
+                commit={diffTarget.commit}
+                initialPath={diffTarget.path}
+                onClose={closeDiffTab}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(files.tab ? [files.tab] : []),
     {
       id: "terminal",
       label: "Terminal",
@@ -293,253 +316,50 @@ export function WorktreePanel({
         />
       ),
     },
-    {
-      id: "history",
-      label: "History",
-      icon: <GitCommitHorizontal className="h-3.5 w-3.5" />,
-      content: state?.worktree ? (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <CommitList
-            sessionId={sessionId}
-            commits={state.commits}
-            upstream={state.upstream}
-            remoteUrl={origin?.url ?? null}
-            activeSha={activeCommitSha}
-            truncated={state.commitsTruncated}
-            loadingMore={loadingMoreCommits}
-            onLoadMore={onLoadMoreCommits}
-            onOpenFile={openDiff}
-          />
-        </div>
-      ) : (
-        <NoWorktree provisioning={state?.provisioning ?? null} />
-      ),
-    },
-    {
-      id: "run",
-      label: "Run",
-      icon: <Play className="h-3.5 w-3.5" />,
-      content: state?.worktree ? (
-        <RunView sessionId={sessionId} state={state} onRunScript={launchInTerminal} />
-      ) : (
-        <NoWorktree provisioning={state?.provisioning ?? null} />
-      ),
-    },
-    ...(fileTab ? [fileTab] : []),
-    ...(diffTarget
+    ...(hasSubagents
       ? [
           {
-            id: "diff",
-            label: "Diff",
-            icon: <GitCommitHorizontal className="h-3.5 w-3.5" />,
-            trailing: (
-              <CloseTab
-                label="Close the diff tab"
-                onClose={() => {
-                  setDiffTarget(null);
-                  setActiveCommitSha(null);
-                }}
-              />
-            ),
+            id: "agents",
+            label: "Agents",
+            icon: <Bot className="h-3.5 w-3.5" />,
             content: (
-              <CommitDiffView
+              <SubagentRows
                 sessionId={sessionId}
-                commit={diffTarget.commit}
-                initialPath={diffTarget.path}
-                onClose={() => {
-                  setDiffTarget(null);
-                  setActiveCommitSha(null);
-                }}
+                variant="panel"
+                enabled={activeTab === "agents"}
               />
             ),
           },
         ]
       : []),
+    {
+      id: "ports",
+      label: "Ports",
+      icon: <Globe className="h-3.5 w-3.5" />,
+      ...(ports.data?.ports.length
+        ? {
+            badge: (
+              <span
+                aria-label={`${ports.data.ports.length} listening`}
+                className="bg-primary inline-block size-1.5 rounded-full"
+              />
+            ),
+          }
+        : {}),
+      content: <PortsView view={ports} />,
+    },
   ];
 
-  // A file or a diff takes the panel, but the five views stay remembered.
-  const value = files.tab ? "file" : diffTarget ? "diff" : view;
-
-  const footer = (
-    <div className="flex shrink-0 items-center gap-1 border-t px-2 py-2">
-      {primary && (
-        <Button className="min-w-0 flex-1" onClick={primary.onClick} disabled={actions.busy}>
-          {primary.label}
-        </Button>
-      )}
-      {(
-        [
-          ["activity", "Activity"],
-          ["files", "Files"],
-          ["terminal", "Terminal"],
-          ["history", "History"],
-          ["run", "Run"],
-        ] as [PanelView, string][]
-      ).map(([id, label]) => (
-        <Button
-          key={id}
-          variant={view === id && !files.tab && !diffTarget ? "secondary" : "ghost"}
-          size="xs"
-          onClick={() => setView(id)}
-          aria-pressed={view === id && !files.tab && !diffTarget}
-        >
-          {label}
-        </Button>
-      ))}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="xs"
-              aria-label="More git actions"
-              disabled={actions.busy}
-            />
-          }
-        >
-          <MoreVertical className="h-3.5 w-3.5" />
-          <span className="hidden min-[400px]:inline">More</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-52">
-          <DropdownMenuItem
-            onClick={() => void actions.run({ action: "fetch" })}
-            disabled={!hasRemote}
-          >
-            <CloudDownload className="h-3.5 w-3.5" />
-            Fetch
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => void actions.run({ action: "pull" })}
-            disabled={!hasUpstream}
-          >
-            <ArrowDownToLine className="h-3.5 w-3.5" />
-            Pull
-          </DropdownMenuItem>
-          {hasUpstream && (
-            <DropdownMenuItem
-              onClick={() =>
-                void actions.run({ action: "pull", rebase: true }, "Rebased on the remote")
-              }
-            >
-              <ArrowDownToLine className="h-3.5 w-3.5" />
-              Pull and rebase
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void actions.run({ action: "stash" })} disabled={!dirty}>
-            <Archive className="h-3.5 w-3.5" />
-            Stash changes
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => void actions.run({ action: "stash-pop" })}
-            disabled={(state?.stashes ?? 0) === 0}
-          >
-            <ArchiveRestore className="h-3.5 w-3.5" />
-            Restore stash
-            {(state?.stashes ?? 0) > 0 && (
-              <span className="text-muted-foreground ml-auto text-[10px] tabular-nums">
-                {state?.stashes}
-              </span>
-            )}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => void actions.run({ action: "undo-commit" })}
-            disabled={!state || state.commits.length === 0 || state.head === ""}
-          >
-            <Undo2 className="h-3.5 w-3.5" />
-            Undo last commit
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          {pullRequest === null && (
-            <DropdownMenuItem onClick={() => setCreatePrOpen(true)} disabled={!hasRemote}>
-              <GitPullRequestCreate className="h-3.5 w-3.5" />
-              Create pull request
-            </DropdownMenuItem>
-          )}
-          {remotePage && (
-            <DropdownMenuItem render={<a href={remotePage} target="_blank" rel="noreferrer" />}>
-              <ExternalLink className="h-3.5 w-3.5" />
-              Open repository in {remoteName ?? "the remote"}
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-
   return (
-    <>
-      <SessionPanel
-        value={value}
-        onValueChange={(id) => {
-          if (id === "file") setView("files");
-          else if (id === "diff") setView("history");
-          else setView(id as PanelView);
-        }}
-        tabs={tabs}
-        railTabs={tabs.slice(0, 5)}
-        notice={<SetupFailureNotice failure={state?.setupFailure ?? null} />}
-        header={
-          state?.project ? (
-            <div className="flex shrink-0 flex-col">
-              <div className="flex shrink-0 items-center gap-2 border-b px-3 pt-2.5 pb-2">
-                <span
-                  className="min-w-0 flex-1 truncate text-sm font-medium"
-                  title={state.project.slug}
-                >
-                  {state.project.name}
-                </span>
-                {state.worktree?.mode === "repo" && (
-                  <span className="console-label shrink-0">shared</span>
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Refresh the worktree"
-                  title="Refresh the worktree"
-                  onClick={onRefresh}
-                  disabled={refreshing}
-                >
-                  <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-                </Button>
-              </div>
-              {state.worktree && (
-                <BranchHeader
-                  sessionId={sessionId}
-                  state={state}
-                  actions={actions}
-                  pullRequest={pullRequest}
-                />
-              )}
-            </div>
-          ) : undefined
-        }
-        footer={footer}
-        showTabStrip={false}
-        label="worktree panel"
-        collapsed={collapsed}
-        {...(onExpand ? { onExpand } : {})}
-        {...(onCollapse ? { onCollapse } : {})}
-      />
-      {state && (
-        <>
-          <CommitDialog
-            open={commitOpen}
-            onOpenChange={setCommitOpen}
-            state={state}
-            actions={actions}
-          />
-          <CreatePullRequestDialog
-            open={createPrOpen}
-            onOpenChange={(next) => {
-              setCreatePrOpen(next);
-              if (!next) onRefresh();
-            }}
-            sessionId={sessionId}
-            branch={state.branch}
-          />
-        </>
-      )}
-    </>
+    <SessionPanel
+      value={activeTab}
+      onValueChange={setTab}
+      tabs={tabs}
+      notice={<SetupFailureNotice failure={state?.setupFailure ?? null} />}
+      label="worktree panel"
+      collapsed={collapsed}
+      {...(onExpand ? { onExpand } : {})}
+      {...(onCollapse ? { onCollapse } : {})}
+    />
   );
 }
