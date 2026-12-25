@@ -4,6 +4,7 @@ import { requireJobOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { syncQueueTaskSchedule, triggerQueueTaskRun, unscheduleQueueTask } from "@/lib/queue";
 import { toStoredModelId } from "@/lib/pi/model-ref";
+import { validateJobConfig } from "@/lib/queue/job-schemas";
 
 /**
  * PATCH /api/jobs/:jobId. Update a job
@@ -18,6 +19,26 @@ export async function PATCH(
   if (!authResult.ok) return authResult.response;
 
   const body = await request.json();
+  if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
+    return NextResponse.json({ error: "enabled must be a boolean" }, { status: 400 });
+  }
+  // Only validate when type or config actually change, so a toggle of enabled
+  // is not rejected over a legacy stored config.
+  if (body.type !== undefined || body.config !== undefined) {
+    let storedConfig: Record<string, unknown>;
+    try {
+      storedConfig = JSON.parse(authResult.job.config) as Record<string, unknown>;
+    } catch (err) {
+      console.error(`Job ${jobId} has a config that is not valid JSON:`, err);
+      storedConfig = {};
+    }
+    const effectiveType = body.type !== undefined ? body.type : authResult.job.type;
+    const effectiveConfig = body.config !== undefined ? body.config : storedConfig;
+    const validationError = validateJobConfig(effectiveType, effectiveConfig);
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
+    }
+  }
   const updateData: Record<string, unknown> = {};
 
   if (body.type !== undefined) updateData.type = body.type;

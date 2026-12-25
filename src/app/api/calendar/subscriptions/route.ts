@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
 import { newId } from "@/lib/ids";
+import { assertPublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
 
 /**
  * GET /api/calendar/subscriptions. List user's ICS subscriptions
@@ -55,6 +56,14 @@ export async function POST(request: NextRequest) {
   if (!name || !url || !calendarId) {
     return NextResponse.json(
       { error: "Missing required fields: name, url, calendarId" },
+      { status: 400 },
+    );
+  }
+  try {
+    await assertPublicUrl(url);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof SsrfBlockedError ? err.message : "Invalid subscription URL" },
       { status: 400 },
     );
   }

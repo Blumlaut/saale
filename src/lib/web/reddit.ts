@@ -553,16 +553,36 @@ async function fetchArchiveSnapshot(url: string, maxChars: number): Promise<Fetc
 
 // ─── Shortlink resolution ──────────────────────────────────────
 
+const SHORTLINK_MAX_REDIRECTS = 5;
+
 /** Follow a redd.it shortlink and return the final URL (body is discarded). */
 async function resolveShortlink(url: string): Promise<string> {
-  const res = await fetch(url, {
-    redirect: "follow",
-    signal: AbortSignal.timeout(ARCTIC_TIMEOUT_MS),
-  });
-  await res.body?.cancel().catch(() => {
-    // Body cancellation is best-effort; ignore failures.
-  });
-  return res.url || url;
+  let current = url;
+  for (let hops = 0; ; hops += 1) {
+    const parsed = new URL(current);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      !isRedditHost(parsed.hostname)
+    ) {
+      throw new Error(`Shortlink redirect left reddit: ${current}`);
+    }
+    const res = await fetch(current, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(ARCTIC_TIMEOUT_MS),
+    });
+    const location = res.headers.get("location");
+    if (![301, 302, 303, 307, 308].includes(res.status) || !location) {
+      await res.body?.cancel().catch(() => {
+        console.error("Failed to cancel shortlink response body");
+      });
+      return res.url || current;
+    }
+    await res.body?.cancel().catch(() => {
+      console.error("Failed to cancel shortlink response body");
+    });
+    if (hops >= SHORTLINK_MAX_REDIRECTS) throw new Error("Too many shortlink redirects");
+    current = new URL(location, current).href;
+  }
 }
 
 // ─── Helpers ───────────────────────────────────────────────────

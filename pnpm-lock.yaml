@@ -423,6 +423,9 @@ importers:
       typebox:
         specifier: ^1.4.12
         version: 1.4.12
+      undici:
+        specifier: ^8.14.1
+        version: 8.14.1
       unified:
         specifier: ^11.0.5
         version: 11.0.5

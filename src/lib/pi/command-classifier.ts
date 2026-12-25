@@ -190,8 +190,6 @@ const ALWAYS_SAFE = new Set([
   "cat",
   "head",
   "tail",
-  "less",
-  "more",
   "nl",
   "column",
   "zcat",
@@ -201,7 +199,6 @@ const ALWAYS_SAFE = new Set([
   "grep",
   "egrep",
   "fgrep",
-  "awk",
   "uniq",
   "cut",
   "tr",
@@ -212,8 +209,6 @@ const ALWAYS_SAFE = new Set([
   "fold",
   "join",
   "paste",
-  "split",
-  "csplit",
   "expand",
   "unexpand",
   "printf",
@@ -326,7 +321,6 @@ const ALWAYS_SAFE = new Set([
 
   // Archive inspection (read-only)
   "zipinfo",
-  "unzip",
 
   // Search
   "locate",
@@ -785,7 +779,13 @@ const CONDITIONAL_SAFE: Record<string, RegExp[]> = {
   ],
   // For tar, check both standalone flags and bundled short flags (e.g., -cf)
   // Only match single-dash short flags (not --long options)
+  curl: [
+    /\s-[a-zA-Z]*[doFTXcDOK][a-zA-Z]*/,
+    /--(data|data-raw|data-binary|data-urlencode|form|request|output|upload-file|json|cookie-jar|dump-header|config|remote-name)\b/,
+    /\s-X\s+(POST|PUT|PATCH|DELETE)\b/i,
+  ],
   tar: [
+    /^tar\s+-?[a-zA-Z]*[cuxrw]/,
     /\s-[a-zA-Z]*c[a-zA-Z]*/,
     /--create\b/,
     /\s-[a-zA-Z]*x[a-zA-Z]*/,
@@ -841,7 +841,6 @@ const ALWAYS_RISKY = new Set([
   "reload",
 
   // Network mutation
-  "curl",
   "wget",
   "scp",
   "sftp",
@@ -1298,6 +1297,16 @@ function classifySegment(segment: string): CommandClassification {
     return { safety: "risky", reason: "could not parse command" };
   }
   const { command, args } = parsed;
+
+  if (command === "unzip") {
+    // -p pipes to stdout, -l/-t only list or test; any other flag can write files.
+    const flags = args.filter((arg) => arg.startsWith("-"));
+    const readsOnly =
+      flags.length > 0 && flags.every((flag) => /^-[a-zA-Z]*[ltp][a-zA-Z]*$/.test(flag));
+    return readsOnly
+      ? { safety: "safe", reason: '"unzip" only lists, tests or prints' }
+      : { safety: "risky", reason: '"unzip" extracts files by default' };
+  }
 
   const riskyFlags = CONDITIONAL_SAFE[command];
   if (riskyFlags) {

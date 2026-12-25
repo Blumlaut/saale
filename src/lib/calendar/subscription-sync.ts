@@ -3,6 +3,11 @@ import { decrypt } from "@/lib/crypto";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { parseICS, type ParsedEvent } from "./ics-import";
 import { newId } from "@/lib/ids";
+import { fetchPinned, isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
+
+const ICS_TIMEOUT_MS = 15_000;
+const ICS_MAX_REDIRECTS = 5;
+const ICS_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * The shared columns written for a subscription event, create and update alike.
@@ -63,24 +68,63 @@ export async function syncSubscription(
   let newEtag: string | null = null;
 
   try {
-    const fetchOptions: RequestInit = {
-      headers: {
-        Accept: "text/calendar",
-      },
-    };
-
-    if (subscription.etag) {
-      (fetchOptions.headers as Record<string, string>)["If-None-Match"] = subscription.etag;
+    // Every hop is vetted, so a public URL cannot redirect into the instance.
+    // Credentials stay on the origin that was subscribed.
+    const initial = await resolvePublicUrl(subscription.url);
+    let currentUrl = initial.url.href;
+    let addresses = initial.addresses;
+    let response: Response;
+    for (let hops = 0; ; hops += 1) {
+      const headers: Record<string, string> = { Accept: "text/calendar" };
+      if (subscription.etag) headers["If-None-Match"] = subscription.etag;
+      if (
+        subscription.username &&
+        subscription.password &&
+        new URL(currentUrl).origin === initial.url.origin
+      ) {
+        const password = decrypt(subscription.password ?? "");
+        headers.Authorization = "Basic " + btoa(`${subscription.username}:${password}`);
+      }
+      response = await fetchPinned(
+        currentUrl,
+        {
+          headers,
+          redirect: "manual",
+          signal: AbortSignal.timeout(ICS_TIMEOUT_MS),
+        },
+        addresses,
+      );
+      const location = response.headers.get("location");
+      if (!isRedirectStatus(response.status) || !location) break;
+      await response.body?.cancel().catch(() => {
+        console.error("Failed to cancel redirect response body");
+      });
+      if (hops >= ICS_MAX_REDIRECTS) {
+        return {
+          eventsCreated: 0,
+          eventsUpdated: 0,
+          eventsDeleted: 0,
+          parsedEvents: 0,
+          error: `Redirect limit (${ICS_MAX_REDIRECTS}) exceeded`,
+        };
+      }
+      try {
+        const next = await resolvePublicUrl(new URL(location, currentUrl).href);
+        addresses = next.addresses;
+        currentUrl = next.url.href;
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          return {
+            eventsCreated: 0,
+            eventsUpdated: 0,
+            eventsDeleted: 0,
+            parsedEvents: 0,
+            error: err.message,
+          };
+        }
+        throw err;
+      }
     }
-
-    // Add auth if provided
-    if (subscription.username && subscription.password) {
-      const password = decrypt(subscription.password ?? "");
-      (fetchOptions.headers as Record<string, string>)["Authorization"] =
-        "Basic " + btoa(`${subscription.username}:${password}`);
-    }
-
-    const response = await fetch(subscription.url, fetchOptions);
 
     if (response.status === 304) {
       // No changes
@@ -103,7 +147,17 @@ export async function syncSubscription(
       };
     }
 
-    icsContent = await response.text();
+    const contentLength = Number(response.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > ICS_MAX_BYTES) {
+      return {
+        eventsCreated: 0,
+        eventsUpdated: 0,
+        eventsDeleted: 0,
+        parsedEvents: 0,
+        error: `ICS file too large (over ${ICS_MAX_BYTES} bytes)`,
+      };
+    }
+    icsContent = await readCappedText(response, ICS_MAX_BYTES);
     newEtag = response.headers.get("etag")?.replace(/"/g, "") ?? null;
 
     // Validate: ICS content should start with BEGIN:VCALENDAR
@@ -225,6 +279,28 @@ export async function syncSubscription(
     parsedEvents: parsedEvents.length,
     error: null,
   };
+}
+
+async function readCappedText(response: Response, maxBytes: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return response.text();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {
+          console.error("Failed to cancel oversized ICS response");
+        });
+        throw new Error(`ICS file too large (over ${maxBytes} bytes)`);
+      }
+      chunks.push(value);
+    }
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 /**

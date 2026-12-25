@@ -10,6 +10,7 @@
 
 import { Defuddle } from "defuddle/node";
 import { fetchRedditUrl, isRedditHost } from "./reddit";
+import { fetchPinned, isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "./ssrf";
 
 // Lazy-load wreq-js to avoid native module errors during Next.js SSR
 let wreqFetch: typeof import("wreq-js").fetch | null = null;
@@ -217,45 +218,6 @@ function truncateContent(content: string, maxChars: number): string {
   return content.slice(0, maxChars) + "\n\n... [truncated]";
 }
 
-/**
- * Check if an IP address is private/internal (SSRF protection).
- * Blocks: 10.x.x.x, 172.16-31.x.x, 192.168.x.x, 127.x.x.x, ::1, 169.254.x.x, etc.
- */
-function isPrivateHost(hostname: string): boolean {
-  // Block localhost variants
-  if (
-    hostname === "localhost" ||
-    hostname === "127.0.0.1" ||
-    hostname === "::1" ||
-    hostname.startsWith("127.")
-  ) {
-    return true;
-  }
-
-  // Block private IP ranges
-  const parts = hostname.split(".").map(Number);
-  if (parts.length === 4 && parts.every((p) => !isNaN(p))) {
-    const [a, b] = parts;
-    // 10.0.0.0/8
-    if (a === 10) return true;
-    // 172.16.0.0/12
-    if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true;
-    // 192.168.0.0/16
-    if (a === 192 && b === 168) return true;
-    // 169.254.0.0/16 (link-local)
-    if (a === 169 && b === 254) return true;
-    // 0.0.0.0
-    if (a === 0) return true;
-  }
-
-  // Block metadata endpoints
-  if (hostname.includes("metadata") || hostname.includes("internal")) {
-    return true;
-  }
-
-  return false;
-}
-
 // ─── Core fetch logic ──────────────────────────────────────────
 
 /**
@@ -292,19 +254,6 @@ export async function fetchUrl(options: FetchOptions): Promise<FetchOutput> {
     return {
       error: `Only http/https URLs supported, got ${parsed.protocol}`,
       code: "unsupported_protocol",
-      phase: "validation",
-      retryable: false,
-      url: options.url,
-      finalUrl: undefined,
-      statusCode: undefined,
-    };
-  }
-
-  // SSRF protection: block private/internal hosts
-  if (isPrivateHost(parsed.hostname)) {
-    return {
-      error: `Access to internal addresses is not allowed: ${parsed.hostname}`,
-      code: "blocked_host",
       phase: "validation",
       retryable: false,
       url: options.url,
@@ -369,49 +318,86 @@ async function fetchWithRedirects(
     proxy,
   } = opts;
 
-  const wreqHeaders: Record<string, string> = {
+  const requestHeaders: Record<string, string> = {
     Accept: resolveAcceptHeader(format),
     "Accept-Language": DEFAULT_ACCEPT_LANGUAGE,
     ...(headers ?? {}),
   };
 
-  const wreqOptions: Record<string, unknown> = {
-    browser,
-    os,
-    headers: wreqHeaders,
-    redirect: "follow" as const,
-    timeout: timeoutMs,
-  };
-
-  if (proxy) {
-    wreqOptions.proxy = proxy;
-  }
-
-  // wreq-js response (not standard web Response)
   await loadWreq();
-
-  // Fallback to global fetch if wreq-js is unavailable
   const useFallback = !wreqFetch;
-  let response: Response;
 
+  // Manual redirect hops: every target is vetted before it is requested.
+  // wreq-js pins the vetted addresses so DNS cannot change under us.
+  let currentUrl = url;
+  let hops = 0;
+  let response: Response;
   try {
-    if (useFallback) {
-      const fetchHeaders = {
-        Accept: resolveAcceptHeader(format),
-        "Accept-Language": DEFAULT_ACCEPT_LANGUAGE,
-        ...(headers ?? {}),
-      };
-      response = await globalThis.fetch(url, {
-        headers: fetchHeaders,
-        signal: AbortSignal.timeout(timeoutMs),
+    for (;;) {
+      let addresses: string[];
+      try {
+        addresses = (await resolvePublicUrl(currentUrl)).addresses;
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          return {
+            error: err.message,
+            code: "blocked_host",
+            phase: "validation",
+            retryable: false,
+            url: opts.url,
+            finalUrl: undefined,
+            statusCode: undefined,
+          };
+        }
+        // Resolver hiccups and parse failures are network errors: retryable, not blocked.
+        throw err;
+      }
+      if (useFallback) {
+        response = await fetchPinned(
+          currentUrl,
+          {
+            headers: requestHeaders,
+            redirect: "manual",
+            signal: AbortSignal.timeout(timeoutMs),
+          },
+          addresses,
+        );
+      } else {
+        const wreqOptions: Record<string, unknown> = {
+          browser,
+          os,
+          headers: requestHeaders,
+          redirect: "manual" as const,
+          timeout: timeoutMs,
+        };
+        const hostname = new URL(currentUrl).hostname;
+        if (!hostname.startsWith("[")) {
+          wreqOptions.resolve = { [hostname]: addresses };
+        }
+        if (proxy) wreqOptions.proxy = proxy;
+        response = (await wreqFetch!(
+          currentUrl,
+          wreqOptions as Parameters<NonNullable<typeof wreqFetch>>[1],
+        )) as unknown as Response;
+      }
+      const location = response.headers.get("location");
+      if (!isRedirectStatus(response.status) || !location) break;
+      await response.body?.cancel().catch(() => {
+        console.error("Failed to cancel redirect response body");
       });
-    } else {
-      const wreqResponse = await wreqFetch!(
-        url,
-        wreqOptions as Parameters<NonNullable<typeof wreqFetch>>[1],
-      );
-      // Convert wreq-js response to standard Response-like interface
-      response = wreqResponse as unknown as Response;
+      if (hops >= maxRedirects) {
+        return {
+          error: `Redirect limit (${maxRedirects}) exceeded for ${url}.`,
+          code: "too_many_redirects",
+          phase: "loading",
+          retryable: false,
+          url: opts.url,
+          finalUrl: undefined,
+          statusCode: undefined,
+        };
+      }
+      hops += 1;
+      currentUrl = new URL(location, currentUrl).href;
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -426,7 +412,7 @@ async function fetchWithRedirects(
     };
   }
 
-  const finalUrl = response.url ?? url;
+  const finalUrl = response.url || currentUrl;
   const contentType = response.headers.get("content-type") ?? "";
   const statusCode = response.status;
 

@@ -130,6 +130,8 @@ function PdfPreview({
   return (
     <div className="min-h-0 flex-1 overflow-hidden rounded-md border">
       {url ? (
+        // Chrome blocks its PDF viewer inside sandboxed iframes. The bytes are
+        // application/pdf with nosniff, so nothing in the frame executes.
         <iframe title={entry.name} src={url} className="h-full w-full border-0 bg-white" />
       ) : (
         <div className="flex h-full items-center justify-center">
