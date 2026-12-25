@@ -3,7 +3,7 @@ import { decrypt } from "@/lib/crypto";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { parseICS, type ParsedEvent } from "./ics-import";
 import { newId } from "@/lib/ids";
-import { isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
+import { fetchPinned, isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
 
 const ICS_TIMEOUT_MS = 15_000;
 const ICS_MAX_REDIRECTS = 5;
@@ -72,6 +72,7 @@ export async function syncSubscription(
     // Credentials stay on the origin that was subscribed.
     const initial = await resolvePublicUrl(subscription.url);
     let currentUrl = initial.url.href;
+    let addresses = initial.addresses;
     let response: Response;
     for (let hops = 0; ; hops += 1) {
       const headers: Record<string, string> = { Accept: "text/calendar" };
@@ -84,11 +85,15 @@ export async function syncSubscription(
         const password = decrypt(subscription.password ?? "");
         headers.Authorization = "Basic " + btoa(`${subscription.username}:${password}`);
       }
-      response = await fetch(currentUrl, {
-        headers,
-        redirect: "manual",
-        signal: AbortSignal.timeout(ICS_TIMEOUT_MS),
-      });
+      response = await fetchPinned(
+        currentUrl,
+        {
+          headers,
+          redirect: "manual",
+          signal: AbortSignal.timeout(ICS_TIMEOUT_MS),
+        },
+        addresses,
+      );
       const location = response.headers.get("location");
       if (!isRedirectStatus(response.status) || !location) break;
       await response.body?.cancel().catch(() => {
@@ -104,7 +109,9 @@ export async function syncSubscription(
         };
       }
       try {
-        currentUrl = (await resolvePublicUrl(new URL(location, currentUrl).href)).url.href;
+        const next = await resolvePublicUrl(new URL(location, currentUrl).href);
+        addresses = next.addresses;
+        currentUrl = next.url.href;
       } catch (err) {
         if (err instanceof SsrfBlockedError) {
           return {
