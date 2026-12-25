@@ -40,6 +40,7 @@ import { clearActiveToolState } from "@/lib/chat/active-tool-state";
 import { endChatRun, markChatRunInFlight } from "@/lib/chat/run-record";
 import { hasWorkingSubagent } from "@/lib/chat/subagents";
 import { notifyChatFinished } from "@/lib/notifications/chat-finished";
+import { refreshLlamaCapsAfterLoad } from "@/lib/providers/llama";
 import type { UsageKind } from "@/lib/usage/record";
 
 /** A pooled chat agent, as the agent pool hands it out. */
@@ -230,6 +231,18 @@ export async function dispatchChatRun(options: {
 
   try {
     const images = options.images ?? [];
+    const model = entry.session.model;
+    if (images.length > 0 && model && !model.input.includes("image")) {
+      console.warn(
+        `Dropping ${images.length} image(s) for ${model.provider}/${model.id}: the cached catalog says the model is text-only`,
+      );
+      await publishSessionEvent(options.sessionId, "chat_notice", {
+        message: "The attached image was not sent because this model is marked as text-only.",
+        type: "warning",
+      }).catch((err: unknown) => {
+        console.error(`Failed to publish the dropped-image notice for ${options.sessionId}:`, err);
+      });
+    }
     await Promise.race([
       submitDeferringToCompaction(entry.session, () => {
         if (mode === "continue") return continueInterruptedTurn(entry.session);
@@ -241,6 +254,14 @@ export async function dispatchChatRun(options: {
     ]);
     entry.promptInFlight = false;
     options.log?.("prompt", "session.prompt() settled");
+    if (entry.modelRuntime) {
+      void refreshLlamaCapsAfterLoad(entry.modelRuntime, model).catch((err: unknown) => {
+        console.error(
+          `Failed to refresh llama.cpp capabilities after chat ${options.sessionId}:`,
+          err,
+        );
+      });
+    }
     // Reaches a device whose user has walked away from the conversation. Not
     // awaited: the run is over either way, and a slow push service must not
     // hold the stream open.

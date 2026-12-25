@@ -26,6 +26,16 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 export const LLAMA_CPP_PROVIDER_ID = LLAMA_PROVIDER_ID;
 
 /**
+ * How often a model's capabilities are re-read after a turn saw it text-only.
+ * The first request against an unloaded model loads it on llama-swap, so the
+ * next refresh can report its real vision and context capabilities.
+ */
+const POST_LOAD_REFRESH_COOLDOWN_MS = 10 * 60_000;
+
+/** Last post-load refresh per model in this process. */
+const postLoadRefreshAt = new Map<string, number>();
+
+/**
  * Register Pi's llama.cpp provider on a fresh runtime and restore its last
  * known catalog from the models store.
  */
@@ -65,4 +75,28 @@ export async function refreshLlamaProvider(modelRuntime: ModelRuntime): Promise<
   } catch (err) {
     console.error("Failed to refresh the llama.cpp catalog:", err);
   }
+}
+
+/**
+ * Refresh llama.cpp capabilities after a turn used a model the cached catalog
+ * lists as text-only.
+ *
+ * A stale catalog entry came from a snapshot taken while llama-swap had the
+ * model unloaded, so the listing lacked its architecture. By the time the turn
+ * completes the model is loaded, and a forced refresh records the real caps.
+ * Detached callers need not await it: failures are logged and never thrown.
+ */
+export function refreshLlamaCapsAfterLoad(
+  modelRuntime: ModelRuntime,
+  model: { provider: string; id: string; input: readonly string[] } | undefined,
+): Promise<void> {
+  if (!model || model.provider !== LLAMA_CPP_PROVIDER_ID || model.input.includes("image")) {
+    return Promise.resolve();
+  }
+  const now = Date.now();
+  const last = postLoadRefreshAt.get(model.id) ?? 0;
+  if (now - last < POST_LOAD_REFRESH_COOLDOWN_MS) return Promise.resolve();
+
+  postLoadRefreshAt.set(model.id, now);
+  return refreshLlamaProvider(modelRuntime);
 }

@@ -593,10 +593,12 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
     opts.setPluginDialogs((prev) => withDialogQueue(prev, parsed.dialogs ?? []));
   });
 
-  eventSource.addEventListener("plugin_notice", (event: MessageEvent) => {
+  const handleNotice = (event: MessageEvent) => {
     const parsed = parseEvent<{ message: string; type: "info" | "warning" | "error" }>(event.data);
     if (parsed) opts.onPluginNotice?.(parsed);
-  });
+  };
+  eventSource.addEventListener("plugin_notice", handleNotice);
+  eventSource.addEventListener("chat_notice", handleNotice);
 
   eventSource.addEventListener("plugin_status", (event: MessageEvent) => {
     const parsed = parseEvent<PluginStatusData>(event.data);

@@ -31,7 +31,11 @@ class FakeEventSource {
   }
 }
 
-function wire(onToolEnd?: (toolName: string) => void, onConnectionLost?: () => void) {
+function wire(
+  onToolEnd?: (toolName: string) => void,
+  onConnectionLost?: () => void,
+  onPluginNotice?: (notice: { message: string; type: "info" | "warning" | "error" }) => void,
+) {
   const eventSource = new FakeEventSource();
   const opts = {
     eventSource: eventSource as unknown as EventSource,
@@ -46,10 +50,28 @@ function wire(onToolEnd?: (toolName: string) => void, onConnectionLost?: () => v
     onReload: vi.fn(),
     ...(onToolEnd ? { onToolEnd } : {}),
     ...(onConnectionLost ? { onConnectionLost } : {}),
+    ...(onPluginNotice ? { onPluginNotice } : {}),
   };
   wireStreamListeners(opts);
   return { ...opts, eventSource };
 }
+
+describe("wireStreamListeners chat_notice", () => {
+  it("shows app notices through the same callback as plugin notices", () => {
+    const onPluginNotice = vi.fn();
+    const { eventSource } = wire(undefined, undefined, onPluginNotice);
+
+    eventSource.emit("chat_notice", {
+      message: "The attached image was not sent because this model is marked as text-only.",
+      type: "warning",
+    });
+
+    expect(onPluginNotice).toHaveBeenCalledWith({
+      message: "The attached image was not sent because this model is marked as text-only.",
+      type: "warning",
+    });
+  });
+});
 
 describe("wireStreamListeners tool_end", () => {
   it("passes the tool name to onToolEnd when a tool call finishes", () => {

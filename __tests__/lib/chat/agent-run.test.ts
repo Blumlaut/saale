@@ -80,6 +80,11 @@ vi.mock("@/lib/chat/archive", () => ({
   refuseArchivedRun: (...args: unknown[]) => mockRefuseArchivedRun(...args),
 }));
 
+const mockRefreshLlamaCapsAfterLoad = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/lib/providers/llama", () => ({
+  refreshLlamaCapsAfterLoad: (...args: unknown[]) => mockRefreshLlamaCapsAfterLoad(...args),
+}));
+
 import { beginChatRun, dispatchChatRun, ensureChatAgent } from "@/lib/chat/agent-run";
 import type { PooledChatSession } from "@/lib/chat/agent-run";
 import { DEFAULT_AGENT_IDLE_TIMEOUT_MS } from "@/lib/pi/agent-idle-timeout";
@@ -352,6 +357,9 @@ describe("dispatchChatRun", () => {
 
   it("passes image content when the message has attachments", async () => {
     const entry = makeEntry();
+    Object.assign(entry.session, {
+      model: { provider: "llama.cpp", id: "qwen-vl", input: ["text", "image"] },
+    });
 
     await dispatchChatRun({
       userId: USER_ID,
@@ -364,6 +372,50 @@ describe("dispatchChatRun", () => {
     expect(entry.session.prompt).toHaveBeenCalledWith("look", {
       images: [{ type: "image", data: "abc", mimeType: "image/png" }],
     });
+    expect(mockPublish).not.toHaveBeenCalledWith(SESSION_ID, "chat_notice", expect.anything());
+  });
+
+  it("warns and notifies when an image is dropped for a text-only model", async () => {
+    const entry = makeEntry();
+    Object.assign(entry.session, {
+      model: { provider: "llama.cpp", id: "qwen-vl", input: ["text"] },
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await dispatchChatRun({
+        userId: USER_ID,
+        sessionId: SESSION_ID,
+        entry,
+        content: "look",
+        images: [{ type: "image", data: "abc", mimeType: "image/png" }],
+      });
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("Dropping 1 image"));
+      expect(mockPublish).toHaveBeenCalledWith(SESSION_ID, "chat_notice", {
+        message: "The attached image was not sent because this model is marked as text-only.",
+        type: "warning",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("refreshes llama.cpp capabilities after a text-only llama turn", async () => {
+    const entry = makeEntry();
+    const model = { provider: "llama.cpp", id: "qwen4-35b-a3b", input: ["text"] };
+    const modelRuntime = { refresh: vi.fn() };
+    Object.assign(entry, { modelRuntime });
+    Object.assign(entry.session, { model });
+
+    const ok = await dispatchChatRun({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      entry,
+      content: "hello",
+    });
+
+    expect(ok).toBe(true);
+    expect(mockRefreshLlamaCapsAfterLoad).toHaveBeenCalledWith(modelRuntime, model);
   });
 
   it("settles connected clients and releases the claim when the run fails", async () => {

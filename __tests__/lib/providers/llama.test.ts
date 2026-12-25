@@ -7,6 +7,7 @@ import {
 import { providerCatalog } from "@/lib/providers/catalog";
 import {
   LLAMA_CPP_PROVIDER_ID,
+  refreshLlamaCapsAfterLoad,
   refreshLlamaProvider,
   registerLlamaProvider,
 } from "@/lib/providers/llama";
@@ -319,6 +320,146 @@ describe("Pi's llama.cpp provider and unloaded models", () => {
     expect(models.find((model) => model.id === "unloaded-one")).toMatchObject({
       reasoning: false,
     });
+  });
+});
+
+describe("llama.cpp capability refresh", () => {
+  const storedModel = (overrides: Record<string, unknown> = {}) => ({
+    id: "qwen4-35b-a3b",
+    name: "qwen4-35b-a3b",
+    api: "openai-completions",
+    provider: "llama.cpp",
+    baseUrl: "http://127.0.0.1:9931/v1",
+    reasoning: true,
+    input: ["text", "image"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 262144,
+    maxTokens: 262144,
+    ...overrides,
+  });
+
+  async function refreshWithStored(options: {
+    stored: unknown[];
+    listing: unknown[];
+    props?: (modelId: string) => unknown;
+  }) {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/models")) {
+        return { ok: true, json: async () => ({ data: options.listing }) };
+      }
+      if (url.includes("/props")) {
+        if (!url.includes("model=")) {
+          return { ok: true, json: async () => ({ models_autoload: true }) };
+        }
+        const modelId = decodeURIComponent(url.split("model=")[1]!.split("&")[0]!);
+        if (!options.props) throw new Error("model is not loaded");
+        return { ok: true, json: async () => options.props!(modelId) };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { provider } = createLlamaProvider();
+    await provider.refreshModels?.({
+      credential: { type: "api_key", env: { LLAMA_BASE_URL: "http://127.0.0.1:9931" } },
+      allowNetwork: true,
+      signal: new AbortController().signal,
+      stored: { models: options.stored },
+      publish: async (publication: { update?: () => void }) => {
+        publication.update?.();
+        return true;
+      },
+    } as never);
+    return provider.getModels();
+  }
+
+  it("keeps stored vision, context and thinking when the listing discloses nothing", async () => {
+    const models = await refreshWithStored({
+      stored: [storedModel()],
+      // An unloaded llama-swap model omits architecture and meta entirely.
+      listing: [{ id: "qwen4-35b-a3b", status: { value: "unloaded" } }],
+    });
+
+    expect(models[0]).toMatchObject({
+      input: ["text", "image"],
+      contextWindow: 262144,
+      reasoning: true,
+    });
+  });
+
+  it("downgrades input when a loaded model's listing discloses text only", async () => {
+    const models = await refreshWithStored({
+      stored: [storedModel()],
+      listing: [
+        {
+          id: "qwen4-35b-a3b",
+          status: { value: "loaded" },
+          meta: { n_ctx: 32_768 },
+          architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+        },
+      ],
+      props: () => ({ chat_template: "{{ messages }}" }),
+    });
+
+    expect(models[0]).toMatchObject({
+      input: ["text"],
+      contextWindow: 32_768,
+      reasoning: false,
+    });
+  });
+
+  it("replaces a stored fallback context with the listing's disclosed context", async () => {
+    const models = await refreshWithStored({
+      stored: [
+        storedModel({
+          input: ["text"],
+          contextWindow: 128000,
+          maxTokens: 128000,
+          reasoning: false,
+        }),
+      ],
+      listing: [
+        {
+          id: "qwen4-35b-a3b",
+          status: { value: "unloaded" },
+          context_length: 262144,
+        },
+      ],
+    });
+
+    expect(models[0]).toMatchObject({ contextWindow: 262144, maxTokens: 262144 });
+  });
+
+  it("refreshes a text-only llama.cpp model once per cooldown", async () => {
+    const runtime = stubRuntime();
+    const model = { provider: "llama.cpp", id: "cooling-model", input: ["text"] };
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+
+    await refreshLlamaCapsAfterLoad(runtime as never, model);
+    await refreshLlamaCapsAfterLoad(runtime as never, model);
+    expect(runtime.refresh).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(1_000_000 + 10 * 60_000);
+    await refreshLlamaCapsAfterLoad(runtime as never, model);
+    expect(runtime.refresh).toHaveBeenCalledTimes(2);
+    now.mockRestore();
+  });
+
+  it("skips vision models and other providers", async () => {
+    const runtime = stubRuntime();
+
+    await refreshLlamaCapsAfterLoad(runtime as never, {
+      provider: "llama.cpp",
+      id: "vision-model",
+      input: ["text", "image"],
+    });
+    await refreshLlamaCapsAfterLoad(runtime as never, {
+      provider: "openai",
+      id: "text-model",
+      input: ["text"],
+    });
+
+    expect(runtime.refresh).not.toHaveBeenCalled();
   });
 });
 

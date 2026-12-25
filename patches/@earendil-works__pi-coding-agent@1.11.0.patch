@@ -1,5 +1,5 @@
 diff --git a/dist/extensions/llama/provider.js b/dist/extensions/llama/provider.js
-index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..909691c14fe99409e703b52896c2b3f4fe46c5d6 100644
+index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..fa0e08d0577eebc2eedabaa94b036f54339912d1 100644
 --- a/dist/extensions/llama/provider.js
 +++ b/dist/extensions/llama/provider.js
 @@ -36,10 +36,14 @@ async function routerAutoloadEnabled(client, catalog, signal) {
@@ -19,7 +19,55 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..909691c14fe99409e703b52896c2b3f4
      }
  }
  function configuredContextWindow(model) {
-@@ -127,19 +131,59 @@ const EFFORT_KWARGS = {
+@@ -61,11 +65,32 @@ function contextWindowOf(model, cachedContextWindow) {
+     const configuredContext = configuredContextWindow(model);
+     if (configuredContext)
+         return configuredContext;
+-    if (cachedContextWindow && cachedContextWindow > 0)
+-        return cachedContextWindow;
+     // Unloaded models have no `meta`; the router reports their trained context as `context_length`.
++    // A listed context is newer than the cache, so it wins over the stored value.
+     const trainingContextWindow = model.meta?.n_ctx_train ?? model.context_length;
+-    return trainingContextWindow && trainingContextWindow > 0 ? trainingContextWindow : 128000;
++    if (trainingContextWindow && trainingContextWindow > 0)
++        return trainingContextWindow;
++    if (cachedContextWindow && cachedContextWindow > 0)
++        return cachedContextWindow;
++    return 128000;
++}
++/** Whether a `/props` payload explicitly confirms vision support. */
++function propsVision(props) {
++    const vision = props?.modalities?.vision;
++    return typeof vision === "boolean" && vision ? true : undefined;
++}
++/**
++ * Whether a model accepts images. An unloaded model's listing often omits
++ * `architecture.input_modalities`; that absence says nothing, so keep the
++ * input caps this server last reported for the model.
++ */
++function modelVision(model, props, cachedVision) {
++    const modalities = model.architecture?.input_modalities;
++    if (Array.isArray(modalities))
++        return modalities.includes("image");
++    if (propsVision(props))
++        return true;
++    return cachedVision ?? false;
+ }
+ /**
+  * Whether llama.cpp reports a native decision model. Since llama.cpp 0.6.0, `GET /models` lists
+@@ -85,9 +110,9 @@ function isChatModel(model) {
+  * answers from next-token label probabilities and takes no images. llama.cpp reads System One images
+  * from the `images` list of data URLs, not from TypeSafe's `assets`.
+  */
+-function toPiClassifierModel({ model, kind }, serverUrl, cachedContextWindow) {
++function toPiClassifierModel({ model, kind }, serverUrl, cachedContextWindow, cachedVision) {
+     const decision = isDecisionModel(model);
+-    const image = decision && model.architecture?.input_modalities?.includes("image") === true;
++    const image = decision && modelVision(model, undefined, cachedVision);
+     return {
+         type: "classifier",
+         id: model.id,
+@@ -127,27 +152,75 @@ const EFFORT_KWARGS = {
   * capability for that, so the template text is searched. Older servers report no effort levels,
   * so their thinking models also take this path.
   */
@@ -78,17 +126,68 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..909691c14fe99409e703b52896c2b3f4
 +            compat: { supportsReasoningEffort: false, thinkingFormat: "qwen-chat-template" },
          };
      }
+-    if (props.chat_template?.includes("enable_thinking")) {
 +    return undefined;
 +}
 +function thinkingFromProps(props) {
-+    const levels = props.chat_template_caps?.reasoning_effort_levels ?? [];
++    const levels = props?.chat_template_caps?.reasoning_effort_levels ?? [];
 +    if (EFFORT_LEVELS.some((level) => levels.includes(level))) {
 +        return thinkingForEffortLevels(levels);
 +    }
-     if (props.chat_template?.includes("enable_thinking")) {
++    if (props?.chat_template?.includes("enable_thinking")) {
          return {
              reasoning: true,
-@@ -278,20 +322,28 @@ export function createLlamaProvider() {
+             thinkingLevelMap: { off: "off", minimal: null, low: null, medium: "medium", high: null, xhigh: null },
+             compat: { supportsReasoningEffort: false, thinkingFormat: "qwen-chat-template" },
+         };
+     }
+-    return NO_THINKING;
++    // A template that answered says whether it renders thinking; an empty
++    // response discloses nothing and keeps what the model last reported.
++    if (typeof props?.chat_template === "string" && props.chat_template.length > 0)
++        return NO_THINKING;
++    return undefined;
++}
++/** Thinking support from whichever source answered; an answer with no data falls back to the cache. */
++function resolveThinking(props, model, cachedThinking) {
++    return thinkingFromProps(props) ?? thinkingFromListing(model) ?? cachedThinking ?? NO_THINKING;
+ }
+ /** The thinking fields of a stored catalog entry. */
+ function storedThinking(model) {
+@@ -161,7 +234,7 @@ function storedThinking(model) {
+         },
+     };
+ }
+-function toPiModel({ model, kind }, serverUrl, thinking = NO_THINKING, cachedContextWindow) {
++function toPiModel({ model, kind }, serverUrl, thinking = NO_THINKING, cachedContextWindow, cachedVision, props) {
+     const contextWindow = contextWindowOf(model, cachedContextWindow);
+     return {
+         id: model.id,
+@@ -171,7 +244,7 @@ function toPiModel({ model, kind }, serverUrl, thinking = NO_THINKING, cachedCon
+         baseUrl: llamaInferenceUrl(serverUrl),
+         reasoning: thinking.reasoning,
+         ...(thinking.thinkingLevelMap && { thinkingLevelMap: thinking.thinkingLevelMap }),
+-        input: model.architecture?.input_modalities?.includes("image") ? ["text", "image"] : ["text"],
++        input: modelVision(model, props, cachedVision) ? ["text", "image"] : ["text"],
+         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+         contextWindow,
+         maxTokens: contextWindow,
+@@ -245,12 +318,14 @@ export function createLlamaProvider() {
+         refreshModels: async (context) => {
+             const cachedContextWindows = new Map();
+             const cachedThinking = new Map();
++            const cachedVision = new Map();
+             if (context.stored) {
+                 const stored = context.stored.models.filter((model) => model.provider === LLAMA_PROVIDER_ID);
+                 const restored = stored.filter((model) => isModelType(model, "chat") && model.api === "openai-completions");
+                 const restoredClassifiers = stored.filter(isLlamaClassifierModel);
+                 for (const model of [...restored, ...restoredClassifiers]) {
+                     cachedContextWindows.set(model.id, model.contextWindow);
++                    cachedVision.set(model.id, Array.isArray(model.input) && model.input.includes("image"));
+                 }
+                 for (const model of restored)
+                     cachedThinking.set(model.id, storedThinking(model));
+@@ -278,22 +353,32 @@ export function createLlamaProvider() {
              if (context.signal.aborted)
                  return;
              const selectable = selectableEntries(catalog, routerAutoload);
@@ -107,23 +206,28 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..909691c14fe99409e703b52896c2b3f4
                  const cachedContextWindow = cachedContextWindows.get(id);
 -                if (status.value !== "loaded" && status.value !== "sleeping") {
 -                    return toPiModel(entry, serverUrl, cachedThinking.get(id), cachedContextWindow);
++                const cachedModelVision = cachedVision.get(id);
++                const cachedModelThinking = cachedThinking.get(id);
 +                if (status.value === "loaded" || status.value === "sleeping") {
 +                    const props = await client.props({ model: id, signal: context.signal });
-+                    return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
++                    return toPiModel(entry, serverUrl, resolveThinking(props, entry.model, cachedModelThinking), cachedContextWindow, cachedModelVision, props);
 +                }
 +                try {
 +                    const props = await client.props({ model: id, signal: context.signal });
-+                    return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
++                    return toPiModel(entry, serverUrl, resolveThinking(props, entry.model, cachedModelThinking), cachedContextWindow, cachedModelVision, props);
 +                }
 +                catch (error) {
 +                    console.error(`Failed to read thinking support for unloaded llama.cpp model ${id}:`, error);
-+                    return toPiModel(entry, serverUrl, thinkingFromListing(entry.model) ?? cachedThinking.get(id), cachedContextWindow);
++                    return toPiModel(entry, serverUrl, resolveThinking(undefined, entry.model, cachedModelThinking), cachedContextWindow, cachedModelVision);
                  }
 -                const props = await client.props({ model: id, signal: context.signal });
 -                return toPiModel(entry, serverUrl, thinkingFromProps(props), cachedContextWindow);
              }));
-             const refreshedClassifiers = selectable.map((entry) => toPiClassifierModel(entry, serverUrl, cachedContextWindows.get(entry.model.id)));
+-            const refreshedClassifiers = selectable.map((entry) => toPiClassifierModel(entry, serverUrl, cachedContextWindows.get(entry.model.id)));
++            const refreshedClassifiers = selectable.map((entry) => toPiClassifierModel(entry, serverUrl, cachedContextWindows.get(entry.model.id), cachedVision.get(entry.model.id)));
              if (context.signal.aborted)
+                 return;
+             await context.publish({
 diff --git a/package.json b/package.json
 index 50c58b9debc17198cfd4b492a00c9f3e3620975d..1bc5f92fd896e2b17b04aa224df12e0bde9c0d1e 100644
 --- a/package.json
