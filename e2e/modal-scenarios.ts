@@ -270,7 +270,6 @@ const FORCE_DELETE_DIALOG = "src/components/shared/force-delete-dialog.tsx";
 const DELETE_ERROR_DIALOG = "src/components/chat/delete-error-dialog.tsx";
 const SUBAGENT_DELETE_DIALOG = "src/components/chat/subagent-delete-dialog.tsx";
 const PROJECT_SETTINGS_SHEET = "src/components/coder/project-settings-sheet.tsx";
-const CODER_LAYOUT = "src/app/dashboard/coder/layout.tsx";
 const SETTINGS = settingsSection("profile").href;
 const MESSAGE_STATS = "src/components/chat/message-stats.tsx";
 
@@ -1777,15 +1776,6 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     },
   },
   {
-    name: "chat · settings",
-    path: "/dashboard/chat",
-    sources: ["src/components/chat/chat-settings-sheet.tsx"],
-    open: async (page) => {
-      await gotoChatSession(page, await ensureChatSession(page));
-      await click(page, '[aria-label="Chat settings"]');
-    },
-  },
-  {
     name: "chat · thinking effort",
     path: "/dashboard/chat",
     sources: ["src/components/shared/model-picker.tsx"],
@@ -2460,7 +2450,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "coder · chat list sheet",
     path: "/dashboard/coder/e2e-project/e2e-coder-chat",
-    sources: [CODER_LAYOUT],
+    sources: ["src/components/layout/mobile-nav-sheet.tsx"],
     mock: mockCoderChat,
     open: (page) => click(page, '[aria-label="Open chat list"]'),
   },
@@ -2512,14 +2502,14 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     // tabs a code chat's sheet carries.
     name: "coder · documents panel sheet",
     path: "/dashboard/coder/e2e-docs/e2e-docs-chat",
-    sources: [CODER_LAYOUT],
+    sources: ["src/components/session/session-panel.tsx"],
     mock: mockCoderDocsChat,
     open: (page) => click(page, '[aria-label="Open documents panel"]'),
   },
   {
     name: "coder · worktree sheet",
     path: "/dashboard/coder/e2e-project/e2e-coder-chat",
-    sources: [CODER_LAYOUT],
+    sources: ["src/components/session/session-panel.tsx"],
     mock: mockCoderChat,
     open: async (page) => {
       await click(page, '[aria-label="Open worktree panel"]');
