@@ -4,6 +4,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 vi.mock("wreq-js", () => ({
   fetch: vi.fn(),
 }));
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
+}));
 
 import { fetchUrl } from "@/lib/web/fetch";
 import * as wreqMod from "wreq-js";
@@ -101,6 +104,23 @@ describe("fetchUrl  reddit routing", () => {
     expect(result.title).toBe("Example Article");
     expect(result.content).toContain("Some readable body text.");
     expect(globalFetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not follow a redirect into a private address", async () => {
+    const redirect = {
+      ok: false,
+      status: 302,
+      statusText: "Found",
+      url: "https://example.com/",
+      headers: new Headers({ location: "http://169.254.169.254/latest/meta-data/" }),
+      text: async () => "",
+      body: { cancel: async () => {} },
+    } as unknown as Response;
+    wreqFetch.mockResolvedValue(redirect as unknown as WreqResponse);
+    const result = await fetchUrl({ url: "https://example.com/" });
+    expect("error" in result).toBe(true);
+    if ("error" in result) expect(result.code).toBe("blocked_host");
+    expect(wreqFetch).toHaveBeenCalledTimes(1);
   });
 
   it("returns bot_block_page for 200 interstitial shells", async () => {
