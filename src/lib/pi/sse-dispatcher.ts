@@ -201,6 +201,8 @@ export class SseDispatcher {
   /** Forward a live or replayed event to a client (or all clients). */
   private forward(evt: SessionStreamEvent, only?: SseClient): void {
     const targets = only ? [only] : [...this.clients.values()];
+    // Every client of a session gets the same bytes, so the frame is built once.
+    let frame: Uint8Array | null = null;
     for (const client of targets) {
       // An enqueue failure earlier in this pass may have dropped the client.
       if (this.clients.get(client.controller) !== client) continue;
@@ -213,7 +215,12 @@ export class SseDispatcher {
       if (evt.id >= 0 && client.seenIds.has(evt.id)) continue;
       if (evt.id >= 0) client.seenIds.add(evt.id);
       this.pruneSeenIds(client);
-      this.enqueue(client, evt.event, evt.data, evt.id);
+      // A negative id marks an event with no place in the replay order, so
+      // it goes out without an SSE id line.
+      frame ??= client.encoder.encode(
+        formatSseEvent(evt.event, evt.data, evt.id >= 0 ? evt.id : undefined),
+      );
+      this.enqueueFrame(client, frame, evt.event);
     }
   }
 
@@ -230,12 +237,15 @@ export class SseDispatcher {
     }
   }
 
-  private enqueue(client: SseClient, event: string, data: unknown, id?: number): void {
+  /** Format and send one event to a single client. */
+  private enqueue(client: SseClient, event: string, data: unknown): void {
+    this.enqueueFrame(client, client.encoder.encode(formatSseEvent(event, data)), event);
+  }
+
+  /** Send an already encoded frame to a client, dropping it if the stream is gone. */
+  private enqueueFrame(client: SseClient, frame: Uint8Array, event: string): void {
     try {
-      // A negative id marks an event with no place in the replay order, so
-      // it goes out without an SSE id line.
-      const wireId = id !== undefined && id >= 0 ? id : undefined;
-      client.controller.enqueue(client.encoder.encode(formatSseEvent(event, data, wireId)));
+      client.controller.enqueue(frame);
     } catch (err) {
       // The controller is closed, so this client is gone. Drop it before the
       // next event logs the same failure (the runtime often never reports the
