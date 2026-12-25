@@ -423,6 +423,7 @@ describe("fetchRedditUrl", () => {
           ok: true,
           status: 200,
           url: finalUrl,
+          headers: { get: () => null },
           body: { cancel: () => Promise.resolve() },
         } as unknown as Response;
       }
