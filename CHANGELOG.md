@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.17 - 2026-12-26
+
+- build one sse frame per event (6e16a1ea)
+- give stream events one redis round trip (55344dad)
+- sync modal scenarios with current overlays (531e8af1)
+- stop file re-read storm on chat writes (78470212)
+- bound tool_pending args to a clipped preview (241bd000)
+- drop redundant newline escapes in SSE payload (5131cc47)
+- route every mobile drawer through MobileNavSheet (1758d7e4)
+
 ## 2026.12.16 - 2026-12-25
 
 - give the coder panel a tools tab (1930c32d)
