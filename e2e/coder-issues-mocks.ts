@@ -365,10 +365,16 @@ export async function mockGithubProject(
     const request = route.request();
     const url = new URL(request.url());
     const id = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
     // Pinning rides on the chat's own PATCH; everything else on a row path is
     // another route's.
     if (request.method() !== "PATCH") return route.fallback();
-    const body = request.postDataJSON() as { pinned?: boolean };
+    const body = request.postDataJSON() as {
+      pinned?: boolean;
+      toolConfig?: Record<string, boolean>;
+    };
     liveChats = liveChats.map((chat) => (chat.id === id ? { ...chat, pinned: body.pinned } : chat));
     return route.fulfill({ json: { session: { id, pinned: body.pinned } } });
   });

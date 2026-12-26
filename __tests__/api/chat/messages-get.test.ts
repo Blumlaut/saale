@@ -14,6 +14,9 @@ const {
   mockPrisma: {
     chatMessage: { findMany: vi.fn(), findFirst: vi.fn() },
     coderProject: { findFirst: vi.fn() },
+    appSettings: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
+    adminSettings: { findUnique: vi.fn() },
   },
   mockIsSessionActive: vi.fn().mockResolvedValue(false),
   mockIsAgentBuilding: vi.fn().mockResolvedValue(false),
@@ -98,6 +101,9 @@ beforeEach(() => {
   mockIsAgentBuilding.mockResolvedValue(false);
   mockResolveModelForPurpose.mockResolvedValue(undefined);
   mockPrisma.coderProject.findFirst.mockResolvedValue(null);
+  mockPrisma.appSettings.findUnique.mockResolvedValue(null);
+  mockPrisma.user.findUnique.mockResolvedValue({ role: "admin" });
+  mockPrisma.adminSettings.findUnique.mockResolvedValue(null);
 });
 
 describe("GET /api/chat/sessions/[sessionId]/messages", () => {

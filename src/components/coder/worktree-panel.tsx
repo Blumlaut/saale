@@ -168,7 +168,7 @@ export function WorktreePanel({
   pullRequest: CoderPullRequest | null;
   onLoadMoreCommits: () => void;
   loadingMoreCommits: boolean;
-  /** The project's tool switches; the Tools tab offers them once they load. */
+  /** This chat's tool switches; the Tools tab offers them once they load. */
   toolConfig?: ToolConfig | null;
   onToggleTool?: (key: ToolCategoryKey) => void;
   /** The panel is put away: only its rail of tabs shows. */

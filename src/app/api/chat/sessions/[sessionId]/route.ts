@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 import { requireChatSessionOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { autoDeleteChatSession } from "@/lib/chat/delete-session";
+import { Prisma } from "@prisma/client";
 import { syncPooledAgentSession } from "@/lib/pi/sync-pooled-session";
+import { loadChatToolConfigState } from "@/lib/chat/tool-config";
+import { sparseToolConfig } from "@/lib/pi/tool-config";
 
 /**
  * GET /api/chat/sessions/:sessionId. Get session details
@@ -17,9 +20,11 @@ export async function GET(
   const authResult = await requireChatSessionOwner(sessionId);
   if (!authResult.ok) return authResult.response;
 
+  const tools = await loadChatToolConfigState(authResult.userId, authResult.session);
   return NextResponse.json({
     session: {
       ...authResult.session,
+      toolConfig: tools.effective,
       createdAt: authResult.session.createdAt.toISOString(),
       updatedAt: authResult.session.updatedAt.toISOString(),
     },
@@ -55,8 +60,25 @@ export async function PATCH(
   if (modelName && modelName !== authResult.session.modelName) data.modelName = modelName;
   if (thinkingLevel && thinkingLevel !== authResult.session.thinkingLevel)
     data.thinkingLevel = thinkingLevel;
-  if (toolConfig && JSON.stringify(toolConfig) !== JSON.stringify(authResult.session.toolConfig))
-    data.toolConfig = toolConfig;
+  if (toolConfig !== undefined) {
+    // The body carries only the categories the caller switched. Compare each
+    // against what the chat would have without its own switch, so flipping back
+    // to the project's value drops the chat's override instead of pinning it.
+    const patch = sparseToolConfig(toolConfig);
+    if (Object.keys(patch).length > 0) {
+      const state = await loadChatToolConfigState(authResult.userId, authResult.session);
+      const next = { ...state.overrides };
+      for (const [key, value] of Object.entries(patch)) {
+        const category = key as keyof typeof state.base;
+        if (value === state.base[category]) delete next[category];
+        else next[category] = value;
+      }
+      if (JSON.stringify(next) !== JSON.stringify(state.overrides)) {
+        data.toolConfig =
+          Object.keys(next).length > 0 ? (next as Prisma.InputJsonValue) : Prisma.DbNull;
+      }
+    }
+  }
 
   // A user-initiated change (e.g. renaming the chat) is real activity
   // advance lastActivityAt so the session list reflects the modification.

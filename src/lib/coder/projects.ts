@@ -24,10 +24,11 @@ import {
   MAX_TRIAGE_TIMEOUT_MINUTES,
   MIN_TRIAGE_TIMEOUT_MINUTES,
 } from "@/lib/coder/issue-triage-rules";
-import { sparseToolConfig } from "@/lib/pi/coder-tools";
+import { sparseToolConfig } from "@/lib/pi/tool-config";
 import { LIVE_CHAT_WHERE } from "@/lib/chat/subagents";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
+import { syncProjectChatSessions } from "@/lib/pi/sync-pooled-session";
 import { CoderProjectError } from "./project-error";
 import {
   excludeEnvFiles,
@@ -777,10 +778,9 @@ export async function updateProject(
     input.envFiles === undefined ? storedEnvFiles(project.envFiles) : parseEnvFiles(input.envFiles);
   const setupScript =
     input.setupScript === undefined ? project.setupScript : parseSetupScript(input.setupScript);
+  const previousToolConfig = sparseToolConfig(project.toolConfig);
   const toolConfig =
-    input.toolConfig === undefined
-      ? sparseToolConfig(project.toolConfig)
-      : sparseToolConfig(input.toolConfig);
+    input.toolConfig === undefined ? previousToolConfig : sparseToolConfig(input.toolConfig);
   const previousMode = normalizeChatMode(project.chatMode);
   // A documents project has one folder its chats share, so the mode is not a
   // question its settings can answer.
@@ -826,6 +826,11 @@ export async function updateProject(
   // something to hand the checkouts.
   if (input.envFiles !== undefined || chatMode !== previousMode) {
     await applyEnvToWorktrees(userId, { ...updated, chatMode }, envFiles);
+  }
+  // A pooled chat fixed its tools when it was built, so a changed category has
+  // to rebuild the project's chats before their next turn.
+  if (JSON.stringify(previousToolConfig) !== JSON.stringify(toolConfig)) {
+    await syncProjectChatSessions(userId, project.id);
   }
 
   return {

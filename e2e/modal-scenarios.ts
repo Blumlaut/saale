@@ -1061,7 +1061,21 @@ async function mockSubagentFold(page: Page): Promise<void> {
 
 /** A project list and one project's chats, so the coder overlays have rows. */
 async function mockCoderProjects(page: Page) {
+  await page.route(/\/api\/settings$/, (route) =>
+    route.fulfill({ json: { settings: { coderToolConfig: null } } }),
+  );
   // The project's chat list reads the chat endpoint, filtered by project.
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
   await page.route(/\/api\/chat\/sessions\?projectId=[^&]+$/, (route) =>
     route.fulfill({
       json: {
@@ -1255,6 +1269,17 @@ async function mockCoderDocsProject(page: Page) {
   await page.route(/\/api\/chat\/sessions\/[^/]+\/messages/, (route) =>
     route.fulfill({ json: { messages: [] } }),
   );
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
   await page.route(/\/api\/chat\/sessions\/[^/]+\/stream/, (route) =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
   );
@@ -1404,6 +1429,17 @@ export async function mockCoderChat(page: Page) {
   await page.route(/\/api\/chat\/sessions\/[^/]+\/messages/, (route) =>
     route.fulfill({ json: { messages: [] } }),
   );
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
   await page.route(/\/api\/chat\/sessions\/[^/]+\/stream/, (route) =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
   );

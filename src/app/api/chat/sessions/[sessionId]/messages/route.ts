@@ -47,7 +47,7 @@ import {
 } from "@/lib/file-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
 import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
-import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
+import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { newId } from "@/lib/ids";
 
 /**
@@ -206,12 +206,9 @@ export async function GET(
       // instead of showing an empty picker. Null when nothing resolves.
       defaultModel: fallbackModel,
       thinkingLevel: chatSession.thinkingLevel,
-      toolConfig: chatSession.toolConfig,
-      // A coder chat lays these under its own, so the sheet shows the switches
-      // the session actually runs with.
-      projectToolConfig: chatSession.projectId
-        ? (await loadProjectChatDefaults(authResult.userId, chatSession.projectId)).toolConfig
-        : null,
+      // The switches this chat actually runs with: its own over its project's
+      // over the account's defaults, gated by features.
+      toolConfig: (await loadChatToolConfigState(authResult.userId, chatSession)).effective,
       isGenerating,
       isBuilding,
       queueHeld,

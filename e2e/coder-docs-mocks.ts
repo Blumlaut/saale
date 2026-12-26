@@ -127,6 +127,18 @@ export async function mockDocsProject(page: Page): Promise<void> {
     route.fulfill({ json: { messages: [], session: { title: CHAT.title } } }),
   );
 
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
+
   await page.route(/\/api\/files\/list\?/, (route) =>
     route.fulfill({
       json: {

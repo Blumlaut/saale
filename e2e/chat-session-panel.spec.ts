@@ -78,6 +78,19 @@ const STAT = {
 
 /** Every route the panel reads, stubbed. */
 async function mockChatFiles(page: Page, sessionId: string) {
+  let chatTools: Record<string, boolean> = { web: false, email: false };
+  await page.route(new RegExp(`/api/chat/sessions/${sessionId}$`), (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id: sessionId, toolConfig: chatTools } } });
+    }
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON() as { toolConfig?: Record<string, boolean> };
+      chatTools = { ...chatTools, ...(body.toolConfig ?? {}) };
+      return route.fulfill({ json: { session: { id: sessionId, toolConfig: chatTools } } });
+    }
+    return route.fallback();
+  });
   await page.route(new RegExp(`/api/chat/sessions/${sessionId}/messages`), (route) =>
     route.fulfill({
       json: {

@@ -4,6 +4,7 @@ import {
   markRebuildPending,
   remove,
 } from "@/lib/pi/agent-pool";
+import { prisma } from "@/lib/db";
 
 /**
  * Apply a settings change to the chat's live agent session, when one is pooled.
@@ -61,4 +62,22 @@ export async function syncPooledAgentSession(options: {
   }
 
   await remove(getPoolKey(userId, sessionId));
+}
+
+/** Rebuild every pooled chat of a project after its shared tool config changes. */
+export async function syncProjectChatSessions(userId: string, projectId: string): Promise<void> {
+  const chats = await prisma.chatSession.findMany({
+    where: { projectId, userId },
+    select: { id: true },
+  });
+  for (const chat of chats) {
+    const key = getPoolKey(userId, chat.id);
+    const pooled = getPooledSession(key);
+    if (!pooled) continue;
+    if (pooled.session.isStreaming || pooled.promptInFlight) {
+      markRebuildPending(key);
+      continue;
+    }
+    await remove(key);
+  }
 }

@@ -4,13 +4,13 @@
  * started from the UI (sanitized title, generated id, explicit fields).
  *
  * Model, thinking level and tool config are optional: a caller that has none
- * leaves them null/undefined and the chat resolves the user's defaults when it
- * first runs (`resolveChatModel` / `DEFAULT_TOOL_CONFIG`).
+ * leaves them unset, and the chat resolves its project and account defaults
+ * when it runs (`resolveChatModel` / `loadChatToolConfigState`).
  */
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { resolveCoderToolConfig, sparseToolConfig } from "@/lib/pi/coder-tools";
+import { sparseToolConfig } from "@/lib/pi/tool-config";
 import { newId } from "@/lib/ids";
 
 /** Longest title the UI renders; longer titles are truncated everywhere. */
@@ -28,7 +28,7 @@ export interface NewChatSessionInput {
   modelName?: string | null | undefined;
   /** A normalized Pi thinking level (`normalizeThinkingLevelSetting`). */
   thinkingLevel?: string | null | undefined;
-  /** Raw tool category config; stored as given, resolved when the chat runs. */
+  /** Explicit category switches for this chat, sparse; omitted follows its project or defaults. */
   toolConfig?: unknown;
   /** Set for a coder chat: the project its worktree is built from. */
   projectId?: string | null | undefined;
@@ -57,43 +57,12 @@ export function sanitizeChatTitle(title: string | null | undefined): string {
   return (title || DEFAULT_CHAT_TITLE).replace(/\0/g, "").slice(0, MAX_TITLE_LENGTH);
 }
 
-/**
- * The tool config a new coder chat starts with: the user's coder defaults, with
- * the categories the project decided for itself.
- *
- * Resolved at creation rather than at run time, so the chat keeps the set it
- * was started with when the user changes a default later.
- */
-async function coderToolConfigFor(
-  userId: string,
-  projectId: string,
-): Promise<Record<string, boolean>> {
-  const [settings, project] = await Promise.all([
-    prisma.appSettings.findUnique({
-      where: { userId },
-      select: { coderToolConfig: true },
-    }),
-    prisma.coderProject.findFirst({
-      where: { id: projectId, userId },
-      select: { toolConfig: true },
-    }),
-  ]);
-  return resolveCoderToolConfig(
-    settings?.coderToolConfig as Record<string, unknown> | null,
-    sparseToolConfig(project?.toolConfig),
-  );
-}
-
 export async function createChatSessionRow(
   userId: string,
   input: NewChatSessionInput = {},
 ): Promise<NewChatSession> {
   const toolConfig =
-    input.toolConfig !== undefined
-      ? input.toolConfig
-      : input.projectId
-        ? await coderToolConfigFor(userId, input.projectId)
-        : undefined;
+    input.toolConfig === undefined ? undefined : sparseToolConfig(input.toolConfig);
 
   const title = sanitizeChatTitle(input.title);
   // One stamp for both columns: the DB's now() default lands after this one, and
@@ -121,7 +90,9 @@ export async function createChatSessionRow(
       ...(input.agentRole ? { agentRole: input.agentRole } : {}),
       ...(input.runDepth ? { runDepth: input.runDepth } : {}),
       ...(input.worktreeBranch ? { worktreeBranch: input.worktreeBranch } : {}),
-      ...(toolConfig === undefined ? {} : { toolConfig: toolConfig as Prisma.InputJsonValue }),
+      ...(toolConfig && Object.keys(toolConfig).length > 0
+        ? { toolConfig: toolConfig as Prisma.InputJsonValue }
+        : {}),
     },
   });
 

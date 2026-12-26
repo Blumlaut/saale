@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 
 /**
  * PATCH /api/chat/sessions/:id must reach the chat's live agent session.
@@ -19,6 +20,10 @@ const {
   mockRemove,
   mockGetPoolKey,
   mockMarkRebuildPending,
+  mockAppSettings,
+  mockCoderProject,
+  mockUser,
+  mockAdminSettings,
 } = vi.hoisted(() => ({
   mockRequireChatSessionOwner: vi.fn(),
   mockUpdate: vi.fn(),
@@ -27,14 +32,22 @@ const {
   mockRemove: vi.fn(),
   mockGetPoolKey: (userId: string, sessionId: string) => `${userId}:${sessionId}`,
   mockMarkRebuildPending: vi.fn(),
+  mockAppSettings: vi.fn(),
+  mockCoderProject: vi.fn(),
+  mockUser: vi.fn(),
+  mockAdminSettings: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    chatSession: { update: mockUpdate },
+    chatSession: { update: mockUpdate, findMany: vi.fn().mockResolvedValue([]) },
     chatMessage: { findMany: mockFindUnique },
+    appSettings: { findUnique: mockAppSettings },
+    coderProject: { findFirst: mockCoderProject },
+    user: { findUnique: mockUser },
+    adminSettings: { findUnique: mockAdminSettings },
   },
 }));
 
@@ -92,6 +105,10 @@ beforeEach(() => {
   );
   mockGetPooledSession.mockReturnValue(undefined);
   mockRemove.mockResolvedValue(undefined);
+  mockAppSettings.mockResolvedValue(null);
+  mockCoderProject.mockResolvedValue(null);
+  mockUser.mockResolvedValue({ role: "admin" });
+  mockAdminSettings.mockResolvedValue(null);
 });
 
 describe("PATCH session  live agent session", () => {
@@ -189,6 +206,52 @@ describe("PATCH session  pinning", () => {
     });
 
     await patch({ pinned: true });
+
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH session  tool switches", () => {
+  it("stores only the category the chat flipped", async () => {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { ...STORED, toolConfig: null },
+    });
+    mockGetPooledSession.mockReturnValue({ session: makeSession() });
+
+    const res = await patch({ toolConfig: { infra: false } });
+
+    expect(res.status).toBe(200);
+    const data = (mockUpdate.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
+    // A plain chat defaults infra on, so switching it off is an explicit override.
+    expect(data.toolConfig).toEqual({ infra: false });
+    expect(mockRemove).toHaveBeenCalledWith(`${USER_ID}:${SESSION_ID}`);
+  });
+
+  it("enables a category its project runs with for this chat", async () => {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { ...STORED, projectId: "project-1", toolConfig: { infra: false } },
+    });
+    mockCoderProject.mockResolvedValue({ toolConfig: { infra: true } });
+
+    await patch({ toolConfig: { infra: true } });
+
+    const data = (mockUpdate.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
+    // Matching the project's value drops the chat's override instead of pinning it.
+    expect(data.toolConfig).toBe(Prisma.DbNull);
+  });
+
+  it("leaves the row alone when the chat already has that choice", async () => {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { ...STORED, toolConfig: { infra: false } },
+    });
+
+    await patch({ toolConfig: { infra: false } });
 
     expect(mockUpdate).not.toHaveBeenCalled();
   });

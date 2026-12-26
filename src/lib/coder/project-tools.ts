@@ -6,7 +6,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { sparseToolConfig } from "@/lib/pi/coder-tools";
+import { sparseToolConfig } from "@/lib/pi/tool-config";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { normalizeProjectKind } from "./project-kind";
 

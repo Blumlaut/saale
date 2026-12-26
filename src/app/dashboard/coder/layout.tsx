@@ -19,7 +19,7 @@ import { ProjectIssuePane } from "@/components/coder/project-issue-pane";
 import { ProjectStatusPane } from "@/components/coder/project-status-pane";
 import { ProjectThreadsPane } from "@/components/coder/project-threads-pane";
 import { useProjectHeader } from "@/components/coder/use-project-header";
-import { useProjectToolConfig } from "@/components/coder/use-project-tool-config";
+import { useChatToolConfig } from "@/hooks/use-chat-tool-config";
 import { DOC_PARAM } from "@/lib/coder/doc-path";
 import {
   parseThreadListParam,
@@ -185,7 +185,7 @@ export default function CoderLayout() {
   // documents project keeps one rail whether a document, a chat or nothing is
   // open beside it, and that has to hold before a chat has ever opened.
   const header = useProjectHeader(projectId);
-  const { toolConfig, toggleTool } = useProjectToolConfig(projectId);
+  const { toolConfig, toggleTool } = useChatToolConfig(sessionId);
   const kind = header.project?.kind ?? state?.project?.kind ?? null;
   const docsProject = kind === "docs";
   const params = useSearchParams();

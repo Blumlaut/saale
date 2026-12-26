@@ -1,9 +1,14 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const { mockGet, mockRemove, mockMarkRebuildPending } = vi.hoisted(() => ({
+const { mockGet, mockRemove, mockMarkRebuildPending, mockChats } = vi.hoisted(() => ({
   mockGet: vi.fn(),
   mockRemove: vi.fn(),
   mockMarkRebuildPending: vi.fn(),
+  mockChats: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({
+  prisma: { chatSession: { findMany: mockChats } },
 }));
 
 vi.mock("@/lib/pi/agent-pool", () => ({
@@ -13,7 +18,7 @@ vi.mock("@/lib/pi/agent-pool", () => ({
   markRebuildPending: mockMarkRebuildPending,
 }));
 
-import { syncPooledAgentSession } from "@/lib/pi/sync-pooled-session";
+import { syncPooledAgentSession, syncProjectChatSessions } from "@/lib/pi/sync-pooled-session";
 
 /**
  * A settings change has to reach the live agent session, and the system prompt
@@ -87,5 +92,44 @@ describe("syncPooledAgentSession", () => {
     await sync({ modelName: "claude-opus-4-1" });
 
     expect(mockRemove).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncProjectChatSessions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("rebuilds each pooled chat of a project", async () => {
+    mockChats.mockResolvedValue([{ id: "chat-1" }]);
+    pooled();
+
+    await syncProjectChatSessions("user-1", "project-1");
+
+    expect(mockChats).toHaveBeenCalledWith({
+      where: { projectId: "project-1", userId: "user-1" },
+      select: { id: true },
+    });
+    expect(mockRemove).toHaveBeenCalledWith("user-1:chat-1");
+  });
+
+  it("marks a streaming chat for rebuild instead of aborting it", async () => {
+    mockChats.mockResolvedValue([{ id: "chat-1" }]);
+    pooled(true);
+
+    await syncProjectChatSessions("user-1", "project-1");
+
+    expect(mockMarkRebuildPending).toHaveBeenCalledWith("user-1:chat-1");
+    expect(mockRemove).not.toHaveBeenCalled();
+  });
+
+  it("skips chats with no pooled session", async () => {
+    mockChats.mockResolvedValue([{ id: "chat-1" }]);
+    mockGet.mockReturnValue(undefined);
+
+    await syncProjectChatSessions("user-1", "project-1");
+
+    expect(mockRemove).not.toHaveBeenCalled();
+    expect(mockMarkRebuildPending).not.toHaveBeenCalled();
   });
 });

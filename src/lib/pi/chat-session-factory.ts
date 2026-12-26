@@ -8,7 +8,7 @@ import { buildAgentSystemPrompt } from "./processing-state";
 import { buildCoderSystemPrompt } from "./coder-prompt";
 import { sessionEnvValues } from "./session-env";
 import { commitAttributionLine, resolveAttributionLine } from "./commit-attribution";
-import { resolveCoderToolConfig, resolveCoderToolPolicies } from "./coder-tools";
+import { resolveCoderToolPolicies } from "./coder-tools";
 import { loadUserFeatures } from "@/lib/permissions/feature-access";
 import { gateToolConfig } from "@/lib/permissions/tool-gating";
 import { createSessionBuildContext, type SessionBuildContext } from "@/lib/session-context";
@@ -28,6 +28,7 @@ import { promptSearchSources } from "@/lib/web/prompt";
 import { readStoredGithubSource } from "@/lib/github";
 import { isBuiltinSkillName, VISUALS_SKILL } from "@/lib/skills/builtin";
 import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
+import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 
 /**
@@ -265,8 +266,8 @@ export async function createChatAgentSession(
   const ctx = options.sessionContext ?? createSessionBuildContext(userId);
 
   const model = options.model ?? (await resolveChatModel(userId, chatSession, ctx));
-  // A coder chat follows its project's choice, then its own, for a category
-  // neither names. A chat keeps the registry defaults it always had.
+  // A project chat layers its own switches over its project's over the account
+  // defaults; a plain chat overrides the account's chat defaults.
   const stored = chatSession.toolConfig as ToolConfig | null;
   const project = chatSession.projectId
     ? await loadProjectChatDefaults(userId, chatSession.projectId)
@@ -274,19 +275,19 @@ export async function createChatAgentSession(
   // A subagent's role decides its tool set. The parent's config stays with the
   // parent, so a child only ever has what its role allows.
   const role = resolveSubagentRole(chatSession.agentRole);
-  const configured: ToolConfig = role
-    ? (resolveSubagentToolConfig(role, stored as Record<string, unknown> | null) as ToolConfig)
-    : chatSession.projectId
-      ? (resolveCoderToolConfig(
-          stored as Record<string, unknown> | null,
-          project?.toolConfig,
-        ) as ToolConfig)
-      : stored
-        ? { ...stored }
-        : {};
   // A feature an admin switched off takes its categories with it: the tool is
   // not offered, and the prompt does not announce one.
-  const toolConfig = gateToolConfig(configured, await loadUserFeatures(userId, ctx));
+  const toolConfig = role
+    ? gateToolConfig(
+        resolveSubagentToolConfig(role, stored as Record<string, unknown> | null) as ToolConfig,
+        await loadUserFeatures(userId, ctx),
+      )
+    : (
+        await loadChatToolConfigState(userId, chatSession, {
+          ctx,
+          projectToolConfig: project ? project.toolConfig : null,
+        })
+      ).effective;
   // A coder chat asks about less: its own policies stand open on the file tools,
   // and the gate judges its shell commands by the workspace.
   const basePolicies = chatSession.projectId

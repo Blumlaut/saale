@@ -2,11 +2,9 @@ import { fetchJson, postJson } from "@/lib/http";
 import { sendChatMessage } from "@/lib/chat/send-message";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { DEFAULT_THINKING_LEVEL_SETTING } from "@/lib/pi/thinking-levels";
-import type { ToolConfig } from "@/lib/pi/tool-config";
 
 interface UserSettings {
   defaultThinkingLevel?: string;
-  defaultToolConfig?: ToolConfig;
 }
 
 /**
@@ -20,7 +18,7 @@ export async function createChatSession(options?: {
   /** Set to start a coder chat; the server applies the coder tool defaults. */
   projectId?: string;
 }): Promise<{ id: string }> {
-  // Fetch user settings for the thinking level and the tool defaults
+  // Fetch user settings for the thinking level a new chat starts on
   let settings: UserSettings | null = null;
 
   try {
@@ -37,11 +35,9 @@ export async function createChatSession(options?: {
     temporary: options?.temporary || false,
     // No model on the row: the server resolves it by the chat's purpose.
     thinkingLevel: settings?.defaultThinkingLevel || DEFAULT_THINKING_LEVEL_SETTING,
-    // A coder chat's tools come from the coder defaults on the server, not
-    // from the chat defaults fetched here.
-    ...(options?.projectId
-      ? { projectId: options.projectId }
-      : { toolConfig: settings?.defaultToolConfig || undefined }),
+    // Tools resolve on the server from the chat, its project and the account
+    // defaults, so a new chat starts with no switches of its own.
+    ...(options?.projectId ? { projectId: options.projectId } : {}),
   });
 
   // Every list of chats reads again, so the list the user came from carries the

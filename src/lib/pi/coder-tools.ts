@@ -7,7 +7,7 @@
  * whatever a given project needs.
  */
 
-import { TOOL_CATEGORIES, toolCategoryEntries, type ToolCategoryKey } from "./tool-categories";
+import { TOOL_CATEGORIES, type ToolCategoryKey } from "./tool-categories";
 import type { ToolPolicy } from "./tool-infos";
 
 /**
@@ -53,28 +53,4 @@ export function resolveCoderToolPolicies(
   stored: Record<string, string> | null | undefined,
 ): Record<string, string> {
   return { ...CODER_POLICY_DEFAULTS, ...stored };
-}
-
-/**
- * A coder chat's tool config: the project's choice, the layer above it on top,
- * the coder default wherever neither names a category.
- *
- * Stored sparse (only what the user changed), so a category added later follows
- * `CODER_TOOL_DEFAULTS` instead of staying off for everyone.
- */
-export function resolveCoderToolConfig(
-  own: Record<string, unknown> | null | undefined,
-  project: Record<string, unknown> | null | undefined = null,
-): Record<ToolCategoryKey, boolean> {
-  const config = { ...CODER_TOOL_DEFAULTS };
-  for (const category of TOOL_CATEGORIES) {
-    const entry = own?.[category.key] ?? project?.[category.key];
-    if (typeof entry === "boolean") config[category.key] = entry;
-  }
-  return config;
-}
-
-/** A tool config of unknown shape, kept to the categories that exist. */
-export function sparseToolConfig(value: unknown): Partial<Record<ToolCategoryKey, boolean>> {
-  return Object.fromEntries(toolCategoryEntries(value));
 }

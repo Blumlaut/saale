@@ -201,7 +201,9 @@ describe("chat session factory", () => {
       expect(options.modelProvider).toBe("anthropic");
       expect(options.modelName).toBe("claude-sonnet-4-5");
       expect(options.thinkingLevel).toBe("high");
-      expect(options.toolConfig).toEqual({ terminal: true, memory: false });
+      expect(options.toolConfig).toMatchObject({ terminal: true, memory: false });
+      // A plain chat follows the registry defaults for every unnamed category.
+      expect((options.toolConfig as Record<string, boolean>).infra).toBe(true);
       // Saale's own prompt, never Pi's default coding-agent prompt.
       expect(String(options.systemPrompt)).toContain("You are Saale");
       expect(String(options.systemPrompt)).toContain("Be brief.");
@@ -483,7 +485,7 @@ describe("chat session factory", () => {
       const options = mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>;
       expect(options.modelProvider).toBe("openai");
       expect(options.modelName).toBe("gpt-6");
-      expect(options.toolConfig).toEqual({});
+      expect(options.toolConfig).toMatchObject({ terminal: true, memory: true, infra: true });
     });
 
     it("forwards the stored thinking level unchanged for Saale's 'default' setting", async () => {

@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe("useChatSessionState", () => {
-  it("applySession applies server metadata (model, thinking, tools)", () => {
+  it("applySession applies server metadata (model, thinking)", () => {
     const { result } = renderHook(() => useChatSessionState("sess-1"));
 
     act(() => {
@@ -29,42 +29,11 @@ describe("useChatSessionState", () => {
         modelProvider: "openai",
         modelName: "gpt-4o",
         thinkingLevel: "high",
-        toolConfig: { mail: false },
       });
     });
 
     expect(result.current.modelId).toBe("openai/gpt-4o");
     expect(result.current.thinkingLevel).toBe("high");
-    expect(result.current.toolConfig).toMatchObject({ mail: false });
-  });
-
-  it("lays a project's categories under the chat's own", async () => {
-    const { result } = renderHook(() => useChatSessionState("sess-1"));
-
-    act(() => {
-      result.current.applySession({
-        toolConfig: { email: false },
-        projectToolConfig: { email: true, calendar: true },
-      });
-    });
-
-    // The chat's own choice wins, the project's fills the rest.
-    expect(result.current.toolConfig.email).toBe(false);
-    expect(result.current.toolConfig.calendar).toBe(true);
-  });
-
-  it("keeps the project's categories after a PATCH answer", async () => {
-    const { result } = renderHook(() => useChatSessionState("sess-1"));
-
-    act(() => {
-      result.current.applySession({ toolConfig: {}, projectToolConfig: { calendar: true } });
-    });
-    act(() => {
-      // A PATCH answer carries the chat's config alone.
-      result.current.applySession({ toolConfig: { calendar: false } });
-    });
-
-    expect(result.current.toolConfig.calendar).toBe(false);
   });
 
   it("applySession does NOT echo server data back as a redundant PATCH", async () => {
@@ -166,19 +135,5 @@ describe("useChatSessionState", () => {
       await result.current.saveTitle("   ");
     });
     expect(mockPatchJson).not.toHaveBeenCalled();
-  });
-
-  it("toggleTool flips the category and persists", async () => {
-    const { result } = renderHook(() => useChatSessionState("sess-1"));
-    const before = result.current.toolConfig.mail;
-
-    await act(async () => {
-      await result.current.toggleTool("mail");
-    });
-
-    expect(result.current.toolConfig.mail).toBe(!before);
-    expect(mockPatchJson).toHaveBeenCalledWith("/api/chat/sessions/sess-1", {
-      toolConfig: expect.objectContaining({ mail: !before }),
-    });
   });
 });

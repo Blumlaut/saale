@@ -3,13 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { patchJson } from "@/lib/http";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
-import { DEFAULT_TOOL_CONFIG, type ToolConfig } from "@/lib/pi/tool-config";
-import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
-import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 
 /**
- * Session metadata state: title, model, thinking level and tool config, plus
- * their persistence. Extracted from ChatInterface so the component only
+ * Session metadata state: title, model and thinking level, plus their
+ * persistence. Extracted from ChatInterface so the component only
  * orchestrates messages/streaming while this hook owns the session settings.
  */
 
@@ -28,9 +25,6 @@ interface SessionData {
   modelName?: string;
   defaultModel?: { provider: string; name: string } | null;
   thinkingLevel?: string;
-  toolConfig?: ToolConfig;
-  /** A coder chat's project layer, laid under the chat's own choices. */
-  projectToolConfig?: Partial<Record<ToolCategoryKey, boolean>> | null;
   /** The chat is in the archive. A project chat then has no checkout to run in. */
   archived?: boolean;
   archivedReadOnly?: boolean;
@@ -46,7 +40,6 @@ export function useChatSessionState(sessionId: string) {
   // What answers while the chat has no model of its own.
   const [defaultModelId, setDefaultModelId] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState("off");
-  const [toolConfig, setToolConfig] = useState<ToolConfig>(DEFAULT_TOOL_CONFIG);
   const [subagentOf, setSubagentOf] = useState<SubagentParent | null>(null);
   // An archived project chat lost its checkout, so it reads and never answers.
   const [archivedReadOnly, setArchivedReadOnly] = useState(false);
@@ -55,9 +48,6 @@ export function useChatSessionState(sessionId: string) {
   // its first message, server-side, so the only way a sidebar learns about it
   // is this comparison: nothing here was clicked.
   const titleRef = useRef("");
-  // The project's tool categories, kept because a PATCH answer carries the
-  // chat's own config and not the layer under it.
-  const projectToolsRef = useRef<Partial<Record<ToolCategoryKey, boolean>> | null>(null);
 
   const applyTitle = useCallback((title: string) => {
     if (!title || title === titleRef.current) return;
@@ -92,19 +82,6 @@ export function useChatSessionState(sessionId: string) {
         setThinkingLevel(session.thinkingLevel);
         prevThinkingLevelRef.current = session.thinkingLevel;
       }
-      if (session.projectToolConfig !== undefined)
-        projectToolsRef.current = session.projectToolConfig;
-      const projectTools = projectToolsRef.current;
-      if (session.toolConfig || projectTools) {
-        setToolConfig(
-          projectTools
-            ? (resolveCoderToolConfig(
-                session.toolConfig as Record<string, unknown> | null,
-                projectTools,
-              ) as ToolConfig)
-            : { ...DEFAULT_TOOL_CONFIG, ...session.toolConfig },
-        );
-      }
     },
     [applyTitle],
   );
@@ -124,19 +101,6 @@ export function useChatSessionState(sessionId: string) {
       }
     },
     [sessionId],
-  );
-
-  const toggleTool = useCallback(
-    async (category: keyof ToolConfig) => {
-      const updated = { ...toolConfig, [category]: !toolConfig[category] };
-      setToolConfig(updated);
-      try {
-        await patchJson(`/api/chat/sessions/${sessionId}`, { toolConfig: updated });
-      } catch (err) {
-        console.error("Failed to save tool config:", err);
-      }
-    },
-    [toolConfig, sessionId],
   );
 
   // ── Persist model/thinking changes (debounced) ─────────────────────────
@@ -181,11 +145,9 @@ export function useChatSessionState(sessionId: string) {
     defaultModelId,
     thinkingLevel,
     setThinkingLevel,
-    toolConfig,
     subagentOf,
     archivedReadOnly,
     applySession,
     saveTitle,
-    toggleTool,
   };
 }
