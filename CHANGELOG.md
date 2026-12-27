@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026.12.18 - 2026-12-27
+
+- resolve chat tools from one layered config (15e1dcd0)
+
 ## 2026.12.17 - 2026-12-26
 
 - build one sse frame per event (6e16a1ea)
