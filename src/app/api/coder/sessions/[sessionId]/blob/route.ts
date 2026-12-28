@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { loadSessionBlob } from "@/lib/coder/blob";
 import { GitError } from "@/lib/coder/git";
 import { contentEtag, matchesEtag } from "@/lib/files/http";
@@ -13,7 +13,7 @@ import { inlineSafeType } from "@/lib/files/mime";
  * text for. Without a sha it is the worktree's copy; with one, the copy that
  * commit holds.
  */
-export const GET = withSession<{ sessionId: string }>(
+export const GET = withChatSessionAccess<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
     const params = request.nextUrl.searchParams;
     const path = params.get("path");

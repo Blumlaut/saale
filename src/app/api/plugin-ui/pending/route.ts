@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { getSession, requireChatSessionOwner } from "@/lib/auth";
+import { getSession } from "@/lib/auth";
+import { requireChatSessionAccess } from "@/lib/chat/access";
 import {
   getPendingPluginUiRequests,
   getPendingPluginUiRequestsForUser,
@@ -19,7 +20,7 @@ export async function GET(request: NextRequest) {
   const sessionId = request.nextUrl.searchParams.get("sessionId");
 
   if (sessionId) {
-    const authResult = await requireChatSessionOwner(sessionId);
+    const authResult = await requireChatSessionAccess(sessionId);
     if (!authResult.ok) return authResult.response;
 
     const requests = await getPendingPluginUiRequests(sessionId);

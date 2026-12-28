@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withChatSessionOwner } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { getCommandMeta } from "@/lib/commands/catalog";
 import { COMMAND_HANDLERS } from "@/lib/commands/handlers";
 import type { CommandName } from "@/lib/commands/catalog";
@@ -13,7 +13,7 @@ import type { CommandOptions } from "@/lib/commands/types";
  * here while the user is filling a `size:` in. Everything else (a fixed list
  * of options, a boolean) it offers by itself.
  */
-export const GET = withChatSessionOwner(async ({ request, sessionId, userId }) => {
+export const GET = withChatSessionAccess(async ({ request, sessionId, userId }) => {
   const name = request.nextUrl.searchParams.get("name")?.toLowerCase() ?? "";
   const meta = getCommandMeta(name);
   if (!meta) {

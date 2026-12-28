@@ -13,7 +13,13 @@ const { mockRequireChatSessionOwner, mockExecuteCommand, mockAdoptChatUpload } =
   mockAdoptChatUpload: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
+vi.mock("@/lib/auth", () => ({
+  requireChatSessionOwner: mockRequireChatSessionOwner,
+  getSession: vi.fn(async () => ({ user: { id: "fallback-user" } })),
+}));
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: vi.fn(async () => null),
+}));
 vi.mock("@/lib/commands/execute", () => ({ executeCommand: mockExecuteCommand }));
 vi.mock("@/lib/file-attachment", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/file-attachment")>()),
@@ -40,7 +46,11 @@ function post(body: unknown, raw?: string) {
 describe("POST /api/chat/sessions/[sessionId]/command", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRequireChatSessionOwner.mockResolvedValue({ ok: true, userId: USER_ID });
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { id: SESSION_ID, userId: USER_ID, projectId: null },
+    });
   });
 
   it("refuses a session the caller does not own", async () => {
@@ -88,7 +98,15 @@ describe("POST /api/chat/sessions/[sessionId]/command", () => {
     expect(await res.json()).toEqual({ kind: "done", name: "stfu", outcome: { message: "ok" } });
     expect(mockExecuteCommand).toHaveBeenCalledWith(
       "stfu",
-      { surface: "web", userId: USER_ID, sessionId: SESSION_ID, args: "stop", files: [] },
+      {
+        surface: "web",
+        userId: USER_ID,
+        sessionId: SESSION_ID,
+        args: "stop",
+        files: [],
+        isChatOwner: true,
+        canManageChat: true,
+      },
       undefined,
     );
   });
@@ -114,7 +132,15 @@ describe("POST /api/chat/sessions/[sessionId]/command", () => {
 
     expect(mockExecuteCommand).toHaveBeenCalledWith(
       "model",
-      { surface: "web", userId: USER_ID, sessionId: SESSION_ID, args: "", files: [] },
+      {
+        surface: "web",
+        userId: USER_ID,
+        sessionId: SESSION_ID,
+        args: "",
+        files: [],
+        isChatOwner: true,
+        canManageChat: true,
+      },
       "anthropic:claude",
     );
   });
@@ -173,6 +199,8 @@ describe("POST /api/chat/sessions/[sessionId]/command", () => {
             size: 2048,
           },
         ],
+        isChatOwner: true,
+        canManageChat: true,
       },
       undefined,
     );

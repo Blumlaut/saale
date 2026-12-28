@@ -12,6 +12,8 @@ import { NextRequest } from "next/server";
 
 const {
   mockRequireChatSessionOwner,
+  mockGetSession,
+  mockResolveChatAccess,
   mockIsSessionActive,
   mockRegisterActiveSession,
   mockSetPendingPrompt,
@@ -20,6 +22,8 @@ const {
   mockReadImageAsBase64,
 } = vi.hoisted(() => ({
   mockRequireChatSessionOwner: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockResolveChatAccess: vi.fn(),
   mockIsSessionActive: vi.fn(),
   mockRegisterActiveSession: vi.fn().mockResolvedValue(undefined),
   mockSetPendingPrompt: vi.fn().mockResolvedValue(undefined),
@@ -28,7 +32,11 @@ const {
   mockReadImageAsBase64: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
+vi.mock("@/lib/auth", () => ({
+  requireChatSessionOwner: mockRequireChatSessionOwner,
+  getSession: mockGetSession,
+}));
+vi.mock("@/lib/cowork/access", () => ({ resolveChatAccess: mockResolveChatAccess }));
 vi.mock("@/lib/redis", () => ({
   isSessionActive: mockIsSessionActive,
   registerActiveSession: mockRegisterActiveSession,
@@ -41,6 +49,9 @@ vi.mock("@/lib/pi/agent-pool", () => ({
 }));
 vi.mock("@/lib/image-attachment", () => ({ readImageAsBase64: mockReadImageAsBase64 }));
 vi.mock("@/lib/pi/session-events", () => ({ publishSessionEvent: vi.fn().mockResolvedValue(1) }));
+vi.mock("@/lib/chat/message-senders", () => ({
+  messageSenders: vi.fn(async () => new Map()),
+}));
 
 const {
   mockGetQueuedMessage,
@@ -91,10 +102,15 @@ function queuedRow(overrides: Record<string, unknown> = {}) {
 describe("PATCH /queue/:messageId", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRequireChatSessionOwner.mockResolvedValue({ ok: true, userId: USER_ID, session: {} });
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { id: SESSION_ID, userId: USER_ID, projectId: null },
+    });
   });
 
   it("rewrites the queued text", async () => {
+    mockGetQueuedMessage.mockResolvedValue(queuedRow());
     mockUpdateQueuedMessageContent.mockResolvedValue(queuedRow({ content: "edited text" }));
 
     const res = await PATCH(
@@ -113,6 +129,7 @@ describe("PATCH /queue/:messageId", () => {
   });
 
   it("rejects empty content", async () => {
+    mockGetQueuedMessage.mockResolvedValue(queuedRow());
     const res = await PATCH(
       new NextRequest(URL, { method: "PATCH", body: JSON.stringify({ content: "   " }) }),
       params,
@@ -123,6 +140,7 @@ describe("PATCH /queue/:messageId", () => {
   });
 
   it("reports a conflict when the message was already delivered", async () => {
+    mockGetQueuedMessage.mockResolvedValue(queuedRow());
     mockUpdateQueuedMessageContent.mockResolvedValue(null);
 
     const res = await PATCH(
@@ -137,10 +155,15 @@ describe("PATCH /queue/:messageId", () => {
 describe("DELETE /queue/:messageId", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRequireChatSessionOwner.mockResolvedValue({ ok: true, userId: USER_ID, session: {} });
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { id: SESSION_ID, userId: USER_ID, projectId: null },
+    });
   });
 
   it("cancels the queued message", async () => {
+    mockGetQueuedMessage.mockResolvedValue(queuedRow());
     mockRemoveQueuedMessage.mockResolvedValue(true);
 
     const res = await DELETE(new NextRequest(URL, { method: "DELETE" }), params);
@@ -161,7 +184,11 @@ describe("DELETE /queue/:messageId", () => {
 describe("POST /queue/:messageId (send now)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRequireChatSessionOwner.mockResolvedValue({ ok: true, userId: USER_ID, session: {} });
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { id: SESSION_ID, userId: USER_ID, projectId: null },
+    });
     mockGetQueuedMessage.mockResolvedValue(queuedRow());
     mockClaimQueuedMessage.mockResolvedValue(true);
   });
@@ -240,5 +267,68 @@ describe("POST /queue/:messageId (send now)", () => {
 
     expect(res.status).toBe(409);
     expect(mockIsSessionActive).not.toHaveBeenCalled();
+  });
+});
+
+describe("queue actions by a project member", () => {
+  const OWNER = "owner-1";
+  const MEMBER = "member-1";
+
+  function asMember() {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Not found" }), { status: 404 }),
+    });
+    mockGetSession.mockResolvedValue({ user: { id: MEMBER } });
+    mockResolveChatAccess.mockResolvedValue({
+      session: { id: SESSION_ID, userId: OWNER, createdById: OWNER, projectId: "p1" },
+      ownerId: OWNER,
+      viewerId: MEMBER,
+      projectId: "p1",
+      isOwner: false,
+      canManage: false,
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsSessionActive.mockResolvedValue(false);
+    asMember();
+    mockGetQueuedMessage.mockResolvedValue(queuedRow({ senderId: OWNER, sessionId: SESSION_ID }));
+  });
+
+  it("cannot rewrite, cancel or steer the owner's queued message", async () => {
+    const edited = await PATCH(
+      new NextRequest(URL, { method: "PATCH", body: JSON.stringify({ content: "mine now" }) }),
+      params,
+    );
+    expect(edited.status).toBe(403);
+    expect(mockUpdateQueuedMessageContent).not.toHaveBeenCalled();
+
+    const cancelled = await DELETE(new NextRequest(URL, { method: "DELETE" }), params);
+    expect(cancelled.status).toBe(403);
+    expect(mockRemoveQueuedMessage).not.toHaveBeenCalled();
+
+    const steered = await POST(new NextRequest(URL, { method: "POST" }), params);
+    expect(steered.status).toBe(403);
+    expect(mockClaimQueuedMessage).not.toHaveBeenCalled();
+  });
+
+  it("can rewrite and cancel their own queued message", async () => {
+    mockGetQueuedMessage.mockResolvedValue(queuedRow({ senderId: MEMBER, sessionId: SESSION_ID }));
+    mockUpdateQueuedMessageContent.mockResolvedValue(
+      queuedRow({ senderId: MEMBER, content: "edited", sessionId: SESSION_ID }),
+    );
+    mockRemoveQueuedMessage.mockResolvedValue(true);
+
+    const edited = await PATCH(
+      new NextRequest(URL, { method: "PATCH", body: JSON.stringify({ content: "edited" }) }),
+      params,
+    );
+    expect(edited.status).toBe(200);
+
+    const cancelled = await DELETE(new NextRequest(URL, { method: "DELETE" }), params);
+    expect(cancelled.status).toBe(200);
+    expect(mockRemoveQueuedMessage).toHaveBeenCalledWith(OWNER, SESSION_ID, MESSAGE_ID);
   });
 });

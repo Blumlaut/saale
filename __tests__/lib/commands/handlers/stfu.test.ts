@@ -32,6 +32,15 @@ describe("/stfu", () => {
     mockListSubagents.mockResolvedValue([]);
   });
 
+  it("refuses to change the approval posture for a project member", async () => {
+    const outcome = await stfuHandler.run(
+      { ...ctx("owner-1"), isChatOwner: false } as CommandContext,
+      "on",
+    );
+    expect(outcome.tone).toBe("error");
+    expect(await getRedis().get("saale:auto-approve:owner-1:session-1")).toBeNull();
+  });
+
   it("offers a window, a permanent mode and turning off, with 'enable' current while it is off", async () => {
     const prompt = await stfuHandler.prepare!(ctx("u1"));
 

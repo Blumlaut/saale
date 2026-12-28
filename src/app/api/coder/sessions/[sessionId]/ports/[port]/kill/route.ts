@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { killChatPort, SandboxUnavailableError, UnknownChatPortError } from "@/lib/coder/ports";
 import { TerminalNotReadyError } from "@/lib/coder/terminal";
 import { SandboxApiError } from "@/lib/sandbox/client";
@@ -8,7 +8,7 @@ import { SandboxApiError } from "@/lib/sandbox/client";
  * POST /api/coder/sessions/:id/ports/:port/kill. Stop the process listening on
  * one of the chat's ports.
  */
-export const POST = withSession<{ sessionId: string; port: string }>(
+export const POST = withChatSessionAccess<{ sessionId: string; port: string }>(
   async ({ userId, params: { sessionId, port: rawPort } }) => {
     const port = Number(rawPort);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {

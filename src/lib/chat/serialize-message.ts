@@ -1,5 +1,6 @@
 import type { ChatAttachment, ChatMessage } from "@prisma/client";
 import type { AttachmentData, Message } from "@/components/chat/types";
+import type { ChatParticipant } from "@/lib/cowork/types";
 import { parseStoredToolCalls, redactToolCallsForShare } from "@/lib/chat/redact-tool-calls";
 import { shareImageUrl } from "@/lib/chat/share-image-url";
 import { parseTurnStats } from "@/lib/pi/turn-stats-schema";
@@ -76,7 +77,10 @@ export function serializeSharedChatMessage(message: ShareableChatMessage, token:
   };
 }
 
-export function serializeChatMessage(message: ChatMessageWithAttachments): Message {
+export function serializeChatMessage(
+  message: ChatMessageWithAttachments,
+  sender?: ChatParticipant | null,
+): Message {
   return {
     id: message.id,
     role: message.role as Message["role"],
@@ -97,6 +101,7 @@ export function serializeChatMessage(message: ChatMessageWithAttachments): Messa
       : undefined,
     parentMessageId: message.parentMessageId || undefined,
     createdAt: message.createdAt.toISOString(),
+    ...(sender ? { sender } : {}),
     ...(message.stats ? { stats: parseTurnStats(message.stats) } : {}),
     attachments: message.attachments.map(serializeAttachment),
     ...(message.role === "compaction"

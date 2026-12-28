@@ -42,6 +42,7 @@ import {
 import type { ChatRunLog } from "@/lib/chat/agent-run";
 import { deleteChatSession } from "@/lib/chat/delete-session";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
+import { promptContentFor } from "@/lib/chat/third-party";
 
 /**
  * How long after boot to look.
@@ -199,7 +200,11 @@ async function resumeRun(run: InflightChatRun): Promise<ResumeOutcome> {
     userId,
     chatSession,
     model,
-    target: { id: target.id, content: target.content, attachments: target.attachments },
+    target: {
+      id: target.id,
+      content: promptContentFor(target, userId),
+      attachments: target.attachments,
+    },
     resume: true,
     log,
   });

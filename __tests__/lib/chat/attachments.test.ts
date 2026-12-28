@@ -44,7 +44,7 @@ describe("adoptChatAttachments", () => {
         },
       ],
     });
-    expect(mockAdoptChatUpload).toHaveBeenCalledWith("user-1", ref);
+    expect(mockAdoptChatUpload).toHaveBeenCalledWith("user-1", ref, {});
   });
 
   it("refuses an empty file before adopting anything", async () => {

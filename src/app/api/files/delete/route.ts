@@ -2,7 +2,12 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api-body";
 import { FilePathEscapeError } from "@/lib/files/errors";
-import { fileErrorResponse, openRequestTarget, resolveRequestPath } from "@/lib/files/request";
+import {
+  fileErrorResponse,
+  isTargetRoot,
+  openRequestTarget,
+  resolveRequestPath,
+} from "@/lib/files/request";
 import { deleteEntrySchema } from "@/lib/files/schema";
 
 /**
@@ -21,7 +26,7 @@ export async function POST(request: NextRequest) {
     if (!body.ok) return body.response;
 
     const path = resolveRequestPath(target.opened, body.data.path);
-    if (path === target.opened.info.root) throw new FilePathEscapeError(path);
+    if (isTargetRoot(target.opened, path)) throw new FilePathEscapeError(path);
 
     await target.opened.provider.remove(path);
     return NextResponse.json({ path });

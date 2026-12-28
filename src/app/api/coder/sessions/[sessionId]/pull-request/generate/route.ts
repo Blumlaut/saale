@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { generatePullRequestDraft, PullRequestDraftError } from "@/lib/coder/pull-request-generate";
 
 /** POST /api/coder/sessions/:id/pull-request/generate. A title and description for the branch. */
-export const POST = withSession<{ sessionId: string }>(
+export const POST = withChatSessionAccess<{ sessionId: string }>(
   async ({ userId, params: { sessionId } }) => {
     try {
       const draft = await generatePullRequestDraft(userId, sessionId);

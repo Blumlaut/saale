@@ -13,7 +13,13 @@ const { mockRequireChatSessionOwner, mockImageOptions, mockModelOptions } = vi.h
   mockModelOptions: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
+vi.mock("@/lib/auth", () => ({
+  requireChatSessionOwner: mockRequireChatSessionOwner,
+  getSession: vi.fn(async () => ({ user: { id: "fallback-user" } })),
+}));
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: vi.fn(async () => null),
+}));
 vi.mock("@/lib/commands/handlers", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/commands/handlers")>();
   return {

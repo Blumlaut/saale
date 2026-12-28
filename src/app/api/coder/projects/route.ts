@@ -9,9 +9,13 @@ import {
   createProject,
   generatingProjectIds,
   listProjects,
+  listSharedProjects,
   reorderProjects,
   serializeCreatedProject,
   serializeProjectList,
+  sharedGenerating,
+  type CoderProjectChat,
+  type CoderProjectSummary,
 } from "@/lib/coder/projects";
 import { refreshStalePullRequests } from "@/lib/coder/pull-request";
 
@@ -40,28 +44,63 @@ const createProjectSchema = z.object({
 });
 
 /**
+ * The chats of each workspace owner, since a chat's pull request is read as the
+ * account the workspace belongs to.
+ */
+function chatsByOwner(
+  viewerId: string,
+  projects: CoderProjectSummary[],
+  sharedProjects: CoderProjectSummary[],
+): Map<string, CoderProjectChat[]> {
+  const byOwner = new Map<string, CoderProjectChat[]>();
+  const add = (ownerId: string, chats: CoderProjectChat[]): void => {
+    if (chats.length === 0) return;
+    byOwner.set(ownerId, [...(byOwner.get(ownerId) ?? []), ...chats]);
+  };
+
+  add(
+    viewerId,
+    projects.flatMap((project) => project.chats),
+  );
+  for (const project of sharedProjects) {
+    if (project.ownerId) add(project.ownerId, project.chats);
+  }
+  return byOwner;
+}
+
+/**
  * GET /api/coder/projects: the user's projects, in the order the index shows
- * them.
+ * them, and the ones other accounts shared with them.
  *
  * Each project carries its latest chats, which is what the landing page lists
- * under it. `isGenerating` comes from Redis, the same source the chat list uses.
+ * under it. `isGenerating` comes from Redis, the same source the chat list uses,
+ * read per workspace: a shared project's chats belong to its owner.
  */
 export const GET = withSession(async ({ userId }) => {
   try {
-    const [projects, generating] = await Promise.all([
+    const [projects, sharedProjects, generating] = await Promise.all([
       listProjects(userId),
+      listSharedProjects(userId),
       getActiveSessions(userId),
     ]);
+
+    const shared = await sharedGenerating(sharedProjects);
+    const generatingChats = new Set([...generating, ...shared.generating]);
+    const generatingProjects = new Set([
+      ...(await generatingProjectIds(userId, generating)),
+      ...shared.generatingProjects,
+    ]);
+
     // A merged pull request only says so once the forge is asked again, and the
     // list polls. The answer lands on the next poll, not this response.
-    void refreshStalePullRequests(
-      userId,
-      projects.flatMap((project) => project.chats),
-    ).catch((err: unknown) => {
-      console.error(`Failed to refresh the pull requests of ${userId}:`, err);
-    });
+    for (const [ownerId, chats] of chatsByOwner(userId, projects, sharedProjects)) {
+      void refreshStalePullRequests(ownerId, chats).catch((err: unknown) => {
+        console.error(`Failed to refresh the pull requests of ${ownerId}:`, err);
+      });
+    }
+
     return NextResponse.json(
-      serializeProjectList(projects, generating, await generatingProjectIds(userId, generating)),
+      serializeProjectList(projects, generatingChats, generatingProjects, sharedProjects),
     );
   } catch (err) {
     console.error("Failed to list coder projects:", err);

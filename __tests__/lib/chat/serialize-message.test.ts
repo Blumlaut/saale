@@ -161,6 +161,15 @@ describe("serializeChatMessage", () => {
     expect(message.toolCalls?.[0]).toMatchObject({ name: "generate_image", status: "running" });
   });
 
+  it("carries the sender when the chat attributes its messages", () => {
+    const sender = { id: "member-1", name: "Bob", image: null };
+    const attributed = serializeChatMessage(messageRow("[]"), sender);
+    expect(attributed.sender).toEqual(sender);
+
+    const plain = serializeChatMessage(messageRow("[]"));
+    expect(plain.sender).toBeUndefined();
+  });
+
   it("reports a finished call as completed, and a failed one as an error", () => {
     const message = serializeChatMessage(
       messageRow(

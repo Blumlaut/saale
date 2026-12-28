@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { withChatSessionOwner } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
+import { promptContentFor } from "@/lib/chat/third-party";
+import { notifyMessagesChanged } from "@/lib/chat/message-events";
 import { prisma } from "@/lib/db";
 import {
   claimSendTurn,
@@ -12,6 +14,7 @@ import {
 } from "@/lib/redis";
 import { get, getPoolKey } from "@/lib/pi/agent-pool";
 import { requiredMessageText } from "@/lib/chat/message-content";
+import { isMessageSender } from "@/lib/chat/message-auth";
 
 /**
  * PATCH /api/chat/sessions/:sessionId/messages/:messageId. Edit a user message.
@@ -19,8 +22,8 @@ import { requiredMessageText } from "@/lib/chat/message-content";
  * Updates the message in place, deletes all messages after it,
  * and returns a stream URL for the new AI response.
  */
-export const PATCH = withChatSessionOwner<{ sessionId: string; messageId: string }>(
-  async ({ request, sessionId, params: { messageId }, userId }) => {
+export const PATCH = withChatSessionAccess<{ sessionId: string; messageId: string }>(
+  async ({ request, sessionId, params: { messageId }, userId, viewerId, isOwner }) => {
     // One edit or send owns the next turn; without the claim a send from
     // another tab can land while this rewrite is deciding what follows it.
     const sendClaimHeld = await claimSendTurn(sessionId);
@@ -47,6 +50,9 @@ export const PATCH = withChatSessionOwner<{ sessionId: string; messageId: string
 
       if (!message) {
         return NextResponse.json({ error: "Message not found" }, { status: 404 });
+      }
+      if (!isMessageSender(message, viewerId, isOwner)) {
+        return NextResponse.json({ error: "You can only edit your own messages" }, { status: 403 });
       }
       if (message.role !== "user") {
         return NextResponse.json({ error: "Only user messages can be edited" }, { status: 400 });
@@ -82,7 +88,7 @@ export const PATCH = withChatSessionOwner<{ sessionId: string; messageId: string
       await prisma.$transaction(async (tx) => {
         // Update the message content
         await tx.chatMessage.update({
-          where: { id: messageId },
+          where: { id: messageId, sessionId, session: { userId } },
           data: {
             content: sanitizedContent,
             editedAt: new Date(),
@@ -94,6 +100,7 @@ export const PATCH = withChatSessionOwner<{ sessionId: string; messageId: string
         await tx.chatMessage.deleteMany({
           where: {
             sessionId,
+            session: { userId },
             OR: [
               { createdAt: { gt: message.createdAt } },
               { createdAt: message.createdAt, id: { gt: messageId } },
@@ -119,7 +126,7 @@ export const PATCH = withChatSessionOwner<{ sessionId: string; messageId: string
       // the model reads the edited text as a new message after the old one.
       await setPendingHistoryRewind(sessionId, {
         messageId,
-        previousContent: message.content,
+        previousContent: promptContentFor(message, userId),
         userMessageIndex,
       });
 
@@ -130,6 +137,8 @@ export const PATCH = withChatSessionOwner<{ sessionId: string; messageId: string
       if (pooled) {
         pooled.lastPromptedMessageId = null;
       }
+
+      await notifyMessagesChanged(sessionId);
 
       return NextResponse.json({
         ok: true,

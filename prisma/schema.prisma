@@ -48,6 +48,10 @@ model User {
   mcpServers               McpServer[]
   mcpOAuthCredentials      McpOAuthCredential[]
   coderProjects            CoderProject[]
+  sharedProjects           CoderProjectMember[]
+  seenChatSessions         ChatSessionSeen[]
+  sentChatMessages         ChatMessage[]              @relation("ChatMessageSender")
+  createdChatSessions      ChatSession[]              @relation("ChatSessionCreator")
   prompts                  Prompt[]
   pushSubscriptions        PushSubscription[]
   usageEvents              UsageEvent[]
@@ -194,6 +198,11 @@ model ChatSession {
   lastSeenAt          DateTime?
   /// Set for a coder chat: the project it works in. null is a normal chat.
   projectId           String?
+  /// Who opened the chat. Null for a chat the project's owner opened. An invited
+  /// member's chat lives under the owner and names them here.
+  createdById         String?
+  createdBy           User?           @relation("ChatSessionCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  seenBy              ChatSessionSeen[]
   coderWorktree       CoderWorktree?
   project             CoderProject?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   /// "user" | "watcher". A chat a watcher fire opened is an ordinary coder chat
@@ -252,6 +261,7 @@ model ChatSession {
   @@index([userId, createdAt])
   @@index([userId, archivedAt])
   @@index([projectId, lastActivityAt])
+  @@index([createdById])
   @@index([shareToken])
   @@index([origin, originId])
   @@index([parentSessionId])
@@ -307,6 +317,7 @@ model CoderProject {
   updatedAt            DateTime            @updatedAt
   user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   chats                ChatSession[]
+  members              CoderProjectMember[]
   mcpServers           McpServer[]
   worktrees            CoderWorktree[]
   scriptWatchers       ScriptWatcher[]
@@ -316,6 +327,23 @@ model CoderProject {
   @@unique([userId, slug])
   @@index([userId])
   @@map("CoderProject")
+}
+
+/// Another Saale account a project is shared with.
+///
+/// The owner stays on `CoderProject.userId`: workspace, settings and API keys
+/// are theirs. A member reaches the owner's workspace through this row.
+model CoderProjectMember {
+  id        String       @id @default(cuid())
+  projectId String
+  userId    String
+  createdAt DateTime     @default(now())
+  project   CoderProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("CoderProjectMember")
 }
 
 /// One worktree, one coder chat. The row holds the path so cleanup can retry
@@ -391,6 +419,10 @@ model ChatMessage {
   id              String           @id
   sessionId       String
   role            String // "user" | "assistant" | "system"
+  /// Who sent a user turn: an invited member's id, or null for the owner and
+  /// for every row written before sharing existed.
+  senderId        String?
+  sender          User?            @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: SetNull)
   content         String           @db.Text
   thinking        String?          @db.Text // thinking/reasoning content for assistant turns
   toolCalls       String?          @db.Text // JSON array of tool calls
@@ -410,7 +442,26 @@ model ChatMessage {
 
   @@index([sessionId, createdAt])
   @@index([sessionId, queuedAt])
+  @@index([sessionId, senderId])
   @@map("ChatMessage")
+}
+
+/// When one account last had a chat on screen.
+///
+/// A shared project chat is read by several accounts, so the unread dot compares
+/// each viewer's own row against `lastActivityAt`. The owner keeps the column on
+/// `ChatSession` as the fallback for chats shared with nobody.
+model ChatSessionSeen {
+  id         String      @id @default(cuid())
+  sessionId  String
+  userId     String
+  lastSeenAt DateTime
+  session    ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([userId])
+  @@map("ChatSessionSeen")
 }
 
 /// A prompt that has not settled yet: written when a run claims its chat and

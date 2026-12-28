@@ -14,6 +14,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { resolveChatAccess } from "@/lib/cowork/access";
 import { CoderCleanupError, refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
 import type { CleanupCode } from "@/lib/coder/force-delete";
 import { deleteChatSession } from "./delete-session";
@@ -38,23 +39,24 @@ export interface QueuedDeletes {
  * A checkout holding work that exists nowhere else refuses here, while the user
  * still has the box that can confirm the discard.
  *
- * @throws when the chat does not exist or is not owned by the user.
+ * @throws when the chat does not exist or the viewer cannot manage it.
  */
 async function queueChatDelete(
-  userId: string,
+  viewerId: string,
   sessionId: string,
   force: boolean = false,
 ): Promise<void> {
-  const session = await prisma.chatSession.findFirst({
-    where: { id: sessionId, userId },
-    select: { projectId: true },
-  });
-  if (!session) throw new Error(`Chat not found: ${sessionId}`);
+  const access = await resolveChatAccess(viewerId, sessionId);
+  if (!access) throw new Error(`Chat not found: ${sessionId}`);
+  if (!access.canManage) throw new Error("Only the chat's owner or creator can manage this chat");
 
-  if (session.projectId && !force) await refuseChatWorktreeDelete(userId, sessionId);
+  const ownerId = access.ownerId;
+  if (access.session.projectId && !force) {
+    await refuseChatWorktreeDelete(ownerId, sessionId);
+  }
 
   await prisma.chatSession.updateMany({
-    where: { id: sessionId, userId },
+    where: { id: sessionId, userId: ownerId },
     data: {
       deletingAt: new Date(),
       deletingForce: force,
@@ -75,7 +77,7 @@ async function queueChatDelete(
  * out and what is not, so it can leave the failures for a retry.
  */
 export async function queueChatDeletes(
-  userId: string,
+  viewerId: string,
   sessionIds: string[],
   force: boolean = false,
 ): Promise<QueuedDeletes> {
@@ -85,7 +87,7 @@ export async function queueChatDeletes(
   // A repeated id would report a "not found" failure on its second pass.
   for (const sessionId of new Set(sessionIds)) {
     try {
-      await queueChatDelete(userId, sessionId, force);
+      await queueChatDelete(viewerId, sessionId, force);
       queued.push(sessionId);
     } catch (err) {
       console.error(`Failed to queue the delete of chat session ${sessionId}:`, err);

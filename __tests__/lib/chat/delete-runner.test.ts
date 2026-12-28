@@ -75,6 +75,11 @@ vi.mock("@/lib/chat/delete-session", () => ({
     mockDeleteChatSession(userId, sessionId, force),
 }));
 
+const mockResolveChatAccess = vi.fn();
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: (...args: unknown[]) => mockResolveChatAccess(...args),
+}));
+
 const mockRefuse = vi.fn();
 vi.mock("@/lib/coder/worktree-removal", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/coder/worktree-removal")>();
@@ -96,6 +101,18 @@ beforeEach(() => {
   mockRefuse.mockResolvedValue(undefined);
   chats.set("chat-1", { userId: USER_ID, projectId: null });
   chats.set("chat-2", { userId: USER_ID, projectId: null });
+  mockResolveChatAccess.mockImplementation(async (viewerId: string, sessionId: string) => {
+    const chat = chats.get(sessionId);
+    if (!chat || chat.userId !== viewerId) return null;
+    return {
+      session: { id: sessionId, userId: chat.userId, projectId: chat.projectId },
+      ownerId: chat.userId,
+      viewerId,
+      projectId: chat.projectId,
+      isOwner: true,
+      canManage: true,
+    };
+  });
 });
 
 describe("queueChatDeletes", () => {
@@ -178,6 +195,28 @@ describe("queueChatDeletes", () => {
 
     await runDeletes();
     expect(mockDeleteChatSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a shared chat the viewer cannot manage", async () => {
+    mockResolveChatAccess.mockResolvedValueOnce({
+      session: { id: "chat-1", userId: OTHER_USER, projectId: "project-1" },
+      ownerId: OTHER_USER,
+      viewerId: USER_ID,
+      projectId: "project-1",
+      isOwner: false,
+      canManage: false,
+    });
+
+    const result = await queueChatDeletes(USER_ID, ["chat-1"]);
+
+    expect(result.queued).toEqual([]);
+    expect(result.failed).toEqual([
+      {
+        sessionId: "chat-1",
+        error: "Only the chat's owner or creator can manage this chat",
+      },
+    ]);
+    expect(marked.has("chat-1")).toBe(false);
   });
 
   it("counts a repeated id once", async () => {

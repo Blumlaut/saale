@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { deleteAllImages } from "@/lib/image-attachment";
 import { publishSessionEvent } from "@/lib/pi/session-events";
 import type { Message } from "@/components/chat/types";
+import type { ChatParticipant } from "@/lib/cowork/types";
 import {
   serializeChatMessage,
   type ChatMessageWithAttachments,
@@ -35,8 +36,11 @@ export async function listQueuedMessages(sessionId: string): Promise<ChatMessage
   });
 }
 
-export function serializeQueuedMessages(messages: ChatMessageWithAttachments[]): Message[] {
-  return messages.map(serializeChatMessage);
+export function serializeQueuedMessages(
+  messages: ChatMessageWithAttachments[],
+  senders?: ReadonlyMap<string, ChatParticipant>,
+): Message[] {
+  return messages.map((message) => serializeChatMessage(message, senders?.get(message.id)));
 }
 
 export async function countQueuedMessages(sessionId: string): Promise<number> {

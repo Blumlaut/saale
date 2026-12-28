@@ -7,6 +7,7 @@ import {
   childPath,
   fileErrorResponse,
   openRequestTarget,
+  isTargetRoot,
   resolveRequestPath,
 } from "@/lib/files/request";
 import { renameEntrySchema } from "@/lib/files/schema";
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
     if (!body.ok) return body.response;
 
     const path = resolveRequestPath(target.opened, body.data.path);
-    if (path === target.opened.info.root) throw new FilePathEscapeError(path);
+    if (isTargetRoot(target.opened, path)) throw new FilePathEscapeError(path);
 
     const destination = childPath(dirName(path), body.data.name);
     if (destination !== path && (await target.opened.provider.stat(destination))) {

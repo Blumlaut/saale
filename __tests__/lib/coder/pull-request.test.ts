@@ -23,8 +23,11 @@ const mocks = vi.hoisted(() => ({
   loadCoderSession: vi.fn(),
   // The real module answers `{}` when nothing is configured; the mock must too,
   // or the code under test trips over an undefined env.
-  commandEnv: vi.fn(async () => ({})),
+  commandEnv: vi.fn(
+    async (_actorId: string, _options?: unknown): Promise<Record<string, string>> => ({}),
+  ),
   userEnv: vi.fn(async () => ({})),
+  sandboxEnv: vi.fn(async (_id: string): Promise<Record<string, string>> => ({})),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: { chatSession: { updateMany: mocks.updateMany } } }));
@@ -37,10 +40,16 @@ vi.mock("@/lib/coder/actions", async (importOriginal) => ({
   runGitAction: mocks.runGitAction,
 }));
 vi.mock("@/lib/coder/changes", () => ({ loadCoderSession: mocks.loadCoderSession }));
-vi.mock("@/lib/sandbox/env", () => ({ resolveSandboxEnv: vi.fn(async () => ({})) }));
-vi.mock("@/lib/github/env", () => ({
+vi.mock("@/lib/sandbox/env", () => ({ resolveSandboxEnv: mocks.sandboxEnv }));
+vi.mock("@/lib/github/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/env")>()),
   resolveGithubCommandEnv: mocks.commandEnv,
   resolveGithubUserEnv: mocks.userEnv,
+  resolveActorGithubCredential: async (actorId: string) => {
+    const ownEnv = await mocks.sandboxEnv(actorId);
+    const commandEnv = await mocks.commandEnv(actorId, { ownEnv });
+    return { token: commandEnv.GH_TOKEN ?? ownEnv.GH_TOKEN ?? null, ownEnv };
+  },
 }));
 
 const OPEN_PR = {
@@ -139,6 +148,52 @@ describe("syncPullRequest", () => {
     });
   });
 
+  it("reads the forge with the credential of the account that asked", async () => {
+    mocks.commandEnv.mockResolvedValue({ GH_TOKEN: "member-token" });
+    mocks.sandboxEnv.mockImplementation(async (id: string) =>
+      id === "member-1" ? {} : { GH_TOKEN: "owner-token" },
+    );
+    mocks.runInWorkspace.mockResolvedValue({
+      stdout: JSON.stringify(OPEN_PR),
+      stderr: "",
+      exitCode: 0,
+    });
+
+    await syncPullRequest("owner-1", "c1", "member-1");
+
+    expect(mocks.commandEnv).toHaveBeenCalledWith("member-1", { ownEnv: {} });
+    const [, options] = mocks.runInWorkspace.mock.calls[0] as [
+      string,
+      { env: Record<string, string> },
+    ];
+    expect(options.env).toEqual({ GH_TOKEN: "member-token" });
+    // The answer still lands on the owner's row, which is where the work is.
+    expect(mocks.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "c1", userId: "owner-1" } }),
+    );
+  });
+
+  it("carries no token and disables the workspace's GitHub readers for a member without a connection", async () => {
+    mocks.commandEnv.mockResolvedValue({});
+    mocks.sandboxEnv.mockImplementation(async (id: string) =>
+      id === "member-1" ? {} : { GH_TOKEN: "owner-token" },
+    );
+    mocks.runInWorkspace.mockResolvedValue({
+      stdout: JSON.stringify(OPEN_PR),
+      stderr: "",
+      exitCode: 0,
+    });
+
+    await syncPullRequest("owner-1", "c1", "member-1");
+
+    const [, options] = mocks.runInWorkspace.mock.calls[0] as [
+      string,
+      { env: Record<string, string> },
+    ];
+    expect(options.env.GH_TOKEN).toBeUndefined();
+    expect(options.env).toMatchObject({ SAALE_NO_GITHUB_CREDENTIAL: "1" });
+  });
+
   it("writes down that it asked, and keeps what it knew, when nobody answered", async () => {
     mocks.runInWorkspace.mockResolvedValue({
       stdout: "",
@@ -231,6 +286,7 @@ describe("createPullRequest", () => {
       },
       project: null,
     });
+    mocks.sandboxEnv.mockResolvedValue({});
     mocks.commandEnv.mockResolvedValue({ GH_TOKEN: "installation-token" });
     mocks.userEnv.mockResolvedValue({ GH_TOKEN: "personal-token" });
     mocks.runGitAction.mockResolvedValue({ output: "" });
@@ -243,10 +299,30 @@ describe("createPullRequest", () => {
 
     await createPullRequest("u1", "c1", { draft: true });
 
-    expect(mocks.runGitAction).toHaveBeenCalledWith("u1", "c1", { action: "push" });
+    expect(mocks.runGitAction).toHaveBeenCalledWith("u1", "c1", { action: "push" }, "u1");
     expect(mocks.runGitAction.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.runInWorkspace.mock.invocationCallOrder[0] ?? 0,
     );
+  });
+
+  it("pushes and authors as the member who asked, in the owner's workspace", async () => {
+    mocks.sandboxEnv.mockImplementation(async (id: string) =>
+      id === "member-1" ? {} : { GH_TOKEN: "owner-token" },
+    );
+    mocks.runInWorkspace
+      .mockResolvedValueOnce({ stdout: `${CREATED}\n`, stderr: "", exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: JSON.stringify(OPEN_PR), stderr: "", exitCode: 0 });
+
+    await createPullRequest("owner-1", "c1", { draft: false }, "member-1");
+
+    expect(mocks.runGitAction).toHaveBeenCalledWith(
+      "owner-1",
+      "c1",
+      { action: "push" },
+      "member-1",
+    );
+    expect(mocks.commandEnv).toHaveBeenCalledWith("member-1", { ownEnv: {} });
+    expect(mocks.userEnv).toHaveBeenCalledWith("member-1", {});
   });
 
   it("stops with git's reason when the branch could not be pushed", async () => {

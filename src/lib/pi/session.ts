@@ -7,7 +7,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createSandboxOperations } from "@/lib/sandbox/operations";
 import { builtinSkillsDir } from "@/lib/skills/builtin";
-import { resolveGithubChatEnv } from "@/lib/github";
+import { NO_CREDENTIAL_ENV, resolveGithubChatEnv } from "@/lib/github";
+import { resolveGithubChatActor } from "@/lib/chat/prompt-author";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
 import type { SessionBuildContext } from "@/lib/session-context";
 import { userIdentity } from "@/lib/sandbox/identity";
@@ -68,14 +69,35 @@ export async function createSandboxScopedTools(
       // One GitHub credential per command, never two: the chat's env either
       // hands in the app's token and drops the account's own `GH_TOKEN`, or it
       // leaves that variable alone and delivers nothing.
-      const github = await resolveGithubChatEnv(userId, sessionId, userEnv).catch(
-        (err: unknown) => {
-          console.error(`Failed to resolve the GitHub credential of session ${sessionId}:`, err);
-          return { env: {}, stripOwnToken: false };
-        },
-      );
+      const actorId = await resolveGithubChatActor(sessionId, userId).catch((err: unknown) => {
+        console.error(`Failed to resolve the GitHub actor of session ${sessionId}:`, err);
+        return userId;
+      });
+      const actorEnv =
+        actorId === userId
+          ? userEnv
+          : await resolveSandboxEnv(actorId).catch((err: unknown) => {
+              console.error(`Failed to load sandbox variables for member ${actorId}:`, err);
+              return {};
+            });
+      const github = await resolveGithubChatEnv(actorId, sessionId, actorEnv, {
+        sessionOwnerId: userId,
+      }).catch((err: unknown) => {
+        console.error(`Failed to resolve the GitHub credential of session ${sessionId}:`, err);
+        return actorId === userId
+          ? { env: {}, stripOwnToken: false }
+          : { env: { ...NO_CREDENTIAL_ENV }, stripOwnToken: true };
+      });
       const accountEnv: Record<string, string> = { ...userEnv };
-      if (github.stripOwnToken) delete accountEnv.GH_TOKEN;
+      if (actorId !== userId) {
+        delete accountEnv.GH_TOKEN;
+        delete accountEnv.GITHUB_TOKEN;
+        delete accountEnv.SAALE_GITHUB_SCOPED_TOKEN;
+      }
+      if (github.stripOwnToken) {
+        delete accountEnv.GH_TOKEN;
+        delete accountEnv.GITHUB_TOKEN;
+      }
 
       return { ...sessionEnvVars(userId, sessionId), ...accountEnv, ...github.env };
     },

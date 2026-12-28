@@ -8,13 +8,27 @@ import { userWorkspacePath } from "@/lib/sandbox/workspace";
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
-const { mockRequireSession } = vi.hoisted(() => ({
-  mockRequireSession: vi.fn(),
-}));
+const { mockRequireSession, mockResolveChatAccess, mockResolveProjectAccess, mockPrisma } =
+  vi.hoisted(() => ({
+    mockRequireSession: vi.fn(),
+    mockResolveChatAccess: vi.fn(),
+    mockResolveProjectAccess: vi.fn(),
+    mockPrisma: {
+      chatMessage: { findMany: vi.fn() },
+      chatAttachment: { findMany: vi.fn() },
+    },
+  }));
 
 vi.mock("@/lib/auth", () => ({
   requireSession: mockRequireSession,
 }));
+
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: mockResolveChatAccess,
+  resolveProjectAccess: mockResolveProjectAccess,
+}));
+
+vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 
 const { mockLoadChatCheckout } = vi.hoisted(() => ({
   mockLoadChatCheckout: vi.fn(),
@@ -47,7 +61,18 @@ afterAll(async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   mockRequireSession.mockResolvedValue({ ok: true, user: { id: USER_ID } });
+  mockResolveChatAccess.mockImplementation(async (viewerId: string) => ({
+    session: { id: "chat-1", userId: USER_ID },
+    ownerId: USER_ID,
+    viewerId,
+    projectId: null,
+    isOwner: true,
+    canManage: true,
+  }));
   mockLoadChatCheckout.mockResolvedValue(null);
+  mockResolveProjectAccess.mockResolvedValue(null);
+  mockPrisma.chatMessage.findMany.mockResolvedValue([]);
+  mockPrisma.chatAttachment.findMany.mockResolvedValue([]);
   await fs.rm(userRoot, { recursive: true, force: true });
   await fs.mkdir(userRoot, { recursive: true });
 });
@@ -324,5 +349,92 @@ describe("workspace file as a browser row", () => {
 
   it("404s a file that is no longer in the workspace", async () => {
     expect((await statRequest("gone.md")).status).toBe(404);
+  });
+});
+
+describe("workspace files for a shared project member", () => {
+  const MEMBER = "member-1";
+  const SHARED_CHAT = "chat-shared";
+
+  function asMember() {
+    mockRequireSession.mockResolvedValue({ ok: true, user: { id: MEMBER } });
+    mockResolveChatAccess.mockResolvedValue({
+      session: { id: SHARED_CHAT, userId: USER_ID, projectId: "p1" },
+      ownerId: USER_ID,
+      viewerId: MEMBER,
+      projectId: "p1",
+      isOwner: false,
+      canManage: false,
+    });
+    mockResolveProjectAccess.mockResolvedValue({
+      project: {
+        id: "p1",
+        userId: USER_ID,
+        name: "Shared",
+        slug: "shared",
+        repoPath: "projects/shared",
+        originUrl: null,
+        defaultBranch: "main",
+        kind: "code",
+        chatMode: "worktree",
+      },
+      ownerId: USER_ID,
+      isOwner: false,
+    });
+  }
+
+  it("reads project files and the chat's own artifacts, and refuses the owner's other files", async () => {
+    await fs.mkdir(path.join(userRoot, "projects/shared"), { recursive: true });
+    await fs.mkdir(path.join(userRoot, "projects/other"), { recursive: true });
+    await fs.mkdir(path.join(userRoot, "uploads"), { recursive: true });
+    await fs.mkdir(path.join(userRoot, "generated"), { recursive: true });
+    await fs.mkdir(path.join(userRoot, ".tmp/other"), { recursive: true });
+    await fs.writeFile(path.join(userRoot, "projects/shared/readme.md"), "repo");
+    await fs.writeFile(path.join(userRoot, "notes.md"), "owner private");
+    await fs.writeFile(path.join(userRoot, "projects/other/secret.md"), "other project");
+    await fs.writeFile(path.join(userRoot, "uploads/shown.txt"), "shown");
+    await fs.writeFile(path.join(userRoot, "uploads/secret.txt"), "private upload");
+    await fs.writeFile(path.join(userRoot, "generated/pic.png"), "png");
+    await fs.writeFile(path.join(userRoot, ".tmp/other/upload-x"), "other scratch");
+
+    mockPrisma.chatMessage.findMany.mockResolvedValue([
+      {
+        toolCalls: JSON.stringify([
+          {
+            id: "call-1",
+            name: "show_file",
+            args: { filePath: "uploads/shown.txt" },
+            result: "Shared file",
+          },
+          {
+            id: "call-2",
+            name: "generate_image",
+            args: {},
+            result: 'Rendered\n{"_saaleImageMeta":{"path":"generated/pic.png"}}',
+          },
+        ]),
+      },
+    ]);
+    asMember();
+
+    expect((await sessionRequest("projects/shared/readme.md", SHARED_CHAT)).status).toBe(200);
+    expect((await sessionRequest("uploads/shown.txt", SHARED_CHAT)).status).toBe(200);
+    expect((await sessionRequest("generated/pic.png", SHARED_CHAT)).status).toBe(200);
+    expect((await sessionRequest("notes.md", SHARED_CHAT)).status).toBe(403);
+    expect((await sessionRequest("projects/other/secret.md", SHARED_CHAT)).status).toBe(403);
+    expect((await sessionRequest("uploads/secret.txt", SHARED_CHAT)).status).toBe(403);
+    expect((await sessionRequest(".tmp/other/upload-x", SHARED_CHAT)).status).toBe(403);
+  });
+
+  it("reads an attachment copy this chat owns", async () => {
+    await fs.mkdir(path.join(userRoot, "uploads"), { recursive: true });
+    const agentName = "report-stor1.pdf";
+    await fs.writeFile(path.join(userRoot, "uploads", agentName), "pdf");
+    mockPrisma.chatAttachment.findMany.mockResolvedValue([
+      { fileName: "report.pdf", storageId: "stor1", storagePath: "files/stor1-report.pdf" },
+    ]);
+    asMember();
+
+    expect((await sessionRequest(`uploads/${agentName}`, SHARED_CHAT)).status).toBe(200);
   });
 });

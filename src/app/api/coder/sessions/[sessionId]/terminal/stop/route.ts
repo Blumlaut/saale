@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { stopTerminalRun } from "@/lib/coder/terminal-runs";
 
 /**
@@ -9,7 +9,7 @@ import { stopTerminalRun } from "@/lib/coder/terminal-runs";
  * rather than a dropped connection. The exit reaches every reader the same way
  * as one the command produced itself.
  */
-export const POST = withSession<{ sessionId: string }>(
+export const POST = withChatSessionAccess<{ sessionId: string }>(
   async ({ userId, params: { sessionId } }) => {
     const stopped = await stopTerminalRun(userId, sessionId);
     return NextResponse.json({ stopped });

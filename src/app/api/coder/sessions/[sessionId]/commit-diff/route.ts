@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { GitError } from "@/lib/coder/git";
 import {
   loadCommitDiff,
@@ -15,7 +15,7 @@ import {
  * sha and the path are both re-checked against the repo, so a crafted one
  * cannot read a blob the commit never touched.
  */
-export const GET = withSession<{ sessionId: string }>(
+export const GET = withChatSessionAccess<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
     const params = request.nextUrl.searchParams;
     const sha = params.get("sha");

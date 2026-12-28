@@ -23,6 +23,7 @@ import { readGithubUserAccess } from "./app";
 import { readOwnGithubToken, resolveGithubAccess } from "./access";
 import { writeGithubCredentialFile } from "./credentials";
 import { credentialPolicyFor, readGithubTokenPrecedence, readStoredGithubSource } from "./policy";
+import { resolveSandboxEnv } from "@/lib/sandbox/env";
 import { ensureGithubSource } from "./reconcile";
 
 /** What a chat command's GitHub environment comes to. */
@@ -53,13 +54,39 @@ export function repositoryFromRemote(remoteUrl: string | null): {
  * exits on `SAALE_NO_GITHUB_CREDENTIAL`. A push then fails with "could not read
  * Username" and `gh` says why, instead of quietly widening.
  */
-const NO_CREDENTIAL_ENV: Record<string, string> = {
+export const NO_CREDENTIAL_ENV: Record<string, string> = {
   GIT_CONFIG_COUNT: "1",
   GIT_CONFIG_KEY_0: "credential.helper",
   GIT_CONFIG_VALUE_0: "",
   GIT_TERMINAL_PROMPT: "0",
   // The other reader of the same token file: the `gh` shim on the sandbox PATH.
   SAALE_NO_GITHUB_CREDENTIAL: "1",
+};
+
+/**
+ * A git credential helper that answers from `GH_TOKEN`.
+ *
+ * The helper form (`!`) is read as a shell snippet by git, so the token is
+ * expanded when the helper runs and never appears on a command line.
+ */
+export const GIT_CREDENTIAL_HELPER =
+  '!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f';
+
+/** The `-c` arguments that make git use only the command's own token. */
+export function gitCredentialArgs(): string[] {
+  return ["-c", "credential.helper=", "-c", `credential.helper=${GIT_CREDENTIAL_HELPER}`];
+}
+
+/**
+ * Environment making git use only the command's `GH_TOKEN`, never a helper
+ * from the workspace's `.gitconfig`.
+ */
+const GIT_TOKEN_ENV: Record<string, string> = {
+  GIT_CONFIG_COUNT: "2",
+  GIT_CONFIG_KEY_0: "credential.helper",
+  GIT_CONFIG_VALUE_0: "",
+  GIT_CONFIG_KEY_1: "credential.helper",
+  GIT_CONFIG_VALUE_1: GIT_CREDENTIAL_HELPER,
 };
 
 /** The repository a chat's checkout works in, when its project has a GitHub remote. */
@@ -102,13 +129,36 @@ async function chatRepository(
  * every repository the app is installed on. Either way only one credential is
  * live: with the app as the source the account's own `GH_TOKEN` is dropped from
  * the command's environment, unless the instance lets that variable win.
+ *
+ * `userId` is the account the command speaks for; `sessionOwnerId` anchors the
+ * repository lookup for a shared project's chat, whose rows belong to the
+ * project owner.
  */
 export async function resolveGithubChatEnv(
   userId: string,
   sessionId: string,
   ownEnv: Record<string, string> = {},
+  options: { sessionOwnerId?: string } = {},
 ): Promise<GithubChatEnv> {
   await ensureGithubSource(userId);
+
+  const sessionOwnerId = options.sessionOwnerId ?? userId;
+  if (sessionOwnerId !== userId) {
+    // A shared chat runs in the owner's workspace, so its files, git helpers
+    // and gh login belong to the owner. Only the member's own credential may
+    // answer here.
+    const access = await resolveGithubAccess(userId, { ownEnv, asUser: true }).catch(
+      (err: unknown) => {
+        console.error(`Failed to resolve the GitHub credential of member ${userId}:`, err);
+        return null;
+      },
+    );
+    if (!access) return { env: { ...NO_CREDENTIAL_ENV }, stripOwnToken: true };
+    return {
+      env: { GH_TOKEN: access.token, ...GIT_TOKEN_ENV },
+      stripOwnToken: true,
+    };
+  }
 
   const [source, precedence] = await Promise.all([
     readStoredGithubSource(userId),
@@ -122,7 +172,7 @@ export async function resolveGithubChatEnv(
     return { env: {}, stripOwnToken: false };
   }
 
-  const repository = await chatRepository(userId, sessionId);
+  const repository = await chatRepository(sessionOwnerId, sessionId);
   const access = await resolveGithubAccess(userId, {
     ...(repository ? { repository } : {}),
     ownEnv,
@@ -150,6 +200,29 @@ export async function resolveGithubChatEnv(
     };
   }
   return { env: { GH_TOKEN: access.token }, stripOwnToken: policy.stripUserToken };
+}
+
+/**
+ * The GitHub credential and sandbox variables of the account a command acts for.
+ *
+ * A member's own variables are read in their workspace, so the workspace
+ * owner's `GH_TOKEN` never answers for them.
+ */
+export async function resolveActorGithubCredential(
+  actorId: string,
+  context: string,
+): Promise<{ token: string | null; ownEnv: Record<string, string> }> {
+  const ownEnv: Record<string, string> = await resolveSandboxEnv(actorId).catch((err: unknown) => {
+    console.error(`Failed to load sandbox variables for ${context} by ${actorId}:`, err);
+    return {};
+  });
+  const commandEnv: Record<string, string> = await resolveGithubCommandEnv(actorId, {
+    ownEnv,
+  }).catch((err: unknown) => {
+    console.error(`Failed to resolve the GitHub credential for ${context} by ${actorId}:`, err);
+    return {};
+  });
+  return { token: commandEnv.GH_TOKEN ?? ownEnv.GH_TOKEN ?? null, ownEnv };
 }
 
 /**

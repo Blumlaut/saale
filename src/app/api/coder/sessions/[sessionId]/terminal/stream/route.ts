@@ -1,4 +1,4 @@
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { attachTerminalRun, type TerminalRunEvent } from "@/lib/coder/terminal-runs";
 import { streamTerminalSse } from "@/lib/terminal/sse-stream";
 
@@ -10,10 +10,11 @@ import { streamTerminalSse } from "@/lib/terminal/sse-stream";
  * nothing. A run that already printed replays before the live output starts, so
  * reopening the panel shows what happened while it was closed.
  */
-export const GET = withSession<{ sessionId: string }>(({ userId, params: { sessionId } }) =>
-  streamTerminalSse<TerminalRunEvent>({
-    label: `chat ${sessionId}`,
-    attach: (listen) => attachTerminalRun(userId, sessionId, listen),
-    endsOn: (event) => event.type === "exit" || event.type === "error",
-  }),
+export const GET = withChatSessionAccess<{ sessionId: string }>(
+  ({ userId, params: { sessionId } }) =>
+    streamTerminalSse<TerminalRunEvent>({
+      label: `chat ${sessionId}`,
+      attach: (listen) => attachTerminalRun(userId, sessionId, listen),
+      endsOn: (event) => event.type === "exit" || event.type === "error",
+    }),
 );

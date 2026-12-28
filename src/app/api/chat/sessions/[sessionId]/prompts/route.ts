@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { promptPickerItemsForChat } from "@/lib/prompts/chat";
-import { withChatSessionOwner } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 
 /**
  * GET /api/chat/sessions/:sessionId/prompts. The prompts this chat offers, the
  * user's own plus the ones in its checkout's `.pi/prompts`, which the composer
  * lists under its `/` menu.
  */
-export const GET = withChatSessionOwner(async ({ userId, session }) => {
+export const GET = withChatSessionAccess(async ({ userId, session }) => {
   const prompts = await promptPickerItemsForChat(userId, session);
   return NextResponse.json({ prompts });
 });

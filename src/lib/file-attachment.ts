@@ -4,6 +4,7 @@ import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
 import { openUserFileTarget } from "@/lib/files/targets";
 import { sanitizeFileName } from "@/lib/files/safe-name";
 import { stagedUploadPath } from "@/lib/files/upload";
+import { workspaceTmpPath } from "@/lib/sandbox/workspace";
 import { formatFileSize } from "@/lib/utils";
 import {
   MAX_CHAT_FILE_BYTES,
@@ -76,6 +77,15 @@ export interface AdoptedChatFile {
   agentPath: string;
 }
 
+/** The agent-visible path of one chat attachment's copy in `uploads/`. */
+export function chatAttachmentAgentPath(
+  ownerRoot: string,
+  fileName: string,
+  storageId: string,
+): string {
+  return `${ownerRoot}/${CHAT_UPLOADS_DIR}/${chatUploadFileName(sanitizeFileName(fileName), storageId)}`;
+}
+
 /**
  * Adopt a staged upload as a chat attachment.
  *
@@ -85,12 +95,13 @@ export interface AdoptedChatFile {
 export async function adoptChatUpload(
   userId: string,
   ref: ChatAttachmentRef,
+  options: { stagingRoot?: string } = {},
 ): Promise<AdoptedChatFile> {
   const safeName = sanitizeFileName(ref.fileName);
   const { provider } = await openUserFileTarget(userId);
   const root = provider.root;
-  const staged = stagedUploadPath(root, ref.uploadId);
-  const agentPath = `${root}/${CHAT_UPLOADS_DIR}/${chatUploadFileName(safeName, ref.uploadId)}`;
+  const stagingRoot = options.stagingRoot ?? workspaceTmpPath(root);
+  const staged = stagedUploadPath(stagingRoot, ref.uploadId);
 
   const stats = await provider.stat(staged);
   if (!stats || stats.kind !== "file") throw new FileNotFoundError(staged);
@@ -102,6 +113,7 @@ export async function adoptChatUpload(
     const { buffer } = await provider.read(staged);
     const source = Buffer.from(buffer);
     const result = await processAndStoreImage(userId, source, ref.fileName, ref.mimeType, ref.size);
+    const agentPath = chatAttachmentAgentPath(root, ref.fileName, result.storageId);
     await provider.remove(staged);
     await provider.write(agentPath, source);
     return {
@@ -118,6 +130,7 @@ export async function adoptChatUpload(
 
   const storageId = newId();
   const storagePath = `files/${storageId}-${safeName}`;
+  const agentPath = chatAttachmentAgentPath(root, ref.fileName, storageId);
   await provider.rename(staged, `${root}/${storagePath}`);
   await provider.copy(`${root}/${storagePath}`, agentPath);
 

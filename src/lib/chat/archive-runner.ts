@@ -14,6 +14,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { resolveChatAccess, type ChatAccess } from "@/lib/cowork/access";
 import { refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
 import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
 import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
@@ -40,26 +41,18 @@ export interface QueuedArchives {
  * A checkout holding work that exists nowhere else refuses here, while the user
  * still has the box that can confirm the discard.
  *
- * @throws when the chat does not exist or is not owned by the user.
+ * @throws when the chat does not exist or the viewer cannot manage it.
  */
-async function queueChatArchive(
-  userId: string,
-  sessionId: string,
-  force: boolean = false,
-): Promise<void> {
-  const session = await prisma.chatSession.findFirst({
-    where: { id: sessionId, userId },
-    select: { projectId: true, archivedAt: true, archivingAt: true },
-  });
-  if (!session) throw new Error(`Chat not found: ${sessionId}`);
+async function queueChatArchive(access: ChatAccess, force: boolean = false): Promise<void> {
+  const { session, ownerId } = access;
   if (session.archivedAt || session.archivingAt) return;
 
   if (session.projectId && !force) {
-    await refuseChatWorktreeDelete(userId, sessionId, startCleanupBudget());
+    await refuseChatWorktreeDelete(ownerId, session.id, startCleanupBudget());
   }
 
   await prisma.chatSession.updateMany({
-    where: { id: sessionId, userId },
+    where: { id: session.id, userId: ownerId },
     data: {
       archivingAt: new Date(),
       archivingForce: force,
@@ -80,7 +73,7 @@ async function queueChatArchive(
  * into the archive and what is not, so it can keep the failures for a retry.
  */
 export async function queueChatArchives(
-  userId: string,
+  viewerId: string,
   sessionIds: string[],
   force: boolean = false,
 ): Promise<QueuedArchives> {
@@ -89,22 +82,35 @@ export async function queueChatArchives(
 
   // A repeated id would report a "not found" failure on its second pass.
   for (const sessionId of new Set(sessionIds)) {
+    let access: ChatAccess | null = null;
     try {
-      await queueChatArchive(userId, sessionId, force);
+      access = await resolveChatAccess(viewerId, sessionId);
+      if (!access) throw new Error(`Chat not found: ${sessionId}`);
+      if (!access.canManage) {
+        throw new Error("Only the chat's owner or creator can manage this chat");
+      }
+      await queueChatArchive(access, force);
       queued.push(sessionId);
     } catch (err) {
       console.error(`Failed to queue the archive of chat session ${sessionId}:`, err);
       const failure = cleanupFailure(err);
       // The refused chat wears the reason, so it is never a chat that quietly
       // stayed. The where clause leaves a newer queue entry alone.
-      await prisma.chatSession
-        .updateMany({
-          where: { id: sessionId, userId, archivingAt: null, archivedAt: null },
-          data: { archiveError: failure.error, archiveErrorCode: failure.code ?? null },
-        })
-        .catch((markErr: unknown) => {
-          console.error(`Failed to record the archive failure of chat ${sessionId}:`, markErr);
-        });
+      if (access?.canManage) {
+        await prisma.chatSession
+          .updateMany({
+            where: {
+              id: sessionId,
+              userId: access.ownerId,
+              archivingAt: null,
+              archivedAt: null,
+            },
+            data: { archiveError: failure.error, archiveErrorCode: failure.code ?? null },
+          })
+          .catch((markErr: unknown) => {
+            console.error(`Failed to record the archive failure of chat ${sessionId}:`, markErr);
+          });
+      }
       failed.push({
         sessionId,
         error: failure.error,

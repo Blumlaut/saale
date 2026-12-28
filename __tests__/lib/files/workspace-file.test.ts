@@ -179,3 +179,36 @@ describe("readWorkspaceFile for a coder chat", () => {
     ).rejects.toBeInstanceOf(FilePathEscapeError);
   });
 });
+
+describe("readWorkspaceFile confined to a project", () => {
+  const roots = () => [path.join(userRoot, "projects", "saale")];
+
+  it("reads a file inside the project's folders", async () => {
+    await writeWorkspaceFile("projects/saale/readme.md", "shared");
+
+    const file = await readWorkspaceFile(userId, "projects/saale/readme.md", { roots: roots() });
+
+    expect(Buffer.from(file.buffer).toString()).toBe("shared");
+  });
+
+  it("refuses a file elsewhere in the owner's workspace", async () => {
+    await writeWorkspaceFile("notes.md", "the owner's own");
+
+    await expect(readWorkspaceFile(userId, "notes.md", { roots: roots() })).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+  });
+
+  it("refuses a symlink inside the project that points out of it", async () => {
+    await writeWorkspaceFile("notes.md", "the owner's own");
+    await fs.mkdir(path.join(userRoot, "projects", "saale"), { recursive: true });
+    await fs.symlink(
+      path.join(userRoot, "notes.md"),
+      path.join(userRoot, "projects", "saale", "link.md"),
+    );
+
+    await expect(
+      readWorkspaceFile(userId, "projects/saale/link.md", { roots: roots() }),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+  });
+});

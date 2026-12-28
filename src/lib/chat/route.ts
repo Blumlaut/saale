@@ -5,6 +5,7 @@
 
 import type { NextRequest } from "next/server";
 import { requireChatSessionOwner, requireSession } from "@/lib/auth";
+import { requireChatSessionAccess } from "@/lib/chat/access";
 
 type ChatSessionOwner = Extract<Awaited<ReturnType<typeof requireChatSessionOwner>>, { ok: true }>;
 type SessionAuth = Extract<Awaited<ReturnType<typeof requireSession>>, { ok: true }>;
@@ -44,6 +45,39 @@ export function withChatSessionOwner<P extends { sessionId: string } = { session
       sessionId: params.sessionId,
       userId: authResult.userId,
       session: authResult.session,
+    });
+  };
+}
+
+interface SharedChatSessionContext<P> extends RouteContext<P> {
+  sessionId: string;
+  /** The account the chat's workspace and agent belong to. */
+  userId: string;
+  /** The signed-in account making this request. */
+  viewerId: string;
+  session: OwnedChatSession;
+  isOwner: boolean;
+  canManage: boolean;
+}
+
+/** Run a chat route after proving the caller owns `sessionId` or shares its project. */
+export function withChatSessionAccess<P extends { sessionId: string } = { sessionId: string }>(
+  handler: RouteHandler<SharedChatSessionContext<P>>,
+): (request: NextRequest, context: { params: Promise<P> }) => Promise<Response> {
+  return async (request, context) => {
+    const params = await context.params;
+    const authResult = await requireChatSessionAccess(params.sessionId);
+    if (!authResult.ok) return authResult.response;
+    const { session, ownerId, viewerId, isOwner, canManage } = authResult.access;
+    return handler({
+      request,
+      params,
+      sessionId: params.sessionId,
+      userId: ownerId,
+      viewerId,
+      session,
+      isOwner,
+      canManage,
     });
   };
 }

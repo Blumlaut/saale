@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db";
 import { normalizeThinkingLevelSetting } from "@/lib/pi/thinking-levels";
 import { createChatSessionRow } from "@/lib/chat/create-session";
 import { withSession } from "@/lib/chat/route";
-import { getProjectSettings, ownedProjectId } from "@/lib/coder/projects";
+import { resolveProjectAccess } from "@/lib/cowork/access";
+import { participantsBySession } from "@/lib/cowork/participants";
+import { unreadSessionIds } from "@/lib/cowork/seen";
 import { getActiveSessions } from "@/lib/redis";
 import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
 
@@ -24,14 +26,16 @@ export const GET = withSession(async ({ request, userId }) => {
   const projectId = searchParams.get("projectId");
   const archived = searchParams.get("archived") === "1";
 
-  const project = projectId ? await getProjectSettings(userId, projectId) : null;
-  if (projectId && !project) {
+  const access = projectId ? await resolveProjectAccess(userId, projectId) : null;
+  if (projectId && !access) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+  const ownerId = access?.ownerId ?? userId;
 
+  // A shared project's chats belong to its owner, so the whole project is
+  // listed instead of filtering by the viewer.
   const scope = {
-    userId,
-    projectId,
+    ...(access ? { projectId: access.project.id } : { userId, projectId: null }),
     ...LISTED_CHAT_WHERE,
     archivedAt: archived ? { not: null } : null,
   };
@@ -48,6 +52,8 @@ export const GET = withSession(async ({ request, userId }) => {
       take: 50,
       select: {
         id: true,
+        userId: true,
+        createdById: true,
         title: true,
         temporary: true,
         pinned: true,
@@ -78,23 +84,34 @@ export const GET = withSession(async ({ request, userId }) => {
   ]);
 
   // Source of truth: Redis tracks active generations (ephemeral. cleared on crash).
-  const activeSessionIds = await getActiveSessions(userId);
+  const [activeSessionIds, unreadIds, participants] = await Promise.all([
+    getActiveSessions(ownerId),
+    unreadSessionIds(userId, sessions),
+    participantsBySession(
+      sessions.map((s) => ({ id: s.id, userId: s.userId })),
+      userId,
+    ),
+  ]);
 
   return NextResponse.json({
     // What the list's header names for a project's chats. A normal chat list
     // has no project to name.
-    project: project
+    project: access
       ? {
-          id: project.id,
-          name: project.name,
-          slug: project.slug,
-          defaultBranch: project.defaultBranch,
+          id: access.project.id,
+          name: access.project.name,
+          slug: access.project.slug,
+          defaultBranch: access.project.defaultBranch,
         }
       : null,
     // How many chats the archive holds, so the list's fold is only offered when
     // there is something behind it.
     archivedCount,
     sessions: sessions.map((s) => ({
+      // The teammates who posted in the chat, besides the viewer.
+      participants: participants.get(s.id) ?? [],
+      // Owner, or the member who opened the chat.
+      canManage: s.userId === userId || s.createdById === userId,
       id: s.id,
       title: s.title,
       temporary: s.temporary,
@@ -104,8 +121,8 @@ export const GET = withSession(async ({ request, userId }) => {
       // A chat that started subagents folds them under itself.
       subagentCount: s._count.subagents,
       isGenerating: activeSessionIds.has(s.id),
-      // A chat with activity since the user last had it on screen wears a dot.
-      unread: s.lastSeenAt === null || s.lastActivityAt > s.lastSeenAt,
+      // A chat with activity since the viewer last had it on screen wears a dot.
+      unread: unreadIds.has(s.id),
       // The chat is on its way out: the list greys the row and stops offering it.
       deleting: s.deletingAt !== null,
       // An archive is on its way in: the row stays greyed until it lands.
@@ -139,22 +156,40 @@ export const POST = withSession(async ({ request, userId }) => {
   const { title, temporary, modelProvider, modelName, thinkingLevel, toolConfig, projectId } = body;
 
   let ownedProject: string | null = null;
+  let ownerId = userId;
+  let createdById: string | undefined;
   if (projectId !== undefined && projectId !== null) {
     if (typeof projectId !== "string") {
       return NextResponse.json({ error: "projectId must be a string" }, { status: 400 });
     }
-    ownedProject = await ownedProjectId(userId, projectId);
-    if (!ownedProject) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    const access = await resolveProjectAccess(userId, projectId);
+    if (!access) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    ownedProject = access.project.id;
+    ownerId = access.ownerId;
+    if (ownerId !== userId) createdById = userId;
+  }
+  if (createdById && temporary) {
+    return NextResponse.json(
+      { error: "Only the workspace owner can create temporary chats" },
+      { status: 403 },
+    );
+  }
+  if (createdById && toolConfig !== undefined) {
+    return NextResponse.json(
+      { error: "Only the workspace owner can set a chat's tool config" },
+      { status: 403 },
+    );
   }
 
-  const chatSession = await createChatSessionRow(userId, {
+  const chatSession = await createChatSessionRow(ownerId, {
     title,
     temporary: !!temporary,
     modelProvider,
     modelName,
     thinkingLevel: normalizeThinkingLevelSetting(thinkingLevel),
-    toolConfig,
+    toolConfig: createdById ? undefined : toolConfig,
     projectId: ownedProject,
+    createdById,
   });
 
   return NextResponse.json({

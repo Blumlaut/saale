@@ -32,6 +32,7 @@ export type AdoptChatAttachmentsResult =
 export async function adoptChatAttachments(
   userId: string,
   refs: readonly ChatAttachmentRef[],
+  options: { stagingRoot?: string } = {},
 ): Promise<AdoptChatAttachmentsResult> {
   const attachments: AdoptedChatAttachment[] = [];
   for (const ref of refs) {
@@ -40,7 +41,7 @@ export async function adoptChatAttachments(
 
     let adopted: AdoptedChatFile;
     try {
-      adopted = await adoptChatUpload(userId, ref);
+      adopted = await adoptChatUpload(userId, ref, options);
     } catch (err) {
       // A staged upload that is gone or short is the composer's mistake to fix
       // by sending the file again, not a server fault.

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonOrEmpty } from "@/lib/api-body";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { SandboxApiError } from "@/lib/sandbox/client";
 import { sendTerminalInput, TerminalNotReadyError } from "@/lib/coder/terminal";
 
@@ -17,7 +17,7 @@ const inputSchema = z.object({
   data: z.string().max(64 * 1024),
 });
 
-export const POST = withSession<{ sessionId: string }>(
+export const POST = withChatSessionAccess<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
     const body = await readJsonOrEmpty(request, "terminal input body");
     const parsed = inputSchema.safeParse(body);

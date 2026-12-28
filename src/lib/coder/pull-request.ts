@@ -1,11 +1,15 @@
 /**
  * The pull request a chat's branch has, through `gh`.
  *
- * `gh` is already in the sandbox image and the user's own login (or `GH_TOKEN`
- * among their sandbox variables) is what answers, so the panel never holds a
- * token of its own. A repo with no pull request, no `gh`, or no network is not
- * an error here: the panel shows the branch without a badge, which is what it
- * shows on a repo that has never had one.
+ * `gh` is already in the sandbox image and the account's own login (or
+ * `GH_TOKEN` among their sandbox variables) is what answers, so the panel never
+ * holds a token of its own. A repo with no pull request, no `gh`, or no network
+ * is not an error here: the panel shows the branch without a badge, which is
+ * what it shows on a repo that has never had one.
+ *
+ * `userId` names the workspace the chat runs in and `actorId` the account whose
+ * GitHub credential `gh` carries. On a project shared with a member they differ:
+ * the member's own connection opens and reads the pull request.
  */
 
 import { GitActionNotReadyError, GitActionRefusedError, runGitAction } from "./actions";
@@ -13,8 +17,11 @@ import { checkoutOf } from "./checkout";
 import { loadCoderSession } from "./changes";
 import { GitError, runInWorkspace, shellQuote } from "./git";
 import { prisma } from "@/lib/db";
-import { resolveGithubCommandEnv, resolveGithubUserEnv } from "@/lib/github";
-import { resolveSandboxEnv } from "@/lib/sandbox/env";
+import {
+  NO_CREDENTIAL_ENV,
+  resolveActorGithubCredential,
+  resolveGithubUserEnv,
+} from "@/lib/github";
 
 /** A question about a branch: short, and the panel can ask again later. */
 const VIEW_TIMEOUT_SECONDS = 30;
@@ -58,26 +65,22 @@ export interface CoderPullRequest {
 async function ghTarget(
   userId: string,
   sessionId: string,
+  actorId: string,
 ): Promise<{ dir: string; env: Record<string, string>; ownEnv: Record<string, string> } | null> {
   const session = await loadCoderSession(userId, sessionId);
   if (!session) return null;
   const checkout = checkoutOf(session);
   if (!checkout) return null;
 
-  const ownEnv: Record<string, string> = await resolveSandboxEnv(userId).catch((err: unknown) => {
-    console.error(`Failed to load sandbox variables for gh in ${checkout.path}:`, err);
-    return {};
-  });
-  const commandEnv: Record<string, string> = await resolveGithubCommandEnv(userId).catch(
-    (err: unknown) => {
-      console.error(`Failed to resolve the GitHub credential for gh in ${checkout.path}:`, err);
-      return {};
-    },
-  );
-  const token = commandEnv.GH_TOKEN ?? ownEnv.GH_TOKEN;
+  const { token, ownEnv } = await resolveActorGithubCredential(actorId, `gh in ${checkout.path}`);
+  const env: Record<string, string> = token
+    ? { GH_TOKEN: token }
+    : actorId === userId
+      ? {}
+      : { ...NO_CREDENTIAL_ENV };
   return {
     dir: checkout.path,
-    env: token ? { GH_TOKEN: token } : {},
+    env,
     // Who the account is, before Saale's own credential replaced its variable.
     ownEnv,
   };
@@ -118,8 +121,9 @@ function countChecks(rollup: unknown): PullRequestChecks | null {
 export async function readPullRequest(
   userId: string,
   sessionId: string,
+  actorId: string = userId,
 ): Promise<CoderPullRequest | null> {
-  const read = await readPullRequestState(userId, sessionId);
+  const read = await readPullRequestState(userId, sessionId, actorId);
   return read.pullRequest;
 }
 
@@ -133,8 +137,9 @@ export async function readPullRequest(
 async function readPullRequestState(
   userId: string,
   sessionId: string,
+  actorId: string,
 ): Promise<{ pullRequest: CoderPullRequest | null; known: boolean }> {
-  const target = await ghTarget(userId, sessionId);
+  const target = await ghTarget(userId, sessionId, actorId);
   if (!target) return { pullRequest: null, known: false };
 
   const result = await runInWorkspace(userId, {
@@ -192,8 +197,9 @@ async function savePullRequest(
 export async function syncPullRequest(
   userId: string,
   sessionId: string,
+  actorId: string = userId,
 ): Promise<CoderPullRequest | null> {
-  const read = await readPullRequestState(userId, sessionId);
+  const read = await readPullRequestState(userId, sessionId, actorId);
   await savePullRequest(userId, sessionId, read);
   return read.pullRequest;
 }
@@ -285,9 +291,9 @@ export class PullRequestError extends Error {
  * state of work in progress, so the button that opens the pull request is where
  * the push belongs.
  */
-async function pushBranch(userId: string, sessionId: string): Promise<void> {
+async function pushBranch(userId: string, sessionId: string, actorId: string): Promise<void> {
   try {
-    const pushed = await runGitAction(userId, sessionId, { action: "push" });
+    const pushed = await runGitAction(userId, sessionId, { action: "push" }, actorId);
     if (!pushed) throw new PullRequestError("This chat has no branch to push.");
   } catch (err) {
     if (err instanceof PullRequestError) throw err;
@@ -313,17 +319,18 @@ export async function createPullRequest(
   userId: string,
   sessionId: string,
   options: { draft: boolean; title?: string | undefined; body?: string | undefined },
+  actorId: string = userId,
 ): Promise<CoderPullRequest> {
-  const target = await ghTarget(userId, sessionId);
+  const target = await ghTarget(userId, sessionId, actorId);
   if (!target) throw new PullRequestError("This chat has no checkout to open a pull request from.");
 
-  await pushBranch(userId, sessionId);
+  await pushBranch(userId, sessionId, actorId);
 
   // The author GitHub records is the token's. An installation token names the
   // app's bot, so this one call uses the person's own authorization: the chat
   // pushed the branch under its installation token, and opening the pull request
   // is the moment the work has to belong to somebody.
-  const authorEnv = await resolveGithubUserEnv(userId, target.ownEnv).catch((err: unknown) => {
+  const authorEnv = await resolveGithubUserEnv(actorId, target.ownEnv).catch((err: unknown) => {
     console.error(`Failed to resolve the GitHub author for ${target.dir}:`, err);
     return {};
   });
@@ -347,7 +354,7 @@ export async function createPullRequest(
 
   // `gh pr create` prints the URL it made; the badge reads its state after.
   const url = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
-  const pullRequest = await syncPullRequest(userId, sessionId);
+  const pullRequest = await syncPullRequest(userId, sessionId, actorId);
   return (
     pullRequest ?? {
       number: 0,

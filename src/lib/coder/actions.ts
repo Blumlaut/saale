@@ -10,18 +10,21 @@
  * same checkout and a push while a `worktree add` runs is two writers on one
  * set of objects.
  *
- * Commands that talk to a remote get the user's `GH_TOKEN` as a one-shot
- * credential helper, so a private repo pushes without the token touching the
- * workspace `.gitconfig`. A user who ran `gh auth login` has a helper of their
- * own and needs nothing here.
+ * Commands that talk to a remote get a `GH_TOKEN` as a one-shot credential
+ * helper, so a private repo pushes without the token touching the workspace
+ * `.gitconfig`. A user who ran `gh auth login` has a helper of their own and
+ * needs nothing here.
+ *
+ * A command runs in the workspace of the chat's owner under the GitHub
+ * credential of the account that asked for it. A project shared with a member
+ * pushes as that member.
  */
 
 import { checkoutOf } from "./checkout";
 import { loadCoderSession } from "./changes";
 import { headSha, readStatus, runGit, runInWorkspace, shellQuote, type GitResult } from "./git";
 import { withLockRetry, withRepoLock } from "./lock";
-import { resolveGithubCommandEnv } from "@/lib/github";
-import { resolveSandboxEnv } from "@/lib/sandbox/env";
+import { gitCredentialArgs, NO_CREDENTIAL_ENV, resolveActorGithubCredential } from "@/lib/github";
 
 /** A remote command may legitimately take minutes, and none should be cut short. */
 const REMOTE_TIMEOUT_SECONDS = 120;
@@ -74,38 +77,24 @@ export class GitActionNotReadyError extends Error {
 }
 
 /**
- * A credential helper that answers with `GH_TOKEN`.
- *
- * The helper form (`!`) is read as a shell snippet by git, so the token is
- * expanded when the helper runs and never appears on a command line.
- */
-const GH_CREDENTIAL_HELPER =
-  '!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f';
-
-/**
  * The arguments and environment that let a network command log in.
  *
- * Without a `GH_TOKEN` nothing is added: the user's own `gh auth login` helper,
- * an ssh key or a public remote all work as they are.
+ * `userId` is the account the workspace belongs to. `actorId` is the account
+ * whose GitHub credential the command carries. A member without a credential
+ * runs with the owner's git helpers and gh login disabled.
  */
 async function remoteAuth(
   userId: string,
+  actorId: string,
 ): Promise<{ args: string[]; env: Record<string, string> }> {
-  const env: Record<string, string> = {
-    ...(await resolveSandboxEnv(userId).catch((err: unknown) => {
-      console.error(`Failed to load sandbox variables for a git command by ${userId}:`, err);
-      return {};
-    })),
-    // While the app is the source, its refreshed token is the one that counts.
-    ...(await resolveGithubCommandEnv(userId).catch((err: unknown) => {
-      console.error(`Failed to resolve the GitHub credential for a git command by ${userId}:`, err);
-      return {};
-    })),
-  };
-  const token = env.GH_TOKEN;
-  if (!token) return { args: [], env: {} };
+  const { token } = await resolveActorGithubCredential(actorId, "a git command");
+  if (!token) {
+    // The owner's workspace has the owner's credential helpers and gh shim, so
+    // a member without a token still needs those readers switched off.
+    return actorId === userId ? { args: [], env: {} } : { args: [], env: { ...NO_CREDENTIAL_ENV } };
+  }
   return {
-    args: ["-c", `credential.helper=${GH_CREDENTIAL_HELPER}`],
+    args: gitCredentialArgs(),
     env: { GH_TOKEN: token },
   };
 }
@@ -145,14 +134,17 @@ function describe(result: GitResult): string {
 /**
  * Run one action against a chat's checkout.
  *
- * Returns null for a chat that is not the caller's. Throws
- * `GitActionNotReadyError` when the chat has no checkout yet, and git's own
- * message as a `GitError` for anything git refuses.
+ * `userId` is the account whose workspace the chat runs in. `actorId` is the
+ * account that asked, whose GitHub credential the remote sees. Returns null for
+ * a chat that is not the owner's. Throws `GitActionNotReadyError` when the chat
+ * has no checkout yet, and git's own message as a `GitError` for anything git
+ * refuses.
  */
 export async function runGitAction(
   userId: string,
   sessionId: string,
   action: GitAction,
+  actorId: string = userId,
 ): Promise<GitActionResult | null> {
   const session = await loadCoderSession(userId, sessionId);
   if (!session) return null;
@@ -164,7 +156,7 @@ export async function runGitAction(
   if (!projectId) return null;
 
   return withRepoLock(projectId, () =>
-    withLockRetry(() => performAction(userId, { dir, branch: checkout.branch }, action)),
+    withLockRetry(() => performAction(userId, { dir, branch: checkout.branch }, action, actorId)),
   );
 }
 
@@ -173,12 +165,13 @@ async function performAction(
   userId: string,
   checkout: { dir: string; branch: string },
   action: GitAction,
+  actorId: string,
 ): Promise<GitActionResult> {
   const dir = checkout.dir;
 
   switch (action.action) {
     case "fetch": {
-      const auth = await remoteAuth(userId);
+      const auth = await remoteAuth(userId, actorId);
       const result = await runGit(userId, {
         cwd: dir,
         args: [...auth.args, "fetch", "--prune", "--all"],
@@ -195,7 +188,7 @@ async function performAction(
           "This branch has no upstream. Push it first, then it can be pulled.",
         );
       }
-      const auth = await remoteAuth(userId);
+      const auth = await remoteAuth(userId, actorId);
       const result = await runGit(userId, {
         cwd: dir,
         args: [...auth.args, "pull", ...(action.rebase ? ["--rebase"] : ["--ff-only"])],
@@ -207,7 +200,7 @@ async function performAction(
 
     case "push": {
       const status = await readStatus(userId, dir);
-      const auth = await remoteAuth(userId);
+      const auth = await remoteAuth(userId, actorId);
       const branch = status.branch;
       if (!branch) throw new GitActionRefusedError("A detached HEAD has no branch to push.");
       // A worktree branch inherits its base's upstream, so `wt/c-…` often
@@ -231,7 +224,7 @@ async function performAction(
       if (action.amend) args.push("--amend");
       const committed = await runGit(userId, { cwd: dir, args });
       if (!action.push) return { output: describe(committed) };
-      const pushed = await performAction(userId, checkout, { action: "push" });
+      const pushed = await performAction(userId, checkout, { action: "push" }, actorId);
       return { output: [describe(committed), pushed.output].filter(Boolean).join("\n") };
     }
 

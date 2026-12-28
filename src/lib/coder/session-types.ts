@@ -67,4 +67,6 @@ export interface CoderSessionStatus {
   scripts: CoderScript[];
   /** The chat is being removed, so there is no checkout to read. */
   deleting: boolean;
+  /** Whether the viewer may manage the chat (owner or creator). */
+  canManage?: boolean;
 }

@@ -32,6 +32,8 @@ export interface NewChatSessionInput {
   toolConfig?: unknown;
   /** Set for a coder chat: the project its worktree is built from. */
   projectId?: string | null | undefined;
+  /** The member who opened a shared project chat; absent for the owner's own. */
+  createdById?: string | null | undefined;
   /** "user", or "watcher" for a chat a watcher fire opened. */
   origin?: string | undefined;
   /** The watcher that opened it. */
@@ -82,6 +84,7 @@ export async function createChatSessionRow(
       modelName: input.modelName ?? null,
       ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
+      ...(input.createdById ? { createdById: input.createdById } : {}),
       ...(input.origin ? { origin: input.origin } : {}),
       // A chat the user opens starts read; a chat a watcher fires starts unread.
       lastSeenAt: input.origin === "watcher" ? null : now,

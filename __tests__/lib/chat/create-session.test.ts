@@ -118,6 +118,25 @@ describe("createChatSessionRow", () => {
     expect("worktreeBranch" in data).toBe(false);
   });
 
+  it("records the member who opened a shared project chat", async () => {
+    await createChatSessionRow("owner-1", {
+      projectId: "project-1",
+      createdById: "member-1",
+    });
+
+    const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data.userId).toBe("owner-1");
+    expect(data.projectId).toBe("project-1");
+    expect(data.createdById).toBe("member-1");
+  });
+
+  it("leaves createdById unset for the owner's own chat", async () => {
+    await createChatSessionRow("owner-1", { projectId: "project-1" });
+
+    const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
+    expect("createdById" in data).toBe(false);
+  });
+
   it("leaves an unnamed chat to the title job", async () => {
     await createChatSessionRow("user-1");
 

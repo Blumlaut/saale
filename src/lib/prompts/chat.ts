@@ -24,13 +24,20 @@ import { INSTANCE_PROMPTS, listPrompts, userPrompts } from "./store";
 export type { PromptChat } from "./project";
 export type { PromptEntry, PromptMatch, PromptPickerItem } from "./resolve";
 
-/** Every prompt offered in a chat: the user's own, then the instance's, then the repo's. */
+/**
+ * Every prompt offered in a chat: the user's own, then the instance's, then the repo's.
+ *
+ * A project member working in the owner's chat gets the instance and project
+ * prompts. The owner's personal prompt library stays their own.
+ */
 export async function promptsForChat(
   userId: string,
   chatSession: PromptChat,
+  options: { includePersonal?: boolean } = {},
 ): Promise<PromptEntry[]> {
+  const includePersonal = options.includePersonal !== false;
   const [own, shared, cwd] = await Promise.all([
-    listPrompts(userPrompts(userId)),
+    includePersonal ? listPrompts(userPrompts(userId)) : Promise.resolve([]),
     listPrompts(INSTANCE_PROMPTS),
     chatPromptDirectory(userId, chatSession),
   ]);
@@ -45,8 +52,9 @@ export async function promptsForChat(
 export async function promptPickerItemsForChat(
   userId: string,
   chatSession: PromptChat,
+  options: { includePersonal?: boolean } = {},
 ): Promise<PromptPickerItem[]> {
-  return promptPickerItems(await promptsForChat(userId, chatSession));
+  return promptPickerItems(await promptsForChat(userId, chatSession, options));
 }
 
 /**
@@ -57,6 +65,7 @@ export async function expandPromptInChat(options: {
   userId: string;
   sessionId: string;
   text: string;
+  includePersonal?: boolean | undefined;
 }): Promise<string> {
   const parsed = parseCommand(options.text);
   if (!parsed || getCommandMeta(parsed.name)) return options.text;
@@ -67,6 +76,13 @@ export async function expandPromptInChat(options: {
   });
   if (!chatSession) return options.text;
 
-  const match = expandPrompt(options.text, await promptsForChat(options.userId, chatSession));
+  const match = expandPrompt(
+    options.text,
+    await promptsForChat(options.userId, chatSession, {
+      ...(options.includePersonal !== undefined
+        ? { includePersonal: options.includePersonal }
+        : {}),
+    }),
+  );
   return match ? match.content : options.text;
 }

@@ -27,6 +27,7 @@ import { applyPendingHistoryRewind, rewindDuplicatePrompt } from "@/lib/pi/messa
 import { isSendQueueHeld } from "@/lib/redis";
 import { chatUsageKind } from "@/lib/usage/record";
 import { loadAttachmentImages } from "./attachment-images";
+import { promptContentFor } from "./third-party";
 import {
   beginChatRun,
   dispatchChatRun,
@@ -268,7 +269,11 @@ export function createChatQueueDrain(options: {
             userId,
             chatSession,
             model: options.model,
-            target: { id: message.id, content: message.content, attachments: message.attachments },
+            target: {
+              id: message.id,
+              content: promptContentFor(message, options.userId),
+              attachments: message.attachments,
+            },
             log: options.log,
           });
         } catch (err) {

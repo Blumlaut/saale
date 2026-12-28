@@ -20,6 +20,13 @@ export const stfuHandler: CommandHandler = {
   prepare: async (ctx) => {
     const sessionId = ctx.sessionId;
     if (!sessionId) return { ...noChatPrompt, options: [] };
+    if (ctx.surface === "web" && ctx.isChatOwner === false) {
+      return {
+        title: "Tool approvals",
+        description: "Only the chat owner can change the approval posture in this chat.",
+        options: [],
+      };
+    }
 
     const state = autoApproveState(await getAutoApproveStatus(ctx.userId, sessionId));
 
@@ -48,6 +55,9 @@ export const stfuHandler: CommandHandler = {
   run: async (ctx, value) => {
     const sessionId = ctx.sessionId;
     if (!sessionId) return { message: noChatPrompt.description, tone: "info" };
+    if (ctx.surface === "web" && ctx.isChatOwner === false) {
+      return { message: "Only the chat owner can change the approval posture.", tone: "error" };
+    }
 
     if (value === "on" || value === "permanent") {
       const until = await enableAutoApprove(

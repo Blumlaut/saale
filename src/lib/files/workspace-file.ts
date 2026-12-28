@@ -63,15 +63,21 @@ export interface ResolvedWorkspaceFile {
 /**
  * Find `filePath` in `userId`'s workspace without reading it.
  *
+ * `roots` narrows the read to the directories a member of a shared project may
+ * reach. The provider applies the path rule on top of that.
+ *
  * A download streams straight off this, so nothing that only passes the bytes
  * on has to hold them.
  */
 export async function resolveWorkspaceFile(
   userId: string,
   filePath: string,
-  options: { session?: string | undefined } = {},
+  options: { session?: string | undefined; roots?: readonly string[] | undefined } = {},
 ): Promise<ResolvedWorkspaceFile> {
-  const { provider, info } = await openUserFileTarget(userId);
+  const { provider, info } = await openUserFileTarget(
+    userId,
+    options.roots ? { confineTo: options.roots } : {},
+  );
   const absolute = await resolveSharedPath(userId, provider, info.root, filePath, options.session);
 
   const stat = await provider.stat(absolute);
@@ -101,7 +107,7 @@ export async function resolveWorkspaceFile(
 export async function readWorkspaceFile(
   userId: string,
   filePath: string,
-  options: { maxBytes?: number; session?: string | undefined } = {},
+  options: { maxBytes?: number; session?: string | undefined; roots?: readonly string[] } = {},
 ): Promise<WorkspaceFile> {
   const maxBytes = options.maxBytes ?? MAX_SHARED_FILE_BYTES;
   const resolved = await resolveWorkspaceFile(userId, filePath, options);

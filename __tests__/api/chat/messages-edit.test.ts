@@ -124,7 +124,7 @@ describe("PATCH /messages/:messageId", () => {
 
     expect(mockTx.chatMessage.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: MESSAGE_ID },
+        where: { id: MESSAGE_ID, sessionId: SESSION_ID, session: { userId: USER_ID } },
         data: expect.objectContaining({ content: "the edited text", editedAt: expect.any(Date) }),
       }),
     );
@@ -132,6 +132,7 @@ describe("PATCH /messages/:messageId", () => {
     expect(mockTx.chatMessage.deleteMany).toHaveBeenCalledWith({
       where: {
         sessionId: SESSION_ID,
+        session: { userId: USER_ID },
         OR: [
           { createdAt: { gt: storedMessage().createdAt } },
           { createdAt: storedMessage().createdAt, id: { gt: MESSAGE_ID } },
