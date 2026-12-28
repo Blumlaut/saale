@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
@@ -103,38 +103,27 @@ function ReasoningRow({
   const snippet = truncate(reasoning[stepCount - 1]!.replace(/\s+/g, " ").trim(), SNIPPET_CHARS);
 
   return (
-    <div className="bg-muted border-border rounded-xl border">
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
-        className="h-auto w-full min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal"
-      >
-        {open ? (
-          <ChevronDown className="text-muted-foreground size-3 shrink-0" />
-        ) : (
-          <ChevronRight className="text-muted-foreground size-3 shrink-0" />
-        )}
-        <Lightbulb className="text-muted-foreground size-3 shrink-0" />
-        <span className="shrink-0 text-xs font-medium">Thinking</span>
-        <span
-          key={stepCount}
-          className="text-muted-foreground animate-in fade-in min-w-0 flex-1 truncate text-xs duration-150 ease-out"
-        >
-          {snippet}
-        </span>
-        {isThinking && <Spinner className="text-muted-foreground size-3 shrink-0" />}
-      </Button>
-
-      {open && (
+    <ActivityRow
+      open={open}
+      onToggle={() => setOpen((prev) => !prev)}
+      detail={
         <div className="border-border/30 border-t px-3 py-2">
           <pre className="text-muted-foreground bg-muted rounded-lg p-3 text-xs leading-relaxed whitespace-pre-wrap">
             {reasoning.join("\n\n")}
           </pre>
         </div>
-      )}
-    </div>
+      }
+    >
+      <Lightbulb className="text-muted-foreground size-3 shrink-0" />
+      <span className="shrink-0 text-xs font-medium">Thinking</span>
+      <span
+        key={stepCount}
+        className="text-muted-foreground animate-in fade-in min-w-0 flex-1 truncate text-xs duration-150 ease-out"
+      >
+        {snippet}
+      </span>
+      {isThinking && <Spinner className="text-muted-foreground size-3 shrink-0" />}
+    </ActivityRow>
   );
 }
 
@@ -157,12 +146,67 @@ function ToolsRow({
   const marks = toolCalls.slice(-VISIBLE_MARKS);
 
   return (
+    <ActivityRow
+      open={open}
+      onToggle={() => setOpen((prev) => !prev)}
+      detail={
+        <div className="border-border/30 space-y-1.5 border-t p-2">
+          {toolCalls.map((toolCall) => (
+            <RenderCall key={toolCall.id} toolCall={toolCall} />
+          ))}
+        </div>
+      }
+    >
+      {/* The count absorbs the pressure, so a run's marks never widen the row. */}
+      <span className="min-w-0 shrink truncate text-xs font-medium">
+        Used {plural(toolCalls.length, "tool", "tools")}
+      </span>
+
+      {/* Decorative: the count above is the accessible name. */}
+      <span
+        aria-hidden
+        className="relative h-3.5 shrink-0 overflow-hidden"
+        style={{ width: `${marks.length * SLOT_REM}rem` }}
+      >
+        {marks.map((call, index) => (
+          <span
+            key={call.id}
+            className="absolute top-0 left-0 transition-transform duration-200 ease-out"
+            style={{ transform: `translateX(${index * SLOT_REM}rem)` }}
+          >
+            {/* Nested: the entrance animates a scale, which must not fight
+                    the slot transform that slides the window along. */}
+            <span className="animate-in fade-in zoom-in-75 block h-3.5 w-3.5 duration-200 ease-out">
+              <ToolMarkView mark={markOf(call)} />
+            </span>
+          </span>
+        ))}
+      </span>
+
+      {isWorking && <Spinner className="text-muted-foreground ml-auto size-3 shrink-0" />}
+    </ActivityRow>
+  );
+}
+
+/** One collapsible summary line, with its detail below when open. */
+function ActivityRow({
+  open,
+  onToggle,
+  children,
+  detail,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+  detail: ReactNode;
+}) {
+  return (
     <div className="bg-muted border-border rounded-xl border">
       <Button
         variant="ghost"
         size="xs"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={onToggle}
         className="h-auto w-full min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal"
       >
         {open ? (
@@ -170,42 +214,9 @@ function ToolsRow({
         ) : (
           <ChevronRight className="text-muted-foreground size-3 shrink-0" />
         )}
-        {/* The count absorbs the pressure, so a run's marks never widen the row. */}
-        <span className="min-w-0 shrink truncate text-xs font-medium">
-          Used {plural(toolCalls.length, "tool", "tools")}
-        </span>
-
-        {/* Decorative: the count above is the accessible name. */}
-        <span
-          aria-hidden
-          className="relative h-3.5 shrink-0 overflow-hidden"
-          style={{ width: `${marks.length * SLOT_REM}rem` }}
-        >
-          {marks.map((call, index) => (
-            <span
-              key={call.id}
-              className="absolute top-0 left-0 transition-transform duration-200 ease-out"
-              style={{ transform: `translateX(${index * SLOT_REM}rem)` }}
-            >
-              {/* Nested: the entrance animates a scale, which must not fight
-                    the slot transform that slides the window along. */}
-              <span className="animate-in fade-in zoom-in-75 block h-3.5 w-3.5 duration-200 ease-out">
-                <ToolMarkView mark={markOf(call)} />
-              </span>
-            </span>
-          ))}
-        </span>
-
-        {isWorking && <Spinner className="text-muted-foreground ml-auto size-3 shrink-0" />}
+        {children}
       </Button>
-
-      {open && (
-        <div className="border-border/30 space-y-1.5 border-t p-2">
-          {toolCalls.map((toolCall) => (
-            <RenderCall key={toolCall.id} toolCall={toolCall} />
-          ))}
-        </div>
-      )}
+      {open && detail}
     </div>
   );
 }

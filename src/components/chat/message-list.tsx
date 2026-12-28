@@ -797,11 +797,12 @@ function UserMessageItem({
 
   // Real attachments are served via API route; temp ones (optimistic, still
   // in flight) have no object URL we can reconstruct, so they render muted.
-  const attachmentViews = message.attachments?.map((att) => ({
-    att,
-    isImage: att.mimeType.startsWith("image/"),
-    url: att.storageId.startsWith("temp-") ? undefined : `/api/chat/attachments/${att.storageId}`,
-  }));
+  const attachmentViews: AttachmentView[] =
+    message.attachments?.map((att) => ({
+      att,
+      isImage: att.mimeType.startsWith("image/"),
+      url: att.storageId.startsWith("temp-") ? undefined : `/api/chat/attachments/${att.storageId}`,
+    })) ?? [];
 
   // The server appends a file-reference line per attachment so the model can
   // find the file. redundant here, since the attachments render on their own.
@@ -816,32 +817,7 @@ function UserMessageItem({
         <UserAvatar className="bg-secondary hidden h-8 w-8 shrink-0 md:flex" />
         <div className="max-w-full min-w-0 space-y-2 md:max-w-[85%]">
           {/* Attachments (read-only during edit) */}
-          {attachmentViews && attachmentViews.length > 0 && (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {attachmentViews.map(({ att, isImage, url }) =>
-                isImage ? (
-                  url ? (
-                    <LightboxImage
-                      key={att.id}
-                      src={url}
-                      alt={att.fileName}
-                      wrapperClassName="max-w-[60%]"
-                      className="ring-border/50 h-24 w-auto rounded-xl object-cover ring-1"
-                    />
-                  ) : (
-                    <div
-                      key={att.id}
-                      className="bg-muted/50 text-muted-foreground flex h-24 w-32 items-center justify-center rounded-xl text-xs"
-                    >
-                      {att.fileName}
-                    </div>
-                  )
-                ) : (
-                  <AttachmentChip key={att.id} attachment={att} url={url} />
-                ),
-              )}
-            </div>
-          )}
+          <MessageAttachments views={attachmentViews} />
 
           {/* Edit textarea */}
           <div className="bg-muted border-border rounded-2xl border px-4 py-3">
@@ -896,32 +872,7 @@ function UserMessageItem({
       <UserAvatar className="bg-secondary hidden h-8 w-8 shrink-0 md:flex" />
       <div className="max-w-full min-w-0 space-y-2 md:max-w-[85%]">
         {/* Attachments */}
-        {attachmentViews && attachmentViews.length > 0 && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {attachmentViews.map(({ att, isImage, url }) =>
-              isImage ? (
-                url ? (
-                  <LightboxImage
-                    key={att.id}
-                    src={url}
-                    alt={att.fileName}
-                    wrapperClassName="max-w-[60%]"
-                    className="ring-border/50 h-24 w-auto rounded-xl object-cover ring-1"
-                  />
-                ) : (
-                  <div
-                    key={att.id}
-                    className="bg-muted/50 text-muted-foreground flex h-24 w-32 items-center justify-center rounded-xl text-xs"
-                  >
-                    {att.fileName}
-                  </div>
-                )
-              ) : (
-                <AttachmentChip key={att.id} attachment={att} url={url} />
-              ),
-            )}
-          </div>
-        )}
+        <MessageAttachments views={attachmentViews} />
 
         {/* Text content (only when there's text) */}
         {displayContent && <MarkdownBubble content={displayContent} hardBreaks />}
@@ -944,6 +895,44 @@ function UserMessageItem({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+interface AttachmentView {
+  att: AttachmentData;
+  isImage: boolean;
+  url: string | undefined;
+}
+
+/** A message's attachments: images in the lightbox, anything else as a chip. */
+function MessageAttachments({ views }: { views: readonly AttachmentView[] }) {
+  if (views.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {views.map(({ att, isImage, url }) =>
+        isImage ? (
+          url ? (
+            <LightboxImage
+              key={att.id}
+              src={url}
+              alt={att.fileName}
+              wrapperClassName="max-w-[60%]"
+              className="ring-border/50 h-24 w-auto rounded-xl object-cover ring-1"
+            />
+          ) : (
+            <div
+              key={att.id}
+              className="bg-muted/50 text-muted-foreground flex h-24 w-32 items-center justify-center rounded-xl text-xs"
+            >
+              {att.fileName}
+            </div>
+          )
+        ) : (
+          <AttachmentChip key={att.id} attachment={att} url={url} />
+        ),
+      )}
     </div>
   );
 }

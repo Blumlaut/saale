@@ -10,9 +10,10 @@ import { PanelResizeHandle } from "@/components/layout/panel-resize-handle";
 import { ChatEmptyState } from "@/components/chat/chat-empty-state";
 import { ChatInterface } from "@/components/chat/chat-interface";
 import { TemporaryToggle } from "@/components/chat/temporary-toggle";
+import { useNewChat } from "@/hooks/use-new-chat";
 import { cn } from "@/lib/utils";
 import { patchJson } from "@/lib/http";
-import { createChatSession, startChatSession } from "@/lib/chat-session";
+import { startChatSession } from "@/lib/chat-session";
 import { PROMPT_PARAM, readPromptParam } from "@/lib/chat/prompt-param";
 
 /** The chat list's width, remembered per browser. */
@@ -97,13 +98,7 @@ export default function ChatLayout({ children: _children }: { children: React.Re
       });
   }, [prompt, sessionId, router, temporaryMode]);
 
-  const handleNewChat = useCallback(() => {
-    createChatSession({ temporary: temporaryMode })
-      .then((session) => router.push(`/dashboard/chat/${session.id}`))
-      .catch((err) => {
-        console.error("Failed to create chat session:", err);
-      });
-  }, [router, temporaryMode]);
+  const handleNewChat = useNewChat(temporaryMode);
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", sessionId && "full-bleed")}>
