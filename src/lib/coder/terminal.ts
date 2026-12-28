@@ -10,11 +10,10 @@
  * it, so closing the panel leaves a dev server running.
  */
 
-import { prisma } from "@/lib/db";
 import { kill, writeInput } from "@/lib/sandbox/client";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { getTerminalExecs, unregisterTerminalExec } from "@/lib/redis";
-import { checkoutOf, checkoutOwnerId } from "./checkout";
+import { lookupChatCheckout } from "./checkout";
 import { resolveCoderPath } from "./paths";
 
 /** Longest command the panel will run. */
@@ -43,19 +42,10 @@ export async function resolveTerminalTarget(
   sessionId: string,
 ): Promise<TerminalTarget | null> {
   // A subagent types into its parent's checkout.
-  const owner = await checkoutOwnerId(userId, sessionId);
-  if (!owner) return null;
+  const lookup = await lookupChatCheckout(userId, sessionId);
+  if (!lookup.found) return null;
 
-  const chat = await prisma.chatSession.findFirst({
-    where: { id: owner, userId, projectId: { not: null } },
-    select: {
-      project: { select: { repoPath: true, chatMode: true } },
-      coderWorktree: { select: { path: true, branch: true, baseSha: true, status: true } },
-    },
-  });
-  if (!chat) return null;
-
-  const checkout = checkoutOf(chat);
+  const checkout = lookup.checkout;
   if (!checkout) throw new TerminalNotReadyError();
 
   return {

@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { getActiveSessions } from "@/lib/redis";
 import { CHAT_MODES } from "@/lib/coder/checkout";
 import { PROJECT_KINDS } from "@/lib/coder/project-kind";
@@ -47,35 +46,28 @@ const createProjectSchema = z.object({
  * Each project carries its latest chats, which is what the landing page lists
  * under it. `isGenerating` comes from Redis, the same source the chat list uses.
  */
-export async function GET() {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ userId }) => {
   try {
     const [projects, generating] = await Promise.all([
-      listProjects(authResult.user.id),
-      getActiveSessions(authResult.user.id),
+      listProjects(userId),
+      getActiveSessions(userId),
     ]);
     // A merged pull request only says so once the forge is asked again, and the
     // list polls. The answer lands on the next poll, not this response.
     void refreshStalePullRequests(
-      authResult.user.id,
+      userId,
       projects.flatMap((project) => project.chats),
     ).catch((err: unknown) => {
-      console.error(`Failed to refresh the pull requests of ${authResult.user.id}:`, err);
+      console.error(`Failed to refresh the pull requests of ${userId}:`, err);
     });
     return NextResponse.json(
-      serializeProjectList(
-        projects,
-        generating,
-        await generatingProjectIds(authResult.user.id, generating),
-      ),
+      serializeProjectList(projects, generating, await generatingProjectIds(userId, generating)),
     );
   } catch (err) {
     console.error("Failed to list coder projects:", err);
     return NextResponse.json({ error: "Failed to list projects" }, { status: 500 });
   }
-}
+});
 
 /**
  * PATCH /api/coder/projects: the index's order, as the drag produced it.
@@ -88,10 +80,7 @@ const reorderSchema = z.object({
   orderedIds: z.array(z.string().min(1).max(100)).max(1000),
 });
 
-export async function PATCH(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const PATCH = withSession(async ({ request, userId }) => {
   const body = await request.json().catch((err: unknown) => {
     console.error("Unreadable coder project reorder body:", err);
     return null;
@@ -102,7 +91,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
-    await reorderProjects(authResult.user.id, parsed.data.orderedIds);
+    await reorderProjects(userId, parsed.data.orderedIds);
     return new NextResponse(null, { status: 204 });
   } catch (err) {
     if (err instanceof CoderProjectError) {
@@ -111,13 +100,10 @@ export async function PATCH(request: NextRequest) {
     console.error("Failed to reorder coder projects:", err);
     return NextResponse.json({ error: "Failed to reorder projects" }, { status: 500 });
   }
-}
+});
 
 /** POST /api/coder/projects: `git init` or clone, then record the project. */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json().catch((err: unknown) => {
     console.error("Unreadable coder project request body:", err);
     return null;
@@ -134,7 +120,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const project = await createProject(authResult.user.id, parsed.data);
+    const project = await createProject(userId, parsed.data);
     return NextResponse.json(serializeCreatedProject(project), { status: 201 });
   } catch (err) {
     if (err instanceof CoderProjectError) {
@@ -143,4 +129,4 @@ export async function POST(request: NextRequest) {
     console.error("Failed to create a coder project:", err);
     return NextResponse.json({ error: "Failed to create the project" }, { status: 500 });
   }
-}
+});

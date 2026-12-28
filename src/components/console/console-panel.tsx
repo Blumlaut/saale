@@ -7,16 +7,16 @@ import "@xterm/xterm/css/xterm.css";
 import { Loader2, Power, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useColorMode } from "@/hooks/use-color-mode";
-import { terminalTheme } from "@/components/coder/terminal-theme";
+import {
+  TERMINAL_FIT_DEBOUNCE_MS,
+  TERMINAL_FONT_SIZE_PX,
+  TERMINAL_LINE_HEIGHT,
+  TERMINAL_SCROLLBACK_LINES,
+  useTerminalTheme,
+} from "@/components/coder/terminal-surface";
 import { parseSseFrames } from "@/lib/pi/stream-logic";
 import type { ShellState } from "@/lib/terminal/protocol";
 
-/** How much a session may print before the oldest lines go. */
-const SCROLLBACK_LINES = 5000;
-const FONT_SIZE_PX = 11;
-const LINE_HEIGHT = 1.35;
-/** A panel drag resizes in steps; the shell is told once the drag settles. */
-const FIT_DEBOUNCE_MS = 150;
 /** Keystrokes leave together: one request per character would be thousands. */
 const INPUT_BATCH_MS = 16;
 
@@ -78,10 +78,10 @@ export function ConsolePanel({ target }: { target: string }) {
 
     const styles = getComputedStyle(surface);
     const terminal = new Terminal({
-      scrollback: SCROLLBACK_LINES,
+      scrollback: TERMINAL_SCROLLBACK_LINES,
       fontFamily: styles.fontFamily,
-      fontSize: FONT_SIZE_PX,
-      lineHeight: LINE_HEIGHT,
+      fontSize: TERMINAL_FONT_SIZE_PX,
+      lineHeight: TERMINAL_LINE_HEIGHT,
       cursorBlink: true,
       // The shell reads what the keyboard writes, as a terminal should.
       disableStdin: false,
@@ -135,7 +135,7 @@ export function ConsolePanel({ target }: { target: string }) {
         ? null
         : new ResizeObserver(() => {
             if (timer) clearTimeout(timer);
-            timer = setTimeout(applySize, FIT_DEBOUNCE_MS);
+            timer = setTimeout(applySize, TERMINAL_FIT_DEBOUNCE_MS);
           });
     observer?.observe(surface);
 
@@ -150,13 +150,7 @@ export function ConsolePanel({ target }: { target: string }) {
     };
   }, [pushSize, target]);
 
-  // The colours follow the mode, and the surface they are read from.
-  useEffect(() => {
-    const surface = surfaceRef.current;
-    const terminal = terminalRef.current;
-    if (!surface || !terminal) return;
-    terminal.options.theme = terminalTheme(getComputedStyle(surface), mode === "dark");
-  }, [mode]);
+  useTerminalTheme(surfaceRef, terminalRef, mode);
 
   const controllerRef = useRef<AbortController | null>(null);
 

@@ -18,6 +18,22 @@ export function parseAiJson(answer: string): unknown {
 }
 
 /**
+ * The JSON object in an answer, with prose and a fence around it taken off.
+ *
+ * Some jobs get one object back and nothing else; a model that wraps it in a
+ * sentence or a fence still has to be readable.
+ */
+export function aiJsonObject(answer: string): string {
+  const trimmed = answer.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenced) return fenced[1] ?? trimmed;
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) return trimmed;
+  const start = trimmed.indexOf("{");
+  const end = trimmed.lastIndexOf("}");
+  return start >= 0 && end > start ? trimmed.slice(start, end + 1) : trimmed;
+}
+
+/**
  * The answer as an object, or an empty one when it was not JSON at all.
  *
  * `context` names the job in the log line, so a model that keeps answering in

@@ -72,13 +72,16 @@ export async function checkoutOwnerId(userId: string, sessionId: string): Promis
   return chat.parentSessionId ?? sessionId;
 }
 
-/** The chat's checkout, scoped to its owner. Null when it has none yet. */
-export async function loadChatCheckout(
+/** What the chat's rows held: no such chat, or the checkout it has. */
+export type ChatCheckoutLookup = { found: false } | { found: true; checkout: ChatCheckout | null };
+
+/** Read the chat's checkout rows, telling a chat of the caller's from a stranger. */
+export async function lookupChatCheckout(
   userId: string,
   sessionId: string,
-): Promise<ChatCheckout | null> {
+): Promise<ChatCheckoutLookup> {
   const owner = await checkoutOwnerId(userId, sessionId);
-  if (!owner) return null;
+  if (!owner) return { found: false };
 
   const chat = await prisma.chatSession.findFirst({
     where: { id: owner, userId, projectId: { not: null } },
@@ -87,5 +90,15 @@ export async function loadChatCheckout(
       coderWorktree: { select: { path: true, branch: true, baseSha: true, status: true } },
     },
   });
-  return chat ? checkoutOf(chat) : null;
+  if (!chat) return { found: false };
+  return { found: true, checkout: checkoutOf(chat) };
+}
+
+/** The chat's checkout, scoped to its owner. Null when it has none yet. */
+export async function loadChatCheckout(
+  userId: string,
+  sessionId: string,
+): Promise<ChatCheckout | null> {
+  const lookup = await lookupChatCheckout(userId, sessionId);
+  return lookup.found ? lookup.checkout : null;
 }

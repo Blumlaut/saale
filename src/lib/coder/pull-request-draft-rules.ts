@@ -6,7 +6,7 @@
  * itself, and its last message is one JSON object.
  */
 
-import { readAiJson } from "@/lib/pi/ai-json";
+import { aiJsonObject, readAiJson } from "@/lib/pi/ai-json";
 
 /** A title and description the dialog handed over, before the forge sees them. */
 export interface PullRequestDraft {
@@ -35,18 +35,7 @@ function text(value: unknown, max: number): string {
 
 /** The draft in a model's last message, with any prose or fence around it. */
 export function parsePullRequestDraftAnswer(answer: string): PullRequestDraft | null {
-  const trimmed = answer.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const start = trimmed.indexOf("{");
-  const end = trimmed.lastIndexOf("}");
-  const candidate =
-    fenced?.[1] ??
-    (trimmed.startsWith("{") && trimmed.endsWith("}")
-      ? trimmed
-      : start >= 0 && end > start
-        ? trimmed.slice(start, end + 1)
-        : trimmed);
-  const raw = readAiJson(candidate, "pull-request-draft");
+  const raw = readAiJson(aiJsonObject(answer), "pull-request-draft");
   const title = text(raw.title, 256);
   if (!title) return null;
   return { title, body: text(raw.body, 20_000) };

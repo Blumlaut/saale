@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { listChatPorts, SandboxUnavailableError } from "@/lib/coder/ports";
 import { TerminalNotReadyError } from "@/lib/coder/terminal";
 import { SandboxApiError } from "@/lib/sandbox/client";
@@ -13,17 +12,9 @@ import { previewConfig } from "@/lib/preview/url";
  * A chat whose worktree does not exist yet answers with an empty list: the panel
  * is open, there is just nothing running until the first message builds it.
  */
-export async function GET(
-  _request: NextRequest,
-  context: { params: Promise<{ sessionId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { sessionId } = await context.params;
-
+export const GET = withSession<{ sessionId: string }>(async ({ userId, params: { sessionId } }) => {
   try {
-    const result = await listChatPorts(authResult.user.id, sessionId);
+    const result = await listChatPorts(userId, sessionId);
     if (!result) return NextResponse.json({ error: "Session not found" }, { status: 404 });
     return NextResponse.json(result);
   } catch (err) {
@@ -41,4 +32,4 @@ export async function GET(
     console.error(`Failed to list ports for ${sessionId}:`, err);
     return NextResponse.json({ error: "Could not read the workspace" }, { status: 500 });
   }
-}
+});

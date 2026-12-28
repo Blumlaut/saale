@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { SandboxApiError } from "@/lib/sandbox/client";
 import { sendTerminalInput, TerminalNotReadyError } from "@/lib/coder/terminal";
 
@@ -17,40 +16,34 @@ const inputSchema = z.object({
   data: z.string().max(64 * 1024),
 });
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { sessionId } = await params;
-
-  const body = await request.json().catch((err: unknown) => {
-    console.error("Unreadable terminal input body:", err);
-    return null;
-  });
-  const parsed = inputSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Expected { execId, data }" }, { status: 400 });
-  }
-
-  try {
-    await sendTerminalInput({
-      userId: authResult.user.id,
-      sessionId,
-      execId: parsed.data.execId,
-      data: parsed.data.data,
+export const POST = withSession<{ sessionId: string }>(
+  async ({ request, userId, params: { sessionId } }) => {
+    const body = await request.json().catch((err: unknown) => {
+      console.error("Unreadable terminal input body:", err);
+      return null;
     });
-    return NextResponse.json({ written: parsed.data.data.length });
-  } catch (err) {
-    if (err instanceof TerminalNotReadyError) {
-      return NextResponse.json({ error: err.message }, { status: 409 });
+    const parsed = inputSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Expected { execId, data }" }, { status: 400 });
     }
-    if (err instanceof SandboxApiError && err.status === 404) {
-      return NextResponse.json({ error: "That command is no longer running" }, { status: 409 });
+
+    try {
+      await sendTerminalInput({
+        userId,
+        sessionId,
+        execId: parsed.data.execId,
+        data: parsed.data.data,
+      });
+      return NextResponse.json({ written: parsed.data.data.length });
+    } catch (err) {
+      if (err instanceof TerminalNotReadyError) {
+        return NextResponse.json({ error: err.message }, { status: 409 });
+      }
+      if (err instanceof SandboxApiError && err.status === 404) {
+        return NextResponse.json({ error: "That command is no longer running" }, { status: 409 });
+      }
+      console.error(`Failed to write to the terminal for chat ${sessionId}:`, err);
+      return NextResponse.json({ error: "Could not reach the terminal" }, { status: 502 });
     }
-    console.error(`Failed to write to the terminal for chat ${sessionId}:`, err);
-    return NextResponse.json({ error: "Could not reach the terminal" }, { status: 502 });
-  }
-}
+  },
+);

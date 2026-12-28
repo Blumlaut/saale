@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import {
   GitActionNotReadyError,
   GitActionRefusedError,
@@ -61,44 +60,34 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("undo-commit") }),
 ]);
 
-export async function POST(
-  request: NextRequest,
-  context: { params: Promise<{ sessionId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { sessionId } = await context.params;
-
-  const body = await request.json().catch((err: unknown) => {
-    console.error(`Unreadable git action body for ${sessionId}:`, err);
-    return null;
-  });
-  const parsed = actionSchema.safeParse(body);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0]?.message;
-    return NextResponse.json(
-      { error: first ?? "That git action is not one this panel offers" },
-      { status: 400 },
-    );
-  }
-
-  try {
-    const result = await runGitAction(
-      authResult.user.id,
-      sessionId,
-      parsed.data satisfies GitAction,
-    );
-    if (!result) return NextResponse.json({ error: "Session not found" }, { status: 404 });
-    return NextResponse.json({ ok: true, output: result.output });
-  } catch (err) {
-    if (err instanceof GitActionNotReadyError) {
-      return NextResponse.json({ error: err.message }, { status: 409 });
+export const POST = withSession<{ sessionId: string }>(
+  async ({ request, userId, params: { sessionId } }) => {
+    const body = await request.json().catch((err: unknown) => {
+      console.error(`Unreadable git action body for ${sessionId}:`, err);
+      return null;
+    });
+    const parsed = actionSchema.safeParse(body);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0]?.message;
+      return NextResponse.json(
+        { error: first ?? "That git action is not one this panel offers" },
+        { status: 400 },
+      );
     }
-    if (err instanceof GitActionRefusedError || err instanceof GitError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
+
+    try {
+      const result = await runGitAction(userId, sessionId, parsed.data satisfies GitAction);
+      if (!result) return NextResponse.json({ error: "Session not found" }, { status: 404 });
+      return NextResponse.json({ ok: true, output: result.output });
+    } catch (err) {
+      if (err instanceof GitActionNotReadyError) {
+        return NextResponse.json({ error: err.message }, { status: 409 });
+      }
+      if (err instanceof GitActionRefusedError || err instanceof GitError) {
+        return NextResponse.json({ error: err.message }, { status: 400 });
+      }
+      console.error(`Failed to run ${parsed.data.action} for chat ${sessionId}:`, err);
+      return NextResponse.json({ error: "Could not run that git command" }, { status: 500 });
     }
-    console.error(`Failed to run ${parsed.data.action} for chat ${sessionId}:`, err);
-    return NextResponse.json({ error: "Could not run that git command" }, { status: 500 });
-  }
-}
+  },
+);

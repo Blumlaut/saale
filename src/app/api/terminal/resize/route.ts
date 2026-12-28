@@ -1,8 +1,7 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api-body";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { MAX_SHELL_DIMENSION, resizeShell } from "@/lib/terminal/shell-sessions";
 
 /**
@@ -18,17 +17,14 @@ const resizeSchema = z.object({
   rows: z.number().int().min(1).max(MAX_SHELL_DIMENSION),
 });
 
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await readJsonBody(request, resizeSchema);
   if (!body.ok) return body.response;
 
   const target = request.nextUrl.searchParams.get("target") ?? "";
-  const resized = resizeShell(authResult.user.id, target, body.data.cols, body.data.rows);
+  const resized = resizeShell(userId, target, body.data.cols, body.data.rows);
   if (!resized) {
     return NextResponse.json({ error: "The terminal is not running" }, { status: 409 });
   }
   return NextResponse.json({ cols: body.data.cols, rows: body.data.rows });
-}
+});

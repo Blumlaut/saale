@@ -8,9 +8,8 @@
  */
 
 import { prisma } from "@/lib/db";
-import { checkoutOf, checkoutOwnerId, type ChatMode } from "./checkout";
-import { normalizeProjectKind, type ProjectKind } from "./project-kind";
-import { workspaceDirectoryExists } from "./paths";
+import { checkoutOf, checkoutOwnerId } from "./checkout";
+import { normalizeProjectKind } from "./project-kind";
 import {
   readFileDiff,
   readLog,
@@ -21,7 +20,11 @@ import {
   readUnpushedShas,
   readWorktreeFile,
 } from "./git";
-import { isConflict, type GitCommit, type GitRemote, type GitStatus } from "./git-status";
+import { isConflict, type GitStatus } from "./git-status";
+import { workspaceDirectoryExists } from "./paths";
+import type { CoderChange, CoderScript, CoderSessionStatus } from "./session-types";
+
+export type { CoderChange, CoderCommit, CoderScript } from "./session-types";
 
 /** How many commits the panel reads when the caller does not say. */
 export const DEFAULT_COMMIT_LIMIT = 20;
@@ -29,60 +32,8 @@ export const DEFAULT_COMMIT_LIMIT = 20;
 /** The most one status read will carry, so a huge history cannot stall a poll. */
 export const MAX_COMMIT_LIMIT = 200;
 
-/** One changed path as the panel lists it. */
-export interface CoderChange {
-  path: string;
-  originalPath: string | null;
-  /** Line counts, null for a binary file or an untracked one. */
-  added: number | null;
-  deleted: number | null;
-  staged: boolean;
-  unstaged: boolean;
-  untracked: boolean;
-  /** git could not merge this path: the worktree needs a decision. */
-  conflicted: boolean;
-}
-
-/** One commit as the history lists it. */
-export interface CoderCommit extends GitCommit {
-  /** False when the branch's upstream does not have it, null when there is no upstream. */
-  pushed: boolean | null;
-}
-
-/** A runnable script found in the worktree's package.json. */
-export interface CoderScript {
-  name: string;
-  command: string;
-  runCommand: string;
-}
-
 /** A chat's checkout and everything git says about it. */
-export interface CoderSessionState {
-  worktree: { path: string; branch: string; baseSha: string; mode: ChatMode } | null;
-  project: {
-    id: string;
-    name: string;
-    slug: string;
-    kind: ProjectKind;
-    repoPath: string;
-  } | null;
-  branch: string;
-  head: string;
-  upstream: string;
-  ahead: number;
-  behind: number;
-  changes: CoderChange[];
-  commits: CoderCommit[];
-  /** True when the branch has more history than this read carries. */
-  commitsTruncated: boolean;
-  /** Where the branch pushes to and pulls from, empty for a project with no remote. */
-  remotes: GitRemote[];
-  /** How many stashes the repo holds. */
-  stashes: number;
-  scripts: CoderScript[];
-  /** The chat is being removed, so there is no checkout to read. */
-  deleting: boolean;
-}
+export type CoderSessionState = CoderSessionStatus;
 
 /** A chat whose worktree has not been built yet, or is gone. */
 const NOT_READY: CoderSessionState = {
@@ -290,20 +241,33 @@ export async function loadSessionDiff(
   });
 }
 
-/** Extract the scripts worth offering from a package.json's contents. */
-function parsePackageScripts(raw: string | null): CoderScript[] {
-  if (!raw) return [];
-  let parsed: { scripts?: Record<string, unknown>; packageManager?: unknown } | null = null;
+/** Scripts whose names start a dev environment, not lint or format. */
+const DEV_SCRIPT_NAME = /^(dev|start|preview|serve|watch)(:|$)/i;
+
+/** As `DEV_SCRIPT_NAME`, plus the `run` scripts make and poetry projects use. */
+const DEV_OR_RUN_SCRIPT_NAME = /^(dev|start|preview|serve|watch|run)(:|$)/i;
+
+/** A JSON manifest's contents, or null when it is absent or does not parse. */
+function parseManifest(raw: string | null, label: string): Record<string, unknown> | null {
+  if (!raw) return null;
   try {
-    parsed = JSON.parse(raw) as { scripts?: Record<string, unknown>; packageManager?: unknown };
-  } catch {
-    return [];
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch (err) {
+    console.error(`Ignoring an unreadable ${label}:`, err);
+    return null;
   }
-  const scripts = parsed?.scripts ?? {};
-  const runner = packageRunner(parsed?.packageManager);
-  // Only scripts that start or run a dev environment: the rest (lint, typecheck,
-  // format) are not things a button in this panel should launch.
-  const relevant = /^(dev|start|preview|serve|watch)(:|$)/i;
+}
+
+/** The manifest's scripts a panel button can launch. */
+function manifestScripts(
+  manifest: Record<string, unknown> | null,
+  relevant: RegExp,
+  runner: string,
+): CoderScript[] {
+  const scripts = (manifest?.scripts ?? {}) as Record<string, unknown>;
   return Object.entries(scripts)
     .filter(([name]) => relevant.test(name))
     .map(([name, command]) => ({
@@ -311,6 +275,13 @@ function parsePackageScripts(raw: string | null): CoderScript[] {
       command: String(command ?? ""),
       runCommand: `${runner} run ${name}`,
     }));
+}
+
+/** Extract the scripts worth offering from a package.json's contents. */
+function parsePackageScripts(raw: string | null): CoderScript[] {
+  const manifest = parseManifest(raw, "package.json");
+  if (!manifest) return [];
+  return manifestScripts(manifest, DEV_SCRIPT_NAME, packageRunner(manifest.packageManager));
 }
 
 /** The package managers a `packageManager` field may name. */
@@ -332,14 +303,13 @@ function packageRunner(declared: unknown): string {
 /** Makefile targets that look like dev servers. */
 function parseMakefile(raw: string | null): CoderScript[] {
   if (!raw) return [];
-  const relevant = /^(dev|start|preview|serve|watch|run)(:|$)/i;
   const scripts: CoderScript[] = [];
   for (const line of raw.split("\n")) {
     const match = line.match(/^([A-Za-z0-9_.-]+)\s*:/);
     if (!match) continue;
     const name = match[1] as string;
     if (name.startsWith(".")) continue;
-    if (!relevant.test(name)) continue;
+    if (!DEV_OR_RUN_SCRIPT_NAME.test(name)) continue;
     scripts.push({ name, command: "make target", runCommand: `make ${name}` });
   }
   return scripts;
@@ -348,7 +318,6 @@ function parseMakefile(raw: string | null): CoderScript[] {
 /** Poetry/poe scripts from pyproject.toml. */
 function parsePyproject(raw: string | null): CoderScript[] {
   if (!raw) return [];
-  const relevant = /^(dev|start|preview|serve|watch|run)(:|$)/i;
   const scripts: CoderScript[] = [];
   // crude: look for [tool.poetry.scripts] or [tool.poe.tasks] sections
   let inSection = false;
@@ -365,7 +334,7 @@ function parsePyproject(raw: string | null): CoderScript[] {
     const match = line.match(/^([A-Za-z0-9_.-]+)\s*=/);
     if (!match) continue;
     const name = match[1] as string;
-    if (!relevant.test(name)) continue;
+    if (!DEV_OR_RUN_SCRIPT_NAME.test(name)) continue;
     scripts.push({ name, command: "python task", runCommand: `poetry run ${name}` });
   }
   return scripts;
@@ -373,20 +342,5 @@ function parsePyproject(raw: string | null): CoderScript[] {
 
 /** Composer scripts from composer.json. */
 function parseComposer(raw: string | null): CoderScript[] {
-  if (!raw) return [];
-  let parsed: { scripts?: Record<string, unknown> } | null = null;
-  try {
-    parsed = JSON.parse(raw) as { scripts?: Record<string, unknown> };
-  } catch {
-    return [];
-  }
-  const scripts = parsed?.scripts ?? {};
-  const relevant = /^(dev|start|preview|serve|watch|run)(:|$)/i;
-  return Object.entries(scripts)
-    .filter(([name]) => relevant.test(name))
-    .map(([name, command]) => ({
-      name,
-      command: String(command ?? ""),
-      runCommand: `composer run ${name}`,
-    }));
+  return manifestScripts(parseManifest(raw, "composer.json"), DEV_OR_RUN_SCRIPT_NAME, "composer");
 }

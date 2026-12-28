@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { MAX_TERMINAL_DIMENSION, resizeTerminalRun } from "@/lib/coder/terminal-runs";
 
 /**
@@ -17,37 +16,31 @@ const sizeSchema = z.object({
   rows: z.number().int().min(1).max(MAX_TERMINAL_DIMENSION),
 });
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+export const POST = withSession<{ sessionId: string }>(
+  async ({ request, userId, params: { sessionId } }) => {
+    const body = await request.json().catch((err: unknown) => {
+      console.error("Unreadable terminal resize body:", err);
+      return null;
+    });
+    const parsed = sizeSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: `Expected { cols, rows } up to ${MAX_TERMINAL_DIMENSION}` },
+        { status: 400 },
+      );
+    }
 
-  const { sessionId } = await params;
-
-  const body = await request.json().catch((err: unknown) => {
-    console.error("Unreadable terminal resize body:", err);
-    return null;
-  });
-  const parsed = sizeSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: `Expected { cols, rows } up to ${MAX_TERMINAL_DIMENSION}` },
-      { status: 400 },
-    );
-  }
-
-  try {
-    const resized = await resizeTerminalRun(
-      authResult.user.id,
-      sessionId,
-      parsed.data.cols,
-      parsed.data.rows,
-    );
-    return NextResponse.json({ resized });
-  } catch (err) {
-    console.error(`Failed to resize the terminal for chat ${sessionId}:`, err);
-    return NextResponse.json({ error: "Could not resize the terminal" }, { status: 502 });
-  }
-}
+    try {
+      const resized = await resizeTerminalRun(
+        userId,
+        sessionId,
+        parsed.data.cols,
+        parsed.data.rows,
+      );
+      return NextResponse.json({ resized });
+    } catch (err) {
+      console.error(`Failed to resize the terminal for chat ${sessionId}:`, err);
+      return NextResponse.json({ error: "Could not resize the terminal" }, { status: 502 });
+    }
+  },
+);

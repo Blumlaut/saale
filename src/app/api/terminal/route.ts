@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import {
   closeShell,
   ShellUnavailableError,
@@ -19,12 +19,9 @@ import {
  * GET /api/terminal/stream is how a reader follows it, and DELETE is how it
  * ends.
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   try {
-    const shell = await startShell(authResult.user.id, targetOf(request));
+    const shell = await startShell(userId, targetOf(request));
     return NextResponse.json({ shell });
   } catch (err) {
     if (err instanceof ShellUnavailableError) {
@@ -33,28 +30,22 @@ export async function POST(request: NextRequest) {
     console.error("Failed to open a shell:", err);
     return NextResponse.json({ error: "Could not open the terminal" }, { status: 500 });
   }
-}
+});
 
 /** GET /api/terminal?target=. whether this workspace can have a shell at all. */
-export async function GET(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ request, userId }) => {
   try {
-    return NextResponse.json(await shellAvailability(authResult.user.id, targetOf(request)));
+    return NextResponse.json(await shellAvailability(userId, targetOf(request)));
   } catch (err) {
     console.error("Failed to check the terminal's availability:", err);
     return NextResponse.json({ error: "Could not check the terminal" }, { status: 500 });
   }
-}
+});
 
 /** DELETE /api/terminal?target=. close the shell, whatever it is running. */
-export async function DELETE(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  return NextResponse.json({ closed: closeShell(authResult.user.id, targetOf(request)) });
-}
+export const DELETE = withSession(async ({ request, userId }) => {
+  return NextResponse.json({ closed: closeShell(userId, targetOf(request)) });
+});
 
 /** The workspace this request is about. */
 function targetOf(request: NextRequest): string {

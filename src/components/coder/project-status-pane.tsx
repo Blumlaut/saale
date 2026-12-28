@@ -14,22 +14,11 @@ import {
 } from "@/components/coder/pull-request-badge";
 import { cn } from "@/lib/utils";
 import type { ProjectState } from "@/lib/coder/project-state";
+import { SectionTitle } from "./section-title";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /** How often the pane re-reads while it is on screen. */
 const POLL_MS = 20_000;
-
-/** A hairline between two groups of rows. */
-function SectionLabel({ title, note }: { title: string; note?: string | undefined }) {
-  return (
-    <div className="flex items-center gap-2 px-4 pt-3 pb-1">
-      <span className="console-label text-muted-foreground">{title}</span>
-      {note ? (
-        <span className="text-muted-foreground ml-auto text-[10px] tabular-nums">{note}</span>
-      ) : null}
-    </div>
-  );
-}
 
 /** The pane's body while its first read is in flight. */
 export function ProjectStatusSkeleton() {
@@ -148,7 +137,12 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
 
         {state && state.pullRequests.length > 0 && (
           <>
-            <SectionLabel title="Pull requests" note={`${state.pullRequests.length}`} />
+            <SectionTitle
+              label="Pull requests"
+              note={`${state.pullRequests.length}`}
+              className="px-4 pt-3 pb-1"
+              noteClassName="ml-auto tabular-nums"
+            />
             {state.pullRequests.map((pullRequest) => (
               <a
                 key={pullRequest.sessionId}
@@ -181,7 +175,12 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
 
         {state && state.commits.length > 0 && (
           <>
-            <SectionLabel title="Recent commits" note={checkout?.branch ?? undefined} />
+            <SectionTitle
+              label="Recent commits"
+              note={checkout?.branch ?? null}
+              className="px-4 pt-3 pb-1"
+              noteClassName="ml-auto tabular-nums"
+            />
             {state.commits.map((commit) => (
               <div key={commit.sha} className="flex items-center gap-2 px-4 py-1.5">
                 <span className="text-muted-foreground w-16 shrink-0 text-[11px] tabular-nums">
@@ -198,7 +197,12 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
 
         {state && state.ports.length > 0 && (
           <>
-            <SectionLabel title="Ports" note={`${state.ports.length} running`} />
+            <SectionTitle
+              label="Ports"
+              note={`${state.ports.length} running`}
+              className="px-4 pt-3 pb-1"
+              noteClassName="ml-auto tabular-nums"
+            />
             {state.ports.map((port) => (
               <div key={port.port} className="flex items-center gap-2 px-4 py-1.5">
                 <span className="w-12 shrink-0 text-[11px] tabular-nums">{port.port}</span>

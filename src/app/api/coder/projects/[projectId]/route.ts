@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { CHAT_MODES } from "@/lib/coder/checkout";
 import {
   MAX_TRIAGE_TIMEOUT_MINUTES,
@@ -19,32 +18,27 @@ import { cleanupRefusalResponse } from "@/lib/coder/cleanup-response";
 import { forceRequested } from "@/lib/coder/force-delete";
 import { getActiveSessions } from "@/lib/redis";
 
+/** The project id the route was asked about. */
+type ProjectParams = { projectId: string };
+
 /**
  * GET /api/coder/projects/:projectId: the project and its coder chats.
  *
  * `isGenerating` comes from Redis, the same source the chat list uses, so a
  * chat's spinner in the coder panel matches the one in the chat list.
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ projectId: string }> },
-) {
-  const { projectId } = await params;
-
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession<ProjectParams>(async ({ userId, params: { projectId } }) => {
   try {
-    const project = await getProject(authResult.user.id, projectId);
+    const project = await getProject(userId, projectId);
     if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    const generating = await getActiveSessions(authResult.user.id);
+    const generating = await getActiveSessions(userId);
     return NextResponse.json(serializeProjectDetail(project, generating));
   } catch (err) {
     console.error(`Failed to load coder project ${projectId}:`, err);
     return NextResponse.json({ error: "Failed to load the project" }, { status: 500 });
   }
-}
+});
 
 /**
  * What a project hands to each of its worktrees.
@@ -74,41 +68,35 @@ const updateProjectSchema = z.object({
 });
 
 /** PATCH /api/coder/projects/:projectId: name, branch, chat mode, env files, setup script, tools. */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ projectId: string }> },
-) {
-  const { projectId } = await params;
-
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const body = await request.json().catch((err: unknown) => {
-    console.error(`Unreadable coder project settings body for ${projectId}:`, err);
-    return null;
-  });
-  const parsed = updateProjectSchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      {
-        error:
-          "Expected { name?, defaultBranch?, chatMode?, envFiles?, setupScript?, toolConfig?, triageEnabled?, triageModel?, triageTimeoutMinutes?, triageLabels? }",
-      },
-      { status: 400 },
-    );
-  }
-
-  try {
-    const project = await updateProject(authResult.user.id, projectId, parsed.data);
-    return NextResponse.json({ project });
-  } catch (err) {
-    if (err instanceof CoderProjectError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+export const PATCH = withSession<ProjectParams>(
+  async ({ request, userId, params: { projectId } }) => {
+    const body = await request.json().catch((err: unknown) => {
+      console.error(`Unreadable coder project settings body for ${projectId}:`, err);
+      return null;
+    });
+    const parsed = updateProjectSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          error:
+            "Expected { name?, defaultBranch?, chatMode?, envFiles?, setupScript?, toolConfig?, triageEnabled?, triageModel?, triageTimeoutMinutes?, triageLabels? }",
+        },
+        { status: 400 },
+      );
     }
-    console.error(`Failed to update coder project ${projectId}:`, err);
-    return NextResponse.json({ error: "Failed to save the project settings" }, { status: 500 });
-  }
-}
+
+    try {
+      const project = await updateProject(userId, projectId, parsed.data);
+      return NextResponse.json({ project });
+    } catch (err) {
+      if (err instanceof CoderProjectError) {
+        return NextResponse.json({ error: err.message }, { status: err.status });
+      }
+      console.error(`Failed to update coder project ${projectId}:`, err);
+      return NextResponse.json({ error: "Failed to save the project settings" }, { status: 500 });
+    }
+  },
+);
 
 /**
  * DELETE /api/coder/projects/:projectId
@@ -117,21 +105,15 @@ export async function PATCH(
  * uncommitted work refuses, and the project (and every chat in it) stays, so a
  * delete never takes the only copy of anything.
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ projectId: string }> },
-) {
-  const { projectId } = await params;
-
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  try {
-    await removeProject(authResult.user.id, projectId, forceRequested(request.url));
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    if (err instanceof CoderCleanupError) return cleanupRefusalResponse(err);
-    console.error(`Failed to delete coder project ${projectId}:`, err);
-    return NextResponse.json({ error: "Could not delete the project" }, { status: 500 });
-  }
-}
+export const DELETE = withSession<ProjectParams>(
+  async ({ request, userId, params: { projectId } }) => {
+    try {
+      await removeProject(userId, projectId, forceRequested(request.url));
+      return NextResponse.json({ ok: true });
+    } catch (err) {
+      if (err instanceof CoderCleanupError) return cleanupRefusalResponse(err);
+      console.error(`Failed to delete coder project ${projectId}:`, err);
+      return NextResponse.json({ error: "Could not delete the project" }, { status: 500 });
+    }
+  },
+);
