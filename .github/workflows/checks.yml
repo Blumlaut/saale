@@ -198,6 +198,12 @@ jobs:
         if: steps.files.outputs.code == 'true'
         run: pnpm exec vitest run __tests__/client-boundary.test.ts --reporter=dot
 
+      # Copies come back one helper at a time, and only the whole of src shows
+      # it. jscpd runs in a second against `.jscpd-budget.json`.
+      - name: Check the duplication budget
+        if: steps.files.outputs.code == 'true'
+        run: pnpm run dup:check
+
       - name: Nothing to check
         if: steps.files.outputs.any == 'false'
         run: echo "No code, markdown or test files in this diff."

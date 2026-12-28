@@ -3,6 +3,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import prettier from "eslint-plugin-prettier/recommended";
+import sonarjs from "eslint-plugin-sonarjs";
 
 const require = createRequire(import.meta.url);
 const reactVersion = require("react/package.json").version;
@@ -26,6 +27,17 @@ const eslintConfig = defineConfig([
     // version skips detection entirely; read it from the package so the pin
     // can't go stale.
     settings: { react: { version: reactVersion } },
+  },
+  {
+    // Copy-paste guards: the same function or branch twice in one file is one
+    // helper that has not been pulled out yet. Cross-file duplication is
+    // jscpd's job (`pnpm run dup`).
+    files: ["src/**/*.{ts,tsx}"],
+    plugins: { sonarjs },
+    rules: {
+      "sonarjs/no-identical-functions": "error",
+      "sonarjs/no-duplicated-branches": "error",
+    },
   },
   {
     rules: {

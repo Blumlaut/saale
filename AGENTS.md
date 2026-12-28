@@ -88,6 +88,17 @@ the error string.
 - Same work in two places (DB writes, email, state) → one helper in `src/lib/`.
   Prefer a named `saveCompactionMessage()` over a copy-pasted Prisma call.
 
+## Reuse before you write
+
+A second copy of a helper, comparison, lookup or fetch sequence becomes one
+function in `src/lib/<area>/` that both callers import. Read the copy you have
+and keep the better version for both. Shared helpers a client imports stay
+browser-safe (`src/lib/pi/commit-attribution.ts`). Merging would need a prop per
+difference? Keep both and say so in the PR.
+
+`pnpm run dup:report` lists clones per area in `.tmp/dup/`, `pnpm run dup:check`
+fails past `.jscpd-budget.json` (in `check` and CI; lower it as dedupe lands).
+
 ## Tests
 
 - Verify real behaviour with several inputs → expected outputs: API responses,
