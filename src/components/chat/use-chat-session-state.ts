@@ -66,26 +66,34 @@ export function useChatSessionState(sessionId: string) {
   // (Default picked in another tab) clears ours.
   const serverModelIdRef = useRef("");
 
+  // A partial payload (a title arriving from the send response) carries only
+  // what it knows, so absent fields leave the state they name alone.
   const applySession = useCallback(
     (session?: SessionData) => {
       if (!session) return;
       // A reload after a run is when a fresh chat's auto title arrives, so the
       // sidebars follow without a request of their own.
       if (session.title) applyTitle(session.title);
-      setSubagentOf(session.subagentOf ?? null);
-      setArchivedReadOnly(session.archivedReadOnly === true);
-      const modelStr =
-        session.modelProvider && session.modelName
-          ? `${session.modelProvider}/${session.modelName}`
-          : "";
-      if (modelStr !== serverModelIdRef.current) {
-        serverModelIdRef.current = modelStr;
-        setModelId(modelStr);
-        prevModelIdRef.current = modelStr;
+      if ("subagentOf" in session) setSubagentOf(session.subagentOf ?? null);
+      if ("archivedReadOnly" in session) setArchivedReadOnly(session.archivedReadOnly === true);
+      if (session.modelProvider !== undefined || session.modelName !== undefined) {
+        const modelStr =
+          session.modelProvider && session.modelName
+            ? `${session.modelProvider}/${session.modelName}`
+            : "";
+        if (modelStr !== serverModelIdRef.current) {
+          serverModelIdRef.current = modelStr;
+          setModelId(modelStr);
+          prevModelIdRef.current = modelStr;
+        }
       }
-      setDefaultModelId(
-        session.defaultModel ? `${session.defaultModel.provider}/${session.defaultModel.name}` : "",
-      );
+      if (session.defaultModel !== undefined) {
+        setDefaultModelId(
+          session.defaultModel
+            ? `${session.defaultModel.provider}/${session.defaultModel.name}`
+            : "",
+        );
+      }
       if (session.thinkingLevel) {
         setThinkingLevel(session.thinkingLevel);
         prevThinkingLevelRef.current = session.thinkingLevel;
