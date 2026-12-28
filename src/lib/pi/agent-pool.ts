@@ -322,18 +322,7 @@ export async function clearPool(): Promise<void> {
  * Call this during process shutdown to ensure clean resource release.
  */
 export async function shutdown(): Promise<void> {
-  clearInterval(timer);
-  poolGeneration++;
-  pendingCreations.clear();
-  for (const [, entry] of pool) {
-    entry.session.dispose();
-    await disposeModelRuntime(entry.modelRuntime);
-  }
-  pool.clear();
-  // Clean up all dispatchers and persistence
-  for (const [sessionId] of dispatchers) {
-    await clearSessionResources(sessionId);
-  }
+  await clearPool();
 }
 
 // Periodic eviction. runs every 5 minutes

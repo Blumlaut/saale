@@ -1,11 +1,7 @@
 {
   "threshold": 5,
+  "similarity": 0.85,
   "reporters": ["console"],
-  "ignore": [
-    "**/*.d.ts",
-    "**/node_modules/**",
-    "**/.next/**",
-    "src/components/ui/**"
-  ],
+  "ignore": ["**/*.d.ts", "**/node_modules/**", "**/.next/**", "src/components/ui/**"],
   "absolute": true
 }
