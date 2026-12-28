@@ -15,7 +15,7 @@ import { Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
 import { docLinkHref } from "@/lib/coder/doc-path";
 import { decodePathSegments } from "@/lib/files/paths";
-import { rawFileUrl } from "@/lib/files/urls";
+import { fetchRawFile, rawFileUrl } from "@/lib/files/urls";
 import type { FileEntry } from "@/lib/files/types";
 
 export interface FilePreviewProps {
@@ -103,14 +103,10 @@ function PdfPreview({
       try {
         // `no-store`, like the editor's read: a revalidated response is a 304
         // with no bytes on it.
-        const response = await fetch(rawFileUrl(target, entry.path, false, version), {
+        const response = await fetchRawFile(target, entry.path, {
+          version,
           signal: controller.signal,
-          cache: "no-store",
         });
-        if (!response.ok) {
-          const body = (await response.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error ?? `Could not open this file (${response.status}).`);
-        }
         objectUrl = URL.createObjectURL(await response.blob());
         setUrl(objectUrl);
       } catch (err) {

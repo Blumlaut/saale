@@ -6,6 +6,7 @@
  * it has switched off, and the admin page offers that list.
  */
 
+import { fetchServiceJson } from "@/lib/service-fetch";
 import { searchInstanceUrl } from "@/lib/web/search";
 
 /** One engine as the instance reports it. */
@@ -47,14 +48,7 @@ function stringList(value: unknown): string[] {
 export async function fetchSearchInstance(timeoutMs = 5_000): Promise<SearchInstance> {
   const url = searchInstanceUrl();
 
-  const response = await fetch(`${url}/config`, {
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} ${response.statusText}`);
-  }
-
-  const body = (await response.json()) as SearxngConfig;
+  const body = await fetchServiceJson<SearxngConfig>(`${url}/config`, timeoutMs);
   const engines: SearchInstanceEngine[] = [];
 
   for (const entry of Array.isArray(body.engines) ? body.engines : []) {

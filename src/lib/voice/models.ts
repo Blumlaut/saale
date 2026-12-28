@@ -5,6 +5,8 @@
  * install, so the admin picks from what the server serves.
  */
 
+import { fetchServiceJson } from "@/lib/service-fetch";
+
 /** A model id the transcription endpoint accepts. */
 export interface VoiceModel {
   id: string;
@@ -23,14 +25,10 @@ export async function fetchVoiceModels(timeoutMs = 5_000): Promise<VoiceModel[]>
   const url = process.env.VOICE_URL?.trim();
   if (!url) throw new Error("VOICE_URL is not set");
 
-  const response = await fetch(`${url.replace(/\/+$/, "")}/v1/models`, {
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} ${response.statusText}`);
-  }
-
-  const body = (await response.json()) as ModelsResponse;
+  const body = await fetchServiceJson<ModelsResponse>(
+    `${url.replace(/\/+$/, "")}/v1/models`,
+    timeoutMs,
+  );
   const models: VoiceModel[] = [];
 
   for (const entry of Array.isArray(body.data) ? body.data : []) {

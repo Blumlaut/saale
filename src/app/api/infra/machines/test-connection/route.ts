@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { testConnection } from "@/lib/infra/client";
+import { machineNotFound, ownsMachine } from "@/lib/infra/queries";
 
 /**
  * POST /api/infra/machines/test-connection. Test SSH connectivity
@@ -18,14 +18,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Machine ID is required" }, { status: 400 });
   }
 
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id, userId: authResult.user.id },
-    select: { id: true, name: true },
-  });
+  const machine = await ownsMachine(id, authResult.user.id);
 
-  if (!machine) {
-    return NextResponse.json({ error: "Machine not found" }, { status: 404 });
-  }
+  if (!machine) return machineNotFound();
 
   try {
     const result = await testConnection(id, authResult.user.id);

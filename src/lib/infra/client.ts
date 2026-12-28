@@ -9,8 +9,8 @@ import { generateKeyPairSync } from "crypto";
 import type { Client as SSH2Client, ClientChannel, SFTPWrapper, Stats } from "ssh2";
 import { NodeSSH } from "node-ssh";
 import sshpk from "sshpk";
-import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
+import { findUserMachine } from "@/lib/infra/queries";
 import {
   buildMkdirRequest,
   buildShellRequest,
@@ -22,6 +22,7 @@ import {
   type RemotePlatform,
   type ShellRequest,
 } from "@/lib/infra/shell";
+import { sftpMkdir, sftpReadFile, sftpReaddir, sftpStat } from "@/lib/infra/sftp";
 
 // ─── Limits ─────────────────────────────────────────────────────
 
@@ -132,9 +133,7 @@ export async function resolveConnectionConfig(
   privateKey?: string;
   passPhrase?: string;
 }> {
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id: machineId, userId },
-  });
+  const machine = await findUserMachine(machineId, userId);
 
   if (!machine) {
     throw new Error(`Machine ${machineId} not found`);
@@ -240,18 +239,6 @@ async function getSftp(ssh: NodeSSH): Promise<SFTPWrapper> {
 }
 
 /**
- * Read a file via SFTP. Uses a promise-based wrapper around the callback API.
- */
-function sftpRead(sftp: SFTPWrapper, path: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    sftp.readFile(path, (err, data) => {
-      if (err) reject(err);
-      else resolve(data);
-    });
-  });
-}
-
-/**
  * Write raw bytes to a file via SFTP.
  */
 function sftpWriteBuffer(sftp: SFTPWrapper, path: string, content: Buffer): Promise<void> {
@@ -307,30 +294,6 @@ async function withSftpFallback(
       );
     }
   }
-}
-
-/**
- * Stat a path via SFTP.
- */
-function sftpStat(sftp: SFTPWrapper, path: string): Promise<Stats> {
-  return new Promise((resolve, reject) => {
-    sftp.stat(path, (err, stats) => {
-      if (err) reject(err);
-      else resolve(stats);
-    });
-  });
-}
-
-/**
- * Create a single directory via SFTP.
- */
-function sftpMkdir(sftp: SFTPWrapper, dirPath: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    sftp.mkdir(dirPath, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
 }
 
 /**
@@ -402,22 +365,14 @@ function sftpReadHead(sftp: SFTPWrapper, path: string, maxBytes: number): Promis
 /**
  * List directory via SFTP.
  */
-function sftpListDir(sftp: SFTPWrapper, path: string): Promise<SftpListEntry[]> {
-  return new Promise((resolve, reject) => {
-    sftp.readdir(path, (err, list) => {
-      if (err) reject(err);
-      else {
-        resolve(
-          list.map((entry) => ({
-            name: entry.filename,
-            type: entry.longname.startsWith("d") ? "directory" : "file",
-            size: entry.attrs.size,
-            modified: new Date(entry.attrs.mtime * 1000),
-          })),
-        );
-      }
-    });
-  });
+async function sftpListDir(sftp: SFTPWrapper, path: string): Promise<SftpListEntry[]> {
+  const list = await sftpReaddir(sftp, path);
+  return list.map((entry) => ({
+    name: entry.filename,
+    type: entry.longname.startsWith("d") ? "directory" : "file",
+    size: entry.attrs.size,
+    modified: new Date(entry.attrs.mtime * 1000),
+  }));
 }
 
 // ─── Public API ─────────────────────────────────────────────────
@@ -597,7 +552,7 @@ export async function readFileRaw(
 
   try {
     const sftp = await getSftp(ssh);
-    return await sftpRead(sftp, filePath);
+    return await sftpReadFile(sftp, filePath);
   } finally {
     disconnect();
   }
@@ -630,7 +585,7 @@ export async function readFileForTransfer(
       );
     }
 
-    const buffer = await sftpRead(sftp, filePath);
+    const buffer = await sftpReadFile(sftp, filePath);
     return { buffer, size: buffer.length };
   } finally {
     disconnect();

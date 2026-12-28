@@ -12,11 +12,20 @@
  */
 
 import type { Readable } from "node:stream";
-import type { FileEntryWithStats, SFTPWrapper, Stats } from "ssh2";
+import type { SFTPWrapper, Stats } from "ssh2";
 import { FileNotFoundError } from "./errors";
 import { resolveMimeType } from "./mime";
 import { baseName, dirName, isWithinRoot } from "./paths";
 import { MAX_LISTING_ENTRIES } from "./config";
+import {
+  sftpMkdir,
+  sftpReadFile,
+  sftpReaddir,
+  sftpRename,
+  sftpRmdir,
+  sftpStat,
+  sftpUnlink,
+} from "@/lib/infra/sftp";
 import type { FileProvider, RawListing } from "./provider";
 import type { FileBytes, FileKind, FileStat } from "./types";
 
@@ -35,69 +44,6 @@ export interface RemoteFileProviderOptions {
 
 function kindOf(stats: Stats): FileKind {
   return stats.isDirectory() ? "directory" : "file";
-}
-
-function sftpReaddir(sftp: SFTPWrapper, dir: string): Promise<FileEntryWithStats[]> {
-  return new Promise((resolve, reject) => {
-    sftp.readdir(dir, (err, entries) => {
-      if (err) reject(err);
-      else resolve(entries);
-    });
-  });
-}
-
-function sftpStat(sftp: SFTPWrapper, path: string): Promise<Stats> {
-  return new Promise((resolve, reject) => {
-    sftp.stat(path, (err, stats) => {
-      if (err) reject(err);
-      else resolve(stats);
-    });
-  });
-}
-
-function sftpReadFile(sftp: SFTPWrapper, path: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    sftp.readFile(path, (err, data) => {
-      if (err) reject(err);
-      else resolve(data);
-    });
-  });
-}
-
-function sftpRename(sftp: SFTPWrapper, from: string, to: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    sftp.rename(from, to, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-}
-
-function sftpMkdir(sftp: SFTPWrapper, path: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    sftp.mkdir(path, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-}
-
-function sftpUnlink(sftp: SFTPWrapper, path: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    sftp.unlink(path, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
-}
-
-function sftpRmdir(sftp: SFTPWrapper, path: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    sftp.rmdir(path, (err) => {
-      if (err) reject(err);
-      else resolve();
-    });
-  });
 }
 
 /** Put a buffer into a remote file, replacing it or appending to it. */
