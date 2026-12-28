@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Prisma } from "@prisma/client";
+import { NextResponse } from "next/server";
+
+const mockRequireSession = vi.fn();
+
+vi.mock("@/lib/auth", () => ({
+  requireSession: (...args: unknown[]) => mockRequireSession(...args),
+}));
 
 vi.mock("@/lib/db", () => ({
   prisma: {
@@ -28,6 +35,9 @@ import {
   learnContactsFromSend,
   listContacts,
   getRecentRecipients,
+  parseContactInput,
+  requireContactOwner,
+  contactUpdateSchema,
 } from "@/lib/contacts/contacts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -377,5 +387,71 @@ describe("getRecentRecipients", () => {
 
     await expect(getRecentRecipients("user-1")).resolves.toEqual([]);
     expect(mockMessage.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("parseContactInput", () => {
+  it("returns the parsed fields for a valid payload", () => {
+    const parsed = parseContactInput(contactUpdateSchema, { name: " Jane " });
+    expect(parsed).toEqual({ ok: true, data: { name: "Jane" } });
+  });
+
+  it("joins the issues into the message the 400 carries", () => {
+    expect(parseContactInput(contactUpdateSchema, {})).toEqual({
+      ok: false,
+      error: "Nothing to update",
+    });
+    expect(parseContactInput(contactUpdateSchema, { email: "not-an-email" })).toEqual({
+      ok: false,
+      error: "Invalid email address",
+    });
+  });
+});
+
+describe("requireContactOwner", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("answers 401 without a session", async () => {
+    mockRequireSession.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    });
+
+    const owned = await requireContactOwner("contact-1");
+
+    expect(owned.ok).toBe(false);
+    if (!owned.ok) expect(owned.response.status).toBe(401);
+    expect(mockContact.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a contact another account owns", async () => {
+    mockRequireSession.mockResolvedValue({ ok: true, user: { id: "user-1" } });
+    mockContact.findFirst.mockResolvedValue(null);
+
+    const owned = await requireContactOwner("contact-9");
+
+    expect(owned.ok).toBe(false);
+    if (!owned.ok) {
+      expect(owned.response.status).toBe(404);
+      expect(await owned.response.json()).toEqual({ error: "Contact not found" });
+    }
+    expect(mockContact.findFirst).toHaveBeenCalledWith({
+      where: { id: "contact-9", userId: "user-1" },
+    });
+  });
+
+  it("returns the contact and the caller's id", async () => {
+    mockRequireSession.mockResolvedValue({ ok: true, user: { id: "user-1" } });
+    mockContact.findFirst.mockResolvedValue(makeContact());
+
+    const owned = await requireContactOwner("contact-1");
+
+    expect(owned).toMatchObject({
+      ok: true,
+      userId: "user-1",
+      contact: { id: "contact-1", name: "Jane Doe" },
+    });
   });
 });

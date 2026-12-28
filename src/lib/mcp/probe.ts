@@ -22,7 +22,7 @@ export interface McpProbeResult {
 }
 
 /** Saale's client identity during the MCP handshake. */
-const CLIENT_INFO = { name: "saale", version: "1" };
+export const MCP_CLIENT_INFO = { name: "saale", version: "1" };
 
 /**
  * Whether a failed probe means "this server wants an OAuth sign-in" rather than
@@ -77,6 +77,22 @@ function isOAuthChallenge(err: unknown): boolean {
 }
 
 /**
+ * Ask a connected client what it offers, in the shape the settings page reads.
+ */
+export async function describeConnectedClient(client: McpClient): Promise<McpProbeResult> {
+  const tools = await client.listTools();
+  return {
+    serverName: client.serverInfo?.name ?? null,
+    serverVersion: client.serverInfo?.version ?? null,
+    instructions: client.instructions ?? null,
+    tools: tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description ?? null,
+    })),
+  };
+}
+
+/**
  * Connect to an MCP server and list what it offers.
  *
  * `authProvider` carries a stored OAuth sign-in for a server that has one;
@@ -89,7 +105,7 @@ export async function probeMcpServer(options: {
   token?: string | null;
   authProvider?: AuthProvider;
 }): Promise<McpProbeResult> {
-  const client = new McpClient({ ...CLIENT_INFO, requestTimeoutMs: PROBE_TIMEOUT_MS });
+  const client = new McpClient({ ...MCP_CLIENT_INFO, requestTimeoutMs: PROBE_TIMEOUT_MS });
   const transport = new StreamableHttpTransport({
     url: options.url,
     ...(options.token ? { headers: { Authorization: `Bearer ${options.token}` } } : {}),
@@ -102,17 +118,7 @@ export async function probeMcpServer(options: {
 
   try {
     await client.connect(transport);
-    const tools = await client.listTools();
-
-    return {
-      serverName: client.serverInfo?.name ?? null,
-      serverVersion: client.serverInfo?.version ?? null,
-      instructions: client.instructions ?? null,
-      tools: tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description ?? null,
-      })),
-    };
+    return await describeConnectedClient(client);
   } finally {
     await client.close().catch((err) => {
       console.error("Failed to close the MCP probe connection:", err);

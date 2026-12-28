@@ -1,9 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { completeMcpOAuthSignInFromUrl, markMcpOAuthSignInSucceeded } from "@/lib/mcp/oauth";
-import { describeMcpSignInError } from "@/lib/mcp/oauth-errors";
+import { mcpSignInFailureResponse, ownedMcpServerResponse } from "@/lib/mcp/route-response";
 import { getRequestPublicUrl } from "@/lib/public-url";
 import { evictUserSessions } from "@/lib/pi/agent-pool";
 
@@ -31,8 +30,9 @@ export async function POST(
     return NextResponse.json({ error: "Paste the address the browser ended on." }, { status: 400 });
   }
 
-  const server = await prisma.mcpServer.findFirst({ where: { id: serverId, userId } });
-  if (!server) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const owned = await ownedMcpServerResponse(serverId, userId);
+  if (!owned.ok) return owned.response;
+  const { server } = owned;
   if (!server.url) {
     return NextResponse.json(
       { error: "This server runs a command, so it has no sign-in to finish." },
@@ -51,8 +51,6 @@ export async function POST(
     await evictUserSessions(userId);
     return NextResponse.json({ status: "succeeded" });
   } catch (err) {
-    console.error(`Failed to finish the MCP OAuth sign-in for server ${serverId}:`, err);
-    const problem = describeMcpSignInError(err);
-    return NextResponse.json({ error: problem.message }, { status: problem.status });
+    return mcpSignInFailureResponse(err, `finish the MCP OAuth sign-in for server ${serverId}`);
   }
 }

@@ -4,8 +4,9 @@ import { getCommandMeta } from "@/lib/commands/catalog";
 import { executeCommand } from "@/lib/commands/execute";
 import type { CommandOption, CommandPrompt } from "@/lib/commands/types";
 import { createBot, sendTelegramMessage } from "./client";
-import { getEnabledTelegramBot } from "./bot";
-import { getLinkByTelegramUserId } from "./links";
+import { linkedAccountForCallback } from "./callback-access";
+import { escapeHtml } from "./html";
+import { keyboardPage, KEYBOARD_OPTIONS_PER_PAGE } from "./inline-keyboard";
 
 /**
  * Telegram adapter for the shared slash-command registry.
@@ -21,9 +22,6 @@ const PROMPT_PREFIX = "saale:command-prompt:";
 
 /** How long a prompt stays usable before the user must send the command again. */
 const PROMPT_TTL_S = 10 * 60;
-
-/** Options per keyboard page. 1 button per row, readable on a phone. */
-const OPTIONS_PER_PAGE = 6;
 
 /** Telegram caps `answerCallbackQuery` text at 200 characters. */
 const CALLBACK_TEXT_MAX = 200;
@@ -53,15 +51,6 @@ interface PromptSession {
 }
 
 const promptKey = (token: string) => `${PROMPT_PREFIX}${token}`;
-
-/** Escape text for Telegram's HTML parse mode. */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
 
 /**
  * Run a command that arrived as a Telegram message and reply.
@@ -179,8 +168,7 @@ export async function sendCommandPrompt(params: {
 
 /** Heading shown above the option buttons. */
 function promptText(session: PromptSession): string {
-  const totalPages = Math.max(Math.ceil(session.options.length / OPTIONS_PER_PAGE), 1);
-  const page = Math.min(Math.max(session.page, 0), totalPages - 1);
+  const { page, totalPages } = keyboardPage(session.options.length, session.page);
   const lines = [`⌘ <b>${escapeHtml(session.title)}</b>`];
   if (session.description) lines.push("", escapeHtml(session.description));
   lines.push(
@@ -192,12 +180,10 @@ function promptText(session: PromptSession): string {
 
 /** One button per row; pagination controls when the options don't fit. */
 function buildKeyboard(session: PromptSession): { inline_keyboard: unknown[] } {
-  const totalPages = Math.max(Math.ceil(session.options.length / OPTIONS_PER_PAGE), 1);
-  const page = Math.min(Math.max(session.page, 0), totalPages - 1);
-  const start = page * OPTIONS_PER_PAGE;
+  const { page, totalPages, start } = keyboardPage(session.options.length, session.page);
 
   const rows: Array<Array<{ text: string; callback_data: string }>> = session.options
-    .slice(start, start + OPTIONS_PER_PAGE)
+    .slice(start, start + KEYBOARD_OPTIONS_PER_PAGE)
     .map((option, index) => [
       {
         text: `${option.current ? "✓ " : ""}${option.label}`,
@@ -258,16 +244,12 @@ export async function handleCommandPromptCallback(
     return { handled: true, message: "⚠️ This prompt is no longer usable." };
   }
 
-  const [botConfig, link] = await Promise.all([
-    getEnabledTelegramBot(),
-    getLinkByTelegramUserId(telegramUserId),
-  ]);
-
-  if (!botConfig || !link || link.userId !== session.userId) {
+  const account = await linkedAccountForCallback(telegramUserId, session.userId);
+  if (!account) {
     return { handled: true, message: "⚠️ This prompt belongs to a different account." };
   }
 
-  const bot = createBot(botConfig.encryptedToken);
+  const bot = createBot(account.botConfig.encryptedToken);
   const edit = async (text: string, keyboard: { inline_keyboard: unknown[] }) => {
     if (!message) return;
     await bot.api.editMessageText(message.chat.id, message.message_id, text, {
@@ -278,8 +260,7 @@ export async function handleCommandPromptCallback(
 
   // Page navigation: re-render the keyboard in place.
   if (action === "p" && value !== undefined) {
-    const totalPages = Math.max(Math.ceil(session.options.length / OPTIONS_PER_PAGE), 1);
-    session.page = Math.min(Math.max(Number(value) || 0, 0), totalPages - 1);
+    session.page = keyboardPage(session.options.length, Number(value) || 0).page;
     await redis.setex(promptKey(token), PROMPT_TTL_S, JSON.stringify(session));
     await edit(promptText(session), buildKeyboard(session));
     return { handled: true };
@@ -308,7 +289,7 @@ export async function handleCommandPromptCallback(
       files: [],
       sessionId: session.sessionId,
       telegramChatId: BigInt(session.telegramChatId),
-      encryptedToken: botConfig.encryptedToken,
+      encryptedToken: account.botConfig.encryptedToken,
       replyToMessageId: session.replyToMessageId,
     },
     option.value,

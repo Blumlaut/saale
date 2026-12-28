@@ -90,8 +90,11 @@ export interface MailboxesResponse {
   tags: Array<{ name: string; count: number }>;
 }
 
-/** One conversation in the list: the thread, as the list needs it. */
-export interface MailThread {
+/**
+ * What a conversation is, in the thread query's row and in the wire shape
+ * alike.
+ */
+export interface MailThreadFields {
   /** The thread's root id; stable across the messages of one conversation. */
   key: string;
   accountId: string;
@@ -106,6 +109,10 @@ export interface MailThread {
   isStarred: boolean;
   /** The newest message is a saved draft. */
   isDraft: boolean;
+}
+
+/** One conversation in the list: the thread, as the list needs it. */
+export interface MailThread extends MailThreadFields {
   snippet: string;
   lastMessageId: string;
   lastDate: string;

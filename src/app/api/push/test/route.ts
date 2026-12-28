@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { isPushConfigured } from "@/lib/push/config";
+import { pushNotConfiguredResponse } from "@/lib/push/route-response";
 import { sendPushToUser } from "@/lib/push/send";
 import { isRateLimited } from "@/lib/redis";
 
@@ -15,12 +16,7 @@ export async function POST() {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  if (!isPushConfigured()) {
-    return NextResponse.json(
-      { error: "Push notifications are not configured on this instance" },
-      { status: 503 },
-    );
-  }
+  if (!isPushConfigured()) return pushNotConfiguredResponse();
 
   if (await isRateLimited(`push-test:${authResult.user.id}`)) {
     return NextResponse.json({ error: "Too many test notifications" }, { status: 429 });

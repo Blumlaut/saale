@@ -23,7 +23,10 @@ import {
 } from "@/lib/plugin-ui/requests";
 import { createBot } from "./client";
 import { getEnabledTelegramBot } from "./bot";
-import { getLinkByTelegramUserId, getLinkByUserId } from "./links";
+import { getLinkByUserId } from "./links";
+import { linkedAccountForCallback } from "./callback-access";
+import { escapeHtml } from "./html";
+import { keyboardPage, KEYBOARD_OPTIONS_PER_PAGE } from "./inline-keyboard";
 
 /** In-flight dialog keyboards. Expires with the dialog, not before. */
 const DIALOG_KEY_PREFIX = "saale:plugin-ui-tg:";
@@ -36,9 +39,6 @@ const MESSAGE_KEY_PREFIX = "saale:plugin-ui-tg-msg:";
 
 /** How long a keyboard or reply prompt stays usable. */
 const DIALOG_TTL_S = 15 * 60;
-
-/** Options per keyboard page. 1 button per row, readable on a phone. */
-const OPTIONS_PER_PAGE = 6;
 
 /** Buttons: `p:<token>:<action>:<value>`. `p` is not taken by another card. */
 const CALLBACK_PREFIX = "p:";
@@ -81,15 +81,6 @@ const messageKey = (sessionId: string, requestId: string) =>
 interface MessageRef {
   telegramChatId: string;
   messageId: number;
-}
-
-/** Escape text for Telegram's HTML parse mode. */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
 
 /**
@@ -244,11 +235,11 @@ function buildKeyboard(session: DialogSession): { inline_keyboard: unknown[] } {
     return { inline_keyboard: rows };
   }
 
-  const totalPages = Math.max(Math.ceil(session.options.length / OPTIONS_PER_PAGE), 1);
-  const page = Math.min(Math.max(session.page, 0), totalPages - 1);
-  const start = page * OPTIONS_PER_PAGE;
+  const { page, totalPages, start } = keyboardPage(session.options.length, session.page);
 
-  for (const [index, option] of session.options.slice(start, start + OPTIONS_PER_PAGE).entries()) {
+  for (const [index, option] of session.options
+    .slice(start, start + KEYBOARD_OPTIONS_PER_PAGE)
+    .entries()) {
     rows.push([
       {
         text: option,
@@ -304,19 +295,17 @@ export async function handlePluginDialogCallback(
     return { handled: true, message: "⚠️ This dialog is no longer usable." };
   }
 
-  const [botConfig, link] = await Promise.all([
-    getEnabledTelegramBot(),
-    getLinkByTelegramUserId(telegramUserId),
-  ]);
-  if (!botConfig || !link || link.userId !== session.userId) {
+  const account = await linkedAccountForCallback(telegramUserId, session.userId);
+  if (!account) {
     return { handled: true, message: "⚠️ This dialog belongs to a different account." };
   }
+  const { botConfig } = account;
 
-  const totalPages = Math.max(Math.ceil(session.options.length / OPTIONS_PER_PAGE), 1);
+  const { totalPages } = keyboardPage(session.options.length, session.page);
 
   // Paging changes the keyboard, not the request.
   if (action === "g" && value !== undefined) {
-    session.page = Math.min(Math.max(Number(value) || 0, 0), totalPages - 1);
+    session.page = keyboardPage(session.options.length, Number(value) || 0).page;
     await redis.setex(dialogKey(token), DIALOG_TTL_S, JSON.stringify(session));
     await redrawDialog(botConfig, session);
     return { handled: true, message: `Page ${session.page + 1}/${totalPages}` };

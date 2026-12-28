@@ -2,37 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { deleteJson, fetchJson, patchJson, postJson } from "@/lib/http";
-import type { McpToolPolicy, McpToolSummary, McpTransport } from "@/lib/mcp/shared";
+import type { McpServerView, McpToolPolicy, McpToolSummary, McpTransport } from "@/lib/mcp/shared";
 
-export interface McpServer {
-  id: string;
-  name: string;
-  /** `http` for a URL, `stdio` for a command in the workspace. */
-  transport: McpTransport;
-  /** The endpoint of an http server; null for a command server. */
-  url: string | null;
-  /** The command line of a command server; null for an http server. */
-  command: string | null;
-  /** Workspace-relative working directory of the command, or null for the root. */
-  cwd: string | null;
-  /** Names of the variables the command starts with. Values are never sent to the client. */
-  envNames: string[];
-  description: string;
-  toolPolicy: McpToolPolicy;
-  enabled: boolean;
-  /** Whether the server connects in a chat. */
-  chatEnabled: boolean;
-  /** Whether the server connects in a coder chat. */
-  coderEnabled: boolean;
-  /** Whether a bearer token is stored. The token itself is never sent to the client. */
-  hasToken: boolean;
-  /** Whether an OAuth credential is stored for this server. */
-  hasOAuth: boolean;
-  /** Written by an admin for the whole instance: the account cannot edit it. */
-  shared: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+/** A server as the settings routes answer with it. */
+export type McpServer = McpServerView;
 
 /** Input for adding or updating a server. `token: ""` clears a stored token. */
 export interface McpServerInput {

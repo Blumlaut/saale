@@ -872,14 +872,21 @@ export async function completeMcpOAuthSignInFromUrl(
   );
 }
 
-/** Record that a sign-in completed, for the polling settings page. */
-export async function markMcpOAuthSignInSucceeded(userId: string, serverId: string): Promise<void> {
+/**
+ * Write the final state of a sign-in, carrying over what the browser half
+ * stored so a polling settings page reads the same flow.
+ */
+async function writeFinishedFlow(
+  userId: string,
+  serverId: string,
+  outcome: { status: "succeeded" } | { status: "failed"; error: string },
+): Promise<void> {
   const started = await readStoredFlow(serverId);
-  const flow: StoredMcpOAuthFlow = {
+  await writeFlow({
     userId,
     serverId,
-    status: "succeeded",
-    error: null,
+    status: outcome.status,
+    error: outcome.status === "failed" ? outcome.error : null,
     authorizationUrl: null,
     manual: started?.manual ?? false,
     redirectUrl: started?.redirectUrl ?? mcpOAuthRedirectUrl(),
@@ -887,8 +894,12 @@ export async function markMcpOAuthSignInSucceeded(userId: string, serverId: stri
     scope: started?.scope ?? null,
     resourceMetadataUrl: started?.resourceMetadataUrl ?? null,
     updatedAt: new Date().toISOString(),
-  };
-  await writeFlow(flow);
+  });
+}
+
+/** Record that a sign-in completed, for the polling settings page. */
+export async function markMcpOAuthSignInSucceeded(userId: string, serverId: string): Promise<void> {
+  await writeFinishedFlow(userId, serverId, { status: "succeeded" });
 }
 
 /** Mark a sign-in failed, so a polling settings page learns why. */
@@ -897,19 +908,5 @@ export async function failMcpOAuthSignIn(
   serverId: string,
   error: string,
 ): Promise<void> {
-  const existing = await readStoredFlow(serverId);
-  const flow: StoredMcpOAuthFlow = {
-    userId,
-    serverId,
-    status: "failed",
-    error,
-    authorizationUrl: null,
-    manual: existing?.manual ?? false,
-    redirectUrl: existing?.redirectUrl ?? mcpOAuthRedirectUrl(),
-    state: existing?.state ?? "",
-    scope: existing?.scope ?? null,
-    resourceMetadataUrl: existing?.resourceMetadataUrl ?? null,
-    updatedAt: new Date().toISOString(),
-  };
-  await writeFlow(flow);
+  await writeFinishedFlow(userId, serverId, { status: "failed", error });
 }

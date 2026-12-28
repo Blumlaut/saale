@@ -2,14 +2,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { listTrashFolders, roleFolders } from "@/lib/email/mailboxes";
+import { searchDate } from "@/lib/email/utils";
 import { searchUserMail } from "@/lib/search/sources";
-
-/** A query-string date, or undefined when it is missing or unparseable. */
-function searchDate(value: string | null): Date | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
-}
 
 /**
  * GET /api/email/messages. List emails across user's accounts

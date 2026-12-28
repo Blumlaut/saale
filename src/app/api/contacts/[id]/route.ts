@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
 import {
-  getContact,
   updateContact,
   deleteContact,
   contactUpdateSchema,
+  parseContactInput,
+  requireContactOwner,
 } from "@/lib/contacts/contacts";
 
 /**
@@ -13,14 +13,10 @@ import {
  */
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+  const owned = await requireContactOwner(id);
+  if (!owned.ok) return owned.response;
 
-  const contact = await getContact(authResult.user.id, id);
-  if (!contact) {
-    return NextResponse.json({ error: "Contact not found" }, { status: 404 });
-  }
-  return NextResponse.json({ contact });
+  return NextResponse.json({ contact: owned.contact });
 }
 
 /**
@@ -28,18 +24,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
  */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+  const owned = await requireContactOwner(id);
+  if (!owned.ok) return owned.response;
 
-  const body = await request.json();
-  const parsed = contactUpdateSchema.safeParse(body);
-  if (!parsed.success) {
-    const message = parsed.error.issues.map((issue) => issue.message).join(", ");
-    return NextResponse.json({ error: message }, { status: 400 });
+  const parsed = parseContactInput(contactUpdateSchema, await request.json());
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
   try {
-    const contact = await updateContact(authResult.user.id, id, parsed.data);
+    const contact = await updateContact(owned.userId, id, parsed.data);
     return NextResponse.json({ contact });
   } catch (err) {
     if (err instanceof Error && err.message === "Contact not found") {
@@ -58,10 +52,10 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+  const owned = await requireContactOwner(id);
+  if (!owned.ok) return owned.response;
 
-  const deleted = await deleteContact(authResult.user.id, id);
+  const deleted = await deleteContact(owned.userId, id);
   if (!deleted) {
     return NextResponse.json({ error: "Contact not found" }, { status: 404 });
   }

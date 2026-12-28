@@ -1,8 +1,8 @@
 import type { FetchMessageObject, FetchQueryObject, MessageEnvelopeObject } from "imapflow";
 import { ImapFlow } from "imapflow";
 import { prisma } from "@/lib/db";
-import { decrypt } from "@/lib/crypto";
 import { discoverFolders } from "@/lib/email/folders";
+import { imapClientFor } from "@/lib/email/imap";
 import { parseThreadHeaders } from "@/lib/email/header";
 import { addressListToString, sanitizePostgresString } from "@/lib/email/utils";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
@@ -368,15 +368,18 @@ function collectNewInbox(messages: ParsedEmailRow["data"][], into: NewMailSummar
   return unread;
 }
 
+/** What a sync run reports: messages added and updated, and what went wrong. */
+export interface EmailSyncCounts {
+  newMessages: number;
+  updatedMessages: number;
+  errors: string[];
+}
+
 /**
  * Sync a single email account via IMAP.
  * Uses incremental sync based on lastSyncedAt timestamp.
  */
-export async function syncEmailAccount(accountId: string): Promise<{
-  newMessages: number;
-  updatedMessages: number;
-  errors: string[];
-}> {
+export async function syncEmailAccount(accountId: string): Promise<EmailSyncCounts> {
   const account = await prisma.emailAccount.findUnique({
     where: { id: accountId },
   });
@@ -385,16 +388,7 @@ export async function syncEmailAccount(accountId: string): Promise<{
     throw new Error(`Email account ${accountId} not found or disabled`);
   }
 
-  const password = decrypt(account.encryptedPassword);
-  const mailbox = new ImapFlow({
-    host: account.imapHost,
-    port: account.imapPort,
-    secure: account.imapSecure,
-    auth: {
-      user: account.email,
-      pass: password,
-    },
-  });
+  const mailbox = imapClientFor(account);
 
   let newMessages = 0;
   let updatedMessages = 0;
@@ -644,11 +638,7 @@ export async function syncEmailAccount(accountId: string): Promise<{
  * tags and summaries go with the rows: a body is fetched again the next time
  * the message is opened, and the jobs that classify mail run over it anew.
  */
-export async function refreshEmailAccount(accountId: string): Promise<{
-  newMessages: number;
-  updatedMessages: number;
-  errors: string[];
-}> {
+export async function refreshEmailAccount(accountId: string): Promise<EmailSyncCounts> {
   await deleteMessagesWithAttachments({ where: { accountId } });
   await prisma.emailAccount.update({
     where: { id: accountId },
