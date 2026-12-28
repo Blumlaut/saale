@@ -72,7 +72,8 @@ test.describe("Model picker overflow", () => {
 
       const viewport = popover.locator('[data-slot="scroll-area-viewport"]');
       const optionCount = await viewport.locator("button").count();
-      expect(optionCount).toBe(MODEL_COUNT);
+      // The Default row leads the list, then one row per model.
+      expect(optionCount).toBe(MODEL_COUNT + 1);
 
       const popBox = (await popover.boundingBox())!;
       const vpBox = (await viewport.boundingBox())!;
