@@ -32,3 +32,11 @@ export function ownedEnabledEventScope(userId: string) {
     },
   };
 }
+
+/** The filters and the event scope the list and the export both start from. */
+export function calendarEventQuery(request: NextRequest, userId: string) {
+  return {
+    ...parseCalendarEventFilters(request),
+    where: ownedEnabledEventScope(userId) as Record<string, unknown>,
+  };
+}

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { NextRequest } from "next/server";
 
-import { ownedEnabledEventScope, parseCalendarEventFilters } from "@/lib/calendar/event-query";
+import {
+  calendarEventQuery,
+  ownedEnabledEventScope,
+  parseCalendarEventFilters,
+} from "@/lib/calendar/event-query";
 
 function request(url: string) {
   return new Request(url) as unknown as NextRequest;
@@ -37,6 +41,22 @@ describe("ownedEnabledEventScope", () => {
   it("scopes events to the user's enabled calendars", () => {
     expect(ownedEnabledEventScope("user-1")).toEqual({
       calendar: { account: { userId: "user-1" }, enabled: true },
+    });
+  });
+});
+
+describe("calendarEventQuery", () => {
+  it("carries the filters and the user's event scope together", () => {
+    const parsed = calendarEventQuery(
+      request("http://localhost/events?from=2026-01-01&calendarIds=a"),
+      "user-1",
+    );
+
+    expect(parsed).toEqual({
+      from: "2026-01-01",
+      to: null,
+      calendarIds: ["a"],
+      where: { calendar: { account: { userId: "user-1" }, enabled: true } },
     });
   });
 });

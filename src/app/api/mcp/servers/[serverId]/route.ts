@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { mcpWriteResponse } from "@/lib/mcp/route-response";
 import { deleteMcpServer, updateMcpServer, userMcpServers } from "@/lib/mcp/store";
 
@@ -10,33 +9,22 @@ import { deleteMcpServer, updateMcpServer, userMcpServers } from "@/lib/mcp/stor
  * An omitted field keeps its current value; `token: ""` clears the stored
  * token, any other string replaces it.
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ serverId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { serverId } = await params;
-  return mcpWriteResponse(
-    await updateMcpServer(userMcpServers(authResult.user.id), serverId, await request.json()),
-    { withOAuth: true },
-  );
-}
+export const PATCH = withSession<{ serverId: string }>(
+  async ({ request, userId, params: { serverId } }) =>
+    mcpWriteResponse(
+      await updateMcpServer(userMcpServers(userId), serverId, await request.json()),
+      { withOAuth: true },
+    ),
+);
 
 /**
  * DELETE /api/mcp/servers/:serverId. remove a server.
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ serverId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+export const DELETE = withSession<{ serverId: string }>(
+  async ({ userId, params: { serverId } }) => {
+    const deleted = await deleteMcpServer(userMcpServers(userId), serverId);
+    if (!deleted) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const { serverId } = await params;
-  const deleted = await deleteMcpServer(userMcpServers(authResult.user.id), serverId);
-  if (!deleted) return NextResponse.json({ error: "Not found" }, { status: 404 });
-
-  return NextResponse.json({ ok: true });
-}
+    return NextResponse.json({ ok: true });
+  },
+);

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonOrEmpty } from "@/lib/api-body";
 import { withSession } from "@/lib/chat/route";
 import {
   MAX_TERMINAL_COMMAND_LENGTH,
@@ -31,10 +32,7 @@ const commandSchema = z.object({
 
 export const POST = withSession<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
-    const body = await request.json().catch((err: unknown) => {
-      console.error("Unreadable terminal request body:", err);
-      return null;
-    });
+    const body = await readJsonOrEmpty(request, "terminal request body");
     const parsed = commandSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

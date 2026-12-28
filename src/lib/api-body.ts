@@ -40,6 +40,18 @@ export async function readJson(
   }
 }
 
+/**
+ * A request's JSON body, or an empty object when the body is missing or
+ * malformed. The route's own schema then answers for the shape. `what` names the
+ * body in the log line, e.g. "git action body for chat c-1".
+ */
+export async function readJsonOrEmpty(request: NextRequest, what: string): Promise<unknown> {
+  return request.json().catch((err: unknown) => {
+    console.error(`Unreadable ${what}:`, err);
+    return {};
+  });
+}
+
 /** Parse and validate a JSON body, or produce the 400 to send instead. */
 export async function readJsonBody<T>(
   request: NextRequest,

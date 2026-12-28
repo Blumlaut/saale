@@ -1,6 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
+import { parsePageWindow } from "@/lib/api-query";
 import { prisma } from "@/lib/db";
 import { taskToResponse } from "@/lib/tasks/task-api-helpers";
 import { newId } from "@/lib/ids";
@@ -9,10 +9,7 @@ import { newId } from "@/lib/ids";
  * GET /api/tasks. List tasks with optional filters
  * Query params: status, priority, dueBefore, dueAfter, tag, source, sort, limit, offset
  */
-export async function GET(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ request, userId }) => {
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status") ?? undefined;
   const priority = searchParams.get("priority") ?? undefined;
@@ -21,10 +18,9 @@ export async function GET(request: NextRequest) {
   const tag = searchParams.get("tag") ?? undefined;
   const source = searchParams.get("source") ?? undefined;
   const sort = searchParams.get("sort") ?? "dueDate";
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "100"), 200);
-  const offset = parseInt(searchParams.get("offset") ?? "0");
+  const { limit, offset } = parsePageWindow(searchParams);
 
-  const where: Record<string, unknown> = { userId: authResult.user.id };
+  const where: Record<string, unknown> = { userId };
   if (status) where.status = status;
   if (priority) where.priority = priority;
   if (tag) where.tags = { has: tag };
@@ -54,15 +50,12 @@ export async function GET(request: NextRequest) {
     limit,
     offset,
   });
-}
+});
 
 /**
  * POST /api/tasks. Create a new task
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json();
   const { title, description, priority, dueDate, tags, source } = body;
 
@@ -73,7 +66,7 @@ export async function POST(request: NextRequest) {
   const task = await prisma.task.create({
     data: {
       id: newId(),
-      userId: authResult.user.id,
+      userId,
       title,
       description: description ?? null,
       priority: priority ?? "medium",
@@ -84,4 +77,4 @@ export async function POST(request: NextRequest) {
   });
 
   return NextResponse.json({ task: taskToResponse(task) });
-}
+});

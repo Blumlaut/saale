@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonOrEmpty } from "@/lib/api-body";
 import { withSession } from "@/lib/chat/route";
 import { createPullRequest, PullRequestError, syncPullRequest } from "@/lib/coder/pull-request";
 
@@ -26,10 +27,7 @@ const createSchema = z.object({
 /** POST /api/coder/sessions/:id/pull-request. Open one for the branch. */
 export const POST = withSession<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
-    const body = await request.json().catch((err: unknown) => {
-      console.error(`Unreadable pull request body for ${sessionId}:`, err);
-      return {};
-    });
+    const body = await readJsonOrEmpty(request, `pull request body for ${sessionId}`);
     const parsed = createSchema.safeParse(body ?? {});
     if (!parsed.success) {
       return NextResponse.json({ error: "Expected { draft?, title?, body? }" }, { status: 400 });

@@ -1,7 +1,7 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireAccountOwner, sanitizeError } from "@/lib/auth";
+import { sanitizeError } from "@/lib/auth";
 import { decrypt } from "@/lib/crypto";
+import { withAccountOwner } from "@/lib/email/route";
 import { sendMailForAccount } from "@/lib/email/send-mail";
 import { replyHeadersFor } from "@/lib/email/threading";
 import { learnContactsFromSend } from "@/lib/contacts/contacts";
@@ -9,16 +9,7 @@ import { learnContactsFromSend } from "@/lib/contacts/contacts";
 /**
  * POST /api/email/accounts/:accountId/send. Send an email
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ accountId: string }> },
-) {
-  const { accountId } = await params;
-
-  const authResult = await requireAccountOwner(accountId);
-  if (!authResult.ok) return authResult.response;
-  const { account } = authResult;
-
+export const POST = withAccountOwner<{ accountId: string }>(async ({ request, account }) => {
   const body = await request.json();
   const { to, subject, body: emailBody, bodyHtml, replyTo, cc, bcc, inReplyTo } = body;
 
@@ -72,4 +63,4 @@ export async function POST(
   } catch (err) {
     return NextResponse.json({ error: sanitizeError(err) }, { status: 500 });
   }
-}
+});

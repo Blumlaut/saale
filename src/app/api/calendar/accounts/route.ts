@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { CALENDAR_ACCOUNT_SELECT, serializeCalendarAccount } from "@/lib/calendar/account-summary";
@@ -12,12 +11,9 @@ import { newId } from "@/lib/ids";
 /**
  * GET /api/calendar/accounts. List user's CalDAV accounts with their calendars
  */
-export async function GET() {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ userId }) => {
   const accounts = await prisma.calendarAccount.findMany({
-    where: { userId: authResult.user.id },
+    where: { userId },
     orderBy: { createdAt: "asc" },
     select: CALENDAR_ACCOUNT_SELECT,
   });
@@ -25,15 +21,12 @@ export async function GET() {
   return NextResponse.json({
     accounts: accounts.map(serializeCalendarAccount),
   });
-}
+});
 
 /**
  * POST /api/calendar/accounts. Create a new CalDAV account
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json();
   const { name, serverUrl, username, password, authMethod } = body;
 
@@ -46,7 +39,7 @@ export async function POST(request: NextRequest) {
   const account = await prisma.calendarAccount.create({
     data: {
       id: newId(),
-      userId: authResult.user.id,
+      userId,
       name,
       serverUrl,
       username,
@@ -81,4 +74,4 @@ export async function POST(request: NextRequest) {
       createdAt: account.createdAt.toISOString(),
     },
   });
-}
+});

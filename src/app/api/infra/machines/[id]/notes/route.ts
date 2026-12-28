@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { newId } from "@/lib/ids";
 import { machineNotFound, ownsMachine } from "@/lib/infra/queries";
@@ -8,16 +7,11 @@ import { machineNotFound, ownsMachine } from "@/lib/infra/queries";
 /**
  * GET /api/infra/machines/[id]/notes. List notes for a machine
  */
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { id } = await params;
+export const GET = withSession<{ id: string }>(async ({ request, userId, params: { id } }) => {
   const searchParams = request.nextUrl.searchParams;
   const category = searchParams.get("category");
 
-  const machine = await ownsMachine(id, authResult.user.id);
-
+  const machine = await ownsMachine(id, userId);
   if (!machine) return machineNotFound();
 
   const where: Record<string, unknown> = { machineId: id };
@@ -40,19 +34,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       updatedAt: n.updatedAt.toISOString(),
     })),
   });
-}
+});
 
 /**
  * POST /api/infra/machines/[id]/notes. Create a note
  */
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { id } = await params;
-
-  const machine = await ownsMachine(id, authResult.user.id);
-
+export const POST = withSession<{ id: string }>(async ({ request, userId, params: { id } }) => {
+  const machine = await ownsMachine(id, userId);
   if (!machine) return machineNotFound();
 
   const body = await request.json();
@@ -81,4 +69,4 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       createdAt: note.createdAt.toISOString(),
     },
   });
-}
+});
