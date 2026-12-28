@@ -1,6 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
+import { parsePageWindow } from "@/lib/api-query";
 import { prisma } from "@/lib/db";
 import { createMemory, serializeMemory } from "@/lib/memory/store";
 import { countMemories, searchMemories } from "@/lib/search/sources";
@@ -9,18 +9,14 @@ import { countMemories, searchMemories } from "@/lib/search/sources";
  * GET /api/memories. List user's memories with optional filters
  * Query params: collection, tag, search, limit, offset
  */
-export async function GET(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ request, userId }) => {
   const { searchParams } = new URL(request.url);
   const collection = searchParams.get("collection") ?? undefined;
   const tag = searchParams.get("tag") ?? undefined;
   const search = searchParams.get("search") ?? undefined;
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "100"), 200);
-  const offset = parseInt(searchParams.get("offset") ?? "0");
+  const { limit, offset } = parsePageWindow(searchParams);
 
-  const where: Record<string, unknown> = { userId: authResult.user.id };
+  const where: Record<string, unknown> = { userId };
   if (collection) where.collection = collection;
   if (tag) where.tags = { has: tag };
 
@@ -29,8 +25,8 @@ export async function GET(request: NextRequest) {
   if (trimmedSearch) {
     const filters = { collection, tags: tag ? [tag] : undefined };
     const [memories, total] = await Promise.all([
-      searchMemories(authResult.user.id, trimmedSearch, { ...filters, limit, offset }),
-      countMemories(authResult.user.id, trimmedSearch, filters),
+      searchMemories(userId, trimmedSearch, { ...filters, limit, offset }),
+      countMemories(userId, trimmedSearch, filters),
     ]);
 
     return NextResponse.json({
@@ -57,15 +53,12 @@ export async function GET(request: NextRequest) {
     limit,
     offset,
   });
-}
+});
 
 /**
  * POST /api/memories. Create a new memory
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json();
   const { collection, title, content, tags } = body;
 
@@ -76,7 +69,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const memory = await createMemory(authResult.user.id, {
+  const memory = await createMemory(userId, {
     collection,
     title,
     content,
@@ -84,4 +77,4 @@ export async function POST(request: NextRequest) {
   });
 
   return NextResponse.json({ memory: serializeMemory(memory) });
-}
+});

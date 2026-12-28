@@ -1,4 +1,3 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import {
   clearMcpOAuthCredential,
@@ -6,7 +5,7 @@ import {
   hasMcpOAuthCredential,
   readMcpOAuthFlow,
 } from "@/lib/mcp/oauth";
-import { requireOwnedMcpServer } from "@/lib/mcp/route-response";
+import { withOwnedMcpServer } from "@/lib/mcp/route";
 import { evictUserSessions } from "@/lib/pi/agent-pool";
 
 /** Status a server with no sign-in in progress reports. */
@@ -16,15 +15,7 @@ const IDLE = "idle";
  * GET /api/mcp/servers/:serverId/oauth. the state of this server's sign-in,
  * which the settings sheet polls while the user is in the browser.
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ serverId: string }> },
-) {
-  const { serverId } = await params;
-  const owned = await requireOwnedMcpServer(serverId);
-  if (!owned.ok) return owned.response;
-  const { userId } = owned;
-
+export const GET = withOwnedMcpServer<{ serverId: string }>(async ({ serverId, userId }) => {
   const [flow, hasOAuth] = await Promise.all([
     readMcpOAuthFlow(userId, serverId),
     hasMcpOAuthCredential(userId, serverId),
@@ -37,25 +28,17 @@ export async function GET(
     manual: flow?.manual ?? false,
     hasOAuth,
   });
-}
+});
 
 /**
  * DELETE /api/mcp/servers/:serverId/oauth. sign out. Drops the stored
  * credentials and the browser state, so the next connection asks for a fresh
  * sign-in.
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ serverId: string }> },
-) {
-  const { serverId } = await params;
-  const owned = await requireOwnedMcpServer(serverId);
-  if (!owned.ok) return owned.response;
-  const { userId } = owned;
-
+export const DELETE = withOwnedMcpServer<{ serverId: string }>(async ({ serverId, userId }) => {
   await clearMcpOAuthCredential(userId, serverId);
   await clearMcpOAuthFlow(serverId);
   await evictUserSessions(userId);
 
   return NextResponse.json({ ok: true });
-}
+});

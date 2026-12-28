@@ -1,11 +1,10 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { findDefaultCalendar, findOwnedCalendar } from "@/lib/calendar/calendar-access";
 import { parsedEventColumns } from "@/lib/calendar/event-data";
-import { parseCalendarEventFilters, ownedEnabledEventScope } from "@/lib/calendar/event-query";
+import { calendarEventQuery } from "@/lib/calendar/event-query";
 import { serializeCalendarEvent } from "@/lib/calendar/event-summary";
 import { parseICS, type ParsedEvent } from "@/lib/calendar/ics-import";
 import { resolveNewEventTimes } from "@/lib/calendar/event-times";
@@ -18,14 +17,8 @@ const CREATE_BATCH_SIZE = 1000;
  * GET /api/calendar/events. Fetch events with optional date range and calendar filters
  * Query params: from, to, calendarIds (comma-separated)
  */
-export async function GET(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { from, to, calendarIds } = parseCalendarEventFilters(request);
-
-  // Build where clause. scope to user's calendars
-  const where: Record<string, unknown> = ownedEnabledEventScope(authResult.user.id);
+export const GET = withSession(async ({ request, userId }) => {
+  const { from, to, calendarIds, where } = calendarEventQuery(request, userId);
 
   // Date range: include events that START within range OR SPAN across range
   // Combine: (dtStart >= from AND dtStart <= to) OR (dtStart < from AND dtEnd >= from)
@@ -65,15 +58,12 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     events: events.map((e) => serializeCalendarEvent(e, e.calendar)),
   });
-}
+});
 
 /**
  * POST /api/calendar/events. Create a new event
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json();
   const {
     calendarId,
@@ -96,7 +86,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const calendar = await findOwnedCalendar(authResult.user.id, calendarId);
+  const calendar = await findOwnedCalendar(userId, calendarId);
   if (!calendar) {
     return NextResponse.json({ error: "Calendar not found" }, { status: 404 });
   }
@@ -145,15 +135,12 @@ export async function POST(request: NextRequest) {
       source: event.source,
     },
   });
-}
+});
 
 /**
  * PUT /api/calendar/events/import. Import .ics file
  */
-export async function PUT(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const PUT = withSession(async ({ request, userId }) => {
   const formData = await request.formData();
   const file = formData.get("file") as File | null;
   const calendarId = formData.get("calendarId") as string | null;
@@ -165,14 +152,14 @@ export async function PUT(request: NextRequest) {
   // Find target calendar
   let targetCalendarId = calendarId;
   if (!targetCalendarId) {
-    const defaultCalendar = await findDefaultCalendar(authResult.user.id);
+    const defaultCalendar = await findDefaultCalendar(userId);
     if (!defaultCalendar) {
       return NextResponse.json({ error: "No calendar found. Create one first." }, { status: 400 });
     }
     targetCalendarId = defaultCalendar.id;
   }
 
-  const calendar = await findOwnedCalendar(authResult.user.id, targetCalendarId);
+  const calendar = await findOwnedCalendar(userId, targetCalendarId);
   if (!calendar) {
     return NextResponse.json({ error: "Calendar not found" }, { status: 404 });
   }
@@ -233,4 +220,4 @@ export async function PUT(request: NextRequest) {
     skipped: skipped.length,
     skippedUids: skipped,
   });
-}
+});

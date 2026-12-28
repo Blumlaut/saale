@@ -1,47 +1,35 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireCalendarAccountOwner } from "@/lib/auth";
+import { withCalendarAccountOwner } from "@/lib/calendar/route";
 import { syncCalendarAccount } from "@/lib/calendar/sync";
-import { prisma } from "@/lib/db";
 
 /**
  * POST /api/calendar/accounts/:accountId/sync. Trigger immediate sync
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: Promise<{ accountId: string }> },
-) {
-  const { accountId } = await params;
+export const POST = withCalendarAccountOwner<{ accountId: string }>(
+  async ({ accountId, account }) => {
+    // Local accounts don't have remote sync
+    if (account.accountType === "local") {
+      return NextResponse.json({
+        sync: {
+          calendarsSynced: 0,
+          eventsCreated: 0,
+          eventsUpdated: 0,
+          eventsDeleted: 0,
+          errors: [],
+        },
+      });
+    }
 
-  const authResult = await requireCalendarAccountOwner(accountId);
-  if (!authResult.ok) return authResult.response;
+    const result = await syncCalendarAccount(accountId);
 
-  // Local accounts don't have remote sync
-  const account = await prisma.calendarAccount.findUnique({
-    where: { id: accountId },
-    select: { accountType: true },
-  });
-  if (account?.accountType === "local") {
     return NextResponse.json({
       sync: {
-        calendarsSynced: 0,
-        eventsCreated: 0,
-        eventsUpdated: 0,
-        eventsDeleted: 0,
-        errors: [],
+        calendarsSynced: result.calendarsSynced,
+        eventsCreated: result.eventsCreated,
+        eventsUpdated: result.eventsUpdated,
+        eventsDeleted: result.eventsDeleted,
+        errors: result.errors,
       },
     });
-  }
-
-  const result = await syncCalendarAccount(accountId);
-
-  return NextResponse.json({
-    sync: {
-      calendarsSynced: result.calendarsSynced,
-      eventsCreated: result.eventsCreated,
-      eventsUpdated: result.eventsUpdated,
-      eventsDeleted: result.eventsDeleted,
-      errors: result.errors,
-    },
-  });
-}
+  },
+);

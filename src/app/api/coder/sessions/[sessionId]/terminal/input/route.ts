@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonOrEmpty } from "@/lib/api-body";
 import { withSession } from "@/lib/chat/route";
 import { SandboxApiError } from "@/lib/sandbox/client";
 import { sendTerminalInput, TerminalNotReadyError } from "@/lib/coder/terminal";
@@ -18,10 +19,7 @@ const inputSchema = z.object({
 
 export const POST = withSession<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
-    const body = await request.json().catch((err: unknown) => {
-      console.error("Unreadable terminal input body:", err);
-      return null;
-    });
+    const body = await readJsonOrEmpty(request, "terminal input body");
     const parsed = inputSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: "Expected { execId, data }" }, { status: 400 });

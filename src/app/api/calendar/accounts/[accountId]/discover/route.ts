@@ -1,22 +1,13 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireCalendarAccountOwner } from "@/lib/auth";
 import { sanitizeError } from "@/lib/auth";
 import { discoverCalendars } from "@/lib/calendar/caldav";
 import { upsertRemoteCalendar } from "@/lib/calendar/remote-calendars";
+import { withCalendarAccountOwner } from "@/lib/calendar/route";
 
 /**
  * POST /api/calendar/accounts/:accountId/discover. Discover remote calendars
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: Promise<{ accountId: string }> },
-) {
-  const { accountId } = await params;
-
-  const authResult = await requireCalendarAccountOwner(accountId);
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withCalendarAccountOwner<{ accountId: string }>(async ({ accountId }) => {
   try {
     const remoteCalendars = await discoverCalendars(accountId);
 
@@ -39,4 +30,4 @@ export async function POST(
   } catch (err) {
     return NextResponse.json({ error: sanitizeError(err) }, { status: 502 });
   }
-}
+});

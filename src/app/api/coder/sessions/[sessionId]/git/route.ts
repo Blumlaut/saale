@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonOrEmpty } from "@/lib/api-body";
 import { withSession } from "@/lib/chat/route";
 import {
   GitActionNotReadyError,
@@ -62,10 +63,7 @@ const actionSchema = z.discriminatedUnion("action", [
 
 export const POST = withSession<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
-    const body = await request.json().catch((err: unknown) => {
-      console.error(`Unreadable git action body for ${sessionId}:`, err);
-      return null;
-    });
+    const body = await readJsonOrEmpty(request, `git action body for ${sessionId}`);
     const parsed = actionSchema.safeParse(body);
     if (!parsed.success) {
       const first = parsed.error.issues[0]?.message;

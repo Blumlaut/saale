@@ -1,8 +1,7 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
-import { parseCalendarEventFilters, ownedEnabledEventScope } from "@/lib/calendar/event-query";
+import { calendarEventQuery } from "@/lib/calendar/event-query";
 import { generateICSBulk } from "@/lib/calendar/ics-export";
 import { getWorkspaceName } from "@/lib/branding/workspace";
 
@@ -10,13 +9,8 @@ import { getWorkspaceName } from "@/lib/branding/workspace";
  * GET /api/calendar/export. Export events as .ics file
  * Query params: from, to, calendarIds (comma-separated)
  */
-export async function GET(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { from, to, calendarIds } = parseCalendarEventFilters(request);
-
-  const where: Record<string, unknown> = ownedEnabledEventScope(authResult.user.id);
+export const GET = withSession(async ({ request, userId }) => {
+  const { from, to, calendarIds, where } = calendarEventQuery(request, userId);
 
   const dtStartFilter: Record<string, unknown> = {};
   if (from) dtStartFilter.gte = new Date(from);
@@ -57,4 +51,4 @@ export async function GET(request: NextRequest) {
       "Content-Disposition": 'attachment; filename="calendar-export.ics"',
     },
   });
-}
+});

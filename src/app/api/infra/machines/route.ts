@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { generateSshKeyPair } from "@/lib/infra/client";
@@ -10,26 +9,20 @@ import { newId } from "@/lib/ids";
 /**
  * GET /api/infra/machines. List user's infrastructure machines
  */
-export async function GET() {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ userId }) => {
   const machines = await prisma.infraMachine.findMany({
-    where: { userId: authResult.user.id },
+    where: { userId },
     orderBy: { name: "asc" },
     select: MACHINE_SUMMARY_SELECT,
   });
 
   return NextResponse.json({ machines: machines.map(toInfraMachine) });
-}
+});
 
 /**
  * POST /api/infra/machines. Register a new machine
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json();
   const { name, host, port, username, authMethod, password } = body;
 
@@ -53,7 +46,7 @@ export async function POST(request: NextRequest) {
     const machine = await prisma.infraMachine.create({
       data: {
         id: newId(),
-        userId: authResult.user.id,
+        userId,
         name,
         host,
         port: port ?? 22,
@@ -97,4 +90,4 @@ export async function POST(request: NextRequest) {
     console.error("Failed to create infra machine:", err);
     return NextResponse.json({ error: "Failed to create machine" }, { status: 500 });
   }
-}
+});

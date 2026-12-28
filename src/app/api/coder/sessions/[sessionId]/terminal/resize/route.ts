@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonOrEmpty } from "@/lib/api-body";
 import { withSession } from "@/lib/chat/route";
 import { MAX_TERMINAL_DIMENSION, resizeTerminalRun } from "@/lib/coder/terminal-runs";
 
@@ -18,10 +19,7 @@ const sizeSchema = z.object({
 
 export const POST = withSession<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
-    const body = await request.json().catch((err: unknown) => {
-      console.error("Unreadable terminal resize body:", err);
-      return null;
-    });
+    const body = await readJsonOrEmpty(request, "terminal resize body");
     const parsed = sizeSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

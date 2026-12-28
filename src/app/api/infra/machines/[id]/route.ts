@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import {
@@ -13,33 +12,22 @@ import {
 /**
  * GET /api/infra/machines/[id]. Get a single machine
  */
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { id } = await params;
-
+export const GET = withSession<{ id: string }>(async ({ userId, params: { id } }) => {
   const machine = await prisma.infraMachine.findFirst({
-    where: { id, userId: authResult.user.id },
+    where: { id, userId },
     select: MACHINE_SUMMARY_SELECT,
   });
 
   if (!machine) return machineNotFound();
 
   return NextResponse.json({ machine: toInfraMachine(machine) });
-}
+});
 
 /**
  * PATCH /api/infra/machines/[id]. Update a machine
  */
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { id } = await params;
-
-  const machine = await findUserMachine(id, authResult.user.id);
-
+export const PATCH = withSession<{ id: string }>(async ({ request, userId, params: { id } }) => {
+  const machine = await findUserMachine(id, userId);
   if (!machine) return machineNotFound();
 
   const body = await request.json();
@@ -99,25 +87,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     console.error("Failed to update infra machine:", err);
     return NextResponse.json({ error: "Failed to update machine" }, { status: 500 });
   }
-}
+});
 
 /**
  * DELETE /api/infra/machines/[id]. Remove a machine and its notes
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { id } = await params;
-
-  const machine = await findUserMachine(id, authResult.user.id);
-
+export const DELETE = withSession<{ id: string }>(async ({ userId, params: { id } }) => {
+  const machine = await findUserMachine(id, userId);
   if (!machine) return machineNotFound();
 
   await prisma.infraMachine.delete({ where: { id } });
 
   return NextResponse.json({ removed: true, id, name: machine.name });
-}
+});
