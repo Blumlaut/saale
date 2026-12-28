@@ -14,8 +14,8 @@
  * close a shell are all served from this process.
  */
 
-import { prisma } from "@/lib/db";
 import { openShellChannel, type RemoteShell } from "@/lib/infra/client";
+import { ownsMachine } from "@/lib/infra/queries";
 import { parseFileTargetToken } from "@/lib/files/target-tokens";
 import {
   canExec,
@@ -268,10 +268,7 @@ export async function shellAvailability(
       : { available: false, reason: "This deployment cannot run commands" };
   }
 
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id: parsed.machineId, userId },
-    select: { id: true },
-  });
+  const machine = await ownsMachine(parsed.machineId, userId);
   return machine
     ? { available: true, reason: null }
     : { available: false, reason: "That machine is not one of yours" };
@@ -295,10 +292,7 @@ export async function startShell(userId: string, target: string): Promise<ShellS
   if (existing) stopIdleTimer(existing);
 
   if (parsed.kind === "machine") {
-    const machine = await prisma.infraMachine.findFirst({
-      where: { id: parsed.machineId, userId },
-      select: { id: true },
-    });
+    const machine = await ownsMachine(parsed.machineId, userId);
     if (!machine) throw new ShellUnavailableError("That machine is not one of yours", 404);
   } else if (!canExec()) {
     throw new ShellUnavailableError("This deployment cannot run commands");

@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { generateSshKeyPair } from "@/lib/infra/client";
+import { MACHINE_SUMMARY_SELECT, toInfraMachine } from "@/lib/infra/queries";
 import { newId } from "@/lib/ids";
 
 /**
@@ -16,32 +17,10 @@ export async function GET() {
   const machines = await prisma.infraMachine.findMany({
     where: { userId: authResult.user.id },
     orderBy: { name: "asc" },
-    select: {
-      id: true,
-      name: true,
-      host: true,
-      port: true,
-      username: true,
-      authMethod: true,
-      createdAt: true,
-      updatedAt: true,
-      _count: { select: { notes: true } },
-    },
+    select: MACHINE_SUMMARY_SELECT,
   });
 
-  return NextResponse.json({
-    machines: machines.map((m) => ({
-      id: m.id,
-      name: m.name,
-      host: m.host,
-      port: m.port,
-      username: m.username,
-      authMethod: m.authMethod,
-      noteCount: m._count.notes,
-      createdAt: m.createdAt.toISOString(),
-      updatedAt: m.updatedAt.toISOString(),
-    })),
-  });
+  return NextResponse.json({ machines: machines.map(toInfraMachine) });
 }
 
 /**

@@ -10,7 +10,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { requireWithinRoot } from "@/lib/files/paths";
-import { isNotFoundError } from "@/lib/files/errors";
+import { chownOwned, mkdirOwned } from "@/lib/files/ownership";
 import { sandboxConfig } from "./config";
 import { parseIdentity, userIdentity } from "./identity";
 
@@ -52,52 +52,13 @@ export function workspaceOwner(): { uid: number; gid: number } | null {
  * apply and skips this.
  */
 export async function chownWorkspacePath(target: string): Promise<void> {
-  const owner = workspaceOwner();
-  if (!owner) return;
-  try {
-    await fs.chown(target, owner.uid, owner.gid);
-  } catch (err) {
-    // Without CAP_CHOWN the file is still readable in a root container; a
-    // failure here is worth a line, not a failed upload.
-    console.error(`Failed to hand ${target} to ${owner.uid}:${owner.gid}:`, err);
-  }
-}
-
-/**
- * `mkdir -p`, handing over every directory that had to be created.
- *
- * A directory the app creates as root and leaves root-owned stops the
- * container's account from writing inside it, so the chain it made belongs to
- * that account too.
- */
-async function mkdirOwned(target: string, mode?: number): Promise<void> {
-  const created: string[] = [];
-  let probe = target;
-  for (;;) {
-    try {
-      await fs.stat(probe);
-      break;
-    } catch (err) {
-      if (!isNotFoundError(err)) throw err;
-      created.push(probe);
-    }
-    const parent = path.dirname(probe);
-    if (parent === probe) break;
-    probe = parent;
-  }
-
-  await fs.mkdir(target, { recursive: true, ...(mode ? { mode } : {}) });
-  // `mkdir` masks the mode with the process umask, so a deployment running
-  // under 022 would get 0750 and a group that cannot write. The mode is set
-  // again to what was asked for.
-  if (mode) await fs.chmod(target, mode);
-  for (const dir of created.reverse()) await chownWorkspacePath(dir);
+  await chownOwned(target, workspaceOwner());
 }
 
 /** Create an identity's directory, owned by the account commands run as. */
 export async function ensureWorkspace(identity: string): Promise<string> {
   const dir = identityPath(identity);
-  await mkdirOwned(dir, 0o770);
+  await mkdirOwned(dir, workspaceOwner(), { mode: 0o770 });
   await chownWorkspacePath(dir);
   return dir;
 }
@@ -132,7 +93,7 @@ export async function ensureWorkspaceDirectory(
 ): Promise<string> {
   const root = userWorkspacePath(userId);
   const absolute = requireWithinRoot(root, `${root}/${relative}`);
-  await mkdirOwned(absolute, mode);
+  await mkdirOwned(absolute, workspaceOwner(), { mode });
   return absolute;
 }
 

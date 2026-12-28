@@ -3,6 +3,12 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
+import {
+  findUserMachine,
+  machineNotFound,
+  MACHINE_SUMMARY_SELECT,
+  toInfraMachine,
+} from "@/lib/infra/queries";
 
 /**
  * GET /api/infra/machines/[id]. Get a single machine
@@ -15,36 +21,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   const machine = await prisma.infraMachine.findFirst({
     where: { id, userId: authResult.user.id },
-    select: {
-      id: true,
-      name: true,
-      host: true,
-      port: true,
-      username: true,
-      authMethod: true,
-      createdAt: true,
-      updatedAt: true,
-      _count: { select: { notes: true } },
-    },
+    select: MACHINE_SUMMARY_SELECT,
   });
 
-  if (!machine) {
-    return NextResponse.json({ error: "Machine not found" }, { status: 404 });
-  }
+  if (!machine) return machineNotFound();
 
-  return NextResponse.json({
-    machine: {
-      id: machine.id,
-      name: machine.name,
-      host: machine.host,
-      port: machine.port,
-      username: machine.username,
-      authMethod: machine.authMethod,
-      noteCount: machine._count.notes,
-      createdAt: machine.createdAt.toISOString(),
-      updatedAt: machine.updatedAt.toISOString(),
-    },
-  });
+  return NextResponse.json({ machine: toInfraMachine(machine) });
 }
 
 /**
@@ -56,13 +38,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const { id } = await params;
 
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id, userId: authResult.user.id },
-  });
+  const machine = await findUserMachine(id, authResult.user.id);
 
-  if (!machine) {
-    return NextResponse.json({ error: "Machine not found" }, { status: 404 });
-  }
+  if (!machine) return machineNotFound();
 
   const body = await request.json();
   const updateData: Record<string, unknown> = {};
@@ -135,13 +113,9 @@ export async function DELETE(
 
   const { id } = await params;
 
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id, userId: authResult.user.id },
-  });
+  const machine = await findUserMachine(id, authResult.user.id);
 
-  if (!machine) {
-    return NextResponse.json({ error: "Machine not found" }, { status: 404 });
-  }
+  if (!machine) return machineNotFound();
 
   await prisma.infraMachine.delete({ where: { id } });
 

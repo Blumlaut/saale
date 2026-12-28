@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { findOwnedNote, noteNotFound } from "@/lib/infra/queries";
 
 /**
  * PATCH /api/infra/machines/[id]/notes/[noteId]. Update a note
@@ -15,18 +16,9 @@ export async function PATCH(
 
   const { id, noteId } = await params;
 
-  const note = await prisma.infraNote.findFirst({
-    where: { id: noteId, machineId: id },
-    include: { machine: { select: { userId: true } } },
-  });
+  const note = await findOwnedNote(noteId, id, authResult.user.id);
 
-  if (!note) {
-    return NextResponse.json({ error: "Note not found" }, { status: 404 });
-  }
-
-  if (note.machine.userId !== authResult.user.id) {
-    return NextResponse.json({ error: "Note not found" }, { status: 404 });
-  }
+  if (!note) return noteNotFound();
 
   const body = await request.json();
   const data: Record<string, unknown> = {};
@@ -63,18 +55,9 @@ export async function DELETE(
 
   const { id, noteId } = await params;
 
-  const note = await prisma.infraNote.findFirst({
-    where: { id: noteId, machineId: id },
-    include: { machine: { select: { userId: true } } },
-  });
+  const note = await findOwnedNote(noteId, id, authResult.user.id);
 
-  if (!note) {
-    return NextResponse.json({ error: "Note not found" }, { status: 404 });
-  }
-
-  if (note.machine.userId !== authResult.user.id) {
-    return NextResponse.json({ error: "Note not found" }, { status: 404 });
-  }
+  if (!note) return noteNotFound();
 
   await prisma.infraNote.delete({ where: { id: noteId } });
 

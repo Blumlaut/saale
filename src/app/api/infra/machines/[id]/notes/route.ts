@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { newId } from "@/lib/ids";
+import { machineNotFound, ownsMachine } from "@/lib/infra/queries";
 
 /**
  * GET /api/infra/machines/[id]/notes. List notes for a machine
@@ -15,14 +16,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const searchParams = request.nextUrl.searchParams;
   const category = searchParams.get("category");
 
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id, userId: authResult.user.id },
-    select: { id: true },
-  });
+  const machine = await ownsMachine(id, authResult.user.id);
 
-  if (!machine) {
-    return NextResponse.json({ error: "Machine not found" }, { status: 404 });
-  }
+  if (!machine) return machineNotFound();
 
   const where: Record<string, unknown> = { machineId: id };
   if (category) {
@@ -55,14 +51,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { id } = await params;
 
-  const machine = await prisma.infraMachine.findFirst({
-    where: { id, userId: authResult.user.id },
-    select: { id: true },
-  });
+  const machine = await ownsMachine(id, authResult.user.id);
 
-  if (!machine) {
-    return NextResponse.json({ error: "Machine not found" }, { status: 404 });
-  }
+  if (!machine) return machineNotFound();
 
   const body = await request.json();
   const { title, content, category } = body;
