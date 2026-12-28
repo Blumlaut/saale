@@ -158,13 +158,16 @@ describe("GET /api/chat/sessions/[sessionId]/messages", () => {
     expect(body.session.defaultModel).toBeNull();
   });
 
-  it("leaves a chat's own model alone", async () => {
+  it("still names the Settings model while the chat has its own", async () => {
+    mockResolveModelForPurpose.mockResolvedValue({ provider: "openai", name: "gpt-5" });
     mockPrisma.chatMessage.findMany.mockResolvedValue([]);
 
     const body = await (await get()).json();
 
-    expect(body.session.defaultModel).toBeNull();
-    expect(mockResolveModelForPurpose).not.toHaveBeenCalled();
+    // The Default row says what picking it switches to, whichever model the
+    // chat is on right now.
+    expect(body.session.defaultModel).toEqual({ provider: "openai", name: "gpt-5" });
+    expect(mockResolveModelForPurpose).toHaveBeenCalledWith(USER_ID, "chat");
   });
 
   it("returns the provider error of a failed assistant turn", async () => {
