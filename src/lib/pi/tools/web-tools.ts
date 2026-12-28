@@ -31,6 +31,15 @@ const webFetchSchema = Type.Object({
   content: Type.Optional(Type.String()),
 });
 
+/** One search hit as the tools report it, with its engine named as text. */
+function searchHit(r: { title: string; url: string; engine: string[] | string }) {
+  return {
+    title: r.title,
+    url: r.url,
+    engine: Array.isArray(r.engine) ? r.engine.join(", ") : (r.engine ?? ""),
+  };
+}
+
 /**
  * Create web tools (search + fetch) for Pi agent sessions.
  * Returns an array of tool definitions for direct spread into the agent session.
@@ -92,7 +101,7 @@ export function createWebTools(): ToolDefinition[] {
         const formatted = result.results
           .map(
             (r, i) =>
-              `${i + 1}. **[${r.title}](${r.url})**\n${Array.isArray(r.engine) ? r.engine.join(", ") : (r.engine ?? "")}${r.content ? `\n${r.content.slice(0, 300)}` : ""}`,
+              `${i + 1}. **[${r.title}](${r.url})**\n${searchHit(r).engine}${r.content ? `\n${r.content.slice(0, 300)}` : ""}`,
           )
           .join("\n\n");
 
@@ -102,11 +111,7 @@ export function createWebTools(): ToolDefinition[] {
             type: "web_search" as const,
             query: params.query,
             count: result.results.length,
-            results: result.results.map((r) => ({
-              title: r.title,
-              url: r.url,
-              engine: Array.isArray(r.engine) ? r.engine.join(", ") : (r.engine ?? ""),
-            })),
+            results: result.results.map(searchHit),
           },
         };
 
@@ -115,9 +120,7 @@ export function createWebTools(): ToolDefinition[] {
             query: params.query,
             count: result.results.length,
             results: result.results.map((r) => ({
-              title: r.title,
-              url: r.url,
-              engine: Array.isArray(r.engine) ? r.engine.join(", ") : (r.engine ?? ""),
+              ...searchHit(r),
               ...(r.content ? { content: r.content } : {}),
             })),
           },

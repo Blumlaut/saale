@@ -404,6 +404,41 @@ interface SubcommandRule {
   mutating?: RegExp;
 }
 
+/** The read-only subcommands docker and podman share. */
+const CONTAINER_REPORT_SUBCOMMANDS = [
+  "ps",
+  "logs",
+  "inspect",
+  "images",
+  "info",
+  "version",
+  "stats",
+  "events",
+  "top",
+  "port",
+  "diff",
+  "search",
+  "history",
+  "ls",
+  "df",
+  "help",
+];
+
+/** The read-only subcommands the node package managers share. */
+const PACKAGE_REPORT_SUBCOMMANDS = [
+  "ls",
+  "list",
+  "view",
+  "info",
+  "outdated",
+  "why",
+  "root",
+  "audit",
+  "search",
+  "help",
+  "explain",
+];
+
 /**
  * The first words of the dual-use tools worth knowing by name. Anything else
  * these tools are called with is treated as a mutation, which is what most of
@@ -464,24 +499,7 @@ const SUBCOMMAND_RULES: Record<string, SubcommandRule> = {
     ]),
   },
   docker: {
-    report: new Set([
-      "ps",
-      "logs",
-      "inspect",
-      "images",
-      "info",
-      "version",
-      "stats",
-      "events",
-      "top",
-      "port",
-      "diff",
-      "search",
-      "history",
-      "ls",
-      "df",
-      "help",
-    ]),
+    report: new Set(CONTAINER_REPORT_SUBCOMMANDS),
     groups: new Set([
       "compose",
       "container",
@@ -547,35 +565,10 @@ const SUBCOMMAND_RULES: Record<string, SubcommandRule> = {
     report: new Set(["list", "search", "show", "policy", "depends", "rdepends", "changelog"]),
   },
   npm: {
-    report: new Set([
-      "ls",
-      "list",
-      "view",
-      "info",
-      "outdated",
-      "why",
-      "root",
-      "prefix",
-      "audit",
-      "search",
-      "help",
-      "explain",
-    ]),
+    report: new Set([...PACKAGE_REPORT_SUBCOMMANDS, "prefix"]),
   },
   pnpm: {
-    report: new Set([
-      "ls",
-      "list",
-      "view",
-      "info",
-      "outdated",
-      "why",
-      "root",
-      "audit",
-      "search",
-      "help",
-      "explain",
-    ]),
+    report: new Set(PACKAGE_REPORT_SUBCOMMANDS),
   },
   yarn: {
     report: new Set(["list", "info", "why", "outdated", "audit", "cache"]),
@@ -584,24 +577,7 @@ const SUBCOMMAND_RULES: Record<string, SubcommandRule> = {
     report: new Set(["pm", "info"]),
   },
   podman: {
-    report: new Set([
-      "ps",
-      "logs",
-      "inspect",
-      "images",
-      "info",
-      "version",
-      "stats",
-      "events",
-      "top",
-      "port",
-      "diff",
-      "search",
-      "history",
-      "ls",
-      "df",
-      "help",
-    ]),
+    report: new Set(CONTAINER_REPORT_SUBCOMMANDS),
     groups: new Set([
       "compose",
       "container",

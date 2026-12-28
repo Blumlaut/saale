@@ -33,12 +33,7 @@ function ids(value: unknown): string[] {
 
 const SUBJECT_RESOLVERS: Record<string, SubjectResolver> = {
   calendar_delete: async (userId, args) => {
-    const id = str(args.id);
-    if (!id) return null;
-    const event = await prisma.calendarEvent.findFirst({
-      where: { id, calendar: { account: { userId } } },
-      select: { summary: true, dtStart: true },
-    });
+    const event = await ownedEvent(userId, str(args.id));
     if (!event) return null;
     const start = formatDateTimeValue(event.dtStart.toISOString());
     return `Delete event "${event.summary}"${start ? `. ${start}` : ""}`;
@@ -46,116 +41,55 @@ const SUBJECT_RESOLVERS: Record<string, SubjectResolver> = {
   calendar_update: async (userId, args) => {
     // summarizeToolAction covers the case where the new title is in the args.
     if (str(args.summary)) return null;
-    const id = str(args.id);
-    if (!id) return null;
-    const event = await prisma.calendarEvent.findFirst({
-      where: { id, calendar: { account: { userId } } },
-      select: { summary: true },
-    });
+    const event = await ownedEvent(userId, str(args.id));
     return event ? `Update event "${event.summary}"` : null;
   },
   task_delete: async (userId, args) => {
-    const id = str(args.taskId);
-    if (!id) return null;
-    const task = await prisma.task.findFirst({ where: { id, userId }, select: { title: true } });
-    return task ? `Delete task "${task.title}"` : null;
+    const title = await taskTitle(userId, str(args.taskId));
+    return title ? `Delete task "${title}"` : null;
   },
   task_update: async (userId, args) => {
     if (str(args.title)) return null;
-    const id = str(args.taskId);
-    if (!id) return null;
-    const task = await prisma.task.findFirst({ where: { id, userId }, select: { title: true } });
-    return task ? `Update task "${task.title}"` : null;
+    const title = await taskTitle(userId, str(args.taskId));
+    return title ? `Update task "${title}"` : null;
   },
   chat_respond: async (userId, args) => {
-    const id = str(args.sessionId);
-    if (!id) return null;
-    const session = await prisma.chatSession.findFirst({
-      where: { id, userId },
-      select: { title: true },
-    });
-    return session ? `Send a message in chat "${session.title}"` : null;
+    const title = await chatTitle(userId, str(args.sessionId));
+    return title ? `Send a message in chat "${title}"` : null;
   },
   chat_delete: async (userId, args) => {
-    const id = str(args.sessionId);
-    if (!id) return null;
-    const session = await prisma.chatSession.findFirst({
-      where: { id, userId },
-      select: { title: true },
-    });
-    return session ? `Delete chat "${session.title}"` : null;
+    const title = await chatTitle(userId, str(args.sessionId));
+    return title ? `Delete chat "${title}"` : null;
   },
-  mail_delete: async (userId, args) => {
-    const emailIds = ids(args.ids);
-    if (emailIds.length === 0) return null;
-    const emails = await prisma.emailMessage.findMany({
-      where: { id: { in: emailIds }, account: { userId } },
-      select: { subject: true, fromEmail: true },
-    });
-    if (emails.length === 0) return null;
-    return summarizeEmails(emails, (n) => `Delete ${n} email${n === 1 ? "" : "s"}`);
-  },
-  mail_tag: async (userId, args) => {
-    const emailIds = ids(args.ids);
-    if (emailIds.length === 0) return null;
-    const emails = await prisma.emailMessage.findMany({
-      where: { id: { in: emailIds }, account: { userId } },
-      select: { subject: true, fromEmail: true },
-    });
-    if (emails.length === 0) return null;
-    return summarizeEmails(emails, (n) => `Tag ${n} email${n === 1 ? "" : "s"}`);
-  },
+  mail_delete: async (userId, args) =>
+    summarizeEmailIds(userId, ids(args.ids), (n) => `Delete ${n} email${n === 1 ? "" : "s"}`),
+  mail_tag: async (userId, args) =>
+    summarizeEmailIds(userId, ids(args.ids), (n) => `Tag ${n} email${n === 1 ? "" : "s"}`),
   mail_move: async (userId, args) => {
-    const emailIds = ids(args.ids);
-    if (emailIds.length === 0) return null;
     const folder = str(args.folder);
-    const emails = await prisma.emailMessage.findMany({
-      where: { id: { in: emailIds }, account: { userId } },
-      select: { subject: true, fromEmail: true },
-    });
-    if (emails.length === 0) return null;
-    return summarizeEmails(
-      emails,
+    return summarizeEmailIds(
+      userId,
+      ids(args.ids),
       (n) => `Move ${n} email${n === 1 ? "" : "s"}${folder ? ` to "${folder}"` : ""}`,
     );
   },
   job_run: async (userId, args) => {
-    const id = str(args.id);
-    if (!id) return null;
-    const job = await prisma.queueTask.findFirst({
-      where: { id, userId },
-      select: { name: true, type: true },
-    });
-    return job ? `Run job "${job.name ?? job.type}" now` : null;
+    const job = await jobName(userId, str(args.id));
+    return job ? `Run job "${job}" now` : null;
   },
   job_enable: async (userId, args) => {
-    const id = str(args.id);
     const enabled = typeof args.enabled === "boolean" ? args.enabled : null;
-    if (!id || enabled === null) return null;
-    const job = await prisma.queueTask.findFirst({
-      where: { id, userId },
-      select: { name: true, type: true },
-    });
-    if (!job) return null;
-    return `${enabled ? "Enable" : "Disable"} job "${job.name ?? job.type}"`;
+    if (enabled === null) return null;
+    const job = await jobName(userId, str(args.id));
+    return job ? `${enabled ? "Enable" : "Disable"} job "${job}"` : null;
   },
   job_update: async (userId, args) => {
-    const id = str(args.id);
-    if (!id) return null;
-    const job = await prisma.queueTask.findFirst({
-      where: { id, userId },
-      select: { name: true, type: true },
-    });
-    return job ? `Update job "${job.name ?? job.type}"` : null;
+    const job = await jobName(userId, str(args.id));
+    return job ? `Update job "${job}"` : null;
   },
   job_delete: async (userId, args) => {
-    const id = str(args.id);
-    if (!id) return null;
-    const job = await prisma.queueTask.findFirst({
-      where: { id, userId },
-      select: { name: true, type: true },
-    });
-    return job ? `Delete job "${job.name ?? job.type}"` : null;
+    const job = await jobName(userId, str(args.id));
+    return job ? `Delete job "${job}"` : null;
   },
   infra_remove_machine: async (userId, args) => {
     const id = str(args.id);
@@ -167,6 +101,56 @@ const SUBJECT_RESOLVERS: Record<string, SubjectResolver> = {
     return machine ? `Remove machine "${machine.name}" and its notes` : null;
   },
 };
+
+/** A job the caller owns, named the way its type reads when it has no name. */
+async function jobName(userId: string, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const job = await prisma.queueTask.findFirst({
+    where: { id, userId },
+    select: { name: true, type: true },
+  });
+  return job ? (job.name ?? job.type) : null;
+}
+
+/** The title of a task the caller owns. */
+async function taskTitle(userId: string, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const task = await prisma.task.findFirst({ where: { id, userId }, select: { title: true } });
+  return task?.title ?? null;
+}
+
+/** The title of a chat the caller owns. */
+async function chatTitle(userId: string, id: string | null): Promise<string | null> {
+  if (!id) return null;
+  const session = await prisma.chatSession.findFirst({
+    where: { id, userId },
+    select: { title: true },
+  });
+  return session?.title ?? null;
+}
+
+/** An event the caller owns, by its title and when it starts. */
+async function ownedEvent(userId: string, id: string | null) {
+  if (!id) return null;
+  return prisma.calendarEvent.findFirst({
+    where: { id, calendar: { account: { userId } } },
+    select: { summary: true, dtStart: true },
+  });
+}
+
+/** One line about the caller's emails among the ids given, by the verb the tool does. */
+async function summarizeEmailIds(
+  userId: string,
+  emailIds: string[],
+  verb: (n: number) => string,
+): Promise<string | null> {
+  if (emailIds.length === 0) return null;
+  const emails = await prisma.emailMessage.findMany({
+    where: { id: { in: emailIds }, account: { userId } },
+    select: { subject: true, fromEmail: true },
+  });
+  return emails.length === 0 ? null : summarizeEmails(emails, verb);
+}
 
 /** "Delete 1 email. \"Re: Invoice\" from jane@example.com" (first of N for many). */
 function summarizeEmails(

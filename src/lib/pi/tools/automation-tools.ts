@@ -36,6 +36,13 @@ const SCRIPT_CONTRACT = [
 const DELIVER_CONTRACT =
   'A fire goes: "chat" (answered in a conversation), "none" (you run on your own with no chat, and the tools you call are the only way anything reaches the user), "silent" (nobody is woken. the script tells the user itself, e.g. with `tools.telegram_send`), or "coder" (a coder chat in `projectId`, in a worktree of its own, for work like reviewing a pull request).';
 
+/** The counters both automation schemas report. */
+const automationCounterFields = {
+  ticks: Type.Integer(),
+  fires: Type.Integer(),
+  lastTickAt: Type.Union([Type.String(), Type.Null()]),
+};
+
 /** One automation as the list reports it. */
 const automationSchema = Type.Object({
   id: Type.String(),
@@ -53,9 +60,7 @@ const automationSchema = Type.Object({
   gated: Type.Boolean(),
   maxFires: Type.Union([Type.Integer(), Type.Null()]),
   cooldownMinutes: Type.Union([Type.Integer(), Type.Null()]),
-  ticks: Type.Integer(),
-  fires: Type.Integer(),
-  lastTickAt: Type.Union([Type.String(), Type.Null()]),
+  ...automationCounterFields,
   lastError: Type.Union([Type.String(), Type.Null()]),
 });
 
@@ -85,9 +90,7 @@ const automationDetailSchema = Type.Object({
   thinkingLevel: Type.String(),
   cooldownMinutes: Type.Integer(),
   maxFires: Type.Union([Type.Integer(), Type.Null()]),
-  ticks: Type.Integer(),
-  fires: Type.Integer(),
-  lastTickAt: Type.Union([Type.String(), Type.Null()]),
+  ...automationCounterFields,
   lastFiredAt: Type.Union([Type.String(), Type.Null()]),
   lastError: Type.Union([Type.String(), Type.Null()]),
   lastValue: Type.Union([Type.String(), Type.Null()]),
@@ -188,6 +191,15 @@ function reportsToView(
 }
 
 export function createAutomationTools(userId: string, sessionId: string): ToolDefinition[] {
+  /** Confirm the automation is the caller's, or fail the call the way the model reads it. */
+  async function requireAutomation(id: string): Promise<void> {
+    const automation = await prisma.scriptWatcher.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    if (!automation) throw new Error(`Automation not found: ${id}`);
+  }
+
   return [
     // ─── automation_list ────────────────────────────────────────────────────
     defineStructuredTool({
@@ -312,11 +324,7 @@ export function createAutomationTools(userId: string, sessionId: string): ToolDe
         }
 
         if (params.automationId) {
-          const automation = await prisma.scriptWatcher.findFirst({
-            where: { id: params.automationId, userId },
-            select: { id: true },
-          });
-          if (!automation) throw new Error(`Automation not found: ${params.automationId}`);
+          await requireAutomation(params.automationId);
 
           const outcome = await previewWatcherTick(params.automationId);
           return { value: tickView(outcome) };
@@ -559,11 +567,7 @@ export function createAutomationTools(userId: string, sessionId: string): ToolDe
       }),
       outputSchema: automationTestSchema,
       execute: async (_toolCallId, params) => {
-        const automation = await prisma.scriptWatcher.findFirst({
-          where: { id: params.automationId, userId },
-          select: { id: true },
-        });
-        if (!automation) throw new Error(`Automation not found: ${params.automationId}`);
+        await requireAutomation(params.automationId);
 
         return { value: tickView(await runWatcherTick(params.automationId)) };
       },

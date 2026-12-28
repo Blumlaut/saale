@@ -29,6 +29,20 @@ function serializeEvent(e: CalendarEventHit) {
   };
 }
 
+/** The times of an event, as it is stored and as it is reported. */
+const eventTimeFields = {
+  dtStart: Type.String(),
+  dtEnd: Type.Union([Type.String(), Type.Null()]),
+  /** IANA zone the event's wall-clock times are read in. */
+  timeZone: Type.Union([Type.String(), Type.Null()]),
+};
+
+/** What a write reports beyond the times: the start as it reads in its zone. */
+const writtenEventFields = {
+  ...eventTimeFields,
+  localStart: Type.Union([Type.String(), Type.Null()]),
+};
+
 /** An event as queryEvents serializes it, for the read-only listing tools. */
 const calendarEventSchema = Type.Object({
   id: Type.String(),
@@ -36,10 +50,7 @@ const calendarEventSchema = Type.Object({
   summary: Type.String(),
   description: Type.Union([Type.String(), Type.Null()]),
   location: Type.Union([Type.String(), Type.Null()]),
-  dtStart: Type.String(),
-  dtEnd: Type.Union([Type.String(), Type.Null()]),
-  /** IANA zone the event's wall-clock times are read in. */
-  timeZone: Type.Union([Type.String(), Type.Null()]),
+  ...eventTimeFields,
   allDay: Type.Boolean(),
   calendarName: Type.String(),
   calendarColor: Type.Union([Type.String(), Type.Null()]),
@@ -76,10 +87,7 @@ const calendarCreatedEventSchema = Type.Object({
   id: Type.String(),
   uid: Type.String(),
   summary: Type.String(),
-  dtStart: Type.String(),
-  dtEnd: Type.Union([Type.String(), Type.Null()]),
-  timeZone: Type.Union([Type.String(), Type.Null()]),
-  localStart: Type.Union([Type.String(), Type.Null()]),
+  ...writtenEventFields,
 });
 
 const calendarCreateSchema = Type.Object({
@@ -92,10 +100,7 @@ const calendarCreateSchema = Type.Object({
 const calendarUpdatedEventSchema = Type.Object({
   id: Type.String(),
   summary: Type.String(),
-  dtStart: Type.String(),
-  dtEnd: Type.Union([Type.String(), Type.Null()]),
-  timeZone: Type.Union([Type.String(), Type.Null()]),
-  localStart: Type.Union([Type.String(), Type.Null()]),
+  ...writtenEventFields,
 });
 
 const calendarUpdateSchema = Type.Object({

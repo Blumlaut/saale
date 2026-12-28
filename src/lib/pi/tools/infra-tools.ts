@@ -115,27 +115,25 @@ async function statWorkspaceFile(userId: string, absolutePath: string): Promise<
  * Create infrastructure tools with userId injection for user isolation.
  * All queries are scoped to the authenticated user's machines.
  */
-/** A registered machine, as the list reports it. */
-const MACHINE_SCHEMA = Type.Object({
+/** How a machine connects. */
+const MACHINE_FIELDS = {
   id: Type.String(),
   name: Type.String(),
   host: Type.String(),
   port: Type.Integer(),
   username: Type.String(),
   authMethod: Type.String(),
+};
+
+/** A registered machine, as the list reports it. */
+const MACHINE_SCHEMA = Type.Object({
+  ...MACHINE_FIELDS,
   noteCount: Type.Integer(),
   createdAt: Type.String(),
 });
 
 /** The machine a tool acted on, without its notes. */
-const MACHINE_SUMMARY_SCHEMA = Type.Object({
-  id: Type.String(),
-  name: Type.String(),
-  host: Type.String(),
-  port: Type.Integer(),
-  username: Type.String(),
-  authMethod: Type.String(),
-});
+const MACHINE_SUMMARY_SCHEMA = Type.Object(MACHINE_FIELDS);
 
 const MACHINES_SCHEMA = Type.Object({
   count: Type.Integer(),
@@ -248,6 +246,47 @@ const NOTE_DELETED_SCHEMA = Type.Object({
   title: Type.String(),
 });
 
+/** A machine's connection details, as every tool that reports one names them. */
+function toMachineSummary(m: {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authMethod: string;
+}) {
+  return {
+    id: m.id,
+    name: m.name,
+    host: m.host,
+    port: m.port,
+    username: m.username,
+    authMethod: m.authMethod,
+  };
+}
+
+/** One note as the tools report it: the row without its body. */
+function toNoteSummary(n: { id: string; title: string; category: string; updatedAt: Date }) {
+  return {
+    id: n.id,
+    title: n.title,
+    category: n.category,
+    updatedAt: n.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * A remote path is resolved on the remote machine, so a relative one is never
+ * Saale's to resolve: the SDK would resolve it against the host's session cwd.
+ */
+function requireRemotePath(path: string): void {
+  if (!path.startsWith("/")) {
+    throw new Error(
+      `path must be absolute (got "${path}"). A remote path is resolved on the machine, not in Saale's workspace.`,
+    );
+  }
+}
+
 export function createInfraTools(userId: string): ToolDefinition[] {
   // ─── Remote file operations (SFTP) ────────────────────────────────────
   //
@@ -337,6 +376,34 @@ export function createInfraTools(userId: string): ToolDefinition[] {
   const prepareEditArguments = remoteEditTool.prepareArguments as
     ((args: unknown) => Static<typeof editParameters>) | undefined;
 
+  /** The machine a tool acts on, refusing one that is not this user's. */
+  async function requireMachine(id: string): Promise<{ id: string; name: string }> {
+    const machine = await prisma.infraMachine.findFirst({
+      where: { id, userId },
+      select: { id: true, name: true },
+    });
+    if (!machine) throw new Error(`Machine ${id} not found`);
+    return machine;
+  }
+
+  /** A note and the machine it belongs to, refusing a note of another user's. */
+  async function requireNote(id: string) {
+    const note = await prisma.infraNote.findFirst({
+      where: { id },
+      include: { machine: { select: { id: true, userId: true, name: true } } },
+    });
+    if (!note || note.machine.userId !== userId) throw new Error(`Note ${id} not found`);
+    return note;
+  }
+
+  /** SFTP's write does not create parent directories (Pi's own write tool does). */
+  async function ensureParentDirectory(machineId: string, path: string): Promise<void> {
+    const parentDir = posix.dirname(path);
+    if (parentDir !== "." && parentDir !== "/") {
+      await createDirectory(machineId, userId, parentDir);
+    }
+  }
+
   return [
     // ─── infra_list_machines ─────────────────────────────────────────────
 
@@ -369,24 +436,14 @@ export function createInfraTools(userId: string): ToolDefinition[] {
             type: "infra_list_machines" as const,
             count: machines.length,
             machines: machines.map((m) => ({
-              id: m.id,
-              name: m.name,
-              host: m.host,
-              port: m.port,
-              username: m.username,
-              authMethod: m.authMethod,
+              ...toMachineSummary(m),
               noteCount: m.notes.length,
             })),
           },
         };
 
         const machineEntries = machines.map((m) => ({
-          id: m.id,
-          name: m.name,
-          host: m.host,
-          port: m.port,
-          username: m.username,
-          authMethod: m.authMethod,
+          ...toMachineSummary(m),
           noteCount: m.notes.length,
           createdAt: m.createdAt.toISOString(),
         }));
@@ -479,14 +536,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
         return {
           value: {
             added: true,
-            machine: {
-              id: machine.id,
-              name: machine.name,
-              host: machine.host,
-              port: machine.port,
-              username: machine.username,
-              authMethod: machine.authMethod,
-            },
+            machine: toMachineSummary(machine),
             // Key auth always produced an entry above; the check keeps an
             // undefined key out of the result a script reads.
             ...(params.authMethod === "key" && authorizedKeysEntry
@@ -518,13 +568,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: MACHINE_REMOVED_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-        });
-
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
+        const machine = await requireMachine(params.id);
 
         await prisma.infraMachine.delete({
           where: { id: params.id, userId },
@@ -578,15 +622,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: EXEC_SCHEMA,
       execute: async (_toolCallId, params) => {
-        // Verify ownership
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
-
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
+        const machine = await requireMachine(params.id);
 
         if (!params.command || !params.command.trim()) {
           throw new Error("command must not be empty");
@@ -650,23 +686,9 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       executionMode: "sequential",
       outputSchema: READ_FILE_SCHEMA,
       execute: async (toolCallId, params, signal, onUpdate, ctx) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
+        const machine = await requireMachine(params.id);
 
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
-
-        // The SDK resolves a relative path against the session's cwd, which is
-        // a host path. that would silently read a path that is meaningless on
-        // the remote machine. Remote paths are absolute by contract.
-        if (!params.path.startsWith("/")) {
-          throw new Error(
-            `path must be absolute (got "${params.path}"). A remote path is resolved on the machine, not in Saale's workspace.`,
-          );
-        }
+        requireRemotePath(params.path);
 
         activeMachineId = params.id;
 
@@ -738,21 +760,9 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: WRITE_FILE_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
+        const machine = await requireMachine(params.id);
 
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
-
-        // SFTP's write does not create parent directories (Pi's own write tool
-        // does, and this tool promises the same).
-        const parentDir = posix.dirname(params.path);
-        if (parentDir !== "." && parentDir !== "/") {
-          await createDirectory(params.id, userId, parentDir);
-        }
+        await ensureParentDirectory(params.id, params.path);
 
         const result = await sftpWriteFile(params.id, userId, params.path, params.content);
 
@@ -800,23 +810,9 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       executionMode: "sequential",
       outputSchema: EDIT_FILE_SCHEMA,
       execute: async (toolCallId, params, signal, onUpdate, ctx) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
+        const machine = await requireMachine(params.id);
 
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
-
-        // The SDK resolves a relative path against the session's cwd, which is
-        // a host path. that would silently target a path that is meaningless
-        // on the remote machine. Remote paths are absolute by contract.
-        if (!params.path.startsWith("/")) {
-          throw new Error(
-            `path must be absolute (got "${params.path}"). A remote path is resolved on the machine, not in Saale's workspace.`,
-          );
-        }
+        requireRemotePath(params.path);
 
         activeMachineId = params.id;
 
@@ -876,20 +872,9 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: DOWNLOAD_FILE_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
+        const machine = await requireMachine(params.id);
 
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
-
-        if (!params.path.startsWith("/")) {
-          throw new Error(
-            `path must be absolute (got "${params.path}"). A remote path is resolved on the machine, not in Saale's workspace.`,
-          );
-        }
+        requireRemotePath(params.path);
 
         const homeDir = requireWorkspace(userId);
         const dest = resolveWorkspacePath(
@@ -945,20 +930,9 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: UPLOAD_FILE_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
+        const machine = await requireMachine(params.id);
 
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
-
-        if (!params.path.startsWith("/")) {
-          throw new Error(
-            `path must be absolute (got "${params.path}"). A remote path is resolved on the machine, not in Saale's workspace.`,
-          );
-        }
+        requireRemotePath(params.path);
 
         const homeDir = requireWorkspace(userId);
         const source = resolveWorkspacePath(homeDir, params.source);
@@ -974,12 +948,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
           requireWithinRoot(requireWorkspace(userId), source),
         );
 
-        // SFTP's write does not create parent directories (Pi's own write tool
-        // does, and this tool promises the same).
-        const parentDir = posix.dirname(params.path);
-        if (parentDir !== "." && parentDir !== "/") {
-          await createDirectory(params.id, userId, parentDir);
-        }
+        await ensureParentDirectory(params.id, params.path);
 
         const result = await writeFileBuffer(
           params.id,
@@ -1031,14 +1000,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: NOTES_LIST_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true, name: true },
-        });
-
-        if (!machine) {
-          throw new Error(`Machine ${params.id} not found`);
-        }
+        const machine = await requireMachine(params.id);
 
         const where: Record<string, unknown> = { machineId: params.id };
         if (params.category) {
@@ -1057,12 +1019,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
             machineId: params.id,
             machineName: machine.name,
             count: notes.length,
-            notes: notes.map((n) => ({
-              id: n.id,
-              title: n.title,
-              category: n.category,
-              updatedAt: n.updatedAt.toISOString(),
-            })),
+            notes: notes.map(toNoteSummary),
           },
         };
 
@@ -1070,12 +1027,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
           value: {
             machine: machine.name,
             count: notes.length,
-            notes: notes.map((n) => ({
-              id: n.id,
-              title: n.title,
-              category: n.category,
-              updatedAt: n.updatedAt.toISOString(),
-            })),
+            notes: notes.map(toNoteSummary),
           },
           meta: infraMeta,
           details: { count: notes.length },
@@ -1094,18 +1046,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: NOTE_GET_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const note = await prisma.infraNote.findFirst({
-          where: { id: params.id },
-          include: { machine: { select: { id: true, userId: true, name: true } } },
-        });
-
-        if (!note) {
-          throw new Error(`Note ${params.id} not found`);
-        }
-
-        if (note.machine.userId !== userId) {
-          throw new Error(`Note ${params.id} not found`);
-        }
+        const note = await requireNote(params.id);
 
         // Structured metadata for UI rendering (note get card)
         const infraMeta = {
@@ -1169,15 +1110,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: NOTE_UPSERT_SCHEMA,
       execute: async (_toolCallId, params) => {
-        // Verify machine ownership
-        const machine = await prisma.infraMachine.findFirst({
-          where: { id: params.machineId, userId },
-          select: { id: true, name: true },
-        });
-
-        if (!machine) {
-          throw new Error(`Machine ${params.machineId} not found`);
-        }
+        const machine = await requireMachine(params.machineId);
 
         const data = {
           title: params.title,
@@ -1222,12 +1155,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
         return {
           value: {
             machine: machine.name,
-            note: {
-              id: note.id,
-              title: note.title,
-              category: note.category,
-              updatedAt: note.updatedAt.toISOString(),
-            },
+            note: toNoteSummary(note),
           },
           meta: infraMeta,
           details: { id: note.id },
@@ -1247,18 +1175,7 @@ export function createInfraTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: NOTE_DELETED_SCHEMA,
       execute: async (_toolCallId, params) => {
-        const note = await prisma.infraNote.findFirst({
-          where: { id: params.id },
-          include: { machine: { select: { id: true, userId: true, name: true } } },
-        });
-
-        if (!note) {
-          throw new Error(`Note ${params.id} not found`);
-        }
-
-        if (note.machine.userId !== userId) {
-          throw new Error(`Note ${params.id} not found`);
-        }
+        const note = await requireNote(params.id);
 
         // Structured metadata for UI rendering (note delete card)
         const infraMeta = {

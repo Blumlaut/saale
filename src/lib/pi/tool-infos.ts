@@ -1227,6 +1227,13 @@ function joinList(values: string[], maxItems = 3): string {
 
 type SummaryBuilder = (args: Record<string, unknown>) => string | null;
 
+/** The first line of a block of text, cut to what one summary line can hold. */
+function firstLine(headline: string, limit: number): string | null {
+  const line = headline.trim().split("\n")[0];
+  if (!line) return null;
+  return line.length > limit ? `${line.slice(0, limit)}…` : line;
+}
+
 /**
  * Per-tool one-line summary builders for tools whose arguments alone make the
  * call clear. mostly the tools that sit behind approval by default.
@@ -1278,29 +1285,20 @@ const SUMMARY_BUILDERS: Record<string, SummaryBuilder> = {
   task_delete: () => null, // id-only. resolved server-side (task title)
   chat_respond: () => null, // id-only. resolved server-side (chat title)
   chat_create: (a) => {
-    if (typeof a.message !== "string") return null;
-    const firstLine = a.message.trim().split("\n")[0];
-    if (!firstLine) return null;
-    const short = firstLine.length > 60 ? `${firstLine.slice(0, 60)}…` : firstLine;
-    return `Start a new chat: ${short}`;
+    const short = typeof a.message === "string" ? firstLine(a.message, 60) : null;
+    return short ? `Start a new chat: ${short}` : null;
   },
   chat_delete: () => null, // id-only. resolved server-side (chat title)
   read: (a) => (typeof a.path === "string" ? `Read ${a.path}` : null),
   write: (a) => (typeof a.path === "string" ? `Write ${a.path}` : null),
   edit: (a) => (typeof a.path === "string" ? `Edit ${a.path}` : null),
   bash: (a) => {
-    if (typeof a.command !== "string") return null;
-    const firstLine = a.command.trim().split("\n")[0];
-    if (!firstLine) return null;
-    const short = firstLine.length > 80 ? `${firstLine.slice(0, 80)}…` : firstLine;
-    return `Run: ${short}`;
+    const short = typeof a.command === "string" ? firstLine(a.command, 80) : null;
+    return short ? `Run: ${short}` : null;
   },
   codemode: (a) => {
-    if (typeof a.code !== "string") return null;
-    const firstLine = a.code.trim().split("\n")[0];
-    if (!firstLine) return null;
-    const short = firstLine.length > 80 ? `${firstLine.slice(0, 80)}…` : firstLine;
-    return `Run codemode script: ${short}`;
+    const short = typeof a.code === "string" ? firstLine(a.code, 80) : null;
+    return short ? `Run codemode script: ${short}` : null;
   },
   job_run: () => null, // id-only. resolved server-side (job name)
   job_enable: (a) => {

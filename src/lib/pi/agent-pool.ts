@@ -163,22 +163,27 @@ export async function createAndPool(
 }
 
 /**
- * Remove a session from the pool and dispose its agent.
- * The session file on disk is preserved. the agent can be recreated later.
+ * Dispose a pooled session and everything keyed to it.
  *
- * The pool key is "userId:sessionId" but dispatchers are keyed by sessionId,
- * so we extract the sessionId from the pool key for cleanup.
+ * The pool key is "userId:sessionId" while dispatchers and persistence are keyed
+ * by sessionId, so the session's resources are cleared by the bare id.
  */
-export async function remove(key: string): Promise<void> {
+async function disposeEntry(key: string): Promise<void> {
   const entry = pool.get(key);
   if (entry) {
     entry.session.dispose();
     pool.delete(key);
     await disposeModelRuntime(entry.modelRuntime);
   }
-  // Dispatchers and persistence are keyed by sessionId, not pool key
-  const sessionId = key.split(":").slice(1).join(":");
-  await clearSessionResources(sessionId);
+  await clearSessionResources(key.split(":").slice(1).join(":"));
+}
+
+/**
+ * Remove a session from the pool and dispose its agent.
+ * The session file on disk is preserved. the agent can be recreated later.
+ */
+export async function remove(key: string): Promise<void> {
+  await disposeEntry(key);
 }
 
 /**
@@ -211,15 +216,7 @@ export async function evictIdle(): Promise<void> {
 
   // Evict collected sessions
   for (const key of toEvict) {
-    const entry = pool.get(key);
-    if (entry) {
-      entry.session.dispose();
-      pool.delete(key);
-      await disposeModelRuntime(entry.modelRuntime);
-    }
-    // Persistence and dispatchers are keyed by sessionId, not pool key
-    const sessionId = key.split(":").slice(1).join(":");
-    await clearSessionResources(sessionId);
+    await disposeEntry(key);
   }
 
   // Hard cap. evict the oldest sessions that are not running. A session with a
@@ -237,15 +234,8 @@ export async function evictIdle(): Promise<void> {
       );
       break;
     }
-    const [oldestKey, oldestEntry] = oldest;
-    if (pool.has(oldestKey)) {
-      oldestEntry.session.dispose();
-      pool.delete(oldestKey);
-      await disposeModelRuntime(oldestEntry.modelRuntime);
-    }
-    // Persistence and dispatchers are keyed by sessionId, not pool key
-    const sessionId = oldestKey.split(":").slice(1).join(":");
-    await clearSessionResources(sessionId);
+    const [oldestKey] = oldest;
+    await disposeEntry(oldestKey);
   }
 }
 
