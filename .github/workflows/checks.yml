@@ -162,6 +162,12 @@ jobs:
         if: steps.files.outputs.deps == 'true' || steps.files.outputs.code == 'true'
         run: pnpm run check:prod-deps
 
+      # A specifier Node cannot resolve takes the worker down at startup, and only
+      # the built bundle shows it.
+      - name: Check the worker and sandbox bundles
+        if: steps.files.outputs.deps == 'true' || steps.files.outputs.code == 'true'
+        run: pnpm run check:bundles
+
       - name: Lint the touched files
         if: steps.files.outputs.lint == 'true'
         run: xargs -0 -a "$RUNNER_TEMP/lint.txt" pnpm exec eslint --max-warnings=0
