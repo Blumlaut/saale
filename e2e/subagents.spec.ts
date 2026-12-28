@@ -112,7 +112,13 @@ async function mockTranscript(
         messages: TRANSCRIPT,
         hasEarlier: false,
         queuedMessages: [],
-        session: { title: "Fix the worktree lock", subagentOf: options.subagentOf ?? null },
+        session: {
+          title: "Fix the worktree lock",
+          subagentOf: options.subagentOf ?? null,
+          isOwner: true,
+          canManage: true,
+          fileTarget: "user",
+        },
       },
     }),
   );
@@ -417,7 +423,12 @@ test.describe("a child started mid-run", () => {
         json: {
           messages: [],
           queuedMessages: [],
-          session: { title: "A chat the model works in" },
+          session: {
+            title: "A chat the model works in",
+            isOwner: true,
+            canManage: true,
+            fileTarget: "user",
+          },
         },
       }),
     );
@@ -485,7 +496,12 @@ test.describe("a subagent's approval card", () => {
           messages: TRANSCRIPT,
           hasEarlier: false,
           queuedMessages: [],
-          session: { title: "Parent chat" },
+          session: {
+            title: "Parent chat",
+            isOwner: true,
+            canManage: true,
+            fileTarget: "user",
+          },
         },
       }),
     );

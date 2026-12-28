@@ -121,6 +121,15 @@ describe("the subagent list", () => {
     expect(mockFetchJson).toHaveBeenCalledTimes(1);
   });
 
+  it("hides the delete menu on a chat the viewer cannot manage", async () => {
+    mockFetchJson.mockResolvedValue({ subagents: [subagent()] });
+
+    render(<SubagentRows sessionId="chat-1" variant="panel" canManage={false} />);
+
+    await screen.findByText("Check the lock order");
+    expect(screen.queryByRole("button", { name: "Actions for Check the lock order" })).toBeNull();
+  });
+
   it("removes one child from its own row menu, once the box is answered", async () => {
     mockFetchJson.mockResolvedValue({
       subagents: [subagent(), subagent({ id: "child-2", title: "Run the tests", status: "idle" })],

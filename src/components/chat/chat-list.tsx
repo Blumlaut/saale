@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useLongPress } from "@/hooks/use-long-press";
 import { ChatErrorMark, type ChatActionError } from "@/components/chat/chat-error-dialog";
+import { ParticipantAvatarStack } from "@/components/chat/participant-avatar";
+import type { ChatParticipant } from "@/lib/cowork/types";
 import { cn } from "@/lib/utils";
 import {
   Check,
@@ -48,6 +50,8 @@ export interface ChatListRowProps {
   subtitle: ReactNode;
   /** Icons and badges after the title: a spinner, a fork mark, a bot tag. */
   accessories?: ReactNode;
+  /** Other accounts posting in this chat. Listed in the row's title, so a shared chat reads as one. */
+  participants?: readonly ChatParticipant[] | undefined;
   active?: boolean;
   pinned?: boolean;
   /** Activity since the user last had the chat on screen: a dot before the title. */
@@ -66,7 +70,8 @@ export interface ChatListRowProps {
   onArchive?: () => void;
   /** Bring an archived chat back. Left out where a chat cannot come back. */
   onUnarchive?: () => void;
-  onDelete: () => void;
+  /** Left out when the viewer may not delete this chat. */
+  onDelete?: (() => void) | undefined;
   /** The child chats under this one, when it has any to remove. */
   subagents?: ChatSubagentAction | undefined;
   /** The chat's page. The row is a link, so the browser opens it as one. */
@@ -83,6 +88,7 @@ export function ChatListRow({
   title,
   subtitle,
   accessories,
+  participants = [],
   active = false,
   pinned = false,
   unread = false,
@@ -150,6 +156,7 @@ export function ChatListRow({
             />
           )}
           <span className="truncate font-medium">{title}</span>
+          <ParticipantAvatarStack participants={participants} />
           {accessories}
           {pinned && <Pin className="text-muted-foreground h-3 w-3 shrink-0" />}
         </span>
@@ -237,11 +244,21 @@ export function ChatRowMenu({
   onTogglePin?: (() => void) | undefined;
   onArchive?: (() => void) | undefined;
   onUnarchive?: (() => void) | undefined;
-  onDelete: () => void;
+  onDelete?: (() => void) | undefined;
   /** The words of the destructive item. Defaults to "Delete chat". */
   deleteLabel?: string;
   subagents?: ChatSubagentAction | undefined;
 }) {
+  const hasItems = Boolean(
+    onTogglePin || selection || onArchive || onUnarchive || subagents || onDelete,
+  );
+  if (!hasItems) {
+    return busy ? (
+      <Button variant="ghost" size="icon-sm" className="shrink-0" disabled aria-label="Busy">
+        <Spinner label={busy === "archive" ? "Archiving" : "Deleting"} />
+      </Button>
+    ) : null;
+  }
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -296,10 +313,12 @@ export function ChatRowMenu({
             Delete {subagents.count} {subagents.count === 1 ? "subagent" : "subagents"}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem variant="destructive" disabled={busy !== null} onClick={onDelete}>
-          <Trash2 />
-          {deleteLabel}
-        </DropdownMenuItem>
+        {onDelete && (
+          <DropdownMenuItem variant="destructive" disabled={busy !== null} onClick={onDelete}>
+            <Trash2 />
+            {deleteLabel}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -113,3 +113,36 @@ function stubLoadedImages(): void {
 
   vi.stubGlobal("Image", LoadedImage);
 }
+
+describe("setCurrentUserImage before the session answers", () => {
+  beforeEach(() => {
+    resetCurrentUserImage();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the picture while the session still fills in the identity", async () => {
+    const { useCurrentUser } = await import("@/hooks/use-current-user");
+    let release: (value: unknown) => void = () => {};
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(pending));
+
+    const { result } = renderHook(() => useCurrentUser());
+    act(() => setCurrentUserImage("/api/profile/avatar/new"));
+    const answer = { user: { id: "u1", name: "Ada", image: "/api/profile/avatar/old" } };
+    release({
+      ok: true,
+      status: 200,
+      json: async () => answer,
+      text: async () => JSON.stringify(answer),
+    });
+
+    await waitFor(() => expect(result.current?.id).toBe("u1"));
+    expect(result.current?.name).toBe("Ada");
+    expect(result.current?.image).toBe("/api/profile/avatar/new");
+  });
+});

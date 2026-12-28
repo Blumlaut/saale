@@ -61,5 +61,5 @@ export function useChatDraft(sessionId: string) {
 
   const updateDraft = useCallback((text: string) => setDraft(text), []);
 
-  return { draft, setDraft: updateDraft };
+  return { draft, setDraft: updateDraft, loaded: loadedForSession === sessionId };
 }

@@ -154,20 +154,22 @@ export function ProjectThreadsPane({
                   </span>
                 </span>
               </button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={
-                  pinned
-                    ? `Unpin ${copy.one} #${thread.number}`
-                    : `Pin ${copy.one} #${thread.number}`
-                }
-                title={pinned ? "Unpin" : "Pin to the rail"}
-                disabled={changingPin === key}
-                onClick={() => void togglePin(thread)}
-              >
-                {pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
-              </Button>
+              {project.isOwner ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={
+                    pinned
+                      ? `Unpin ${copy.one} #${thread.number}`
+                      : `Pin ${copy.one} #${thread.number}`
+                  }
+                  title={pinned ? "Unpin" : "Pin to the rail"}
+                  disabled={changingPin === key}
+                  onClick={() => void togglePin(thread)}
+                >
+                  {pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+                </Button>
+              ) : null}
             </div>
           );
         })}

@@ -48,14 +48,21 @@ export interface RunCommandInput {
   value?: string | undefined;
   /** Files pointed at the command, when it takes any. */
   files?: readonly File[] | undefined;
+  /** The workspace attachments land in. `"user"` unless the chat is a shared project's. */
+  fileTarget?: string | undefined;
   signal?: AbortSignal | undefined;
   onProgress?: ((progress: UploadProgress | null) => void) | undefined;
 }
 
 export async function runChatCommand(input: RunCommandInput): Promise<RunCommandResult> {
+  const target = input.fileTarget ?? "user";
   let staged: StagedFile[] = [];
   if (input.files && input.files.length > 0) {
-    const staging = await stageAttachments(input.files, input);
+    const staging = await stageAttachments(input.files, {
+      target,
+      signal: input.signal,
+      onProgress: input.onProgress,
+    });
     if (!staging.ok) return { kind: "error", message: staging.message };
     staged = staging.staged;
   }
@@ -75,7 +82,7 @@ export async function runChatCommand(input: RunCommandInput): Promise<RunCommand
   if (!res.ok) {
     // Nothing adopted the staged files, so they would sit in the scratch
     // directory until it is emptied.
-    await discardStaged(staged);
+    await discardStaged(staged, target);
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     return { kind: "error", message: body.error || res.statusText };
   }

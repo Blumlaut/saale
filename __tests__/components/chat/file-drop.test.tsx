@@ -60,6 +60,7 @@ function json(body: unknown): Response {
     status: 200,
     headers: new Headers({ "content-type": "application/json" }),
     json: async () => body,
+    text: async () => JSON.stringify(body),
   } as unknown as Response;
 }
 
@@ -87,7 +88,13 @@ function fetchMock(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
     );
   }
   if (url === `/api/chat/sessions/${SESSION_ID}/messages`) {
-    return Promise.resolve(json({ messages: [], queuedMessages: [], session: { id: SESSION_ID } }));
+    return Promise.resolve(
+      json({
+        messages: [],
+        queuedMessages: [],
+        session: { id: SESSION_ID, fileTarget: "user", isOwner: true },
+      }),
+    );
   }
   if (url === `/api/chat/sessions/${SESSION_ID}`) {
     return Promise.resolve(json({ session: { title: "Test chat" } }));

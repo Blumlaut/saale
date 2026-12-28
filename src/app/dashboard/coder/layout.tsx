@@ -195,9 +195,9 @@ export default function CoderLayout() {
   const activeThread = parseThreadParam(params.get(THREAD_PARAM));
   const activeList = parseThreadListParam(params.get(THREAD_LIST_PARAM));
   // A code project whose remote is a public GitHub repository gets the issue
-  // rail a documents project gets its folder rail.
+  // rail a documents project gets its folder rail, for its owner alone.
   const githubRepo = docsProject ? null : githubRepoFromRemote(header.project?.originUrl ?? null);
-  const githubProject = !docsProject && githubRepo !== null;
+  const githubProject = !docsProject && githubRepo !== null && header.project?.isOwner === true;
 
   if (!projectId) return <ProjectsIndex />;
 
@@ -273,7 +273,12 @@ export default function CoderLayout() {
   // rail can be folded, so its controls are what a caller adds.
   const projectPanel = (fold: DoorPanelFold = {}) =>
     docsProject && state?.project ? (
-      <ProjectDocsPanel key={sessionId} rootPath={state.project.repoPath} {...fold} />
+      <ProjectDocsPanel
+        key={sessionId}
+        projectId={projectId}
+        rootPath={state.project.repoPath}
+        {...fold}
+      />
     ) : sessionId ? (
       <WorktreePanel
         key={sessionId}
@@ -287,8 +292,7 @@ export default function CoderLayout() {
         pullRequest={pullRequest}
         onLoadMoreCommits={loadMoreCommits}
         loadingMoreCommits={loadingMoreCommits}
-        toolConfig={toolConfig}
-        onToggleTool={toggleTool}
+        {...(header.project?.isOwner ? { toolConfig, onToggleTool: toggleTool } : {})}
         {...fold}
       />
     ) : null;

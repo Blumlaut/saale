@@ -13,6 +13,8 @@ export interface ProjectHeaderInfo {
   defaultBranch: string;
   kind: ProjectKind;
   chatMode: string;
+  /** Whether the viewer owns the project. Members get the shared part only. */
+  isOwner: boolean;
   /** The project's chats as the project read had them, for the rail's first paint. */
   chats: { id: string; title: string; lastActivityAt: string; unread: boolean }[];
 }
@@ -27,6 +29,7 @@ interface DetailResponse {
     defaultBranch: string;
     kind?: string;
     chatMode: string;
+    isOwner?: boolean;
   };
   chats: { id: string; title: string; lastActivityAt: string; unread: boolean }[];
 }
@@ -62,6 +65,7 @@ export function useProjectHeader(projectId: string | null): {
           defaultBranch: body.project.defaultBranch,
           kind: normalizeProjectKind(body.project.kind),
           chatMode: body.project.chatMode,
+          isOwner: body.project.isOwner !== false,
           chats: body.chats ?? [],
         });
       })

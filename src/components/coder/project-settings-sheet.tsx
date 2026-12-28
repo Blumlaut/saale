@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ModelPicker } from "@/components/shared/model-picker";
 import { useFeatures } from "@/components/providers/features-provider";
 import { useMcpServers } from "@/hooks/use-mcp-servers";
@@ -27,13 +29,16 @@ import {
   McpServerManagerRowActions,
   useMcpServerManager,
 } from "@/components/mcp/mcp-server-manager";
-import { fetchJson, patchJson } from "@/lib/http";
+import { fetchJson, deleteJson, patchJson, postJson } from "@/lib/http";
 import { githubRepoFromRemote } from "@/lib/coder/remote-url";
 import { toPickerModelId, toStoredModelId } from "@/lib/pi/model-ref";
 import { cn } from "@/lib/utils";
 import { resolveProjectToolConfig } from "@/lib/pi/tool-config";
 import { useCoderToolDefaults } from "@/hooks/use-coder-tool-defaults";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
+import { useChatsChanged } from "@/hooks/use-chats-changed";
+import { ParticipantAvatar } from "@/components/chat/participant-avatar";
+import type { ProjectMemberSummary } from "@/lib/cowork/types";
 import {
   DEFAULT_TRIAGE_TIMEOUT_MINUTES,
   MAX_TRIAGE_TIMEOUT_MINUTES,
@@ -92,6 +97,7 @@ export function ProjectSettingsSheet({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState("general");
 
   const [name, setName] = useState("");
   const [branch, setBranch] = useState("");
@@ -111,6 +117,10 @@ export function ProjectSettingsSheet({
   const categories = availableToolCategories(useFeatures());
   const coderDefaults = useCoderToolDefaults(open && projectId !== null);
   const toolConfig = resolveProjectToolConfig(tools, coderDefaults);
+
+  useEffect(() => {
+    setTab("general");
+  }, [projectId, open]);
 
   useEffect(() => {
     if (!open || !projectId) return;
@@ -216,7 +226,7 @@ export function ProjectSettingsSheet({
             )}
           </SheetHeader>
 
-          <Tabs defaultValue="general" className="flex min-h-0 flex-1 flex-col gap-0">
+          <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-0">
             <div className="overflow-x-auto border-b px-4 py-2 md:px-6">
               <TabsList>
                 <TabsTrigger value="general">General</TabsTrigger>
@@ -225,6 +235,7 @@ export function ProjectSettingsSheet({
                 <TabsTrigger value="environment">Environment</TabsTrigger>
                 <TabsTrigger value="setup">Setup</TabsTrigger>
                 <TabsTrigger value="github">GitHub</TabsTrigger>
+                <TabsTrigger value="members">Members</TabsTrigger>
               </TabsList>
             </div>
 
@@ -475,24 +486,32 @@ export function ProjectSettingsSheet({
                       failure is logged and the chat starts anyway.
                     </p>
                   </TabsContent>
+
+                  <TabsContent value="members" className="flex flex-col gap-3">
+                    {projectId ? <ProjectMembers projectId={projectId} /> : null}
+                  </TabsContent>
                 </>
               )}
             </div>
 
-            <div className="flex flex-col gap-2 border-t px-4 py-3 md:px-6">
-              {error && (
-                <p className="text-destructive text-xs break-words whitespace-pre-wrap">{error}</p>
-              )}
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-                  Cancel
-                </Button>
-                <Button size="sm" onClick={() => void save()} disabled={saving || loading}>
-                  {saving && <Loader2 className="animate-spin" />}
-                  Save
-                </Button>
+            {tab !== "members" && (
+              <div className="flex flex-col gap-2 border-t px-4 py-3 md:px-6">
+                {error && (
+                  <p className="text-destructive text-xs break-words whitespace-pre-wrap">
+                    {error}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" onClick={() => void save()} disabled={saving || loading}>
+                    {saving && <Loader2 className="animate-spin" />}
+                    Save
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
           </Tabs>
         </div>
       </SheetContent>
@@ -556,6 +575,214 @@ function ProjectMcpServers({ projectId }: { projectId: string }) {
         onCompleteOAuth={mcp.completeOAuth}
         projectId={projectId}
         deleteDescription="The project's chats lose this server's tools. Any OAuth sign-in or stored token for it is deleted."
+      />
+    </>
+  );
+}
+
+interface MembersResponse {
+  owner: ProjectMemberSummary;
+  members: ProjectMemberSummary[];
+  /** The tool categories this project's chats run with, as an invite warns. */
+  toolCategories: { key: string; label: string }[];
+}
+
+/**
+ * Who the project is shared with, and the invite form.
+ *
+ * Every member row carries a remove button.
+ */
+function ProjectMembers({ projectId }: { projectId: string }) {
+  const [data, setData] = useState<MembersResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [identifier, setIdentifier] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ProjectMemberSummary | null>(null);
+  const [tick, setTick] = useState(0);
+  const loaded = useRef(false);
+
+  const refresh = useCallback(() => setTick((value) => value + 1), []);
+  useChatsChanged(refresh);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!loaded.current) setLoading(true);
+    fetchJson<MembersResponse>(`/api/coder/projects/${encodeURIComponent(projectId)}/members`)
+      .then((body) => {
+        if (cancelled) return;
+        loaded.current = true;
+        setData(body);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.error(`Failed to list the members of ${projectId}:`, err);
+        setError(err instanceof Error ? err.message : "Could not load the members");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, tick]);
+
+  const addMember = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = identifier.trim();
+    if (!value || adding || !data) return;
+    setAdding(true);
+    setAddError(null);
+    try {
+      const result = await postJson<{ member: ProjectMemberSummary }>(
+        `/api/coder/projects/${encodeURIComponent(projectId)}/members`,
+        { identifier: value },
+      );
+      setIdentifier("");
+      refresh();
+      broadcastChatsChanged();
+      toast.success(`Added ${result.member.name}`);
+    } catch (err) {
+      console.error(`Failed to add ${value} to project ${projectId}:`, err);
+      setAddError(err instanceof Error ? err.message : "Could not add that account");
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const removeMember = async () => {
+    if (!removing) return;
+    try {
+      await deleteJson(
+        `/api/coder/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(removing.id)}`,
+      );
+      refresh();
+      broadcastChatsChanged();
+      toast.success(`Removed ${removing.name}`);
+    } catch (err) {
+      console.error(`Failed to remove ${removing.id} from project ${projectId}:`, err);
+      throw err;
+    }
+  };
+
+  const tools = data?.toolCategories;
+  const warning =
+    tools === undefined
+      ? null
+      : tools.length > 0
+        ? `Anyone you add can open this project's chats and use the tools enabled for it: ${tools.map((tool) => tool.label).join(", ")}.`
+        : "Anyone you add can open this project's chats. No tool categories are enabled for it yet.";
+
+  return (
+    <>
+      <form onSubmit={(event) => void addMember(event)} className="flex flex-col gap-1.5">
+        <Label htmlFor="project-member-identifier">Add a member</Label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="project-member-identifier"
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+            placeholder="email or username"
+            autoComplete="off"
+            maxLength={200}
+            disabled={!data}
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            disabled={!data || adding || identifier.trim().length === 0}
+          >
+            {adding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            Add member
+          </Button>
+        </div>
+        {addError && <p className="text-destructive text-xs break-words">{addError}</p>}
+        {warning && <p className="text-muted-foreground text-xs">{warning}</p>}
+      </form>
+
+      {error && data && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-destructive text-xs break-words">{error}</p>
+          <Button variant="outline" size="sm" className="shrink-0" onClick={refresh}>
+            Try again
+          </Button>
+        </div>
+      )}
+
+      {loading ? (
+        <SkeletonRegion label="Loading the project's members" className="flex flex-col gap-2">
+          {[0, 1].map((index) => (
+            <div key={index} className="flex items-center gap-2">
+              <Skeleton className="size-6 rounded-full" />
+              <Skeleton className="h-3 w-32 rounded-md" />
+            </div>
+          ))}
+        </SkeletonRegion>
+      ) : error && !data ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-destructive text-xs break-words">{error}</p>
+          <Button variant="outline" size="sm" onClick={refresh}>
+            Try again
+          </Button>
+        </div>
+      ) : data ? (
+        <div
+          className="flex flex-col overflow-hidden rounded-lg border"
+          data-slot="project-members"
+        >
+          {[data.owner, ...data.members].map((member, index, people) => (
+            <div
+              key={member.id}
+              data-slot="project-member-row"
+              className={cn(
+                "flex items-center gap-2 px-2 py-2",
+                index < people.length - 1 && "border-b",
+              )}
+            >
+              <ParticipantAvatar participant={member} className="size-6 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">{member.name}</span>
+                  {index === 0 ? (
+                    <span className="console-label text-muted-foreground">owner</span>
+                  ) : null}
+                </div>
+                {member.username ? (
+                  <span className="text-muted-foreground block truncate text-xs">
+                    @{member.username}
+                  </span>
+                ) : null}
+              </div>
+              {index === 0 ? null : (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0"
+                  aria-label={`Remove ${member.name}`}
+                  onClick={() => setRemoving(member)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null);
+        }}
+        title={`Remove ${removing?.name ?? "this member"}?`}
+        description="They lose access to the project's chats and files. You can add them again later."
+        confirmLabel="Remove member"
+        busyLabel="Removing…"
+        onConfirm={removeMember}
       />
     </>
   );

@@ -68,6 +68,7 @@ const PROJECT = {
   defaultBranch: "main",
   kind: "docs" as const,
   chatMode: "repo",
+  isOwner: true,
   chats: [],
 };
 
@@ -180,6 +181,11 @@ describe("ProjectDocsRail chats", () => {
     // The folder's own rows are still there above the chats.
     expect(await screen.findByRole("button", { name: /^q3-review\.md/ })).toBeInTheDocument();
     await screen.findByText("Q3 numbers check");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/files/list?target=${encodeURIComponent(`project:${PROJECT_ID}`)}&path=${encodeURIComponent("projects/docs")}`,
+      undefined,
+    );
 
     expect(document.querySelector('svg[aria-label="Generating"]')).not.toBeNull();
     expect(rowOf("Q3 numbers check").querySelector('[role="img"][aria-label="Unread"]')).toBeNull();

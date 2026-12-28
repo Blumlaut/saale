@@ -1174,6 +1174,31 @@ async function mockCoderProjects(page: Page) {
       },
     }),
   );
+  await page.route(/\/api\/coder\/projects\/e2e-project\/members$/, (route) =>
+    route.fulfill({
+      json: {
+        owner: {
+          id: "e2e-owner",
+          name: "e2e-owner-with-a-long-display-name",
+          username: "e2e-owner",
+          image: null,
+        },
+        members: [
+          {
+            id: "e2e-member",
+            name: "A member with a name long enough to wrap on a phone",
+            username: "e2e-member",
+            image: null,
+          },
+        ],
+        toolCategories: [
+          { key: "terminal", label: "Terminal" },
+          { key: "web", label: "Web" },
+          { key: "subagent", label: "Subagents" },
+        ],
+      },
+    }),
+  );
   await page.route(/\/api\/coder\/projects\/e2e-project$/, (route) =>
     route.fulfill({
       json: {
@@ -2551,6 +2576,17 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
       await openRowMenu(page, "e2e-project-with-a-long-name");
       await click(page, '[role="menuitem"]:has-text("Project settings")');
       await click(page, '[role="tab"]:has-text("Tools")');
+    },
+  },
+  {
+    name: "coder · project settings members tab",
+    path: "/dashboard/coder",
+    sources: [PROJECT_SETTINGS_SHEET],
+    mock: mockCoderProjects,
+    open: async (page) => {
+      await openRowMenu(page, "e2e-project-with-a-long-name");
+      await click(page, '[role="menuitem"]:has-text("Project settings")');
+      await click(page, '[role="tab"]:has-text("Members")');
     },
   },
   {

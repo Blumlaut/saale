@@ -28,9 +28,17 @@ interface SessionData {
   /** The chat is in the archive. A project chat then has no checkout to run in. */
   archived?: boolean;
   archivedReadOnly?: boolean;
+  /** The workspace the composer's uploads land in: `"user"`, or a shared project's. */
+  fileTarget?: string;
+  /** The viewer owns the workspace this chat runs in. */
+  isOwner?: boolean;
+  /** The viewer may rename, pin, archive or delete this chat. */
+  canManage?: boolean;
 }
 
 const MODEL_PERSIST_DEBOUNCE_MS = 300;
+/** How long an attachment waits for the session's metadata before giving up. */
+const FILE_TARGET_WAIT_MS = 5_000;
 
 export function useChatSessionState(sessionId: string) {
   const [sessionTitle, setSessionTitle] = useState("");
@@ -43,6 +51,36 @@ export function useChatSessionState(sessionId: string) {
   const [subagentOf, setSubagentOf] = useState<SubagentParent | null>(null);
   // An archived project chat lost its checkout, so it reads and never answers.
   const [archivedReadOnly, setArchivedReadOnly] = useState(false);
+  // Uploads land in the owner's workspace: the project's for a shared project chat.
+  const [fileTarget, setFileTarget] = useState<string | null>(null);
+  const fileTargetRef = useRef<string | null>(null);
+  const fileTargetWaiters = useRef<Array<(target: string | null) => void>>([]);
+  const [isOwner, setIsOwner] = useState(false);
+  const [canManage, setCanManage] = useState(false);
+
+  const applyFileTarget = useCallback((target: string) => {
+    fileTargetRef.current = target;
+    setFileTarget(target);
+    const waiters = fileTargetWaiters.current;
+    fileTargetWaiters.current = [];
+    for (const resolve of waiters) resolve(target);
+  }, []);
+
+  /** The chat's upload target, waiting for the first metadata response if needed. */
+  const waitForFileTarget = useCallback((): Promise<string | null> => {
+    if (fileTargetRef.current) return Promise.resolve(fileTargetRef.current);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (target: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(target);
+      };
+      const timer = setTimeout(() => finish(fileTargetRef.current), FILE_TARGET_WAIT_MS);
+      fileTargetWaiters.current.push(finish);
+    });
+  }, []);
 
   // The title the lists outside this component are showing. A chat is named by
   // its first message, server-side, so the only way a sidebar learns about it
@@ -98,8 +136,11 @@ export function useChatSessionState(sessionId: string) {
         setThinkingLevel(session.thinkingLevel);
         prevThinkingLevelRef.current = session.thinkingLevel;
       }
+      if (typeof session.fileTarget === "string") applyFileTarget(session.fileTarget);
+      if (typeof session.isOwner === "boolean") setIsOwner(session.isOwner);
+      if (typeof session.canManage === "boolean") setCanManage(session.canManage);
     },
-    [applyTitle],
+    [applyTitle, applyFileTarget],
   );
 
   const saveTitle = useCallback(
@@ -163,6 +204,10 @@ export function useChatSessionState(sessionId: string) {
     setThinkingLevel,
     subagentOf,
     archivedReadOnly,
+    fileTarget,
+    waitForFileTarget,
+    isOwner,
+    canManage,
     applySession,
     saveTitle,
   };

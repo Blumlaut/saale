@@ -135,15 +135,17 @@ export function ProjectCodeRail({
             active={isActive(pin)}
             onClick={() => openThread(pin.kind, pin.number)}
             actions={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Unpin ${noun} #${pin.number} from the rail`}
-                title="Unpin"
-                onClick={() => void unpin(pin)}
-              >
-                <PinOff className="h-3 w-3" />
-              </Button>
+              project.isOwner ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Unpin ${noun} #${pin.number} from the rail`}
+                  title="Unpin"
+                  onClick={() => void unpin(pin)}
+                >
+                  <PinOff className="h-3 w-3" />
+                </Button>
+              ) : null
             }
           />
         );

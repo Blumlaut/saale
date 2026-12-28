@@ -72,6 +72,7 @@ const PROJECT = {
   defaultBranch: "main",
   kind: "code" as const,
   chatMode: "worktree",
+  isOwner: true,
   chats: [],
 };
 
@@ -80,6 +81,7 @@ const REPO = { owner: "acme", name: "saale", url: "https://github.com/acme/saale
 let live: Array<Record<string, unknown>> = [];
 let archived: Array<Record<string, unknown>> = [];
 let childSubagents: Array<Record<string, unknown>> = [];
+let pins: Array<{ kind: "issue"; number: number; title: string }> = [];
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const LIST_URL = `/api/chat/sessions?projectId=${PROJECT_ID}`;
@@ -96,7 +98,7 @@ function mockServer() {
       return json({
         repo: REPO,
         threads: [],
-        pins: [],
+        pins,
         triage: { triageEnabled: false, triageModel: null, triageLabels: [] },
         error: null,
       });
@@ -154,6 +156,7 @@ beforeEach(() => {
   live = [];
   archived = [];
   childSubagents = [];
+  pins = [];
   mockServer();
 });
 
@@ -327,6 +330,21 @@ describe("ProjectCodeRail chats", () => {
       ),
     );
     expect(await screen.findByText("Pinned")).toBeInTheDocument();
+  });
+
+  it("hides the unpin control on pinned issues from a project member", async () => {
+    pins = [{ kind: "issue", number: 7, title: "Fix the deploy" }];
+    render(
+      <ProjectCodeRail
+        project={{ ...PROJECT, isOwner: false }}
+        repo={REPO}
+        activeThread={null}
+        activeList={null}
+      />,
+    );
+
+    expect(await screen.findByRole("button", { name: /Fix the deploy/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Unpin issue #7 from the rail" })).toBeNull();
   });
 
   it("re-reads when a chat changes elsewhere and counts the heading live", async () => {

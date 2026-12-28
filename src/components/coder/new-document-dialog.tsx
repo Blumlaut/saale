@@ -28,12 +28,15 @@ export function NewDocumentDialog({
   open,
   onOpenChange,
   dir,
+  target,
   onCreated,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Workspace-relative folder the file lands in. */
   dir: string;
+  /** File target token the folder lives behind: the user's or a shared project's. */
+  target: string;
   onCreated: (path: string) => void;
 }) {
   const [name, setName] = useState(DEFAULT_NAME);
@@ -46,7 +49,10 @@ export function NewDocumentDialog({
     setBusy(true);
     setError(null);
     try {
-      await postJson("/api/files/create?target=user", { path: dir, name: trimmed });
+      await postJson(`/api/files/create?${new URLSearchParams({ target })}`, {
+        path: dir,
+        name: trimmed,
+      });
       // Every view of this folder reads again, so the rail and the panel agree.
       broadcastFilesChanged();
       onOpenChange(false);

@@ -31,20 +31,26 @@ export function oversizedFile(file: File): string | null {
 }
 
 /** Drop staged bytes the request will not use. */
-export async function discardStaged(staged: readonly StagedFile[]): Promise<void> {
-  for (const file of staged) await discardStagedUpload("user", file.uploadId);
+export async function discardStaged(
+  staged: readonly StagedFile[],
+  target: string = "user",
+): Promise<void> {
+  for (const file of staged) await discardStagedUpload(target, file.uploadId);
 }
 
 export type StageOutcome = { ok: true; staged: StagedFile[] } | { ok: false; message: string };
 
-/** Stage every file in the user's workspace, reporting bytes as they land. */
+/** Stage every file in the target workspace, reporting bytes as they land. */
 export async function stageAttachments(
   files: readonly File[],
   options: {
+    /** The workspace the files land in: `"user"`, or the project a shared chat runs in. */
+    target?: string | undefined;
     signal?: AbortSignal | undefined;
     onProgress?: ((p: UploadProgress | null) => void) | undefined;
   },
 ): Promise<StageOutcome> {
+  const target = options.target ?? "user";
   if (files.length > MAX_CHAT_ATTACHMENTS) {
     return { ok: false, message: `Attach at most ${MAX_CHAT_ATTACHMENTS} files at a time` };
   }
@@ -54,12 +60,12 @@ export async function stageAttachments(
     for (const [position, file] of files.entries()) {
       const refusal = oversizedFile(file);
       if (refusal) {
-        await discardStaged(staged);
+        await discardStaged(staged, target);
         return { ok: false, message: refusal };
       }
 
       const result = await stageFile(file, {
-        target: "user",
+        target,
         // The id is all a request needs; there is no destination folder.
         dir: "",
         batch: { index: position + 1, count: files.length },
@@ -67,7 +73,7 @@ export async function stageAttachments(
         signal: options.signal,
       });
       if (!result.ok) {
-        await discardStaged(staged);
+        await discardStaged(staged, target);
         return { ok: false, message: result.message };
       }
       staged.push(result.staged);

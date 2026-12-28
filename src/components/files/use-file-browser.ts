@@ -103,6 +103,11 @@ export function useFileBrowser({
     [onError],
   );
 
+  const endpoint = useCallback(
+    (path: string) => `/api/files/${path}?${new URLSearchParams({ target }).toString()}`,
+    [target],
+  );
+
   const fetchListing = useCallback(
     async (dir: string): Promise<FileListing> => {
       const query = new URLSearchParams({ target, hideDotfiles: hideDotfiles ? "1" : "0" });
@@ -208,7 +213,7 @@ export function useFileBrowser({
   const createFolder = useCallback(
     async (name: string) => {
       try {
-        await postJson("/api/files/mkdir", { path, name });
+        await postJson(endpoint("mkdir"), { path, name });
         await afterWrite();
         return true;
       } catch (err) {
@@ -216,13 +221,13 @@ export function useFileBrowser({
         return false;
       }
     },
-    [path, afterWrite, report],
+    [path, endpoint, afterWrite, report],
   );
 
   const createFile = useCallback(
     async (name: string) => {
       try {
-        await postJson("/api/files/create", { path, name });
+        await postJson(endpoint("create"), { path, name });
         await afterWrite();
         return true;
       } catch (err) {
@@ -230,13 +235,13 @@ export function useFileBrowser({
         return false;
       }
     },
-    [path, afterWrite, report],
+    [path, endpoint, afterWrite, report],
   );
 
   const rename = useCallback(
     async (entry: FileEntry, name: string) => {
       try {
-        await postJson("/api/files/rename", { path: entry.path, name });
+        await postJson(endpoint("rename"), { path: entry.path, name });
         await afterWrite();
         return true;
       } catch (err) {
@@ -244,14 +249,14 @@ export function useFileBrowser({
         return false;
       }
     },
-    [afterWrite, report],
+    [endpoint, afterWrite, report],
   );
 
   const remove = useCallback(
     async (entries: FileEntry[]) => {
       try {
         for (const entry of entries) {
-          await postJson("/api/files/delete", { path: entry.path });
+          await postJson(endpoint("delete"), { path: entry.path });
         }
         await afterWrite();
         return true;
@@ -260,7 +265,7 @@ export function useFileBrowser({
         return false;
       }
     },
-    [afterWrite, report],
+    [endpoint, afterWrite, report],
   );
 
   const { upload, uploadProgress } = useFolderUpload({

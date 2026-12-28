@@ -97,7 +97,12 @@ async function mockChatFiles(page: Page, sessionId: string) {
         messages: TRANSCRIPT,
         hasEarlier: false,
         queuedMessages: [],
-        session: { title: "A chat with a report", toolConfig: { web: false, email: false } },
+        session: {
+          title: "A chat with a report",
+          toolConfig: { web: false, email: false },
+          isOwner: true,
+          fileTarget: "user",
+        },
       },
     }),
   );

@@ -13,6 +13,7 @@ import { FileDropOverlay } from "./file-drop-overlay";
 import { QueuedMessages } from "./queued-messages";
 import { fetchJson, patchJson, deleteJson, isNotFound, postJson } from "@/lib/http";
 import { useChatDraft } from "@/hooks/use-chat-draft";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { useChatToolConfig } from "@/hooks/use-chat-tool-config";
 import { useChatSeen } from "@/hooks/use-chat-seen";
 import { SUSPENSION_MIN_HIDDEN_MS, useOnResume } from "@/hooks/use-on-resume";
@@ -64,6 +65,7 @@ import { takesFiles } from "@/lib/commands/arguments";
 import { parseCommand } from "@/lib/commands/parse";
 import type { CommandPrompt } from "@/lib/commands/types";
 import { runChatCommand, type CommandApiResponse } from "@/lib/chat/run-command";
+import { TypingIndicator, type TypingUser } from "./typing-indicator";
 
 /**
  * The grip between the panel and the transcript: its own width and the margins
@@ -89,6 +91,13 @@ const FILES_PANEL = {
  * that closes and reopens that fast reads as a flicker.
  */
 const PLUGIN_DIALOG_CLOSE_DELAY_MS = 700;
+
+/** How long a typing notice stays up without another event from that account. */
+const TYPING_TTL_MS = 5_000;
+/** The shortest gap between two typing pings while the draft keeps changing. */
+const TYPING_PING_INTERVAL_MS = 2_000;
+/** How often expired typing notices are swept off the indicator. */
+const TYPING_SWEEP_MS = 1_000;
 
 export function ChatInterface({
   sessionId,
@@ -174,7 +183,22 @@ export function ChatInterface({
   const eventSourceRef = useRef<EventSource | null>(null);
 
   // Composer draft. persisted per session, so it survives navigation.
-  const { draft, setDraft } = useChatDraft(sessionId);
+  const { draft, setDraft, loaded: draftLoaded } = useChatDraft(sessionId);
+  // The signed-in account, which attributes shared messages and stops our own
+  // typing notices from showing.
+  const currentUser = useCurrentUser();
+  const currentUserIdRef = useRef(currentUser?.id);
+  useEffect(() => {
+    currentUserIdRef.current = currentUser?.id;
+  }, [currentUser?.id]);
+  // Who else is typing in this chat, keyed by account id, with the moment their
+  // last notice goes stale.
+  const [typing, setTyping] = useState<ReadonlyMap<string, { name: string; expiresAt: number }>>(
+    () => new Map(),
+  );
+  const clearTyping = useCallback(() => {
+    setTyping((prev) => (prev.size === 0 ? prev : new Map()));
+  }, []);
   // The user's Appearance setting for how the transcript shows turn activity.
   const compactActivity = useCompactActivity();
   // Imperative access to the composer (quote insertion targets its caret).
@@ -240,6 +264,10 @@ export function ChatInterface({
     setThinkingLevel,
     subagentOf,
     archivedReadOnly,
+    fileTarget,
+    waitForFileTarget,
+    isOwner,
+    canManage,
     applySession,
     saveTitle,
   } = useChatSessionState(sessionId);
@@ -300,6 +328,8 @@ export function ChatInterface({
         }),
       );
       setHasEarlier(data.hasEarlier ?? false);
+      // A reloaded conversation answers whoever was typing into it.
+      clearTyping();
       setQueuedMessages(data.queuedMessages ?? []);
       setQueuePaused(data.session?.queueHeld ?? false);
       setActiveTool(data.session?.activeTool ?? null);
@@ -318,7 +348,7 @@ export function ChatInterface({
       }
       console.error("Failed to load the chat messages:", err);
     }
-  }, [sessionId, router, applySession, goneHref]);
+  }, [sessionId, router, applySession, goneHref, clearTyping]);
 
   // Latest queue for the stream callback below, which is captured once per
   // connection and must not close over stale state.
@@ -335,7 +365,7 @@ export function ChatInterface({
     () => (sessionPanel ? latestShownFile(messages) : null),
     [sessionPanel, messages],
   );
-  const toolPanelProps = toolConfig ? { toolConfig, onToggleTool: toggleTool } : {};
+  const toolPanelProps = toolConfig && isOwner ? { toolConfig, onToggleTool: toggleTool } : {};
 
   useEffect(() => {
     if (!latestShare || !filesInline || revealedShare.current === latestShare.id) return;
@@ -448,10 +478,87 @@ export function ChatInterface({
     setPluginDialogs((prev) => withoutDialog(prev, id));
   }, []);
 
+  // Another account typing: their own events are ignored, and a notice lives
+  // long enough to cover the pause between two pings. The listener is wired
+  // once, so it reads the signed-in id from a ref.
+  const handleTyping = useCallback((payload: { userId: string; name: string }) => {
+    if (payload.userId === currentUserIdRef.current) return;
+    setTyping((prev) => {
+      const next = new Map(prev);
+      next.set(payload.userId, { name: payload.name, expiresAt: Date.now() + TYPING_TTL_MS });
+      return next;
+    });
+  }, []);
+
+  // Only a chat with someone typing runs the sweep.
+  useEffect(() => {
+    if (typing.size === 0) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setTyping((prev) => {
+        const stale = [...prev.values()].some((entry) => entry.expiresAt <= now);
+        if (!stale) return prev;
+        const next = new Map(prev);
+        for (const [id, entry] of next) if (entry.expiresAt <= now) next.delete(id);
+        return next;
+      });
+    }, TYPING_SWEEP_MS);
+    return () => clearInterval(timer);
+  }, [typing.size]);
+
+  const typingUsers = useMemo<TypingUser[]>(
+    () =>
+      [...typing.entries()]
+        .filter(([id]) => id !== currentUser?.id)
+        .map(([id, entry]) => ({ id, name: entry.name })),
+    [typing, currentUser?.id],
+  );
+
+  // A new message answers whoever was typing, so the notice goes with it.
+  const lastTailRef = useRef<string | null>(null);
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    const tail = last ? `${last.id}:${last.createdAt}` : null;
+    if (tail === lastTailRef.current) return;
+    lastTailRef.current = tail;
+    clearTyping();
+  }, [messages, clearTyping]);
+
+  // Tell the chat someone is typing, at most one ping every couple of seconds.
+  // Only a project chat has other viewers, and the stored draft loaded on mount
+  // is not typing.
+  const typingDraftRef = useRef<string | null>(null);
+  const lastTypingPingRef = useRef(0);
+  useEffect(() => {
+    if (!draftLoaded) {
+      typingDraftRef.current = null;
+      return;
+    }
+    if (typingDraftRef.current === null) {
+      typingDraftRef.current = draft;
+      return;
+    }
+    const previous = typingDraftRef.current;
+    typingDraftRef.current = draft;
+    if (draft === previous) return;
+    if (draft.trim().length === 0) {
+      lastTypingPingRef.current = 0;
+      return;
+    }
+    if (!fileTarget || fileTarget === "user") return;
+    const now = Date.now();
+    if (now - lastTypingPingRef.current < TYPING_PING_INTERVAL_MS) return;
+    lastTypingPingRef.current = now;
+    void postJson<void>(`/api/chat/sessions/${sessionId}/typing`, {}).catch((err) => {
+      console.error("Failed to publish the typing indicator:", err);
+    });
+  }, [draft, draftLoaded, fileTarget, sessionId]);
+
   // Shared stream orchestration (declared before the message handlers it
   // references; `onGenerationEnd` is only invoked after mount, by which time
   // `handleSend` is initialized).
   const { connect, disconnect, reconnect } = useChatStream({
+    onTyping: handleTyping,
     sessionId,
     eventSourceRef,
     setMessages,
@@ -554,6 +661,16 @@ export function ChatInterface({
 
   const runCommand = useCallback(
     async (name: string, args = "", value?: string, files?: readonly File[]) => {
+      let uploadTarget = fileTarget;
+      if (files?.length && !uploadTarget) {
+        uploadTarget = await waitForFileTarget();
+        if (!uploadTarget) {
+          toast.error("Could not load this chat", {
+            description: "Attach the file again in a moment.",
+          });
+          return;
+        }
+      }
       setCommandBusy(true);
       // A command that renders or summarises answers only when it is done, so
       // the composer would otherwise sit silent for a minute or more.
@@ -566,6 +683,7 @@ export function ChatInterface({
           args,
           value,
           files,
+          fileTarget: uploadTarget ?? undefined,
           onProgress: setUploadProgress,
         });
         if (result.kind === "error") {
@@ -585,7 +703,7 @@ export function ChatInterface({
         if (progressToast !== undefined) toast.dismiss(progressToast);
       }
     },
-    [sessionId, applyCommandResult],
+    [sessionId, fileTarget, waitForFileTarget, setUploadProgress, applyCommandResult],
   );
 
   const handleCommandPick = useCallback(
@@ -617,6 +735,16 @@ export function ChatInterface({
         void runCommand(meta.name, parsed!.args, undefined, files);
         return;
       }
+      let uploadTarget = fileTarget;
+      if (files?.length && !uploadTarget) {
+        uploadTarget = await waitForFileTarget();
+        if (!uploadTarget) {
+          toast.error("Could not load this chat", {
+            description: "Attach the file again in a moment.",
+          });
+          return;
+        }
+      }
 
       // Sending means the user wants the newest turn. jump to the tail and
       // re-arm auto-scroll, even mid-read of earlier history.
@@ -643,6 +771,7 @@ export function ChatInterface({
         const result = await sendChatMessage(sessionId, content, files, {
           signal: abortController.signal,
           onProgress: setUploadProgress,
+          fileTarget: uploadTarget ?? undefined,
         });
 
         // Sending anything resumes a stopped queue (the server clears the hold
@@ -744,7 +873,17 @@ export function ChatInterface({
         }
       }
     },
-    [sessionId, router, goneHref, reconnect, setDraft, runCommand, applySession],
+    [
+      sessionId,
+      router,
+      goneHref,
+      reconnect,
+      setDraft,
+      runCommand,
+      applySession,
+      fileTarget,
+      waitForFileTarget,
+    ],
   );
 
   // ─── Send queue actions ──────────────────────────────────────────────────
@@ -1172,6 +1311,8 @@ export function ChatInterface({
               }}
               onSaveTitle={saveTitle}
               onTemporaryChange={onTemporaryChange}
+              isOwner={isOwner}
+              canManage={canManage}
               onNewChat={onNewChat}
               {...(sessionPanel && !filesInline
                 ? {
@@ -1191,7 +1332,7 @@ export function ChatInterface({
               }}
               {...(mobileListTrigger ? { mobileListTrigger } : {})}
               {...(headerActions ? { extraActions: headerActions } : {})}
-              {...(hideTemporaryToggle ? { hideTemporaryToggle } : {})}
+              hideTemporaryToggle={hideTemporaryToggle || !isOwner}
             />
 
             <div className="flex min-h-0 flex-1 flex-col">
@@ -1211,6 +1352,9 @@ export function ChatInterface({
                 activeTool={activeTool}
                 retry={retryNotice}
                 compactActivity={compactActivity}
+                viewerId={currentUser?.id}
+                isOwner={isOwner}
+                canManage={canManage}
               />
             </div>
           </GlassPanel>
@@ -1234,6 +1378,8 @@ export function ChatInterface({
             count={pluginDialogHidden ? pluginDialogs.length : 0}
             onReview={() => setPluginDialogHidden(false)}
           />
+
+          <TypingIndicator users={typingUsers} />
 
           {archivedReadOnly ? (
             <div className="border-border bg-muted mx-3 mb-3 rounded-xl border px-4 py-3 md:mx-4">
@@ -1317,6 +1463,7 @@ export function ChatInterface({
                 links={links}
                 sharedFile={latestShare}
                 messages={messages}
+                fileTarget={fileTarget}
                 {...toolPanelProps}
               />
             </div>
@@ -1333,6 +1480,7 @@ export function ChatInterface({
             links={links}
             sharedFile={latestShare}
             messages={messages}
+            fileTarget={fileTarget}
             {...toolPanelProps}
           />
         )}
