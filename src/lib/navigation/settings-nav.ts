@@ -7,6 +7,8 @@
  * missing).
  */
 
+import { registryEntry } from "./registry-entry";
+
 export const SETTINGS_GROUPS = ["you", "assistant", "connections", "account"] as const;
 
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
@@ -180,9 +182,7 @@ export function isSettingsSectionId(value: unknown): value is SettingsSectionId 
 }
 
 export function settingsSection(id: SettingsSectionId): SettingsSection {
-  const section = SETTINGS_SECTION_BY_ID.get(id);
-  if (!section) throw new Error(`Unknown settings section: ${id}`);
-  return section;
+  return registryEntry(SETTINGS_SECTION_BY_ID, id, "settings section");
 }
 
 /** The sections of one group, in registry order. */

@@ -112,21 +112,29 @@ async function jobName(userId: string, id: string | null): Promise<string | null
   return job ? (job.name ?? job.type) : null;
 }
 
-/** The title of a task the caller owns. */
-async function taskTitle(userId: string, id: string | null): Promise<string | null> {
+/** The title of a row the caller owns. */
+async function ownedTitle(
+  userId: string,
+  id: string | null,
+  find: (where: { id: string; userId: string }) => Promise<{ title: string | null } | null>,
+): Promise<string | null> {
   if (!id) return null;
-  const task = await prisma.task.findFirst({ where: { id, userId }, select: { title: true } });
-  return task?.title ?? null;
+  const row = await find({ id, userId });
+  return row?.title ?? null;
+}
+
+/** The title of a task the caller owns. */
+function taskTitle(userId: string, id: string | null): Promise<string | null> {
+  return ownedTitle(userId, id, (where) =>
+    prisma.task.findFirst({ where, select: { title: true } }),
+  );
 }
 
 /** The title of a chat the caller owns. */
-async function chatTitle(userId: string, id: string | null): Promise<string | null> {
-  if (!id) return null;
-  const session = await prisma.chatSession.findFirst({
-    where: { id, userId },
-    select: { title: true },
-  });
-  return session?.title ?? null;
+function chatTitle(userId: string, id: string | null): Promise<string | null> {
+  return ownedTitle(userId, id, (where) =>
+    prisma.chatSession.findFirst({ where, select: { title: true } }),
+  );
 }
 
 /** An event the caller owns, by its title and when it starts. */

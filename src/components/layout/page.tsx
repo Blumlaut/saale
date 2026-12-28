@@ -3,6 +3,20 @@ import { AlertCircle, CheckCircle, Loader2, type LucideIcon } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/** The plain div the page primitives wrap: a caller's class over the base one. */
+function PageBox({
+  base,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"div"> & { base: string }) {
+  return (
+    <div className={cn(base, className)} {...props}>
+      {children}
+    </div>
+  );
+}
+
 /**
  * Page. root wrapper for every dashboard/admin page.
  *
@@ -21,12 +35,8 @@ import { cn } from "@/lib/utils";
  * taller than the viewport must live inside <PageScroll>. Do NOT use
  * `h-dvh`, `h-screen`, or `calc(100vh - X)` on page components.
  */
-export function Page({ className, children, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div className={cn("flex h-full min-h-0 flex-col gap-4", className)} {...props}>
-      {children}
-    </div>
-  );
+export function Page({ className, ...props }: React.ComponentProps<"div">) {
+  return <PageBox base="flex h-full min-h-0 flex-col gap-4" className={className} {...props} />;
 }
 
 /**
@@ -165,12 +175,8 @@ export function PanelPage({ className, children, ...props }: React.ComponentProp
  * PageScroll. the single scrollable content region of a page.
  * Everything below the header lives here; it scrolls internally.
  */
-export function PageScroll({ className, children, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto", className)} {...props}>
-      {children}
-    </div>
-  );
+export function PageScroll({ className, ...props }: React.ComponentProps<"div">) {
+  return <PageBox base="min-h-0 flex-1 overflow-y-auto" className={className} {...props} />;
 }
 
 /**
@@ -184,10 +190,6 @@ export function PageScroll({ className, children, ...props }: React.ComponentPro
  *
  * The scrollbar is hidden (`.no-scrollbar`) so it never overlaps the tabs.
  */
-export function PageTabStrip({ className, children, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div className={cn("no-scrollbar shrink-0 overflow-x-auto", className)} {...props}>
-      {children}
-    </div>
-  );
+export function PageTabStrip({ className, ...props }: React.ComponentProps<"div">) {
+  return <PageBox base="no-scrollbar shrink-0 overflow-x-auto" className={className} {...props} />;
 }

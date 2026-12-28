@@ -2,6 +2,7 @@ import { APIError } from "better-auth/api";
 import { prisma } from "@/lib/db";
 import { isSsoCallbackPath, isSsoEmailAllowed, providerIdFromCallbackPath } from "@/lib/auth/sso";
 import { SSO_SIGNUP_REFUSED } from "@/lib/auth/sso-login";
+import { readAdminColumn } from "@/lib/settings/admin-column";
 
 /**
  * Who may create an account.
@@ -23,12 +24,7 @@ export const SIGNUPS_DISABLED_ERROR = {
 
 /** The admin's sign-up setting, defaulting to on for an unconfigured instance. */
 export async function areSignupsEnabled(): Promise<boolean> {
-  const settings = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { signupsEnabled: true },
-  });
-
-  return settings?.signupsEnabled ?? true;
+  return readAdminColumn("signupsEnabled", true);
 }
 
 /**

@@ -1,16 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DialogActions } from "@/components/shared/dialog-actions";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { postJson } from "@/lib/http";
@@ -98,15 +96,13 @@ export function NewDocumentDialog({
           {error && <p className="text-destructive text-xs break-words">{error}</p>}
         </div>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
-          </Button>
-          <Button onClick={() => void create()} disabled={busy || !name.trim()}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            Create
-          </Button>
-        </DialogFooter>
+        <DialogActions
+          onCancel={() => onOpenChange(false)}
+          onConfirm={() => void create()}
+          confirmLabel="Create"
+          busy={busy}
+          confirmDisabled={!name.trim()}
+        />
       </DialogContent>
     </Dialog>
   );

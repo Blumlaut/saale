@@ -7,7 +7,7 @@
  */
 
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/db";
+import { readAdminColumn } from "@/lib/settings/admin-column";
 
 /** The page that explains the requirement and enrols the account. */
 export const TWO_FACTOR_REQUIRED_PATH = "/auth/two-factor-required";
@@ -20,12 +20,7 @@ export interface TwoFactorGateSession {
 
 /** Whether every account has to set two-factor up before it may use the app. */
 export async function isTwoFactorRequired(): Promise<boolean> {
-  const row = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { requireTwoFactor: true },
-  });
-
-  return row?.requireTwoFactor ?? false;
+  return readAdminColumn("requireTwoFactor", false);
 }
 
 /**

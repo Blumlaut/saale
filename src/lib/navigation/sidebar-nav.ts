@@ -10,6 +10,8 @@
  * dropped and ids added later show up by default.
  */
 
+import { registryEntry } from "./registry-entry";
+
 /**
  * Items a user cannot hide. Settings is the only place the sidebar itself is
  * edited. hiding it would lock a user out of it.
@@ -111,9 +113,7 @@ const SIDEBAR_NAV_BY_ID = new Map<string, SidebarNavItem>(
 );
 
 export function sidebarNavItem(id: SidebarNavItemId): SidebarNavItem {
-  const item = SIDEBAR_NAV_BY_ID.get(id);
-  if (!item) throw new Error(`Unknown sidebar nav item: ${id}`);
-  return item;
+  return registryEntry(SIDEBAR_NAV_BY_ID, id, "sidebar nav item");
 }
 
 export function isSidebarNavItemId(value: unknown): value is SidebarNavItemId {

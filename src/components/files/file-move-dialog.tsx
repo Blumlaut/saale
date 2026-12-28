@@ -7,10 +7,10 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { DialogActions } from "@/components/shared/dialog-actions";
 import { fetchJson, postJson } from "@/lib/http";
 import { broadcastFilesChanged } from "@/lib/files/events";
 import { baseName, dirName, relativeToRoot } from "@/lib/files/paths";
@@ -191,15 +191,13 @@ export function FileMoveDialog({
           {error && <p className="text-destructive text-xs break-words">{error}</p>}
         </div>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancel
-          </Button>
-          <Button onClick={() => void move()} disabled={blocked}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            Move here
-          </Button>
-        </DialogFooter>
+        <DialogActions
+          onCancel={() => onOpenChange(false)}
+          onConfirm={() => void move()}
+          confirmLabel="Move here"
+          busy={busy}
+          confirmDisabled={blocked}
+        />
       </DialogContent>
     </Dialog>
   );
