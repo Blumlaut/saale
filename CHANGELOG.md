@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026.12.20 - 2026-12-28
+
+- check bundle imports resolve under node (b147cc04)
+- move next route helpers out of bundled libs (4bddd822)
+- share the subscription wrapper and url refusal (45e11cd0)
+- keep scratch files in .tmp out of lint (ffdf6379)
+- tighten the duplication budget to the new baseline (ea2063dd)
+- wrap the last copied route preambles (6623a823)
+- share the admin column read and the page box (564bbd4f)
+- share the frontend page and form helpers (18a0a321)
+- share the infra machine and file ownership helpers (c23fcaf2)
+- share the queue, watcher and task route helpers (b5f33f24)
+- share the pi tool and pool helpers (b883e178)
+- extract shared chat ui pieces (c017522e)
+- extract shared integration route helpers (5f47d23e)
+- extract shared coder and terminal helpers (039fdd66)
+- share the auth, settings and admin route helpers (113405ef)
+- extract shared chat route and attachment helpers (6b1e7450)
+- extract shared calendar helpers (9684eacf)
+- guard against duplicated code (64200b6c)
+
 ## 2026.12.19 - 2026-12-28
 
 - fix shortlink test mock for header reads (3a50a483)
