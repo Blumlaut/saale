@@ -3,18 +3,24 @@ import { Type, type Static } from "typebox";
 import { prisma } from "@/lib/db";
 import { syncQueueTaskSchedule, triggerQueueTaskRun, unscheduleQueueTask } from "@/lib/queue";
 import { jobTypeSchemas } from "@/lib/queue/job-schemas";
+import { taskRunView } from "@/lib/queue/task-run-view";
 import { buildModelRuntime } from "@/lib/pi/models";
 import { defineStructuredTool } from "@/lib/pi/tools/tool-result";
 import { toStoredModelId } from "@/lib/pi/model-ref";
 import { newId } from "@/lib/ids";
 
-/** A job as job_list reports it (config parsed, dates as ISO strings). */
-const jobListEntrySchema = Type.Object({
+/** The fields every job view carries. */
+const jobViewFields = {
   id: Type.String(),
   type: Type.String(),
   enabled: Type.Boolean(),
   modelId: Type.Union([Type.String(), Type.Null()]),
   config: Type.Record(Type.String(), Type.Unknown()),
+};
+
+/** A job as job_list reports it (config parsed, dates as ISO strings). */
+const jobListEntrySchema = Type.Object({
+  ...jobViewFields,
   // Omitted when the job has never run.
   lastRunAt: Type.Optional(Type.String()),
   runCount: Type.Integer(),
@@ -87,11 +93,7 @@ const jobTypesSchema = Type.Object({
 const jobCreatedSchema = Type.Object({
   created: Type.Boolean(),
   job: Type.Object({
-    id: Type.String(),
-    type: Type.String(),
-    enabled: Type.Boolean(),
-    modelId: Type.Union([Type.String(), Type.Null()]),
-    config: Type.Record(Type.String(), Type.Unknown()),
+    ...jobViewFields,
     createdAt: Type.String(),
   }),
 });
@@ -125,13 +127,7 @@ const modelListSchema = Type.Object({
 /** A job after an update, as job_update reports it. */
 const jobUpdatedSchema = Type.Object({
   updated: Type.Boolean(),
-  job: Type.Object({
-    id: Type.String(),
-    type: Type.String(),
-    enabled: Type.Boolean(),
-    modelId: Type.Union([Type.String(), Type.Null()]),
-    config: Type.Record(Type.String(), Type.Unknown()),
-  }),
+  job: Type.Object(jobViewFields),
 });
 
 const jobDeleteSchema = Type.Object({
@@ -146,6 +142,13 @@ const jobDeleteSchema = Type.Object({
  * Tool names use "job_*" to match the frontend "Jobs" sidebar label.
  */
 export function createJobTools(userId: string): ToolDefinition[] {
+  /** A job the caller owns, or the error the model reads when it has none. */
+  async function requireJob(id: string) {
+    const job = await prisma.queueTask.findFirst({ where: { id, userId } });
+    if (!job) throw new Error(`Job ${id} not found`);
+    return job;
+  }
+
   return [
     // ─── job_list ───────────────────────────────────────────────────────────
 
@@ -227,13 +230,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: jobEnableSchema,
       execute: async (_toolCallId, params) => {
-        const job = await prisma.queueTask.findFirst({
-          where: { id: params.id, userId },
-        });
-
-        if (!job) {
-          throw new Error(`Job ${params.id} not found`);
-        }
+        const job = await requireJob(params.id);
 
         await prisma.queueTask.update({
           where: { id: params.id },
@@ -274,13 +271,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: jobRunSchema,
       execute: async (_toolCallId, params) => {
-        const job = await prisma.queueTask.findFirst({
-          where: { id: params.id, userId },
-        });
-
-        if (!job) {
-          throw new Error(`Job ${params.id} not found`);
-        }
+        const job = await requireJob(params.id);
 
         const { runId } = await triggerQueueTaskRun(job);
 
@@ -319,15 +310,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: jobLogsSchema,
       execute: async (_toolCallId, params) => {
-        // Verify the job belongs to this user
-        const job = await prisma.queueTask.findFirst({
-          where: { id: params.id, userId },
-          select: { id: true },
-        });
-
-        if (!job) {
-          throw new Error(`Job ${params.id} not found`);
-        }
+        await requireJob(params.id);
 
         const where: Record<string, unknown> = { taskId: params.id };
         if (params.status) {
@@ -354,29 +337,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
           value: {
             jobId: params.id,
             count: runs.length,
-            runs: runs.map(
-              (r: {
-                id: string;
-                status: string;
-                input: string | null;
-                output: string | null;
-                error: string | null;
-                startedAt: Date | null;
-                completedAt: Date | null;
-              }) => ({
-                id: r.id,
-                status: r.status,
-                input: r.input ? JSON.parse(r.input) : null,
-                output: r.output ? JSON.parse(r.output) : null,
-                error: r.error,
-                ...(r.startedAt ? { startedAt: r.startedAt.toISOString() } : {}),
-                ...(r.completedAt ? { completedAt: r.completedAt.toISOString() } : {}),
-                duration:
-                  r.startedAt && r.completedAt
-                    ? r.completedAt.getTime() - r.startedAt.getTime()
-                    : null,
-              }),
-            ),
+            runs: runs.map(taskRunView),
           },
           details: { count: runs.length },
         };
@@ -632,13 +593,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: jobUpdatedSchema,
       execute: async (_toolCallId, params) => {
-        const job = await prisma.queueTask.findFirst({
-          where: { id: params.id, userId },
-        });
-
-        if (!job) {
-          throw new Error(`Job ${params.id} not found`);
-        }
+        const job = await requireJob(params.id);
 
         const existingConfig = JSON.parse(job.config) as Record<string, unknown>;
         const newConfig = { ...existingConfig };
@@ -719,13 +674,7 @@ export function createJobTools(userId: string): ToolDefinition[] {
       }),
       outputSchema: jobDeleteSchema,
       execute: async (_toolCallId, params) => {
-        const job = await prisma.queueTask.findFirst({
-          where: { id: params.id, userId },
-        });
-
-        if (!job) {
-          throw new Error(`Job ${params.id} not found`);
-        }
+        await requireJob(params.id);
 
         // Remove BullMQ scheduler
         await unscheduleQueueTask(params.id);

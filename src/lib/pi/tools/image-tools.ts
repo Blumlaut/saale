@@ -9,7 +9,7 @@
  */
 
 import { Type } from "typebox";
-import { MAX_REFERENCES, renderImage } from "@/lib/image-render";
+import { MAX_REFERENCES, renderImage, type RenderImageOptions } from "@/lib/image-render";
 import {
   defaultImageSize,
   pickAspectRatio,
@@ -77,17 +77,24 @@ function aspectRatioParameter(aspectRatios: readonly string[]) {
   );
 }
 
+/** The arguments both image tools take beyond their prompt: the frame and the resolution. */
+function sizeAndFrameParameters(options: ImageToolOptions) {
+  const { sizes, aspectRatios } = options;
+  return {
+    ...(aspectRatios.length > 0 ? { aspectRatio: aspectRatioParameter(aspectRatios) } : {}),
+    size: sizeParameter(sizes),
+  };
+}
+
+/** A size outside the model's list is not the endpoint's to guess at. */
+function chosenSize(sizes: readonly string[], size: string | undefined): string | undefined {
+  return pickImageSize(sizes, size) ?? defaultImageSize(sizes);
+}
+
 /** One render, in the shape a tool result takes: the value, its sentence, its metadata. */
-async function renderToOutcome(options: {
-  userId: string;
-  sessionId: string;
-  prompt: string;
-  references?: readonly string[] | undefined;
-  size?: string | undefined;
-  aspectRatio?: string | undefined;
-  signal?: AbortSignal | undefined;
-  verb: "Rendered" | "Edited";
-}): Promise<ToolOutcome<GeneratedImage, undefined>> {
+async function renderToOutcome(
+  options: RenderImageOptions,
+): Promise<ToolOutcome<GeneratedImage, undefined>> {
   const { image, sentence } = await renderImage(options);
   const { prompt: _prompt, ...value } = image;
 
@@ -113,8 +120,7 @@ function createGenerateImageTool(userId: string, sessionId: string, options: Ima
       prompt: Type.String({
         description: "What to render. Describe the subject, style and framing you want.",
       }),
-      ...(aspectRatios.length > 0 ? { aspectRatio: aspectRatioParameter(aspectRatios) } : {}),
-      size: sizeParameter(sizes),
+      ...sizeAndFrameParameters(options),
     }),
     outputSchema: GENERATED_IMAGE_SCHEMA,
     execute: async (_toolCallId, params, signal) =>
@@ -122,8 +128,7 @@ function createGenerateImageTool(userId: string, sessionId: string, options: Ima
         userId,
         sessionId,
         prompt: params.prompt,
-        // A size outside the list is not the endpoint's to guess at.
-        size: pickImageSize(sizes, params.size) ?? defaultImageSize(sizes),
+        size: chosenSize(sizes, params.size),
         aspectRatio: pickAspectRatio(aspectRatios, params.aspectRatio),
         signal,
         verb: "Rendered",
@@ -160,8 +165,7 @@ function createEditImageTool(userId: string, sessionId: string, options: ImageTo
           "What to change and what the result should look like. The endpoint keeps the parts " +
           "you do not name.",
       }),
-      ...(aspectRatios.length > 0 ? { aspectRatio: aspectRatioParameter(aspectRatios) } : {}),
-      size: sizeParameter(sizes),
+      ...sizeAndFrameParameters(options),
     }),
     outputSchema: GENERATED_IMAGE_SCHEMA,
     execute: async (_toolCallId, params, signal) =>
@@ -170,7 +174,7 @@ function createEditImageTool(userId: string, sessionId: string, options: ImageTo
         sessionId,
         prompt: params.prompt,
         references: params.images,
-        size: pickImageSize(sizes, params.size) ?? defaultImageSize(sizes),
+        size: chosenSize(sizes, params.size),
         aspectRatio: pickAspectRatio(aspectRatios, params.aspectRatio),
         signal,
         verb: "Edited",

@@ -28,6 +28,7 @@ import { storedBodyHtml } from "@/lib/email/sanitize-html";
 import { replyHeadersFor } from "@/lib/email/threading";
 import { emailBodyText } from "@/lib/email/body-text";
 import { folderTargetFrom, resolveFolderRef, specialFolder } from "@/lib/email/folders";
+import { searchDate } from "@/lib/email/utils";
 import { fileMessage } from "@/lib/email/file-message";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
 import type { RawHeader } from "@/lib/email/header";
@@ -201,11 +202,39 @@ function refuseInbox(path: string, action: string): void {
   if (path.trim().toUpperCase() === "INBOX") throw new Error(`INBOX cannot be ${action}`);
 }
 
-/** A query-string date the search tools accept, or undefined when it does not parse. */
-function searchDate(value: string | undefined): Date | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? undefined : date;
+/** The fields every email card starts with, as the tools report them. */
+function emailHeader(e: {
+  id: string;
+  uid: string;
+  fromName: string | null;
+  fromEmail: string;
+  to: string;
+  cc: string | null;
+  subject: string;
+  date: Date;
+}) {
+  return {
+    id: e.id,
+    uid: e.uid,
+    from: formatFrom(e.fromName, e.fromEmail),
+    to: e.to,
+    cc: e.cc,
+    subject: e.subject,
+    date: e.date.toISOString(),
+  };
+}
+
+/** The caller's emails among the ids given: the ownership rule every mail tool applies. */
+function ownedEmailIds(accountIds: string[], ids: string[]) {
+  return { id: { in: ids }, accountId: { in: accountIds } };
+}
+
+/** The emails a folder action works on, with the fields an IMAP move needs. */
+async function messagesForFolderAction(accountIds: string[], ids: string[]) {
+  return prisma.emailMessage.findMany({
+    where: ownedEmailIds(accountIds, ids),
+    select: { id: true, uid: true, folder: true, accountId: true },
+  });
 }
 
 /** One file a message carries, as the tools report it. */
@@ -859,13 +888,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             folder: string;
             tags: string[];
           }) => ({
-            id: e.id,
-            uid: e.uid,
-            from: formatFrom(e.fromName, e.fromEmail),
-            to: e.to,
-            cc: e.cc,
-            subject: e.subject,
-            date: e.date.toISOString(),
+            ...emailHeader(e),
             preview: (e.bodyPreview ?? "").slice(0, 200),
             read: e.isRead,
             starred: e.isStarred,
@@ -920,10 +943,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const accountIds = await getUserAccountIds(userId);
 
         const emails = await prisma.emailMessage.findMany({
-          where: {
-            id: { in: params.ids },
-            accountId: { in: accountIds },
-          },
+          where: ownedEmailIds(accountIds, params.ids),
           select: {
             id: true,
             uid: true,
@@ -951,7 +971,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const unreadEmails = emails.filter((e) => !e.isRead);
         if (unreadEmails.length > 0) {
           await prisma.emailMessage.updateMany({
-            where: { id: { in: params.ids }, accountId: { in: accountIds } },
+            where: ownedEmailIds(accountIds, params.ids),
             data: { isRead: true },
           });
 
@@ -1008,13 +1028,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
             spamScore: number | null;
             attachments: unknown;
           }) => ({
-            id: e.id,
-            uid: e.uid,
-            from: formatFrom(e.fromName, e.fromEmail),
-            to: e.to,
-            cc: e.cc,
-            subject: e.subject,
-            date: e.date.toISOString(),
+            ...emailHeader(e),
             bodyText: emailBodyText({ text: e.bodyText, html: e.bodyHtml }) ?? e.bodyPreview,
             read: e.isRead,
             starred: e.isStarred,
@@ -1081,7 +1095,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const accountIds = await getUserAccountIds(userId);
 
         const rows = await prisma.emailMessage.findMany({
-          where: { id: { in: ids }, accountId: { in: accountIds } },
+          where: ownedEmailIds(accountIds, ids),
           select: { id: true, fromName: true, fromEmail: true, subject: true },
         });
 
@@ -1480,7 +1494,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const accountIds = await getUserAccountIds(userId);
 
         const emails = await prisma.emailMessage.findMany({
-          where: { id: { in: params.ids }, accountId: { in: accountIds } },
+          where: ownedEmailIds(accountIds, params.ids),
           select: { id: true, tags: true },
         });
 
@@ -1538,10 +1552,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const accountIds = await getUserAccountIds(userId);
 
         // Fetch messages before moving so we have uid + folder for IMAP sync
-        const messages = await prisma.emailMessage.findMany({
-          where: { id: { in: params.ids }, accountId: { in: accountIds } },
-          select: { id: true, uid: true, folder: true, accountId: true },
-        });
+        const messages = await messagesForFolderAction(accountIds, params.ids);
         if (messages.length === 0) {
           return { value: { moved: 0, folder: params.folder }, details: { moved: 0 } };
         }
@@ -1603,10 +1614,7 @@ export function createMailTools(userId: string): ToolDefinition[] {
         const accountIds = await getUserAccountIds(userId);
 
         // Fetch messages before deleting so we have uid + folder for IMAP sync
-        const messages = await prisma.emailMessage.findMany({
-          where: { id: { in: params.ids }, accountId: { in: accountIds } },
-          select: { id: true, uid: true, folder: true, accountId: true },
-        });
+        const messages = await messagesForFolderAction(accountIds, params.ids);
 
         const accounts = await prisma.emailAccount.findMany({
           where: { id: { in: [...new Set(messages.map((m) => m.accountId))] }, userId },

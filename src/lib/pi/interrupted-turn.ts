@@ -33,6 +33,7 @@ import type {
   SessionMessageEntry,
 } from "@earendil-works/pi-coding-agent";
 import { rewindLeafBefore } from "./message-rewind";
+import { messageText } from "./transcript-entries";
 
 /** What the transcript says about resuming a message's interrupted run. */
 export type InterruptedTurnPlan =
@@ -74,22 +75,6 @@ export const INTERRUPTED_TURN_NOTE =
 
 /** The custom message type Saale uses for that note. */
 export const INTERRUPTED_TURN_CUSTOM_TYPE = "saale:interrupted-turn";
-
-/** Plain text of a transcript entry's message ("" when it has none). */
-function messageText(entry: SessionMessageEntry): string {
-  const { content } = entry.message as { content?: unknown };
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter(
-      (block): block is { type: string; text?: string } =>
-        typeof block === "object" &&
-        block !== null &&
-        (block as { type?: unknown }).type === "text",
-    )
-    .map((block) => block.text ?? "")
-    .join("");
-}
 
 function isUserMessageEntry(entry: SessionEntry): entry is SessionMessageEntry {
   return entry.type === "message" && entry.message.role === "user";
