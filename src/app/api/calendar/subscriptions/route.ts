@@ -6,7 +6,7 @@ import { encrypt } from "@/lib/crypto";
 import { findOwnedCalendar } from "@/lib/calendar/calendar-access";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
 import { newId } from "@/lib/ids";
-import { assertPublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
+import { subscriptionUrlRefusal } from "@/lib/calendar/route";
 
 /**
  * GET /api/calendar/subscriptions. List user's ICS subscriptions
@@ -60,14 +60,8 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
-  try {
-    await assertPublicUrl(url);
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof SsrfBlockedError ? err.message : "Invalid subscription URL" },
-      { status: 400 },
-    );
-  }
+  const refusal = await subscriptionUrlRefusal(url);
+  if (refusal) return refusal;
 
   const calendar = await findOwnedCalendar(authResult.user.id, calendarId);
   if (!calendar) {

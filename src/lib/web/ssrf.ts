@@ -104,6 +104,15 @@ function expandIPv6(ip: string): number[] | null {
   return [...left, ...Array(8 - left.length - right.length).fill(0), ...right];
 }
 
+/** The dotted IPv4 two adjacent groups of an IPv6 address carry. */
+function embeddedIPv4(groups: number[], high: number): string {
+  const a = (groups[high] ?? 0) >> 8;
+  const b = (groups[high] ?? 0) & 0xff;
+  const c = (groups[high + 1] ?? 0) >> 8;
+  const d = (groups[high + 1] ?? 0) & 0xff;
+  return `${a}.${b}.${c}.${d}`;
+}
+
 function isPrivateIPv6(ip: string): boolean {
   const groups = expandIPv6(ip);
   if (!groups) return true;
@@ -116,27 +125,11 @@ function isPrivateIPv6(ip: string): boolean {
   if (first === 0x2001 && groups[1] === 0x0db8) return true; // 2001:db8::/32 documentation
   if ((first & 0xffc0) === 0x100) return true; // 100::/64 discard
   // 6to4 (2002::/16) embeds the IPv4 in groups 1-2, NAT64 (64:ff9b::/96) in groups 6-7
-  if (first === 0x2002) {
-    const a = (groups[1] ?? 0) >> 8;
-    const b = (groups[1] ?? 0) & 0xff;
-    const c = (groups[2] ?? 0) >> 8;
-    const d = (groups[2] ?? 0) & 0xff;
-    return isPrivateIPv4(`${a}.${b}.${c}.${d}`);
-  }
-  if (first === 0x0064 && groups[1] === 0xff9b) {
-    const a = (groups[6] ?? 0) >> 8;
-    const b = (groups[6] ?? 0) & 0xff;
-    const c = (groups[7] ?? 0) >> 8;
-    const d = (groups[7] ?? 0) & 0xff;
-    return isPrivateIPv4(`${a}.${b}.${c}.${d}`);
-  }
+  if (first === 0x2002) return isPrivateIPv4(embeddedIPv4(groups, 1));
+  if (first === 0x0064 && groups[1] === 0xff9b) return isPrivateIPv4(embeddedIPv4(groups, 6));
   // IPv4-mapped ::ffff:a.b.c.d
   if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
-    const a = (groups[6] ?? 0) >> 8;
-    const b = (groups[6] ?? 0) & 0xff;
-    const c = (groups[7] ?? 0) >> 8;
-    const d = (groups[7] ?? 0) & 0xff;
-    return isPrivateIPv4(`${a}.${b}.${c}.${d}`);
+    return isPrivateIPv4(embeddedIPv4(groups, 6));
   }
   return false;
 }
