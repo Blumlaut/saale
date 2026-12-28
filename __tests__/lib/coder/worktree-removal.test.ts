@@ -81,6 +81,11 @@ import {
   CoderCleanupError,
 } from "@/lib/coder/worktree-removal";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
+import {
+  ARCHIVE_TIMEOUT_MS,
+  CleanupTimeoutError,
+  startCleanupBudget,
+} from "@/lib/coder/cleanup-budget";
 
 const USER = "user-1";
 const CHAT = "chat-1";
@@ -134,7 +139,7 @@ describe("releaseChatCheckout", () => {
 
     await releaseChatCheckout(USER, CHAT);
 
-    expect(mockStopChatProcesses).toHaveBeenCalledWith(USER, CHAT);
+    expect(mockStopChatProcesses).toHaveBeenCalledWith(USER, CHAT, {});
   });
 
   it("does nothing for a chat with no checkout at all", async () => {
@@ -150,6 +155,65 @@ describe("releaseChatCheckout", () => {
 
     await expect(releaseChatCheckout(USER, CHAT)).rejects.toBeInstanceOf(CoderCleanupError);
     expect(mockRemoveWorktree).not.toHaveBeenCalled();
+  });
+});
+
+describe("archive budget", () => {
+  it("gives every git step what is left of the one deadline", async () => {
+    const budget = { secondsLeft: () => 123 };
+
+    await refuseChatWorktreeDelete(USER, CHAT, budget);
+
+    expect(mockBranch).toHaveBeenCalledWith(USER, "worktrees/saale/c-1", 123);
+    expect(mockPushed).toHaveBeenCalledWith(USER, "projects/saale", "wt/c-1", 123);
+    expect(mockClean).toHaveBeenCalledWith(USER, "worktrees/saale/c-1", 123);
+  });
+
+  it("hands the same deadline to the removal and the sweeps", async () => {
+    const budget = { secondsLeft: () => 42 };
+
+    await releaseChatCheckout(USER, CHAT, false, budget);
+
+    expect(mockStopChatProcesses).toHaveBeenCalledWith(USER, CHAT, {
+      ownCheckout: "/w/user/worktrees/worktrees/saale/c-1",
+      timeoutSeconds: 42,
+    });
+    expect(mockRemoveWorktree).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ timeoutSeconds: 42 }),
+    );
+    expect(mockDeleteBranch).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ timeoutSeconds: 42 }),
+    );
+  });
+
+  it("stops before touching the checkout once the deadline has passed", async () => {
+    const budget = startCleanupBudget(0);
+
+    await expect(releaseChatCheckout(USER, CHAT, false, budget)).rejects.toBeInstanceOf(
+      CleanupTimeoutError,
+    );
+    expect(mockRemoveWorktree).not.toHaveBeenCalled();
+    expect(mockStopChatProcesses).not.toHaveBeenCalled();
+  });
+
+  it("calls a git command that ran out of time a timeout, not a refusal", async () => {
+    let expired = false;
+    const budget = {
+      secondsLeft: () => {
+        if (expired) throw new CleanupTimeoutError(ARCHIVE_TIMEOUT_MS);
+        return 60;
+      },
+    };
+    mockClean.mockImplementationOnce(async () => {
+      expired = true;
+      throw new Error("timed out after 60s");
+    });
+
+    await expect(removeChatWorktree(USER, CHAT, false, budget)).rejects.toBeInstanceOf(
+      CleanupTimeoutError,
+    );
   });
 });
 

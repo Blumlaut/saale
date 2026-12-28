@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import type { Dispatch, SetStateAction } from "react";
 import { wireStreamListeners } from "@/components/chat/use-chat-stream";
+import { FILES_CHANGED_EVENT } from "@/lib/files/events";
 import type { ApprovalData, Message, PluginDialogData } from "@/components/chat/types";
 
 /**
@@ -128,6 +130,61 @@ describe("wireStreamListeners tool_end", () => {
 
     expect(setMessages).toHaveBeenCalledTimes(1);
     expect(onToolEnd).toHaveBeenCalledWith("watcher_update");
+  });
+});
+
+describe("wireStreamListeners files-changed broadcast", () => {
+  it("coalesces a turn's writing tools into one broadcast at turn_end", () => {
+    const heard = vi.fn();
+    window.addEventListener(FILES_CHANGED_EVENT, heard);
+    try {
+      const { eventSource } = wire();
+
+      eventSource.emit("tool_end", {
+        turnId: "turn-1",
+        toolCallId: "call-1",
+        toolName: "write",
+        result: "ok",
+      });
+      eventSource.emit("tool_end", {
+        turnId: "turn-1",
+        toolCallId: "call-2",
+        toolName: "edit",
+        result: "ok",
+      });
+      eventSource.emit("tool_end", {
+        turnId: "turn-1",
+        toolCallId: "call-3",
+        toolName: "read",
+        result: "ok",
+      });
+      expect(heard).not.toHaveBeenCalled();
+
+      eventSource.emit("turn_end", { turnId: "turn-1", text: "done" });
+      expect(heard).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(FILES_CHANGED_EVENT, heard);
+    }
+  });
+
+  it("stays quiet at turn_end when the turn wrote nothing", () => {
+    const heard = vi.fn();
+    window.addEventListener(FILES_CHANGED_EVENT, heard);
+    try {
+      const { eventSource } = wire();
+
+      eventSource.emit("tool_end", {
+        turnId: "turn-1",
+        toolCallId: "call-1",
+        toolName: "read",
+        result: "ok",
+      });
+      eventSource.emit("turn_end", { turnId: "turn-1", text: "done" });
+
+      expect(heard).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(FILES_CHANGED_EVENT, heard);
+    }
   });
 });
 

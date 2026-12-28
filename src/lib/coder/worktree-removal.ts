@@ -33,6 +33,12 @@ import { loadChatCheckout } from "./checkout";
 import { withRepoLock } from "./lock";
 import { resolveCoderPath, workspaceDirectoryExists } from "./paths";
 import { stopChatProcesses } from "./processes";
+import type { CleanupBudget } from "./cleanup-budget";
+
+/** What is left of an archive's budget, as an extra argument when there is one. */
+function timeoutArg(budget: CleanupBudget | undefined): [number?] {
+  return budget ? [budget.secondsLeft()] : [];
+}
 
 /** A removal git refused, with the reason it gave. */
 export class CoderCleanupError extends Error {
@@ -81,7 +87,11 @@ interface ChatCheckout {
  * `null` covers a normal chat, a coder chat that never built a worktree, and
  * one whose checkout was already removed.
  */
-async function readChatCheckout(userId: string, sessionId: string): Promise<ChatCheckout | null> {
+async function readChatCheckout(
+  userId: string,
+  sessionId: string,
+  budget?: CleanupBudget,
+): Promise<ChatCheckout | null> {
   const chat = await prisma.chatSession.findFirst({
     where: { id: sessionId, userId },
     select: { projectId: true },
@@ -101,10 +111,14 @@ async function readChatCheckout(userId: string, sessionId: string): Promise<Chat
   // One cheap question here. Whether the files are dirty walks the whole tree,
   // which only the refusal needs, so it waits until then.
   const probe = checkoutExists
-    ? await readCheckoutBranch(userId, worktree.path).catch((err: unknown) => {
-        console.error(`Failed to read the checkout ${worktree.path}:`, err);
-        return null;
-      })
+    ? await readCheckoutBranch(userId, worktree.path, ...timeoutArg(budget)).catch(
+        (err: unknown) => {
+          console.error(`Failed to read the checkout ${worktree.path}:`, err);
+          // A step that ran out of time is the archive timing out, never a refusal.
+          budget?.secondsLeft();
+          return null;
+        },
+      )
     : null;
 
   return {
@@ -131,10 +145,17 @@ export async function releaseChatCheckout(
   userId: string,
   sessionId: string,
   force: boolean = false,
+  budget?: CleanupBudget,
 ): Promise<void> {
-  const worktree = await removeChatWorktree(userId, sessionId, force);
+  const worktree = await removeChatWorktree(userId, sessionId, force, budget);
   if (worktree.removed) return;
-  if (await loadChatCheckout(userId, sessionId)) await stopChatProcesses(userId, sessionId);
+  if (await loadChatCheckout(userId, sessionId)) {
+    await stopChatProcesses(
+      userId,
+      sessionId,
+      budget ? { timeoutSeconds: budget.secondsLeft() } : {},
+    );
+  }
 }
 
 /**
@@ -145,14 +166,19 @@ export async function releaseChatCheckout(
  * it there, and that is where the work is. A branch git cannot see has nothing
  * to lose, so it never blocks a delete.
  */
-async function keptWorkReason(userId: string, checkout: ChatCheckout): Promise<string | null> {
+async function keptWorkReason(
+  userId: string,
+  checkout: ChatCheckout,
+  budget?: CleanupBudget,
+): Promise<string | null> {
   const repoPath = checkout.repoPath;
   if (checkout.repoExists && repoPath !== null) {
     const branches = [...new Set([checkout.branch, checkout.currentBranch])].filter(Boolean);
     const pushed = await Promise.all(
       branches.map((branch) =>
-        isBranchPushed(userId, repoPath, branch).catch((err: unknown) => {
+        isBranchPushed(userId, repoPath, branch, ...timeoutArg(budget)).catch((err: unknown) => {
           console.error(`Failed to read the branch ${branch} of ${repoPath}:`, err);
+          budget?.secondsLeft();
           return false;
         }),
       ),
@@ -173,10 +199,13 @@ async function keptWorkReason(userId: string, checkout: ChatCheckout): Promise<s
   // pruned worktree, a re-cloned repo). What is in it is all that is left.
   if (!checkout.readable) return notAWorktree(checkout);
 
-  const clean = await isCheckoutClean(userId, checkout.path).catch((err: unknown) => {
-    console.error(`Failed to read the checkout ${checkout.path}:`, err);
-    return null;
-  });
+  const clean = await isCheckoutClean(userId, checkout.path, ...timeoutArg(budget)).catch(
+    (err: unknown) => {
+      console.error(`Failed to read the checkout ${checkout.path}:`, err);
+      budget?.secondsLeft();
+      return null;
+    },
+  );
   if (clean === null) return notAWorktree(checkout);
 
   if (!clean) {
@@ -197,11 +226,15 @@ function notAWorktree(checkout: ChatCheckout): string {
  * Nothing is removed, so a delete that asks the question first leaves the work
  * exactly where it was until the answer comes back.
  */
-export async function refuseChatWorktreeDelete(userId: string, sessionId: string): Promise<void> {
-  const checkout = await readChatCheckout(userId, sessionId);
+export async function refuseChatWorktreeDelete(
+  userId: string,
+  sessionId: string,
+  budget?: CleanupBudget,
+): Promise<void> {
+  const checkout = await readChatCheckout(userId, sessionId, budget);
   if (!checkout) return;
 
-  const reason = await keptWorkReason(userId, checkout);
+  const reason = await keptWorkReason(userId, checkout, budget);
   if (reason) throw keptWork(reason);
 }
 
@@ -216,8 +249,9 @@ export async function removeChatWorktree(
   userId: string,
   sessionId: string,
   force: boolean = false,
+  budget?: CleanupBudget,
 ): Promise<RemovedWorktree> {
-  const checkout = await readChatCheckout(userId, sessionId);
+  const checkout = await readChatCheckout(userId, sessionId, budget);
   if (!checkout) return { path: null, removed: false };
 
   // The same per-repo lock worktree creation and the panel's git actions hold,
@@ -225,25 +259,35 @@ export async function removeChatWorktree(
   return withRepoLock(checkout.projectId, async () => {
     const { path, branch, repoPath, repoExists, checkoutExists } = checkout;
     if (!force) {
-      const reason = await keptWorkReason(userId, checkout);
+      const reason = await keptWorkReason(userId, checkout, budget);
       if (reason) throw keptWork(reason);
     }
 
     // Everything the chat left running goes first, whether or not the directory
     // is still there: a dev server started before it went keeps its deleted cwd.
-    await stopChatProcesses(userId, sessionId, { ownCheckout: resolveCoderPath(userId, path) });
+    await stopChatProcesses(userId, sessionId, {
+      ownCheckout: resolveCoderPath(userId, path),
+      ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
+    });
 
     if (checkoutExists) {
       if (repoPath === null || !repoExists) {
         // Nothing left to compare the checkout against, so what is in it is all
         // that is left of the work done there.
-        await deleteWorktreeDirectory(userId, path);
+        await deleteWorktreeDirectory(userId, path, ...timeoutArg(budget));
       } else {
         try {
-          await removeWorktree(userId, { repoDir: repoPath, dir: path, force });
+          await removeWorktree(userId, {
+            repoDir: repoPath,
+            dir: path,
+            force,
+            ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
+          });
         } catch (err) {
           if (err instanceof GitError && !force) {
             console.error(`git refused to remove ${path} for ${sessionId}:`, err);
+            // Out of time is the archive timing out, not a checkout to discard.
+            budget?.secondsLeft();
             throw keptWork(err.message);
           }
           throw err;
@@ -257,7 +301,11 @@ export async function removeChatWorktree(
     });
 
     if (repoExists && repoPath !== null) {
-      await deleteBranch(userId, { repoDir: repoPath, branch }).catch((err: unknown) => {
+      await deleteBranch(userId, {
+        repoDir: repoPath,
+        branch,
+        ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
+      }).catch((err: unknown) => {
         // The chat is gone either way; a branch left behind is git's to explain.
         console.error(`Failed to delete the branch ${branch} of ${sessionId}:`, err);
       });

@@ -163,30 +163,35 @@ export function ProjectCodeRail({
   const pullPins = pinnedRows("pr");
 
   return (
-    <GlassPanel className={cn("flex min-h-0 w-full flex-col overflow-hidden", className)}>
-      <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-2 py-2">
+    <GlassPanel
+      className={cn(
+        "flex min-h-0 w-full flex-col overflow-hidden rounded-none border-0 md:rounded-2xl",
+        className,
+      )}
+    >
+      <div className="border-border/30 flex shrink-0 items-center gap-1 border-b px-2 py-2">
         <Button
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label="All projects"
           onClick={() => router.push("/dashboard/coder")}
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium">{project.name}</p>
-          <p className="text-muted-foreground truncate font-mono text-[10px]">
+          <p className="truncate text-sm font-medium">{project.name}</p>
+          <p className="text-muted-foreground truncate text-xs">
             {repo.owner}/{repo.name}
           </p>
         </div>
         <Button
           variant="ghost"
-          size="icon-xs"
+          size="icon-sm"
           aria-label="Refresh issues and pull requests"
           onClick={() => void refresh()}
           disabled={refreshing}
         >
-          <RefreshCw className={refreshing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+          <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
         </Button>
       </div>
 

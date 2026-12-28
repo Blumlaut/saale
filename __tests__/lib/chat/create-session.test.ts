@@ -7,13 +7,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  */
 
 const mockCreate = vi.fn();
-const mockSettingsFindUnique = vi.fn(async (): Promise<unknown> => null);
-const mockProjectFindFirst = vi.fn(async (): Promise<unknown> => null);
 vi.mock("@/lib/db", () => ({
   prisma: {
     chatSession: { create: (...args: unknown[]) => mockCreate(...args) },
-    appSettings: { findUnique: () => mockSettingsFindUnique() },
-    coderProject: { findFirst: () => mockProjectFindFirst() },
   },
 }));
 
@@ -35,8 +31,6 @@ describe("sanitizeChatTitle", () => {
 describe("createChatSessionRow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSettingsFindUnique.mockResolvedValue(null);
-    mockProjectFindFirst.mockResolvedValue(null);
     mockCreate.mockImplementation(async (args: { data: Record<string, unknown> }) => ({
       id: args.data.id,
       title: args.data.title,
@@ -94,20 +88,22 @@ describe("createChatSessionRow", () => {
     expect(data.lastSeenAt).toBeNull();
   });
 
-  it("starts a project chat on its project's categories", async () => {
-    mockSettingsFindUnique.mockResolvedValue({ coderToolConfig: { web: false } });
-    mockProjectFindFirst.mockResolvedValue({ toolConfig: { email: true, terminal: false } });
-
+  it("leaves a project chat's tools to its project until the chat names one", async () => {
     await createChatSessionRow("user-1", { projectId: "project-1" });
 
     const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
-    const toolConfig = data.toolConfig as Record<string, boolean>;
-    // the project's choice for the categories it names
-    expect(toolConfig.email).toBe(true);
-    expect(toolConfig.terminal).toBe(false);
-    // the user's coder default where the project names nothing
-    expect(toolConfig.web).toBe(false);
-    expect(toolConfig.memory).toBe(true);
+    expect(data.projectId).toBe("project-1");
+    // The project's config stays live; a snapshot here would shadow every later edit.
+    expect("toolConfig" in data).toBe(false);
+  });
+
+  it("stores only known categories from an explicit tool config", async () => {
+    await createChatSessionRow("user-1", {
+      toolConfig: { infra: true, gone: true, email: "yes" },
+    });
+
+    const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data.toolConfig).toEqual({ infra: true });
   });
 
   it("omits fields the caller did not set so the schema defaults apply", async () => {

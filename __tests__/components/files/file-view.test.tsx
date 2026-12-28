@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("@/lib/http", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/http")>()),
@@ -20,6 +20,7 @@ vi.mock("@/components/editor/monaco-view", () => ({
   }) => (
     <textarea
       aria-label="editor"
+      data-content={content}
       defaultValue={content}
       onChange={(e) => onContentChange(e.target.value)}
     />
@@ -28,6 +29,7 @@ vi.mock("@/components/editor/monaco-view", () => ({
 
 import { postJson } from "@/lib/http";
 import { FileView } from "@/components/files/file-view";
+import { FILES_CHANGED_EVENT } from "@/lib/files/events";
 import type { FileEntry } from "@/lib/files/types";
 
 const PATH = "/home/u1a2b3c4/notes.md";
@@ -92,5 +94,67 @@ describe("FileView", () => {
 
     await waitFor(() => expect(postJson).toHaveBeenCalled());
     expect(vi.mocked(postJson).mock.calls[0]?.[1]).toMatchObject({ baseModified: LISTED });
+  });
+
+  it("revalidates a re-read with the loaded ETag and accepts a 304", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("# notes", {
+          headers: { "x-file-modified": String(SERVED), ETag: '"v1"' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"v1"' } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<FileView target="user" entry={entry} />);
+    await screen.findByLabelText("editor");
+    await act(async () => {});
+
+    window.dispatchEvent(new CustomEvent(FILES_CHANGED_EVENT));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      cache: "no-store",
+      headers: { "If-None-Match": '"v1"' },
+    });
+    expect(screen.getByLabelText("editor")).toBeInTheDocument();
+  });
+
+  it("uses the ETag of a changed re-read on the next check", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("# notes", {
+          headers: { "x-file-modified": String(SERVED), ETag: '"v1"' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("# changed", {
+          headers: { "x-file-modified": String(SERVED + 1), ETag: '"v2"' },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"v2"' } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<FileView target="user" entry={entry} />);
+    await screen.findByLabelText("editor");
+    await act(async () => {});
+
+    window.dispatchEvent(new CustomEvent(FILES_CHANGED_EVENT));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByLabelText("editor")).toHaveAttribute("data-content", "# changed"),
+    );
+    await act(async () => {});
+    window.dispatchEvent(new CustomEvent(FILES_CHANGED_EVENT));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
+      headers: { "If-None-Match": '"v1"' },
+    });
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      headers: { "If-None-Match": '"v2"' },
+    });
   });
 });

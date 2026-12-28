@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 
-import { FILES_CHANGED_EVENT, broadcastFilesChangedAfterTool } from "@/lib/files/events";
+import {
+  FILES_CHANGED_EVENT,
+  broadcastFilesChangedAfterTool,
+  toolWritesWorkspace,
+} from "@/lib/files/events";
 
 /**
  * A tool that writes a file tells the open views while the turn is still
@@ -31,5 +35,15 @@ describe("broadcastFilesChangedAfterTool", () => {
 
     expect(heard).not.toHaveBeenCalled();
     window.removeEventListener(FILES_CHANGED_EVENT, heard);
+  });
+});
+
+describe("toolWritesWorkspace", () => {
+  it("names the tools that can write into the workspace", () => {
+    expect(toolWritesWorkspace("write")).toBe(true);
+    expect(toolWritesWorkspace("edit")).toBe(true);
+    expect(toolWritesWorkspace("bash")).toBe(true);
+    expect(toolWritesWorkspace("read")).toBe(false);
+    expect(toolWritesWorkspace(undefined)).toBe(false);
   });
 });

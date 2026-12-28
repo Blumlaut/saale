@@ -26,7 +26,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
 import { useFeatures } from "@/components/providers/features-provider";
 import { postJson } from "@/lib/http";
-import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import { resolveProjectToolConfig } from "@/lib/pi/tool-config";
+import { useCoderToolDefaults } from "@/hooks/use-coder-tool-defaults";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import type { ProjectKind } from "@/lib/coder/project-kind";
@@ -115,7 +116,8 @@ export function ProjectCreateDialog({
   const stage = stages[Math.min(step, stages.length - 1)] ?? "details";
   // A category whose feature this account lacks is not offered at all.
   const categories = availableToolCategories(useFeatures());
-  const toolConfig = resolveCoderToolConfig(null, tools);
+  const coderDefaults = useCoderToolDefaults(open);
+  const toolConfig = resolveProjectToolConfig(tools, coderDefaults);
 
   const reset = () => {
     setStep(0);

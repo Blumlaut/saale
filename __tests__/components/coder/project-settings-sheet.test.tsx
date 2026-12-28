@@ -117,6 +117,28 @@ describe("ProjectSettingsSheet", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("shows the account's project defaults until the project overrides them", async () => {
+    mocks.fetchJson.mockImplementation((url: string) =>
+      url === "/api/settings"
+        ? Promise.resolve({ settings: { coderToolConfig: { infra: true } } })
+        : Promise.resolve({ project: PROJECT }),
+    );
+    setup();
+    await screen.findByDisplayValue("Saale Web");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
+    expect(await screen.findByRole("switch", { name: "Infrastructure" })).toBeChecked();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Infrastructure" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(mocks.patchJson).toHaveBeenCalledWith(
+        "/api/coder/projects/project-1",
+        expect.objectContaining({ toolConfig: { infra: false } }),
+      ),
+    );
+  });
+
   it("moves the chats into the shared checkout when the switch is turned off", async () => {
     setup();
     await screen.findByDisplayValue("Saale Web");

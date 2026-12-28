@@ -33,10 +33,10 @@
  *    so a client that joined mid-run, or missed a chunk, is repaired
  *  - `tool_start { turnId, toolCallId, toolName, args }`
  *  - `tool_pending { turnId, toolCallId, toolName, args }`. the model announced
- *    a call and is still writing its arguments (cumulative, like `token`). Pi
- *    emits the call in the assistant message it streams, well before executing
- *    it, so without this the UI has nothing to show while the arguments are
- *    filled in
+ *    a call and is still writing its arguments (a bounded preview, with
+ *    `tool_start` carrying the final arguments). Pi emits the call in the
+ *    assistant message it streams, well before executing it, so without this
+ *    the UI has nothing to show while the arguments are filled in
  *  - `tool_update { turnId, toolCallId, partialResult }`. live progress from
  *    a running tool (Pi's tool_execution_update, e.g. bash streaming output)
  *  - `tool_end { turnId, toolCallId, result, isError }`
@@ -64,6 +64,7 @@ import { publishSessionEvent, resetSessionEvents } from "./session-events";
 import { buildFinalAssistantMessage } from "./stream-logic";
 import { nextTextStep } from "./streamed-text";
 import { saveAssistantMessage, type SavedToolCall } from "./stream-helpers";
+import { previewToolArgs } from "./tool-args-preview";
 import { buildTurnStats, imageRenderCost, type TurnStats } from "./turn-stats";
 import { recordUsage, usageFromSession, type UsageKind } from "@/lib/usage/record";
 import { newId } from "@/lib/ids";
@@ -181,11 +182,11 @@ export function createSessionEventTracker(
     return shared.length > 0 ? [...calls, ...shared] : calls;
   };
 
-  // Arguments already announced for a call the model is still writing, keyed by
-  // toolCallId. Pi re-sends the whole assistant message on every delta, so this
-  // is what turns "the same partial call, one event per delta" into one publish
-  // per actual change. Cleared when the call starts executing: its arguments
-  // are final from then on, and `tool_start` carries them.
+  // Argument previews already announced for a call the model is still writing,
+  // keyed by toolCallId. Pi re-sends the whole assistant message on every delta,
+  // so this is what turns "the same partial call, one event per delta" into one
+  // publish per actual change. Cleared when the call starts executing: its
+  // arguments are final from then on, and `tool_start` carries them.
   const announcedToolArgs = new Map<string, string>();
 
   // Throttle map for tool_execution_update forwarding. bash emits output
@@ -200,9 +201,8 @@ export function createSessionEventTracker(
   // the tail; `tool_end` carries the result whole.
   const LIVE_OUTPUT_MAX_CHARS = 8_000;
 
-  // Throttle map for tool_pending. Argument deltas re-send the whole argument
-  // object, so a long file body costs its own length per delta. `tool_start`
-  // carries the final arguments, so a coarser live view loses nothing.
+  // Throttle map for tool_pending. The preview is clipped to a bounded prefix,
+  // and once that prefix saturates further argument deltas publish nothing.
   const toolPendingAnnouncedAt = new Map<string, number>();
   const TOOL_PENDING_THROTTLE_MS = 200;
 
@@ -393,14 +393,14 @@ export function createSessionEventTracker(
 
   /**
    * Announce the tool calls a streamed assistant message carries but has not
-   * run yet, with the arguments written so far.
+   * run yet, with a bounded preview of the arguments written so far.
    *
    * Pi streams the assistant message as it is generated: a block appears as
    * `toolcall_start` (id and name known, arguments empty) and its arguments grow
    * with every `toolcall_delta`. Execution only begins afterwards, so the model
    * can spend many seconds writing a long command or file body with nothing on
-   * the stream to show for it. This is that gap: published as a cumulative
-   * argument object, one event per change.
+   * the stream to show for it. This is that gap: published as a clipped argument
+   * object, one event per actual change. `tool_start` carries the final args.
    */
   const publishPendingToolCalls = (content: unknown[], turnId: string): void => {
     for (const block of content) {
@@ -415,7 +415,7 @@ export function createSessionEventTracker(
       // Already executing (or done): execution's arguments are authoritative.
       if (toolCallResults.has(toolCallId)) continue;
 
-      const args = (call.arguments ?? {}) as Record<string, unknown>;
+      const args = previewToolArgs((call.arguments ?? {}) as Record<string, unknown>);
       const serialized = JSON.stringify(args);
       if (announcedToolArgs.get(toolCallId) === serialized) continue;
 

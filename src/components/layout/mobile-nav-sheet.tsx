@@ -18,21 +18,27 @@ import { SessionSidebar } from "@/components/chat/session-sidebar";
 export function MobileNavSheet({
   brand,
   trigger,
+  triggerLabel = "Open navigation",
   activeSessionId,
   onNewChat,
+  rail,
 }: {
   /** The wordmark, so the drawer carries the build the desktop bar shows. */
   brand?: React.ReactNode;
   /** What opens it: the bar's menu button, or a chat header's panel icon. */
   trigger: React.ReactNode;
+  /** The trigger's name, for a drawer that opens something other than the nav. */
+  triggerLabel?: string;
   activeSessionId?: string;
   onNewChat?: () => void;
+  /** Replaces the conversation list, for a rail that carries more than chats. */
+  rail?: React.ReactNode;
 }) {
   const inAdminPanel = usePathname().startsWith("/admin");
 
   return (
     <Sheet>
-      <SheetTrigger aria-label="Open navigation">{trigger}</SheetTrigger>
+      <SheetTrigger aria-label={triggerLabel}>{trigger}</SheetTrigger>
       <SheetContent side="left" className="w-[300px] max-w-[85vw] gap-0 p-0">
         {/* The brand row is the room the close button sits in. */}
         {brand ? (
@@ -48,11 +54,13 @@ export function MobileNavSheet({
         <MobileAreaGrid />
         {/* Chats mean nothing inside the admin panel, so it gets the sections alone. */}
         {inAdminPanel ? null : (
-          <div className="border-border min-h-0 flex-1 border-t">
-            <SessionSidebar
-              {...(activeSessionId ? { activeSessionId } : {})}
-              {...(onNewChat ? { onNewChat } : {})}
-            />
+          <div className="border-border flex min-h-0 flex-1 flex-col border-t">
+            {rail ?? (
+              <SessionSidebar
+                {...(activeSessionId ? { activeSessionId } : {})}
+                {...(onNewChat ? { onNewChat } : {})}
+              />
+            )}
           </div>
         )}
       </SheetContent>

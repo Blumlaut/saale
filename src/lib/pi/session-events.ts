@@ -7,8 +7,8 @@
  * process runs it, all stream events flow through Redis:
  *
  *   1. The publisher (session event tracker / approval gate) buffers the
- *      event in Redis (assigning a global, monotonic event ID) and publishes
- *      it to the session's pub/sub channel.
+ *      event (assigning a global, monotonic event ID) and publishes it to the
+ *      session's pub/sub channel, in one round trip (see `writeSessionEvent`).
  *   2. Each process keeps one shared Redis subscriber connection. Channels
  *      are subscribed on demand (refcounted per session) and events are
  *      fanned out to local listeners (the SseDispatcher).
@@ -21,8 +21,8 @@
  */
 
 import type { Redis } from "ioredis";
-import { createRedisClient, getRedis } from "@/lib/redis";
-import { bufferEvent, clearBuffer, type BufferedEvent } from "./sse-buffer";
+import { createRedisClient } from "@/lib/redis";
+import { clearBuffer, writeSessionEvent, type BufferedEvent } from "./sse-buffer";
 
 const CHANNEL_PREFIX = "chat:events:";
 const channelFor = (sessionId: string) => `${CHANNEL_PREFIX}${sessionId}`;
@@ -76,9 +76,10 @@ function ensureSubscriber(): Redis {
 }
 
 /**
- * Buffer an event in Redis and publish it to the session's channel.
+ * Record an event in the session's buffer and publish it to the session's
+ * channel, in one Redis round trip.
  *
- * Returns the globally monotonic event ID assigned by the buffer. The
+ * Returns the globally monotonic event ID assigned to the event. The
  * publishing process receives its own events via the subscriber connection
  * (separate from the publisher connection), so local observers get the same
  * single code path as observers in other processes.
@@ -88,12 +89,7 @@ export async function publishSessionEvent(
   event: string,
   data: unknown,
 ): Promise<number> {
-  const id = await bufferEvent(sessionId, event, data);
-  const redis = getRedis();
-  await redis.publish(channelFor(sessionId), JSON.stringify({ id, event, data })).catch((err) => {
-    console.error(`Failed to publish session event "${event}" for ${sessionId}:`, err);
-  });
-  return id;
+  return writeSessionEvent({ sessionId, event, data, channel: channelFor(sessionId) });
 }
 
 /**
@@ -108,12 +104,7 @@ export async function publishSessionNotice(
   event: string,
   data: unknown,
 ): Promise<void> {
-  const redis = getRedis();
-  await redis
-    .publish(channelFor(sessionId), JSON.stringify({ id: -1, event, data }))
-    .catch((err) => {
-      console.error(`Failed to publish session notice "${event}" for ${sessionId}:`, err);
-    });
+  await writeSessionEvent({ sessionId, event, data, channel: channelFor(sessionId), notice: true });
 }
 
 /**

@@ -240,6 +240,11 @@ model ChatSession {
   /// The user agreed to lose what the chat's checkout holds, so the archive
   /// must not stop to ask.
   archivingForce      Boolean         @default(false)
+  /// Why the last archive of this chat stopped. The row wears it until the next
+  /// attempt, so an archive that failed is never a chat that quietly stayed.
+  archiveError        String?         @db.Text
+  /// The reason's code, when a confirmed retry can get past it.
+  archiveErrorCode    String?         @db.VarChar(32)
   /// Set when the chat is put away: it leaves the lists and stays searchable.
   /// A project chat's checkout is gone by then, so it is read-only.
   archivedAt          DateTime?

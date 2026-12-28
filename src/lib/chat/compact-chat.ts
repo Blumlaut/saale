@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { saveCompactionMessage } from "@/lib/chat/compaction";
 import { ensureChatAgent } from "@/lib/chat/agent-run";
-import { resolveChatModel } from "@/lib/pi/chat-session-factory";
+import { resolveChatModel } from "@/lib/pi/model-resolution";
 import { createSessionBuildContext } from "@/lib/session-context";
 import { clearCompactionInProgress, markCompactionInProgress } from "@/lib/redis";
 

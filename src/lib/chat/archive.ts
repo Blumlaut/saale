@@ -8,12 +8,15 @@
  *
  * The rows are marked only once the checkout is gone. A queued archive keeps
  * its `archivingAt` mark for the lists to grey the row, and an unarchive clears
- * it so a chat still in the queue stays in the list.
+ * it so a chat still in the queue stays in the list. An archive that stops
+ * leaves `archiveError` and its code on the row, and the next attempt clears
+ * them.
  */
 
 import { prisma } from "@/lib/db";
 import { releaseChatCheckout } from "@/lib/coder/worktree-removal";
-import type { CleanupCode } from "@/lib/coder/force-delete";
+import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
+import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
 
 /** A chat that cannot be moved to or out of the archive. */
 export class ArchiveError extends Error {
@@ -82,6 +85,7 @@ export async function archiveChat(
   options: ArchiveChatOptions = {},
 ): Promise<boolean> {
   const { claim, idleBefore } = options;
+  const budget = startCleanupBudget();
   const session = await prisma.chatSession.findFirst({
     where: { id: sessionId, userId },
     select: {
@@ -121,7 +125,7 @@ export async function archiveChat(
   try {
     // Same rule as a delete: a checkout holding work nobody else has refuses
     // until the user says the work can go.
-    if (session.projectId) await releaseChatCheckout(userId, sessionId, force);
+    if (session.projectId) await releaseChatCheckout(userId, sessionId, force, budget);
 
     // The children work in this chat's checkout, so they go away with it.
     const archivedAt = new Date();
@@ -133,7 +137,13 @@ export async function archiveChat(
           userId,
           ...(held ? { archivingAt: held } : {}),
         },
-        data: { archivedAt, archivingAt: null, archivingForce: false },
+        data: {
+          archivedAt,
+          archivingAt: null,
+          archivingForce: false,
+          archiveError: null,
+          archiveErrorCode: null,
+        },
       });
       if (updated.count === 0) return;
       moved = true;
@@ -145,10 +155,19 @@ export async function archiveChat(
     return moved;
   } catch (err) {
     if (held) {
+      // The queued archive leaves why it stopped on the row, so the lists can
+      // say so. The idle sweep stays quiet: nobody asked for its archives.
+      const failure = claim ? cleanupFailure(err) : null;
       await prisma.chatSession
         .updateMany({
           where: { id: sessionId, userId, archivingAt: held },
-          data: { archivingAt: null, archivingForce: false },
+          data: {
+            archivingAt: null,
+            archivingForce: false,
+            ...(failure
+              ? { archiveError: failure.error, archiveErrorCode: failure.code ?? null }
+              : {}),
+          },
         })
         .catch((clearErr: unknown) => {
           console.error(`Failed to clear the archive mark of chat ${sessionId}:`, clearErr);

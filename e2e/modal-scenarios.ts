@@ -267,10 +267,9 @@ const CODER_PROJECTS_INDEX = "src/components/coder/projects-index.tsx";
 const CODER_NEW_DOCUMENT = "src/components/coder/new-document-dialog.tsx";
 const DELETE_CHAT_DIALOG = "src/components/coder/delete-chat-dialog.tsx";
 const FORCE_DELETE_DIALOG = "src/components/shared/force-delete-dialog.tsx";
-const DELETE_ERROR_DIALOG = "src/components/chat/delete-error-dialog.tsx";
+const CHAT_ERROR_DIALOG = "src/components/chat/chat-error-dialog.tsx";
 const SUBAGENT_DELETE_DIALOG = "src/components/chat/subagent-delete-dialog.tsx";
 const PROJECT_SETTINGS_SHEET = "src/components/coder/project-settings-sheet.tsx";
-const CODER_LAYOUT = "src/app/dashboard/coder/layout.tsx";
 const SETTINGS = settingsSection("profile").href;
 const MESSAGE_STATS = "src/components/chat/message-stats.tsx";
 
@@ -1012,6 +1011,41 @@ async function mockChatDeleteError(page: Page): Promise<void> {
   );
 }
 
+/** The chat a stopped archive reports on, long enough to need wrapping. */
+const ARCHIVE_ERROR_TITLE = "A chat whose checkout still held work nobody else had";
+
+/** One chat the list reports a stopped archive for, so it wears the mark. */
+async function mockChatArchiveError(page: Page): Promise<void> {
+  await page.route(/\/api\/chat\/sessions$/, (route) =>
+    route.fulfill({
+      json: {
+        project: null,
+        sessions: [
+          {
+            id: "e2e-archive-failed",
+            title: ARCHIVE_ERROR_TITLE,
+            temporary: false,
+            pinned: false,
+            messageCount: 2,
+            watcherCount: 0,
+            isGenerating: false,
+            deleting: false,
+            archiving: false,
+            archiveError:
+              "The branch wt/c-3f2a91c0-remove-the-old-token-refresh-path has commits that exist nowhere else, so the archive stopped.",
+            archiveErrorCode: WORKTREE_KEPT_CODE,
+            origin: "user",
+            worktree: { branch: "wt/c-3f2a91c0-remove-the-old-token-refresh-path" },
+            createdAt: NOW,
+            updatedAt: NOW,
+            lastActivityAt: NOW,
+          },
+        ],
+      },
+    }),
+  );
+}
+
 /** The chat a subagent confirmation belongs to, long enough to need wrapping. */
 const SUBAGENT_PARENT_TITLE = "A chat whose subagents worked in its own checkout";
 
@@ -1062,7 +1096,21 @@ async function mockSubagentFold(page: Page): Promise<void> {
 
 /** A project list and one project's chats, so the coder overlays have rows. */
 async function mockCoderProjects(page: Page) {
+  await page.route(/\/api\/settings$/, (route) =>
+    route.fulfill({ json: { settings: { coderToolConfig: null } } }),
+  );
   // The project's chat list reads the chat endpoint, filtered by project.
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
   await page.route(/\/api\/chat\/sessions\?projectId=[^&]+$/, (route) =>
     route.fulfill({
       json: {
@@ -1256,6 +1304,17 @@ async function mockCoderDocsProject(page: Page) {
   await page.route(/\/api\/chat\/sessions\/[^/]+\/messages/, (route) =>
     route.fulfill({ json: { messages: [] } }),
   );
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
   await page.route(/\/api\/chat\/sessions\/[^/]+\/stream/, (route) =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
   );
@@ -1405,6 +1464,17 @@ export async function mockCoderChat(page: Page) {
   await page.route(/\/api\/chat\/sessions\/[^/]+\/messages/, (route) =>
     route.fulfill({ json: { messages: [] } }),
   );
+  await page.route(/\/api\/chat\/sessions\/[^/]+$/, (route) => {
+    const request = route.request();
+    const id = decodeURIComponent(new URL(request.url()).pathname.split("/").pop() ?? "");
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id, toolConfig: { web: true } } } });
+    }
+    if (request.method() === "PATCH") {
+      return route.fulfill({ json: { session: { id } } });
+    }
+    return route.fallback();
+  });
   await page.route(/\/api\/chat\/sessions\/[^/]+\/stream/, (route) =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "" }),
   );
@@ -1666,9 +1736,16 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "chat · delete failure",
     path: "/dashboard/chat",
-    sources: [DELETE_ERROR_DIALOG],
+    sources: [CHAT_ERROR_DIALOG],
     mock: mockChatDeleteError,
     open: (page) => click(page, `button[aria-label="Delete failed for ${DELETE_ERROR_TITLE}"]`),
+  },
+  {
+    name: "chat · archive failure",
+    path: "/dashboard/chat",
+    sources: [CHAT_ERROR_DIALOG],
+    mock: mockChatArchiveError,
+    open: (page) => click(page, `button[aria-label="Archive failed for ${ARCHIVE_ERROR_TITLE}"]`),
   },
   {
     name: "chat · delete a subagent confirmation",
@@ -1774,15 +1851,6 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
       await composer.fill("/model ");
       await composer.press("Enter");
       await page.locator('[data-slot="sheet-content"]').waitFor({ state: "visible" });
-    },
-  },
-  {
-    name: "chat · settings",
-    path: "/dashboard/chat",
-    sources: ["src/components/chat/chat-settings-sheet.tsx"],
-    open: async (page) => {
-      await gotoChatSession(page, await ensureChatSession(page));
-      await click(page, '[aria-label="Chat settings"]');
     },
   },
   {
@@ -2460,7 +2528,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "coder · chat list sheet",
     path: "/dashboard/coder/e2e-project/e2e-coder-chat",
-    sources: [CODER_LAYOUT],
+    sources: ["src/components/layout/mobile-nav-sheet.tsx"],
     mock: mockCoderChat,
     open: (page) => click(page, '[aria-label="Open chat list"]'),
   },
@@ -2512,14 +2580,14 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     // tabs a code chat's sheet carries.
     name: "coder · documents panel sheet",
     path: "/dashboard/coder/e2e-docs/e2e-docs-chat",
-    sources: [CODER_LAYOUT],
+    sources: ["src/components/session/session-panel.tsx"],
     mock: mockCoderDocsChat,
     open: (page) => click(page, '[aria-label="Open documents panel"]'),
   },
   {
     name: "coder · worktree sheet",
     path: "/dashboard/coder/e2e-project/e2e-coder-chat",
-    sources: [CODER_LAYOUT],
+    sources: ["src/components/session/session-panel.tsx"],
     mock: mockCoderChat,
     open: async (page) => {
       await click(page, '[aria-label="Open worktree panel"]');

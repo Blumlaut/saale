@@ -390,6 +390,19 @@ describe("SseDispatcher", () => {
   });
 
   describe("SSE event format", () => {
+    it("formats and encodes a frame once for every client", async () => {
+      const a = createMockController();
+      const b = createMockController();
+      await dispatcher.subscribe(a.controller, a.encoder, -1);
+      await dispatcher.subscribe(b.controller, b.encoder, -1);
+
+      emitLive(dispatcher, 1, "token", { turnId: "t1", text: "shared" });
+
+      // The same bytes object, not two equal copies: one serialization per event.
+      expect(a.chunks[0]).toBe(b.chunks[0]);
+      expect(decodeChunks(a.chunks)).toContain('data: {"turnId":"t1","text":"shared"}');
+    });
+
     it("emits id, event, data lines in order", async () => {
       const mock = createMockController();
       await dispatcher.subscribe(mock.controller, mock.encoder, -1);

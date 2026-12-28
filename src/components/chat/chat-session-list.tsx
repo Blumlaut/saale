@@ -17,7 +17,7 @@ import { useFeature } from "@/components/providers/features-provider";
 import { fetchJson } from "@/lib/http";
 import { chatHref as chatPageHref } from "@/lib/chat/chat-href";
 import { saveChatPin } from "@/lib/chat/pin";
-import { DeleteErrorDialog, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
+import { ChatErrorDialog, type ChatActionError } from "@/components/chat/chat-error-dialog";
 import { deleteFailure, requestChatDelete, requestSubagentDelete } from "@/lib/chat/delete-chat";
 import {
   archiveFailure,
@@ -56,6 +56,9 @@ export interface ChatSession {
   /** Why the last delete of this chat stopped, which the row marks in red. */
   deleteError?: string | null;
   deleteErrorCode?: string | null;
+  /** Why the last archive of this chat stopped, which the row marks the same way. */
+  archiveError?: string | null;
+  archiveErrorCode?: string | null;
   forkedFromSessionId?: string;
   /** "watcher" for a chat a watcher fire opened. */
   origin?: string;
@@ -132,10 +135,10 @@ export interface ChatSessionList {
   pendingArchive: PendingArchive | null;
   dismissArchive: () => void;
   confirmArchive: (force: boolean) => Promise<void>;
-  deleteError: (ChatDeleteError & { id: string }) | null;
-  showDeleteError: (session: ChatSession) => void;
-  dismissDeleteError: () => void;
-  retryDelete: (force: boolean) => void;
+  actionError: (ChatActionError & { id: string }) | null;
+  showError: (session: ChatSession) => void;
+  dismissError: () => void;
+  retryError: (force: boolean) => void;
 }
 
 /** How many children a chat started, which is what its fold and menu count. */
@@ -147,9 +150,30 @@ function subagentCountOf(session: ChatSession): number {
 function markPending(
   sessions: ChatSession[],
   ids: ReadonlySet<string>,
-  patch: Pick<ChatSession, "deleting" | "archiving">,
+  patch: Partial<ChatSession>,
 ): ChatSession[] {
   return sessions.map((session) => (ids.has(session.id) ? { ...session, ...patch } : session));
+}
+
+/** What stopped this chat's last delete or archive, and which action it names. */
+function sessionError(session: ChatSession): ChatActionError | null {
+  if (session.deleteError) {
+    return {
+      action: "delete",
+      title: session.title,
+      message: session.deleteError,
+      code: session.deleteErrorCode,
+    };
+  }
+  if (session.archiveError) {
+    return {
+      action: "archive",
+      title: session.title,
+      message: session.archiveError,
+      code: session.archiveErrorCode,
+    };
+  }
+  return null;
 }
 
 function watcherLabel(count: number): string {
@@ -208,6 +232,9 @@ export function useChatSessionList({
   const pendingArchiving = useRef(new Set<string>());
   const answeredWork = useRef(new Map<string, number>());
   const fetchSeq = useRef(0);
+  // Why an archive stopped, kept here as well as on the row, so a reason the
+  // server could not record still shows until the next attempt.
+  const archiveFailures = useRef(new Map<string, { message: string; code?: string }>());
 
   // A refetched row keeps the busy mark the server has, or the one asked
   // for here while the request is still in flight.
@@ -227,10 +254,19 @@ export function useChatSessionList({
       }
       return true;
     };
+    const archiving = guard(pendingArchiving.current, row.archiving ?? false);
+    const failure = archiveFailures.current.get(row.id);
+    const failureShown = failure !== undefined && !archiving && row.archived !== true;
     return {
       ...row,
       deleting: guard(pendingDeleting.current, row.deleting ?? false),
-      archiving: guard(pendingArchiving.current, row.archiving ?? false),
+      archiving,
+      archiveError: row.archiveError ?? (failureShown ? failure.message : null),
+      archiveErrorCode: row.archiveError
+        ? (row.archiveErrorCode ?? null)
+        : failureShown
+          ? (failure.code ?? null)
+          : null,
     };
   };
 
@@ -244,8 +280,8 @@ export function useChatSessionList({
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   // An archive a checkout refused, which the box asks about again.
   const [pendingArchive, setPendingArchive] = useState<PendingArchive | null>(null);
-  // The chat a red mark was clicked on, and what stopped its delete.
-  const [deleteError, setDeleteError] = useState<(ChatDeleteError & { id: string }) | null>(null);
+  // The chat a red mark was clicked on, and what stopped its delete or archive.
+  const [actionError, setActionError] = useState<(ChatActionError & { id: string }) | null>(null);
 
   const listUrl = projectId
     ? `/api/chat/sessions?projectId=${encodeURIComponent(projectId)}`
@@ -265,6 +301,10 @@ export function useChatSessionList({
         archivedCount?: number;
       }>(listUrl);
       const next = data.sessions.map((row) => keepWork(row, seq));
+      // A chat that left the list does not wear an old archive failure again.
+      for (const id of archiveFailures.current.keys()) {
+        if (!next.some((row) => row.id === id)) archiveFailures.current.delete(id);
+      }
       setSessions(next);
       // A picked chat on its way out is not a pick any more: the row is
       // greyed, and the selection bar would offer it again.
@@ -457,45 +497,88 @@ export function useChatSessionList({
     [activeSessionId, projectId, router],
   );
 
-  // A row the server is archiving stays greyed until the archive lands.
+  // A row the server is archiving stays greyed until the archive lands, and a
+  // new attempt clears the reason the last one stopped.
   const markArchiving = useCallback((value: boolean, which: ReadonlySet<string>) => {
     for (const id of which) {
       if (value) {
         pendingArchiving.current.add(id);
         answeredWork.current.delete(id);
+        archiveFailures.current.delete(id);
       } else {
         pendingArchiving.current.delete(id);
         answeredWork.current.delete(id);
       }
     }
-    const patch = { archiving: value };
+    const patch = value
+      ? { archiving: true, archiveError: null, archiveErrorCode: null }
+      : { archiving: false };
     setSessions((prev) => markPending(prev, which, patch));
     setArchivedSessions((prev) => markPending(prev, which, patch));
   }, []);
+
+  // A chat the archiving stopped on wears why, so a failed archive is never a
+  // row that quietly comes back.
+  const recordArchiveFailures = useCallback((failures: ArchiveChatsResponse["failed"]) => {
+    if (failures.length === 0) return;
+    for (const failure of failures) {
+      archiveFailures.current.set(failure.sessionId, {
+        message: failure.error,
+        ...(failure.code ? { code: failure.code } : {}),
+      });
+    }
+    const byId = new Map(failures.map((failure) => [failure.sessionId, failure]));
+    const patch = (rows: ChatSession[]) =>
+      rows.map((row) => {
+        const failure = byId.get(row.id);
+        if (!failure) return row;
+        return { ...row, archiveError: failure.error, archiveErrorCode: failure.code ?? null };
+      });
+    setSessions(patch);
+    setArchivedSessions(patch);
+  }, []);
+
+  // One archive request: the rows grey until the server answers, and whatever
+  // it refused loses its spinner and carries the reason.
+  const requestArchived = useCallback(
+    async (ids: string[], force: boolean): Promise<ArchiveChatsResponse> => {
+      const asked = new Set(ids);
+      markArchiving(true, asked);
+      try {
+        const result = await requestChatArchive(ids, { archived: true, force });
+        answerWork(asked);
+        const failedIds = result.failed.map((failure) => failure.sessionId);
+        markArchiving(false, new Set(failedIds));
+        recordArchiveFailures(result.failed);
+        return result;
+      } catch (err) {
+        markArchiving(false, asked);
+        const message = err instanceof Error ? err.message : "Could not archive the chat";
+        recordArchiveFailures(ids.map((sessionId) => ({ sessionId, error: message })));
+        throw err;
+      }
+    },
+    [markArchiving, recordArchiveFailures],
+  );
 
   // One archive for a row and for a selection: the server marks the chats and
   // tears their checkouts down in the background, so the rows grey at once and
   // stay greyed until the archive lands.
   const archiveChats = useCallback(
-    async (chats: ChatSession[]) => {
+    async (chats: ChatSession[], force: boolean = false) => {
       if (chats.length === 0) return;
       const ids = chats.map((chat) => chat.id);
-      const asked = new Set(ids);
-      markArchiving(true, asked);
 
       let result: ArchiveChatsResponse;
       try {
-        result = await requestChatArchive(ids, { archived: true });
+        result = await requestArchived(ids, force);
       } catch (err) {
-        markArchiving(false, asked);
         toast.error(err instanceof Error ? err.message : "Could not archive the chat");
         return;
       }
-      answerWork(asked);
 
       const failedIds = result.failed.map((failure) => failure.sessionId);
-      // Whatever failed is still selected for a retry, and loses its spinner.
-      markArchiving(false, new Set(failedIds));
+      // Whatever failed is still selected for a retry.
       setSelectedIds(new Set(failedIds));
 
       const failedChats = chats.filter((chat) => failedIds.includes(chat.id));
@@ -534,23 +617,24 @@ export function useChatSessionList({
       if (result.failed.length === 0) return;
 
       // A checkout holding work that exists nowhere else asks first, the same
-      // way a delete does.
+      // way a delete does. A retry that already discarded it reports instead.
       const refusal = archiveFailure(result.failed);
+      const forceable = isForcedRetryRefusal(refusal) && !force;
       if (accepted.length > 0) {
         toast.error(
           `Archiving ${accepted.length} of ${ids.length} chats. the rest are still selected: ${refusal.message}`,
         );
-      } else if (!isForcedRetryRefusal(refusal)) {
+      } else if (!forceable) {
         toast.error(refusal.message);
       }
-      if (!isForcedRetryRefusal(refusal)) return;
+      if (!forceable) return;
       setPendingArchive({
         ids: failedIds,
         title: failedChats.length === 1 ? failedChats[0]!.title : `${failedIds.length} chats`,
         reason: refusal.message,
       });
     },
-    [markArchiving, setArchivedRows, leaveArchivedChat],
+    [requestArchived, setArchivedRows, leaveArchivedChat],
   );
 
   const unarchiveChat = useCallback(
@@ -617,22 +701,10 @@ export function useChatSessionList({
   const confirmPendingArchive = async (force: boolean): Promise<void> => {
     const pending = pendingArchive;
     if (!pending) return;
-    const asked = new Set(pending.ids);
-    markArchiving(true, asked);
+    const result = await requestArchived(pending.ids, force);
 
-    let result: ArchiveChatsResponse;
-    try {
-      result = await requestChatArchive(pending.ids, { archived: true, force });
-    } catch (err) {
-      markArchiving(false, asked);
-      throw err;
-    }
-    answerWork(asked);
-
-    const failedIds = result.failed.map((failure) => failure.sessionId);
-    markArchiving(false, new Set(failedIds));
     if (result.failed.length > 0) {
-      setPendingArchive({ ...pending, ids: failedIds });
+      setPendingArchive({ ...pending, ids: result.failed.map((failure) => failure.sessionId) });
       throw archiveFailure(result.failed);
     }
 
@@ -681,23 +753,27 @@ export function useChatSessionList({
     pendingArchive,
     dismissArchive: () => setPendingArchive(null),
     confirmArchive: confirmPendingArchive,
-    deleteError,
-    showDeleteError: (session: ChatSession) => {
-      if (!session.deleteError) return;
-      setDeleteError({
-        id: session.id,
-        title: session.title,
-        message: session.deleteError,
-        code: session.deleteErrorCode,
-      });
+    actionError,
+    showError: (session: ChatSession) => {
+      const error = sessionError(session);
+      if (!error) return;
+      setActionError({ ...error, id: session.id });
     },
-    dismissDeleteError: () => setDeleteError(null),
-    retryDelete: (force: boolean) => {
-      const id = deleteError?.id;
-      setDeleteError(null);
-      if (!id) return;
-      deleteChats([id], force).catch((err: unknown) => {
-        console.error(`Failed to retry the delete of chat ${id}:`, err);
+    dismissError: () => setActionError(null),
+    retryError: (force: boolean) => {
+      const stuck = actionError;
+      setActionError(null);
+      if (!stuck) return;
+      if (stuck.action === "archive") {
+        const chat =
+          sessions.find((session) => session.id === stuck.id) ??
+          archivedSessions.find((session) => session.id === stuck.id);
+        if (!chat) return;
+        void archiveChats([chat], force);
+        return;
+      }
+      deleteChats([stuck.id], force).catch((err: unknown) => {
+        console.error(`Failed to retry the delete of chat ${stuck.id}:`, err);
       });
     },
   };
@@ -719,16 +795,8 @@ function ChatSessionRow({ list, session }: { list: ChatSessionList; session: Cha
         // The spinner already says this chat is alive; the dot would be noise beside it.
         unread={Boolean(session.unread) && !session.isGenerating}
         busy={session.deleting ? "delete" : session.archiving ? "archive" : null}
-        deleteError={
-          session.deleteError
-            ? {
-                title: session.title,
-                message: session.deleteError,
-                code: session.deleteErrorCode,
-              }
-            : null
-        }
-        onShowDeleteError={() => list.showDeleteError(session)}
+        error={sessionError(session)}
+        onShowError={() => list.showError(session)}
         accessories={
           <>
             {session.isGenerating && (
@@ -982,10 +1050,10 @@ export function ChatSessionDialogs({ list }: { list: ChatSessionList }) {
 
       {/* Why a chat is still here. The retry is the same delete with the answer
           the refusal asked for; the row says how it went. */}
-      <DeleteErrorDialog
-        error={list.deleteError}
-        onClose={list.dismissDeleteError}
-        onRetry={list.retryDelete}
+      <ChatErrorDialog
+        error={list.actionError}
+        onClose={list.dismissError}
+        onRetry={list.retryError}
       />
     </>
   );

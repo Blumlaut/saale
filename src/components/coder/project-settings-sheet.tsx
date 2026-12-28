@@ -23,7 +23,9 @@ import { fetchJson, patchJson } from "@/lib/http";
 import { githubRepoFromRemote } from "@/lib/coder/remote-url";
 import { toPickerModelId, toStoredModelId } from "@/lib/pi/model-ref";
 import { cn } from "@/lib/utils";
-import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import { resolveProjectToolConfig } from "@/lib/pi/tool-config";
+import { useCoderToolDefaults } from "@/hooks/use-coder-tool-defaults";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import {
   DEFAULT_TRIAGE_TIMEOUT_MINUTES,
   MAX_TRIAGE_TIMEOUT_MINUTES,
@@ -99,7 +101,8 @@ export function ProjectSettingsSheet({
   const nextKey = useRef(0);
   // A category whose feature this account lacks is not offered at all.
   const categories = availableToolCategories(useFeatures());
-  const toolConfig = resolveCoderToolConfig(null, tools);
+  const coderDefaults = useCoderToolDefaults(open && projectId !== null);
+  const toolConfig = resolveProjectToolConfig(tools, coderDefaults);
 
   useEffect(() => {
     if (!open || !projectId) return;
@@ -181,6 +184,8 @@ export function ProjectSettingsSheet({
           .filter(Boolean),
       });
       onSaved?.();
+      // Open project chats read their effective tools from the server.
+      broadcastChatsChanged();
       onOpenChange(false);
     } catch (err) {
       console.error(`Failed to save the settings of ${projectId}:`, err);
@@ -283,8 +288,8 @@ export function ProjectSettingsSheet({
 
                   <TabsContent value="tools" className="flex flex-col gap-3">
                     <p className="text-muted-foreground text-xs">
-                      What a new chat in this project starts with. A chat keeps the tools it was
-                      started with.
+                      The tool switches every chat in this project starts with. A chat&apos;s own
+                      switches override these.
                     </p>
                     <ToolCategoryList
                       categories={categories}

@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { FILE_MODIFIED_HEADER, MAX_PREVIEW_BYTES } from "@/lib/files/config";
 import { FileLimitError, FileNotFoundError } from "@/lib/files/errors";
-import { contentEtag, matchesEtag, streamedFileResponse } from "@/lib/files/http";
+import { statEtag, matchesEtag, streamedFileResponse } from "@/lib/files/http";
 import { inlineSafeType, resolveMimeType } from "@/lib/files/mime";
 import { baseName } from "@/lib/files/paths";
 import { fileErrorResponse, openRequestTarget, resolveRequestPath } from "@/lib/files/request";
@@ -49,11 +49,11 @@ export async function GET(request: NextRequest) {
       throw new FileLimitError(`${name} is too large to preview. download it instead.`);
     }
 
-    const file = await target.opened.provider.read(filePath);
-    const etag = contentEtag(file.buffer);
+    const etag = statEtag(stat.size, stat.modified);
     // The editor saves against the mtime its text came from, which is this one.
     const modified = String(stat.modified);
 
+    // Revalidate from the stat so an unchanged view costs no read of the file.
     if (matchesEtag(request.headers.get("if-none-match"), etag)) {
       return new NextResponse(null, {
         status: 304,
@@ -64,6 +64,8 @@ export async function GET(request: NextRequest) {
         },
       });
     }
+
+    const file = await target.opened.provider.read(filePath);
 
     return new NextResponse(file.buffer, {
       headers: {

@@ -13,6 +13,7 @@ import { FileDropOverlay } from "./file-drop-overlay";
 import { QueuedMessages } from "./queued-messages";
 import { fetchJson, patchJson, deleteJson, isNotFound, postJson } from "@/lib/http";
 import { useChatDraft } from "@/hooks/use-chat-draft";
+import { useChatToolConfig } from "@/hooks/use-chat-tool-config";
 import { useChatSeen } from "@/hooks/use-chat-seen";
 import { SUSPENSION_MIN_HIDDEN_MS, useOnResume } from "@/hooks/use-on-resume";
 import { loadDraft } from "@/lib/chat/draft";
@@ -34,7 +35,6 @@ import {
 import { sendChatMessage } from "@/lib/chat/send-message";
 import type { UploadProgress } from "@/lib/files/upload-client";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
-import type { ToolConfig } from "@/lib/pi/tool-config";
 import { useChatSessionState } from "./use-chat-session-state";
 import { useSessionPrompts } from "./use-session-prompts";
 import { useCommandOptions } from "./use-command-options";
@@ -238,13 +238,12 @@ export function ChatInterface({
     defaultModelId,
     thinkingLevel,
     setThinkingLevel,
-    toolConfig,
     subagentOf,
     archivedReadOnly,
     applySession,
     saveTitle,
-    toggleTool,
   } = useChatSessionState(sessionId);
+  const { toolConfig, toggleTool } = useChatToolConfig(sessionId);
 
   const { prompts, refresh: refreshPrompts } = useSessionPrompts(sessionId);
   const { listed: commandOptions, request: requestCommandOptions } = useCommandOptions(sessionId);
@@ -279,7 +278,6 @@ export function ChatInterface({
           modelProvider?: string;
           modelName?: string;
           thinkingLevel?: string;
-          toolConfig?: ToolConfig;
           isGenerating?: boolean;
           isBuilding?: boolean;
           queueHeld?: boolean;
@@ -337,6 +335,7 @@ export function ChatInterface({
     () => (sessionPanel ? latestShownFile(messages) : null),
     [sessionPanel, messages],
   );
+  const toolPanelProps = toolConfig ? { toolConfig, onToggleTool: toggleTool } : {};
 
   useEffect(() => {
     if (!latestShare || !filesInline || revealedShare.current === latestShare.id) return;
@@ -1318,8 +1317,7 @@ export function ChatInterface({
                 links={links}
                 sharedFile={latestShare}
                 messages={messages}
-                toolConfig={toolConfig}
-                onToggleTool={toggleTool}
+                {...toolPanelProps}
               />
             </div>
           </>
@@ -1335,8 +1333,7 @@ export function ChatInterface({
             links={links}
             sharedFile={latestShare}
             messages={messages}
-            toolConfig={toolConfig}
-            onToggleTool={toggleTool}
+            {...toolPanelProps}
           />
         )}
       </div>

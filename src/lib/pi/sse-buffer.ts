@@ -5,6 +5,7 @@
  * Supports the SSE spec's Last-Event-ID reconnection mechanism.
  */
 
+import type { Redis } from "ioredis";
 import { getRedis } from "@/lib/redis";
 
 const BUFFER_KEY_PREFIX = "chat:sse:buf:";
@@ -71,63 +72,122 @@ export interface BufferedEvent {
 }
 
 /**
- * Generate the next event ID for a session.
- * Uses Redis INCR for atomic monotonically increasing IDs across process restarts.
+ * What the write script does with the event: `store` keeps it for replay as
+ * well, `live` announces it without a buffer entry, `notice` skips the event ID
+ * too.
  */
-export async function nextEventId(sessionId: string): Promise<number> {
+const MODE_STORE = "store";
+const MODE_LIVE = "live";
+const MODE_NOTICE = "notice";
+type EventWriteMode = typeof MODE_STORE | typeof MODE_LIVE | typeof MODE_NOTICE;
+
+/**
+ * Everything one stream event writes, as a single Redis script: the next event
+ * ID, the replay buffer entry, and the publish to the session's channel.
+ *
+ * The buffer entry lands before any subscriber sees the message, so a client
+ * connecting mid-event never replays an event it also got live.
+ *
+ * The payload arrives in two halves and the script splices the ID between them:
+ * the JSON is serialized once by the publisher.
+ *
+ * KEYS: 1 event-ID counter, 2 the sorted-set buffer.
+ * ARGV: 1 mode (`store`, `live`, `notice`), 2 payload head, 3 payload tail,
+ * 4 buffer cap, 5 buffer TTL seconds, 6 counter TTL seconds, 7 channel.
+ */
+const WRITE_EVENT_LUA = `
+local mode = ARGV[1]
+
+local id = -1
+if mode ~= '${MODE_NOTICE}' then
+  id = redis.call('INCR', KEYS[1])
+  redis.call('EXPIRE', KEYS[1], ARGV[6])
+end
+
+local payload = ARGV[2] .. id .. ARGV[3]
+
+if mode == '${MODE_STORE}' then
+  redis.call('ZADD', KEYS[2], id, payload)
+  redis.call('ZREMRANGEBYRANK', KEYS[2], 0, -(tonumber(ARGV[4]) + 1))
+  redis.call('EXPIRE', KEYS[2], ARGV[5])
+end
+
+redis.call('PUBLISH', ARGV[7], payload)
+return id
+`;
+
+/** The payload's halves: `{"id":` + id + `,"event":"...","data":...}`. */
+const PAYLOAD_HEAD = '{"id":';
+
+const WRITE_EVENT_COMMAND = "writeSessionEvent";
+
+/** The script registered on the shared client by {@link eventWriter}. */
+interface SessionEventRedis extends Redis {
+  writeSessionEvent(
+    counterKey: string,
+    bufferKey: string,
+    mode: EventWriteMode,
+    payloadHead: string,
+    payloadTail: string,
+    bufferMaxSize: string,
+    bufferTtlSeconds: string,
+    counterTtlSeconds: string,
+    channel: string,
+  ): Promise<number>;
+}
+
+/** Clients the script is already registered on (a restart makes a new one). */
+const scriptedClients = new WeakSet<Redis>();
+
+function eventWriter(): SessionEventRedis {
   const redis = getRedis();
-  const counterKey = `${BUFFER_KEY_PREFIX}${sessionId}${COUNTER_KEY_SUFFIX}`;
-  // Long TTL so IDs stay monotonic across the whole generation. see the
-  // COUNTER_TTL_SECONDS comment above. One round trip instead of two: the
-  // counter refresh is part of the same transaction as the increment.
-  const results = await redis
-    .multi()
-    .incr(counterKey)
-    .expire(counterKey, COUNTER_TTL_SECONDS)
-    .exec();
-  const id = results?.[0]?.[1];
-  if (typeof id !== "number") {
-    throw new Error(`Unexpected Redis response for INCR ${counterKey}`);
+  if (!scriptedClients.has(redis)) {
+    // ioredis runs the script once by its source and EVALSHA after that.
+    redis.defineCommand(WRITE_EVENT_COMMAND, { numberOfKeys: 2, lua: WRITE_EVENT_LUA });
+    scriptedClients.add(redis);
   }
-  return id;
+  return redis as SessionEventRedis;
+}
+
+export interface SessionEventWrite {
+  sessionId: string;
+  event: string;
+  data: unknown;
+  /** Channel the event is published to. */
+  channel: string;
+  /** Announce the event without an ID or a buffer entry (a live-only notice). */
+  notice?: boolean;
 }
 
 /**
- * Store an SSE event in the buffer.
- * Returns the event ID assigned to this event.
+ * Record an event in the session's buffer and announce it on its channel, in
+ * one Redis round trip.
+ *
+ * Returns the event ID, or -1 for a notice.
  *
  * Cumulative text snapshots are buffered at most once per second (see
  * CUMULATIVE_EVENTS): they still get an ID and still go to every live client,
  * only the replay copy is throttled.
- *
- * The write is two MULTI transactions (the ID must exist before the sorted
- * set entry is scored with it): 2 Redis round trips per buffered event
- * instead of one per command.
  */
-export async function bufferEvent(
-  sessionId: string,
-  event: string,
-  data: unknown,
-): Promise<number> {
-  const redis = getRedis();
-  const id = await nextEventId(sessionId);
+export async function writeSessionEvent(write: SessionEventWrite): Promise<number> {
+  const mode: EventWriteMode = write.notice
+    ? MODE_NOTICE
+    : shouldSkipCumulativeSnapshot(write.sessionId, write.event)
+      ? MODE_LIVE
+      : MODE_STORE;
+  const dataJson = JSON.stringify(write.data) ?? "null";
 
-  if (shouldSkipCumulativeSnapshot(sessionId, event)) return id;
-
-  const bufKey = `${BUFFER_KEY_PREFIX}${sessionId}`;
-  const payload = JSON.stringify({ id, event, data });
-
-  // Sorted set: score = event ID (monotonic), value = JSON payload.
-  // Trim to max size (remove oldest events) and refresh the TTL in the same
-  // transaction.
-  await redis
-    .multi()
-    .zadd(bufKey, id, payload)
-    .zremrangebyrank(bufKey, 0, -(BUFFER_MAX_SIZE + 1))
-    .expire(bufKey, BUFFER_TTL_SECONDS)
-    .exec();
-
-  return id;
+  return eventWriter().writeSessionEvent(
+    `${BUFFER_KEY_PREFIX}${write.sessionId}${COUNTER_KEY_SUFFIX}`,
+    `${BUFFER_KEY_PREFIX}${write.sessionId}`,
+    mode,
+    PAYLOAD_HEAD,
+    `,"event":${JSON.stringify(write.event)},"data":${dataJson}}`,
+    String(BUFFER_MAX_SIZE),
+    String(BUFFER_TTL_SECONDS),
+    String(COUNTER_TTL_SECONDS),
+    write.channel,
+  );
 }
 
 /**

@@ -192,19 +192,16 @@ export function decideStaleGenerationAction(params: {
 }
 
 /**
- * Escape literal newlines in a JSON payload to prevent premature SSE event
- * termination. SSE spec: a line containing only "\n" terminates the event block.
+ * Format one SSE event. JSON.stringify escapes newlines, so the payload stays on
+ * one `data:` line.
  *
- * `id` is optional. unbuffered terminal events (e.g. an idle "done" or the
+ * `id` is optional. Unbuffered terminal events (e.g. an idle "done" or the
  * heartbeat ping) omit it so they don't disturb the client's Last-Event-ID.
- *
- * @param data - The value to serialize and escape.
  */
 export function formatSseEvent(event: string, data: unknown, id?: number): string {
   const json = JSON.stringify(data);
-  const escaped = json.replace(/\n/g, "\\n").replace(/\r/g, "\\r");
   const idLine = id !== undefined ? `id: ${id}\n` : "";
-  return `${idLine}event: ${event}\ndata: ${escaped}\n\n`;
+  return `${idLine}event: ${event}\ndata: ${json}\n\n`;
 }
 
 /** One event read back off an SSE stream. */

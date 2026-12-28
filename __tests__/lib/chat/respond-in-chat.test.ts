@@ -42,9 +42,10 @@ vi.mock("@/lib/pi/agent-pool", () => ({
 }));
 
 const mockResolveChatModel = vi.fn();
-vi.mock("@/lib/pi/chat-session-factory", () => ({
-  resolveChatModel: (...args: unknown[]) => mockResolveChatModel(...args),
-}));
+vi.mock("@/lib/pi/model-resolution", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pi/model-resolution")>();
+  return { ...actual, resolveChatModel: (...args: unknown[]) => mockResolveChatModel(...args) };
+});
 
 const mockPublish = vi.fn();
 vi.mock("@/lib/pi/session-events", () => ({

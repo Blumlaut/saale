@@ -24,7 +24,7 @@ import { prisma } from "@/lib/db";
 import { isSessionActive } from "@/lib/redis";
 import { endChatRun } from "@/lib/chat/run-record";
 import { get as getPoolEntry, getPoolKey } from "@/lib/pi/agent-pool";
-import { resolveChatModel } from "@/lib/pi/chat-session-factory";
+import { resolveChatModel } from "@/lib/pi/model-resolution";
 import { publishSessionEvent } from "@/lib/pi/session-events";
 import { waitForPersistenceTeardown } from "@/lib/pi/session-persistence";
 import { beginChatRun, dispatchChatRun, ensureChatAgent } from "./agent-run";

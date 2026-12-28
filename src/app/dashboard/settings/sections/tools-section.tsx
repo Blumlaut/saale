@@ -17,10 +17,9 @@ import {
 import { Wrench, Info, ChevronDown, ChevronRight, Code2 } from "lucide-react";
 import { AutosavedPage } from "../components/save-state";
 import { useUserSettings } from "../components/user-settings-provider";
-import type { ToolConfig, ToolExposureConfig } from "../types";
+import type { ToolExposureConfig } from "../types";
 import type { ToolInfo, ToolPolicy } from "@/lib/pi/tool-infos";
 import {
-  DEFAULT_TOOL_CONFIG,
   DEFAULT_TOOL_EXPOSURE,
   isCategoryEnabled,
   resolveCategoryExposure,
@@ -31,7 +30,7 @@ import {
 import { useFeatures } from "@/components/providers/features-provider";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import { getToolsByCategory, getUncategorizedTools, getDefaultPolicy } from "@/lib/pi/tool-infos";
-import { resolveCoderToolConfig } from "@/lib/pi/coder-tools";
+import { resolveChatToolConfig, resolveProjectToolConfig } from "@/lib/pi/tool-config";
 import { useMcpServers, type McpServer } from "@/hooks/use-mcp-servers";
 import { McpApprovalRows } from "@/components/mcp/mcp-approval-rows";
 import { withToolPolicy } from "@/components/mcp/mcp-policy";
@@ -48,8 +47,8 @@ export function ToolsSection() {
   const { settings, update, saveState } = useUserSettings();
   // A feature the account lacks takes its categories with it.
   const categories = availableToolCategories(useFeatures());
-  const toolConfig = (settings?.defaultToolConfig ?? DEFAULT_TOOL_CONFIG) as Required<ToolConfig>;
-  const coderToolConfig = resolveCoderToolConfig(settings?.coderToolConfig);
+  const toolConfig = resolveChatToolConfig(null, settings?.defaultToolConfig);
+  const coderToolConfig = resolveProjectToolConfig(settings?.coderToolConfig);
   const toolPolicies = (settings?.toolPolicies ?? {}) as Record<string, ToolPolicy>;
   const toolExposure = (settings?.toolExposure ?? {}) as ToolExposureConfig;
   const uncategorizedTools = getUncategorizedTools();

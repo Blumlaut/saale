@@ -2,14 +2,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // ─── Mocks ─────────────────────────────────────────────────────────────────
 
-const mockBufferEvent = vi.fn().mockResolvedValue(1);
+const mockWriteSessionEvent = vi.fn().mockResolvedValue(1);
 const mockClearBuffer = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/pi/sse-buffer", () => ({
-  bufferEvent: (...args: unknown[]) => mockBufferEvent(...args),
+  writeSessionEvent: (...args: unknown[]) => mockWriteSessionEvent(...args),
   clearBuffer: (...args: unknown[]) => mockClearBuffer(...args),
 }));
 
-// A fake Redis subscriber connection (createRedisClient) and publisher (getRedis).
+// A fake Redis subscriber connection (createRedisClient).
 const subscriberHandlers: Record<string, Set<(channel: string, message: string) => void>> = {};
 const mockSubscribe = vi.fn().mockResolvedValue("OK");
 const mockUnsubscribe = vi.fn().mockResolvedValue("OK");
@@ -22,11 +22,8 @@ const mockOn = vi.fn((event: string, handler: (channel: string, message: string)
 });
 const subscriberClient = { on: mockOn, subscribe: mockSubscribe, unsubscribe: mockUnsubscribe };
 
-const mockPublish = vi.fn().mockResolvedValue(1);
-const mockGetRedis = vi.fn().mockReturnValue({ publish: mockPublish });
 const mockCreateRedisClient = vi.fn().mockReturnValue(subscriberClient);
 vi.mock("@/lib/redis", () => ({
-  getRedis: () => mockGetRedis(),
   createRedisClient: () => mockCreateRedisClient(),
 }));
 
@@ -47,40 +44,32 @@ function deliverMessage(channel: string, payload: string) {
 describe("session-events bus", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockBufferEvent.mockResolvedValue(1);
+    mockWriteSessionEvent.mockResolvedValue(1);
     mockClearBuffer.mockResolvedValue(undefined);
-    mockPublish.mockResolvedValue(1);
     // NOTE: do NOT clear subscriberHandlers.message  the module-level
     // subscriber connection (and its message handler) persists across tests
     // within this file; deliverMessage must keep reaching it.
   });
 
   describe("publishSessionEvent", () => {
-    it("buffers the event and publishes it to the session channel", async () => {
-      mockBufferEvent.mockResolvedValueOnce(42);
+    it("records the event in the buffer and publishes it to the session channel", async () => {
+      mockWriteSessionEvent.mockResolvedValueOnce(42);
 
       const id = await publishSessionEvent("session-1", "token", { text: "hello" });
 
-      expect(mockBufferEvent).toHaveBeenCalledWith("session-1", "token", { text: "hello" });
-      expect(mockPublish).toHaveBeenCalledWith(
-        "chat:events:session-1",
-        JSON.stringify({ id: 42, event: "token", data: { text: "hello" } }),
-      );
+      expect(mockWriteSessionEvent).toHaveBeenCalledWith({
+        sessionId: "session-1",
+        event: "token",
+        data: { text: "hello" },
+        channel: "chat:events:session-1",
+      });
       expect(id).toBe(42);
     });
 
-    it("survives a publish failure (buffering still succeeded)", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      mockPublish.mockRejectedValueOnce(new Error("Redis down"));
+    it("surfaces a write failure to the caller", async () => {
+      mockWriteSessionEvent.mockRejectedValueOnce(new Error("Redis down"));
 
-      const id = await publishSessionEvent("session-1", "done", {});
-
-      expect(id).toBe(1);
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to publish session event"),
-        expect.any(Error),
-      );
-      consoleSpy.mockRestore();
+      await expect(publishSessionEvent("session-1", "done", {})).rejects.toThrow("Redis down");
     });
   });
 
@@ -88,28 +77,21 @@ describe("session-events bus", () => {
     it("publishes live without buffering or assigning an event id", async () => {
       await publishSessionNotice("session-1", "tool_approval_request", { toolCallId: "tc-1" });
 
-      expect(mockBufferEvent).not.toHaveBeenCalled();
-      expect(mockPublish).toHaveBeenCalledWith(
-        "chat:events:session-1",
-        JSON.stringify({
-          id: -1,
-          event: "tool_approval_request",
-          data: { toolCallId: "tc-1" },
-        }),
-      );
+      expect(mockWriteSessionEvent).toHaveBeenCalledWith({
+        sessionId: "session-1",
+        event: "tool_approval_request",
+        data: { toolCallId: "tc-1" },
+        channel: "chat:events:session-1",
+        notice: true,
+      });
     });
 
-    it("survives a publish failure", async () => {
-      const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-      mockPublish.mockRejectedValueOnce(new Error("Redis down"));
+    it("surfaces a write failure to the caller", async () => {
+      mockWriteSessionEvent.mockRejectedValueOnce(new Error("Redis down"));
 
-      await publishSessionNotice("session-1", "tool_approval_resolved", {});
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("Failed to publish session notice"),
-        expect.any(Error),
+      await expect(publishSessionNotice("session-1", "tool_approval_resolved", {})).rejects.toThrow(
+        "Redis down",
       );
-      consoleSpy.mockRestore();
     });
   });
 

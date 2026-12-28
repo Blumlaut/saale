@@ -341,6 +341,7 @@ export async function headSha(userId: string, dir: string): Promise<string> {
 export async function readCheckoutBranch(
   userId: string,
   dir: string,
+  timeoutSeconds?: number,
 ): Promise<{ readable: boolean; branch: string }> {
   // Answers both questions at once, and keeps answering for a repo with no
   // commits yet, where `rev-parse HEAD` cannot.
@@ -348,6 +349,7 @@ export async function readCheckoutBranch(
     cwd: dir,
     args: ["branch", "--show-current"],
     allowFailure: true,
+    timeoutSeconds,
   });
   return {
     readable: result.exitCode === 0,
@@ -362,10 +364,15 @@ export async function readCheckoutBranch(
  * Walking the whole tree is the expensive part, so this is asked last, after
  * the cheap questions have said the checkout has nothing else against it.
  */
-export async function isCheckoutClean(userId: string, dir: string): Promise<boolean> {
+export async function isCheckoutClean(
+  userId: string,
+  dir: string,
+  timeoutSeconds?: number,
+): Promise<boolean> {
   const { stdout } = await runGit(userId, {
     cwd: dir,
     args: ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    timeoutSeconds,
   });
   return stdout.trim() === "";
 }
@@ -450,15 +457,21 @@ export async function addWorktreeOnBranch(
  */
 export async function removeWorktree(
   userId: string,
-  options: { repoDir: string; dir: string; force?: boolean },
+  options: {
+    repoDir: string;
+    dir: string;
+    force?: boolean;
+    timeoutSeconds?: number | undefined;
+  },
 ): Promise<void> {
   const path = checkoutPath(userId, options.dir);
+  const timeoutSeconds = options.timeoutSeconds ?? REMOVE_TIMEOUT_SECONDS;
 
   if (!options.force) {
     await runGit(userId, {
       cwd: options.repoDir,
       args: ["worktree", "remove", path],
-      timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
+      timeoutSeconds,
     });
     return;
   }
@@ -469,24 +482,28 @@ export async function removeWorktree(
     cwd: options.repoDir,
     args: ["worktree", "remove", "--force", "--force", path],
     allowFailure: true,
-    timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
+    timeoutSeconds,
   });
   if (result.exitCode === 0) return;
 
   console.warn(
     `[coder] git would not remove ${options.dir}, deleting it instead: ${failureMessage(result)}`,
   );
-  await deleteWorktreeDirectory(userId, options.dir);
-  await pruneWorktrees(userId, options.repoDir);
+  await deleteWorktreeDirectory(userId, options.dir, timeoutSeconds);
+  await pruneWorktrees(userId, options.repoDir, timeoutSeconds);
 }
 
 /** Delete a checkout's directory without asking git. */
-export async function deleteWorktreeDirectory(userId: string, dir: string): Promise<void> {
+export async function deleteWorktreeDirectory(
+  userId: string,
+  dir: string,
+  timeoutSeconds: number = REMOVE_TIMEOUT_SECONDS,
+): Promise<void> {
   const path = checkoutPath(userId, dir);
   const result = await runInWorkspace(userId, {
     cwd: ".",
     command: `rm -rf -- ${shellQuote(path)}`,
-    timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
+    timeoutSeconds,
   });
   if (result.exitCode !== 0) {
     throw new GitError(failureMessage(result), ["rm", "-rf", path], result);
@@ -494,8 +511,17 @@ export async function deleteWorktreeDirectory(userId: string, dir: string): Prom
 }
 
 /** Drop metadata for worktrees whose directories are gone. */
-export async function pruneWorktrees(userId: string, repoDir: string): Promise<void> {
-  await runGit(userId, { cwd: repoDir, args: ["worktree", "prune"], allowFailure: true });
+export async function pruneWorktrees(
+  userId: string,
+  repoDir: string,
+  timeoutSeconds?: number,
+): Promise<void> {
+  await runGit(userId, {
+    cwd: repoDir,
+    args: ["worktree", "prune"],
+    allowFailure: true,
+    timeoutSeconds,
+  });
 }
 
 /** Line counts per changed path, staged and unstaged together against HEAD. */
@@ -760,11 +786,13 @@ export async function isBranchPushed(
   userId: string,
   dir: string,
   branch: string,
+  timeoutSeconds?: number,
 ): Promise<boolean> {
   const unpushed = await runGit(userId, {
     cwd: dir,
     args: ["log", branch, "--not", "--remotes", "--format=%H"],
     allowFailure: true,
+    timeoutSeconds,
   });
   return unpushed.stdout.trim() === "";
 }
@@ -781,10 +809,12 @@ export async function deleteBranch(
   options: {
     repoDir: string;
     branch: string;
+    timeoutSeconds?: number | undefined;
   },
 ): Promise<void> {
   await runGit(userId, {
     cwd: options.repoDir,
     args: ["update-ref", "-d", `refs/heads/${options.branch}`],
+    timeoutSeconds: options.timeoutSeconds,
   });
 }

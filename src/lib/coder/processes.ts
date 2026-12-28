@@ -92,11 +92,15 @@ export function listChatIdsCommand(procRoot = "/proc"): string {
 }
 
 /** Run one sweep script in the user's container. */
-async function runSweepCommand(userId: string, command: string): Promise<void> {
+async function runSweepCommand(
+  userId: string,
+  command: string,
+  timeoutSeconds: number = SWEEP_TIMEOUT_SECONDS,
+): Promise<void> {
   const result = await runInWorkspace(userId, {
     cwd: ".",
     command,
-    timeoutSeconds: SWEEP_TIMEOUT_SECONDS,
+    timeoutSeconds,
   });
   if (result.exitCode !== 0) {
     console.warn(`[coder] a process sweep of ${userId} exited ${result.exitCode}`);
@@ -140,7 +144,7 @@ export async function stopChatProcessesById(userId: string, chatId: string): Pro
 export async function stopChatProcesses(
   userId: string,
   sessionId: string,
-  options: { ownCheckout?: string | null } = {},
+  options: { ownCheckout?: string | null; timeoutSeconds?: number } = {},
 ): Promise<void> {
   const stopped = await stopTerminalExecs(userId, sessionId);
   if (stopped > 0) console.warn(`[coder] stopped ${stopped} terminal command(s) of ${sessionId}`);
@@ -150,5 +154,6 @@ export async function stopChatProcesses(
   await runSweepCommand(
     userId,
     stopProcessesCommand({ chatId: sessionId, ownCheckout: options.ownCheckout ?? null }),
+    options.timeoutSeconds,
   );
 }

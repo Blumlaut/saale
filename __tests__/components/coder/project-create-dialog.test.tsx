@@ -11,9 +11,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
  * first prompt comes back to the caller to start a chat with.
  */
 
-const mocks = vi.hoisted(() => ({ postJson: vi.fn() }));
+const mocks = vi.hoisted(() => ({ postJson: vi.fn(), fetchJson: vi.fn() }));
 
-vi.mock("@/lib/http", () => ({ postJson: mocks.postJson }));
+vi.mock("@/lib/http", () => ({ postJson: mocks.postJson, fetchJson: mocks.fetchJson }));
 
 import { ProjectCreateDialog } from "@/components/coder/project-create-dialog";
 
@@ -27,6 +27,7 @@ function setup(onCreated = vi.fn()) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.postJson.mockResolvedValue({ project: PROJECT });
+  mocks.fetchJson.mockResolvedValue({ settings: { coderToolConfig: null } });
 });
 
 describe("ProjectCreateDialog", () => {

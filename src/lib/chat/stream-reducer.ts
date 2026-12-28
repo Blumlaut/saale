@@ -45,7 +45,8 @@ export type StreamAction =
    * The model announced a call and is still writing its arguments. Pi emits the
    * call in the assistant message it streams (`toolcall_start` / `toolcall_delta`)
    * long before execution (`tool_start`), so without this the transcript shows
-   * nothing at all while the arguments are being filled in.
+   * nothing at all while the arguments are being filled in. `args` is a bounded
+   * preview while pending. `tool_start` carries the final arguments.
    */
   | {
       type: "tool_pending";

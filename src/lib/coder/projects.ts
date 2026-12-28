@@ -24,10 +24,11 @@ import {
   MAX_TRIAGE_TIMEOUT_MINUTES,
   MIN_TRIAGE_TIMEOUT_MINUTES,
 } from "@/lib/coder/issue-triage-rules";
-import { sparseToolConfig } from "@/lib/pi/coder-tools";
+import { sparseToolConfig } from "@/lib/pi/tool-config";
 import { LIVE_CHAT_WHERE } from "@/lib/chat/subagents";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
+import { syncProjectChatSessions } from "@/lib/pi/sync-pooled-session";
 import { CoderProjectError } from "./project-error";
 import {
   excludeEnvFiles,
@@ -96,6 +97,8 @@ const CHAT_ROW_SELECT = {
   archivingAt: true,
   deleteError: true,
   deleteErrorCode: true,
+  archiveError: true,
+  archiveErrorCode: true,
   coderWorktree: { select: { path: true, branch: true, status: true } },
 } as const;
 
@@ -167,6 +170,9 @@ export interface CoderProjectChat {
   /** Why the last delete of this chat stopped, and whether a retry can force it. */
   deleteError: string | null;
   deleteErrorCode: string | null;
+  /** Why the last archive of this chat stopped, and whether a retry can force it. */
+  archiveError: string | null;
+  archiveErrorCode: string | null;
   worktree: { path: string; branch: string; status: string } | null;
   /** What `gh` last said about the branch, null when there is none. */
   pullRequest: CoderPullRequestSummary | null;
@@ -437,6 +443,8 @@ type ChatRow = {
   archivingAt: Date | null;
   deleteError: string | null;
   deleteErrorCode: string | null;
+  archiveError: string | null;
+  archiveErrorCode: string | null;
   coderWorktree: { path: string; branch: string; status: string } | null;
 };
 
@@ -465,6 +473,8 @@ function mapChat(row: ChatRow): CoderProjectChat {
     archiving: row.archivingAt !== null,
     deleteError: row.deleteError,
     deleteErrorCode: row.deleteErrorCode,
+    archiveError: row.archiveError,
+    archiveErrorCode: row.archiveErrorCode,
     worktree: row.coderWorktree,
     pullRequest: mapPullRequest(row),
     pullRequestCheckedAt: row.prCheckedAt,
@@ -777,10 +787,9 @@ export async function updateProject(
     input.envFiles === undefined ? storedEnvFiles(project.envFiles) : parseEnvFiles(input.envFiles);
   const setupScript =
     input.setupScript === undefined ? project.setupScript : parseSetupScript(input.setupScript);
+  const previousToolConfig = sparseToolConfig(project.toolConfig);
   const toolConfig =
-    input.toolConfig === undefined
-      ? sparseToolConfig(project.toolConfig)
-      : sparseToolConfig(input.toolConfig);
+    input.toolConfig === undefined ? previousToolConfig : sparseToolConfig(input.toolConfig);
   const previousMode = normalizeChatMode(project.chatMode);
   // A documents project has one folder its chats share, so the mode is not a
   // question its settings can answer.
@@ -826,6 +835,11 @@ export async function updateProject(
   // something to hand the checkouts.
   if (input.envFiles !== undefined || chatMode !== previousMode) {
     await applyEnvToWorktrees(userId, { ...updated, chatMode }, envFiles);
+  }
+  // A pooled chat fixed its tools when it was built, so a changed category has
+  // to rebuild the project's chats before their next turn.
+  if (JSON.stringify(previousToolConfig) !== JSON.stringify(toolConfig)) {
+    await syncProjectChatSessions(userId, project.id);
   }
 
   return {
@@ -917,6 +931,8 @@ function serializeChat(chat: CoderProjectChat, generating: ReadonlySet<string>) 
     archiving: chat.archiving,
     deleteError: chat.deleteError,
     deleteErrorCode: chat.deleteErrorCode,
+    archiveError: chat.archiveError,
+    archiveErrorCode: chat.archiveErrorCode,
     worktree: chat.worktree,
     pullRequest: chat.pullRequest,
   };

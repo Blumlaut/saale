@@ -46,8 +46,8 @@ import {
   type StoredChatFile,
 } from "@/lib/file-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
-import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
-import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
+import { resolveChatDefaultModel } from "@/lib/pi/model-resolution";
+import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { newId } from "@/lib/ids";
 
 /**
@@ -159,10 +159,9 @@ export async function GET(
     isSendQueueHeld(sessionId),
   ]);
 
-  const fallbackModel =
-    chatSession.modelProvider && chatSession.modelName
-      ? null
-      : ((await resolveModelForPurpose(authResult.userId, chatModelPurpose(chatSession))) ?? null);
+  // What the Default row in the model picker names. Resolved even when the chat
+  // has its own pick: the row says what picking it would switch to.
+  const fallbackModel = (await resolveChatDefaultModel(authResult.userId, chatSession)) ?? null;
 
   // The active tool (if any) is persisted by the session event tracker at
   // tool_execution_start and cleared at tool_execution_end. It lets a client
@@ -202,16 +201,13 @@ export async function GET(
       archivedReadOnly: chatSession.archivedAt !== null && chatSession.projectId !== null,
       modelProvider: chatSession.modelProvider,
       modelName: chatSession.modelName,
-      // What answers while the chat has picked no model. the header names it
-      // instead of showing an empty picker. Null when nothing resolves.
+      // What answers while the chat has picked no model, and what the picker's
+      // Default row switches to. Null when nothing resolves.
       defaultModel: fallbackModel,
       thinkingLevel: chatSession.thinkingLevel,
-      toolConfig: chatSession.toolConfig,
-      // A coder chat lays these under its own, so the sheet shows the switches
-      // the session actually runs with.
-      projectToolConfig: chatSession.projectId
-        ? (await loadProjectChatDefaults(authResult.userId, chatSession.projectId)).toolConfig
-        : null,
+      // The switches this chat actually runs with: its own over its project's
+      // over the account's defaults, gated by features.
+      toolConfig: (await loadChatToolConfigState(authResult.userId, chatSession)).effective,
       isGenerating,
       isBuilding,
       queueHeld,

@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026.12.18 - 2026-12-27
+
+- resolve chat tools from one layered config (15e1dcd0)
+
+## 2026.12.17 - 2026-12-26
+
+- build one sse frame per event (6e16a1ea)
+- give stream events one redis round trip (55344dad)
+- sync modal scenarios with current overlays (531e8af1)
+- stop file re-read storm on chat writes (78470212)
+- bound tool_pending args to a clipped preview (241bd000)
+- drop redundant newline escapes in SSE payload (5131cc47)
+- route every mobile drawer through MobileNavSheet (1758d7e4)
+
+## 2026.12.16 - 2026-12-25
+
+- give the coder panel a tools tab (1930c32d)
+- fix stale llama.cpp caps dropping images (6dd843f8)
+- restore the coder panel's top tab strip (8b1f3a63)
+- rework the session panels (0658a2a3)
+- update imapflow to 2.15.2 (fa5618b8)
+- update minor and patch dependencies (e1e1f11e)
+- always pass --body to gh; test the PR dialog end to end (4f7d10e5)
+- share scout reading between triage and PR drafts (40420ca3)
+- generate pull request drafts like triage (9fc90687)
+- prompt for pull request title and body (a013e6fc)
+- keep archiving spinner until the archive lands (e9a0850e)
+- push to the same-named remote branch (ba96c9c9)
+- read thinking caps from llama model listings (9e31c9c2)
+- probe thinking levels for unloaded llama models (15d8bb0a)
+- match pi's named image read notice (331ea24e)
+- Apply suggestion from @blumlautsaale[bot] (05b7d084)
+- mint a chat token from the app's registered permissions (20927b05)
+- use a constant-outline spinner in chat (1664e511)
+- add e2e tests for spinner stability (ef7400a1)
+
 ## 2026.12.15 - 2026-12-24
 
 - show llama.cpp's configured server URL in the catalog (d8e14486)

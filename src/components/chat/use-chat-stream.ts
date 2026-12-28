@@ -8,7 +8,7 @@ import type {
   PluginWidgetData,
   TokenUsage,
 } from "./types";
-import { broadcastFilesChanged, broadcastFilesChangedAfterTool } from "@/lib/files/events";
+import { broadcastFilesChanged, toolWritesWorkspace } from "@/lib/files/events";
 import { streamReducer, type StreamAction } from "@/lib/chat/stream-reducer";
 import type { TurnStats } from "@/lib/pi/turn-stats";
 import { withDialog, withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
@@ -243,6 +243,9 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
   // chats don't flash a "Thinking…" indicator. the sidebar streaming dot
   // only lights up when a generation is actually streaming.
   let loadingSet = false;
+  // Turns that ended a workspace-writing tool: their broadcast waits for the
+  // turn boundary, where one read covers every write in the turn.
+  const wroteTurns = new Set<string>();
   const markLoading = () => {
     if (!loadingSet) {
       loadingSet = true;
@@ -336,6 +339,7 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
    */
   const handleDone = () => {
     loadingSet = false;
+    wroteTurns.clear();
     opts.setIsLoading(false);
     dispatch({ type: "generation_done" });
     // A `done` closes this chat's own run, so its cards are resolved or moot.
@@ -483,18 +487,15 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
         ...(parsed.result !== undefined ? { result: parsed.result } : {}),
         ...(parsed.isError !== undefined ? { isError: parsed.isError } : {}),
       });
-      // A tool that writes is done with the file, so the folder beside the chat
-      // shows the document now rather than at the end of the turn.
-      broadcastFilesChangedAfterTool(parsed.toolName);
+      // Defer the folder refresh to the turn boundary so a turn that writes
+      // through many tools reads the disk once.
+      if (toolWritesWorkspace(parsed.toolName)) wroteTurns.add(parsed.turnId);
       if (parsed.toolName) opts.onToolEnd?.(parsed.toolName);
     }
   });
 
   eventSource.addEventListener("turn_end", (event: MessageEvent) => {
     markLoading();
-    // The turn is over, so whatever it wrote is on disk: a document open beside
-    // the chat reads itself again.
-    broadcastFilesChanged();
     const parsed = parseEvent<{
       turnId: string;
       text?: string;
@@ -502,6 +503,9 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
       stats?: TurnStats | null;
     }>(event.data);
     if (parsed) {
+      // The turn is over, so whatever it wrote is on disk: a document open
+      // beside the chat reads itself once if this turn wrote.
+      if (wroteTurns.delete(parsed.turnId)) broadcastFilesChanged();
       dispatch({
         type: "turn_end",
         turnId: parsed.turnId,
@@ -520,6 +524,7 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
       rootMessageIdRef.current = null;
     }
     dispatch({ type: "turn_discarded", turnId: parsed.turnId, messageId: parsed.messageId });
+    wroteTurns.delete(parsed.turnId);
   });
 
   // ── Message saved: swap temp ID with real DB ID ───────────────────────

@@ -49,6 +49,8 @@ function chat(id: string, title: string, extra: Record<string, unknown> = {}) {
     archiving: false,
     deleteError: null,
     deleteErrorCode: null,
+    archiveError: null,
+    archiveErrorCode: null,
     origin: "user",
     worktree: { branch: `wt/${id}` },
     subagentCount: 0,

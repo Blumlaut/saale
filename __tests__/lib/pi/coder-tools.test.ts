@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CODER_TOOL_DEFAULTS,
-  resolveCoderToolConfig,
-  resolveCoderToolPolicies,
-  sparseToolConfig,
-} from "@/lib/pi/coder-tools";
+import { CODER_TOOL_DEFAULTS, resolveCoderToolPolicies } from "@/lib/pi/coder-tools";
 import { TOOL_CATEGORIES } from "@/lib/pi/tool-categories";
 import { findProperty } from "@/lib/settings/properties";
 
@@ -18,40 +13,6 @@ describe("coder tool config", () => {
     expect(CODER_TOOL_DEFAULTS.email).toBe(false);
     expect(CODER_TOOL_DEFAULTS.calendar).toBe(false);
     expect(CODER_TOOL_DEFAULTS.jobs).toBe(false);
-  });
-
-  it("follows the defaults for a category the stored config does not name", () => {
-    const config = resolveCoderToolConfig(null);
-    expect(Object.keys(config).sort()).toEqual(TOOL_CATEGORIES.map((c) => c.key).sort());
-    // A category added after the setting was stored is still resolved.
-    expect(config.watchers).toBe(CODER_TOOL_DEFAULTS.watchers);
-  });
-
-  it("lets a stored entry win over the default", () => {
-    const config = resolveCoderToolConfig({ email: true, terminal: false });
-    expect(config.email).toBe(true);
-    expect(config.terminal).toBe(false);
-    expect(config.memory).toBe(true);
-  });
-
-  it("ignores a stored value that is not a boolean", () => {
-    const config = resolveCoderToolConfig({ email: "yes", terminal: null });
-    expect(config.email).toBe(false);
-    expect(config.terminal).toBe(true);
-  });
-
-  it("lays the chat's own choices over the project's", () => {
-    const config = resolveCoderToolConfig({ email: false }, { email: true, calendar: true });
-    expect(config.email).toBe(false);
-    expect(config.calendar).toBe(true);
-    expect(config.terminal).toBe(CODER_TOOL_DEFAULTS.terminal);
-  });
-
-  it("keeps a stored project config to the categories that exist", () => {
-    expect(sparseToolConfig({ email: true, gone: true, jobs: "yes" })).toEqual({
-      email: true,
-    });
-    expect(sparseToolConfig(null)).toEqual({});
   });
 });
 

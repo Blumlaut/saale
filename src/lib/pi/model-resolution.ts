@@ -10,6 +10,31 @@ export function chatModelPurpose(chatSession: { projectId?: string | null }): "c
   return chatSession.projectId ? "coder" : "chat";
 }
 
+/** The model a chat's Default row names: its purpose's model, never its own pick. */
+export async function resolveChatDefaultModel(
+  userId: string,
+  chatSession: { projectId?: string | null },
+  ctx?: SessionBuildContext,
+): Promise<{ provider: string; name: string } | undefined> {
+  return resolveModelForPurpose(userId, chatModelPurpose(chatSession), undefined, ctx);
+}
+
+/** A chat's model: its own pick, else the model of the purpose it belongs to. */
+export async function resolveChatModel(
+  userId: string,
+  chatSession: {
+    modelProvider?: string | null;
+    modelName?: string | null;
+    projectId?: string | null;
+  },
+  ctx?: SessionBuildContext,
+): Promise<{ provider: string; name: string } | undefined> {
+  if (chatSession.modelProvider && chatSession.modelName) {
+    return { provider: chatSession.modelProvider, name: chatSession.modelName };
+  }
+  return resolveChatDefaultModel(userId, chatSession, ctx);
+}
+
 /**
  * Resolve the model to use for a specific purpose.
  *

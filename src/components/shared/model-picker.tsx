@@ -93,6 +93,11 @@ interface ModelPickerProps {
    */
   type?: "chat" | "classifier" | "image";
   /**
+   * Offer a Default row that clears the pick, so what Settings names answers.
+   * Picking it calls onChange("").
+   */
+  allowDefault?: boolean;
+  /**
    * The session's thinking level, with a setter: a reasoning model's effort
    * label beside its name opens a dialog to change it. Without both, rows
    * pick the model only. Only the chat header passes these.
@@ -129,6 +134,7 @@ export function ModelPicker({
   hideLabelWhenNarrow = false,
   endpoint = "/api/providers/models",
   type = "chat",
+  allowDefault = false,
   triggerClassName,
   thinkingLevel,
   onThinkingChange,
@@ -213,16 +219,17 @@ export function ModelPicker({
     return result;
   }, [grouped, search]);
 
-  // Flat list for keyboard navigation
+  // Flat list for keyboard navigation. The Default row leads it; a null model
+  // is the row that clears the pick.
   const flatList = useMemo(() => {
-    const items: Array<{ model: ModelInfo; providerKey: string }> = [];
-    for (const [providerKey, providerModels] of Object.entries(filteredGroups)) {
+    const items: Array<{ model: ModelInfo | null }> = allowDefault ? [{ model: null }] : [];
+    for (const providerModels of Object.values(filteredGroups)) {
       for (const m of providerModels) {
-        items.push({ model: m, providerKey });
+        items.push({ model: m });
       }
     }
     return items;
-  }, [filteredGroups]);
+  }, [filteredGroups, allowDefault]);
 
   const selected = models.find((m) => `${m.provider}/${m.id}` === value);
   // A picked model the listing no longer serves still reads as picked: the
@@ -260,6 +267,8 @@ export function ModelPicker({
 
   const effortOptions = thinkingLevelOptionsFor(thinking.levels);
   const effortLabel = (id: string) => THINKING_LEVEL_OPTIONS.find((l) => l.id === id)?.label ?? id;
+  // "default" is Saale's "no opinion": the model keeps its own effort.
+  const isDefaultEffort = (id: string) => id === "default" || id === "";
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
@@ -271,11 +280,11 @@ export function ModelPicker({
     } else if (e.key === "Enter" && highlightIndex >= 0 && flatList[highlightIndex]) {
       e.preventDefault();
       const item = flatList[highlightIndex]!;
-      handleSelect(`${item.model.provider}/${item.model.id}`);
+      handleSelect(item.model ? `${item.model.provider}/${item.model.id}` : "");
     }
   };
 
-  const totalFiltered = flatList.length;
+  const totalFiltered = flatList.length - (allowDefault ? 1 : 0);
   const hasResults = totalFiltered > 0;
 
   return (
@@ -376,95 +385,135 @@ export function ModelPicker({
                   <p className="text-muted-foreground mt-1 text-xs">Add an API key in Settings</p>
                 </div>
               ) : (
-                Object.entries(filteredGroups).map(([providerKey, providerModels]) => (
-                  <div key={providerKey}>
-                    {/* stays in view while the provider's own models scroll */}
-                    <div className="bg-popover sticky top-0 z-10 px-2.5 py-1.5">
-                      <span className="console-label">
-                        {providerModels[0]?.providerName ?? providerKey}
-                      </span>
-                    </div>
+                <>
+                  {allowDefault && (
+                    <>
+                      <button
+                        className={cn(
+                          "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
+                          highlightIndex === 0 ? "bg-accent" : "hover:bg-accent/60",
+                          !value && "bg-primary/10",
+                        )}
+                        onClick={() => handleSelect("")}
+                        onMouseEnter={() => setHighlightIndex(0)}
+                      >
+                        <div className="flex h-4 w-4 shrink-0 items-center justify-center">
+                          {!value && <Check className="text-primary h-3.5 w-3.5" />}
+                        </div>
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                          <span className={cn("shrink-0 text-sm", !value && "font-medium")}>
+                            Default
+                          </span>
+                          <span
+                            className="text-muted-foreground min-w-0 truncate text-xs"
+                            title={fallbackLabel ?? undefined}
+                          >
+                            {fallbackLabel ?? "no model set in Settings"}
+                          </span>
+                        </div>
+                      </button>
+                      <Separator className="mx-1 my-1" />
+                    </>
+                  )}
+                  {Object.entries(filteredGroups).map(([providerKey, providerModels]) => (
+                    <div key={providerKey}>
+                      {/* stays in view while the provider's own models scroll */}
+                      <div className="bg-popover sticky top-0 z-10 px-2.5 py-1.5">
+                        <span className="console-label">
+                          {providerModels[0]?.providerName ?? providerKey}
+                        </span>
+                      </div>
 
-                    {providerModels.map((model) => {
-                      const modelValue = `${model.provider}/${model.id}`;
-                      const isSelected = modelValue === value;
-                      const isFallback = !value && modelValue === fallback;
-                      const flatIndex = flatList.findIndex(
-                        (item) =>
-                          item.model.id === model.id && item.model.provider === model.provider,
-                      );
-                      const isHighlighted = flatIndex === highlightIndex;
+                      {providerModels.map((model) => {
+                        const modelValue = `${model.provider}/${model.id}`;
+                        const isSelected = modelValue === value;
+                        // The Default row already names it when the picker offers one.
+                        const isFallback = !allowDefault && !value && modelValue === fallback;
+                        const flatIndex = flatList.findIndex(
+                          (item) =>
+                            item.model !== null &&
+                            item.model.id === model.id &&
+                            item.model.provider === model.provider,
+                        );
+                        const isHighlighted = flatIndex === highlightIndex;
 
-                      return (
-                        <button
-                          key={model.id}
-                          className={cn(
-                            "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-                            isHighlighted ? "bg-accent" : "hover:bg-accent/60",
-                            isSelected && "bg-primary/10",
-                          )}
-                          onClick={() => handleSelect(modelValue)}
-                          onMouseEnter={() => setHighlightIndex(flatIndex)}
-                        >
-                          {/* Check indicator */}
-                          <div className="flex h-4 w-4 shrink-0 items-center justify-center">
-                            {isSelected && <Check className="text-primary h-3.5 w-3.5" />}
-                          </div>
+                        return (
+                          <button
+                            key={model.id}
+                            className={cn(
+                              "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
+                              isHighlighted ? "bg-accent" : "hover:bg-accent/60",
+                              isSelected && "bg-primary/10",
+                            )}
+                            onClick={() => handleSelect(modelValue)}
+                            onMouseEnter={() => setHighlightIndex(flatIndex)}
+                          >
+                            {/* Check indicator */}
+                            <div className="flex h-4 w-4 shrink-0 items-center justify-center">
+                              {isSelected && <Check className="text-primary h-3.5 w-3.5" />}
+                            </div>
 
-                          {/* the group label already names the provider */}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  "line-clamp-2 min-w-0 flex-1 text-sm break-words",
-                                  isSelected && "font-medium",
-                                )}
-                                title={model.name}
-                              >
-                                {model.name}
-                              </span>
-                              {model.reasoning && (
-                                <Sparkles className="text-muted-foreground h-3 w-3 shrink-0" />
-                              )}
-                              {model.reasoning &&
-                                type === "chat" &&
-                                thinkingLevel !== undefined &&
-                                onThinkingChange && (
-                                  // A styled span, never a nested button: the row
-                                  // is the button. Clicking picks the effort, and
-                                  // the model with it when it is not picked yet.
-                                  <span
-                                    className="text-muted-foreground hover:text-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1 text-xs"
-                                    title="Change thinking effort"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      openEffortDialog(model);
-                                    }}
-                                  >
-                                    {effortLabel(thinkingLevel)}
+                            {/* the group label already names the provider */}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    "line-clamp-2 min-w-0 flex-1 text-sm break-words",
+                                    isSelected && "font-medium",
+                                  )}
+                                  title={model.name}
+                                >
+                                  {model.name}
+                                </span>
+                                {/* The sparkle is the effort button at the model's own
+                                    level; a chosen level names itself beside it. */}
+                                {model.reasoning &&
+                                  (type === "chat" &&
+                                  thinkingLevel !== undefined &&
+                                  onThinkingChange ? (
+                                    // A styled span, never a nested button: the row
+                                    // is the button. Clicking picks the effort, and
+                                    // the model with it when it is not picked yet.
+                                    <span
+                                      className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1 text-xs"
+                                      title="Change thinking effort"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openEffortDialog(model);
+                                      }}
+                                    >
+                                      <Sparkles className="h-3 w-3 shrink-0" />
+                                      {!isDefaultEffort(thinkingLevel) && (
+                                        <span>{effortLabel(thinkingLevel)}</span>
+                                      )}
+                                    </span>
+                                  ) : (
+                                    <Sparkles className="text-muted-foreground h-3 w-3 shrink-0" />
+                                  ))}
+                                {model.vision && (
+                                  <span title="Accepts image input">
+                                    <Eye className="text-muted-foreground h-3 w-3 shrink-0" />
                                   </span>
                                 )}
-                              {model.vision && (
-                                <span title="Accepts image input">
-                                  <Eye className="text-muted-foreground h-3 w-3 shrink-0" />
-                                </span>
-                              )}
-                              {isFallback && (
-                                <span className="text-muted-foreground shrink-0 text-xs">
-                                  default
-                                </span>
-                              )}
+                                {isFallback && (
+                                  <span className="text-muted-foreground shrink-0 text-xs">
+                                    default
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
 
-                    {/* Separator between providers */}
-                    {Object.keys(filteredGroups).indexOf(providerKey) <
-                      Object.keys(filteredGroups).length - 1 && <Separator className="mx-1 my-1" />}
-                  </div>
-                ))
+                      {/* Separator between providers */}
+                      {Object.keys(filteredGroups).indexOf(providerKey) <
+                        Object.keys(filteredGroups).length - 1 && (
+                        <Separator className="mx-1 my-1" />
+                      )}
+                    </div>
+                  ))}
+                </>
               )}
             </div>
           </ScrollArea>

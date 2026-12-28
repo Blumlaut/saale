@@ -184,7 +184,7 @@ async function resumeRun(run: InflightChatRun): Promise<ResumeOutcome> {
   // Loaded here, not at the top of the file: this pulls in Pi and the whole
   // tool registry, which must not sit in front of the boot's first request.
   const [{ resolveChatModel }, { createChatQueueDrain, dispatchPreparedChatRun, prepareChatRun }] =
-    await Promise.all([import("@/lib/pi/chat-session-factory"), import("@/lib/chat/run-prompt")]);
+    await Promise.all([import("@/lib/pi/model-resolution"), import("@/lib/chat/run-prompt")]);
 
   const model = await resolveChatModel(userId, chatSession);
   if (!model) {

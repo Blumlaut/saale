@@ -408,6 +408,61 @@ describe("createSessionEventTracker", () => {
     expect(toolStart.data.turnId).toBe(pending[0]!.data.turnId);
   });
 
+  it("sends a bounded prefix for a pending call's long arguments", async () => {
+    const { published } = setup();
+    mockSaveAssistantMessage.mockResolvedValue({ id: "msg-1" });
+
+    const session = createFakeSession();
+    createSessionEventTracker({ sessionId: "s1", userId: "u1", session });
+
+    const body = "line of a long file\n".repeat(2_000);
+    const emitArgs = (content: string) =>
+      session.emit({
+        type: "message_update",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "tc-1",
+              name: "write",
+              arguments: { path: "big.txt", content },
+            },
+          ],
+        },
+      });
+
+    vi.useFakeTimers();
+    try {
+      emitArgs(body.slice(0, 50));
+      vi.advanceTimersByTime(250);
+      emitArgs(body);
+      vi.advanceTimersByTime(250);
+      // The preview already holds its full prefix, so more body is not re-sent.
+      emitArgs(`${body}tail`);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const pending = published.filter((p) => p.event === "tool_pending");
+    expect(pending).toHaveLength(2);
+    for (const event of pending) {
+      expect(JSON.stringify(event.data.args).length).toBeLessThan(5_000);
+    }
+    const preview = pending[1]!.data.args as { path: string; content: string };
+    expect(preview.path).toBe("big.txt");
+    expect(preview.content.endsWith("…")).toBe(true);
+
+    const full = { path: "big.txt", content: body };
+    session.emit({
+      type: "tool_execution_start",
+      toolCallId: "tc-1",
+      toolName: "write",
+      args: full,
+    });
+    expect(published.find((p) => p.event === "tool_start")!.data.args).toEqual(full);
+  });
+
   it("sends only the tail of a chatty tool's live output", async () => {
     const { published } = setup();
     const session = createFakeSession();

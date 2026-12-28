@@ -39,6 +39,15 @@ export function forcedRetryError(
   return Object.assign(new Error(message), { code });
 }
 
+/** The reason and retry code a stopped cleanup leaves on its row. */
+export function cleanupFailure(err: unknown): { error: string; code?: CleanupCode } {
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  const message = err instanceof Error ? err.message : String(err);
+  return code === WORKTREE_KEPT_CODE
+    ? { error: message, code: WORKTREE_KEPT_CODE }
+    : { error: message };
+}
+
 /**
  * The error a batch of refused chats reports: the first reason, and a retry the
  * dialog will offer when every failure is one a confirmation gets past.

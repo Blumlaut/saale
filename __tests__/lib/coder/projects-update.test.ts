@@ -23,6 +23,7 @@ vi.mock("@/lib/db", () => ({
     user: { findUnique: vi.fn() },
     coderProject: { findFirst: mocks.findProject, update: mocks.updateProject },
     coderWorktree: { findMany: mocks.findWorktrees },
+    chatSession: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 

@@ -781,7 +781,7 @@ test.describe("coder panel", () => {
 
     const saved = page.waitForRequest(
       (request) =>
-        request.url().endsWith(`/api/coder/projects/${PROJECT_ID}`) && request.method() === "PATCH",
+        request.url().endsWith(`/api/chat/sessions/${CHAT_ID}`) && request.method() === "PATCH",
     );
     await web.click();
     expect((await saved).postDataJSON()).toMatchObject({ toolConfig: { web: false } });

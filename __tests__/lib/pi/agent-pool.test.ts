@@ -22,18 +22,15 @@ const NOW = 1_000_000;
 let now: ReturnType<typeof vi.spyOn>;
 
 // Mock Redis (used by SseDispatcher via sse-buffer)
-const mockRedisIncr = vi.fn().mockResolvedValue(1);
-const mockRedisExpire = vi.fn().mockResolvedValue(1);
-const mockRedisZadd = vi.fn().mockResolvedValue(true);
-const mockRedisZremrangebyrank = vi.fn().mockResolvedValue(0);
+const mockRedisWriteSessionEvent = vi.fn().mockResolvedValue(1);
+const mockRedisZrangebyscore = vi.fn().mockResolvedValue([]);
 const mockRedisDel = vi.fn().mockResolvedValue(1);
 
 vi.mock("@/lib/redis", () => ({
   getRedis: () => ({
-    incr: mockRedisIncr,
-    expire: mockRedisExpire,
-    zadd: mockRedisZadd,
-    zremrangebyrank: mockRedisZremrangebyrank,
+    defineCommand: vi.fn(),
+    writeSessionEvent: mockRedisWriteSessionEvent,
+    zrangebyscore: mockRedisZrangebyscore,
     del: mockRedisDel,
   }),
 }));

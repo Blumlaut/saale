@@ -164,6 +164,23 @@ export interface CoderMockOptions {
 
 /** Every coder route the panel reads, stubbed. */
 export async function mockCoder(page: Page, options: CoderMockOptions = {}) {
+  let chatTools: Record<string, boolean> = { web: true };
+  await page.route(new RegExp(`/api/chat/sessions/${CHAT_ID}$`), (route) => {
+    const request = route.request();
+    if (request.method() === "GET") {
+      return route.fulfill({ json: { session: { id: CHAT_ID, toolConfig: chatTools } } });
+    }
+    if (request.method() === "PATCH") {
+      const body = request.postDataJSON() as { toolConfig?: Record<string, boolean> };
+      chatTools = { ...chatTools, ...(body.toolConfig ?? {}) };
+      return route.fulfill({ json: { session: { id: CHAT_ID, toolConfig: chatTools } } });
+    }
+    return route.fallback();
+  });
+  await page.route(/\/api\/settings$/, (route) =>
+    route.fulfill({ json: { settings: { coderToolConfig: null } } }),
+  );
+
   // The folded chat is a stub, so its conversation has to answer too.
   await page.route(new RegExp(`/api/chat/sessions/${FOLDED_CHAT.id}/messages$`), (route) =>
     route.fulfill({ json: { messages: [], session: { title: FOLDED_CHAT.title } } }),

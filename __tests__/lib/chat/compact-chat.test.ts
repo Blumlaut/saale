@@ -32,9 +32,10 @@ vi.mock("@/lib/chat/agent-run", () => ({
   ensureChatAgent: mockEnsureChatAgent,
 }));
 
-vi.mock("@/lib/pi/chat-session-factory", () => ({
-  resolveChatModel: mockResolveChatModel,
-}));
+vi.mock("@/lib/pi/model-resolution", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pi/model-resolution")>();
+  return { ...actual, resolveChatModel: mockResolveChatModel };
+});
 
 vi.mock("@/lib/chat/compaction", () => ({
   saveCompactionMessage: mockSaveCompactionMessage,
