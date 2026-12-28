@@ -4,33 +4,24 @@ import fs from "fs/promises";
 import { Readable } from "node:stream";
 import { prisma } from "@/lib/db";
 import { withSession } from "@/lib/chat/route";
+import { resolveChatAccess } from "@/lib/cowork/access";
 import { resolveImagePath } from "@/lib/image-attachment";
 
 /**
  * GET /api/chat/attachments/:id. Serve a stored image attachment.
  *
- * Authenticates the user, verifies ownership of the parent chat session,
- * and serves the file with appropriate caching headers.
+ * Authenticates the user, checks they can reach the chat the attachment belongs
+ * to, and serves the file with appropriate caching headers.
  */
 export const GET = withSession<{ id: string }>(async ({ params: { id }, userId }) => {
-  // Look up the attachment and verify ownership via session
   const attachment = await prisma.chatAttachment.findFirst({
-    where: {
-      storageId: id,
-      message: {
-        session: {
-          userId,
-        },
-      },
-    },
-    include: {
-      message: {
-        select: {
-          session: {
-            select: { userId: true },
-          },
-        },
-      },
+    where: { storageId: id },
+    select: {
+      storageId: true,
+      storagePath: true,
+      mimeType: true,
+      fileName: true,
+      message: { select: { session: { select: { id: true } } } },
     },
   });
 
@@ -38,8 +29,14 @@ export const GET = withSession<{ id: string }>(async ({ params: { id }, userId }
     return new NextResponse("Not found", { status: 404 });
   }
 
-  // Resolve the user from the chat session (not the auth session. could differ if sharing)
-  const ownerId = attachment.message.session.userId;
+  // Any account that can reach the chat may read its attachments.
+  const access = await resolveChatAccess(userId, attachment.message.session.id);
+  if (!access) {
+    return new NextResponse("Not found", { status: 404 });
+  }
+
+  // The bytes live in the workspace of the account the chat belongs to.
+  const ownerId = access.ownerId;
 
   try {
     const fullPath = resolveImagePath(ownerId, attachment.storagePath);
@@ -49,7 +46,7 @@ export const GET = withSession<{ id: string }>(async ({ params: { id }, userId }
 
     const headers: Record<string, string> = {
       "Content-Type": attachment.mimeType,
-      "Cache-Control": "public, max-age=86400, immutable",
+      "Cache-Control": "private, max-age=86400, immutable",
       "Content-Length": String(stats.size),
       // Attachments can be any file type the user uploaded. never let the
       // browser sniff the content into something executable.

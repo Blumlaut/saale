@@ -20,7 +20,7 @@ import {
   FileUploadError,
   WorkspaceUnavailableError,
 } from "./errors";
-import { isSafeEntryName, requireWithinRoot } from "./paths";
+import { isSafeEntryName, resolveWithinRoot } from "./paths";
 import { parseFileTargetToken } from "./target-tokens";
 import { openFileTarget, type OpenedFileTarget } from "./targets";
 
@@ -50,8 +50,44 @@ export async function openRequestTarget(
  * stays refused.
  */
 export function resolveRequestPath(opened: OpenedFileTarget, requested: string | null): string {
-  const path = requested && requested !== "/" ? requested : opened.info.root;
-  return requireWithinRoot(opened.info.root, path);
+  const fallback = opened.defaultPath ?? opened.info.root;
+  let path = requested && requested !== "/" ? requested : fallback;
+  if (opened.defaultPath && path === opened.info.root) path = opened.defaultPath;
+  return requireTargetPath(opened, path);
+}
+
+/**
+ * Resolve a path into any of the opened target's allowed roots.
+ *
+ * A relative path is workspace-relative, the same as for an unconfined target.
+ * An absolute path is checked against every folder the target may reach.
+ */
+export function requireTargetPath(opened: OpenedFileTarget, path: string): string {
+  const roots = opened.allowedRoots?.length ? opened.allowedRoots : [opened.info.root];
+  if (path.startsWith("/")) {
+    for (const root of roots) {
+      const resolved = resolveWithinRoot(root, path);
+      if (resolved.inside) return resolved.path;
+    }
+    throw new FilePathEscapeError(path);
+  }
+  const absolute = resolveWithinRoot(opened.info.root, path);
+  if (!absolute.inside) throw new FilePathEscapeError(path);
+  for (const root of roots) {
+    const resolved = resolveWithinRoot(root, absolute.path);
+    if (resolved.inside) return resolved.path;
+  }
+  throw new FilePathEscapeError(path);
+}
+
+/** Whether a resolved path is one of the target's own roots. */
+export function isTargetRoot(opened: OpenedFileTarget, path: string): boolean {
+  const roots = opened.allowedRoots?.length ? opened.allowedRoots : [opened.info.root];
+  const normalized = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  return roots.some((root) => {
+    const base = root.length > 1 ? root.replace(/\/+$/, "") : root;
+    return normalized === base;
+  });
 }
 
 /** A child of `dir` named `name`, refusing a name that is not one path segment. */

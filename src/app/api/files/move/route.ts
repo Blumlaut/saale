@@ -7,6 +7,7 @@ import {
   childPath,
   fileErrorResponse,
   openRequestTarget,
+  isTargetRoot,
   resolveRequestPath,
 } from "@/lib/files/request";
 import { moveEntrySchema } from "@/lib/files/schema";
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest) {
 
     const provider = target.opened.provider;
     const path = resolveRequestPath(target.opened, body.data.path);
-    if (path === target.opened.info.root) throw new FilePathEscapeError(path);
+    if (isTargetRoot(target.opened, path)) throw new FilePathEscapeError(path);
 
     const dir = resolveRequestPath(target.opened, body.data.dir);
     if (dir === path || dir.startsWith(`${path}/`)) throw new FilePathEscapeError(dir);

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonOrEmpty } from "@/lib/api-body";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import {
   GitActionNotReadyError,
   GitActionRefusedError,
@@ -19,7 +19,8 @@ import { GitError } from "@/lib/coder/git";
  *
  * The body names what to do and nothing about where: the checkout comes from
  * the chat's row. Paths are repo-relative and checked here, so a path is never
- * taken on trust from a client.
+ * taken on trust from a client. The command runs in the owner's workspace under
+ * the signed-in viewer's GitHub credential.
  */
 
 /** A repo-relative path, refused rather than cleaned when it is not one. */
@@ -61,8 +62,8 @@ const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("undo-commit") }),
 ]);
 
-export const POST = withSession<{ sessionId: string }>(
-  async ({ request, userId, params: { sessionId } }) => {
+export const POST = withChatSessionAccess<{ sessionId: string }>(
+  async ({ request, userId, viewerId, params: { sessionId } }) => {
     const body = await readJsonOrEmpty(request, `git action body for ${sessionId}`);
     const parsed = actionSchema.safeParse(body);
     if (!parsed.success) {
@@ -74,7 +75,12 @@ export const POST = withSession<{ sessionId: string }>(
     }
 
     try {
-      const result = await runGitAction(userId, sessionId, parsed.data satisfies GitAction);
+      const result = await runGitAction(
+        userId,
+        sessionId,
+        parsed.data satisfies GitAction,
+        viewerId,
+      );
       if (!result) return NextResponse.json({ error: "Session not found" }, { status: 404 });
       return NextResponse.json({ ok: true, output: result.output });
     } catch (err) {

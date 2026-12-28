@@ -29,6 +29,12 @@ import { LIVE_CHAT_WHERE } from "@/lib/chat/subagents";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
 import { syncProjectChatSessions } from "@/lib/pi/sync-pooled-session";
+import { getActiveSessions } from "@/lib/redis";
+import { resolveProjectAccess, toChatParticipant } from "@/lib/cowork/access";
+import { PARTICIPANT_SELECT } from "@/lib/cowork/participant-select";
+import { participantsBySession } from "@/lib/cowork/participants";
+import { unreadSessionIds } from "@/lib/cowork/seen";
+import type { ChatParticipant } from "@/lib/cowork/types";
 import { CoderProjectError } from "./project-error";
 import {
   excludeEnvFiles,
@@ -83,6 +89,9 @@ const SETTINGS_SELECT = {
 /** The columns a chat row shows, wherever one is listed. */
 const CHAT_ROW_SELECT = {
   id: true,
+  // Who the chat belongs to and who opened it decide what the viewer may do.
+  userId: true,
+  createdById: true,
   title: true,
   lastActivityAt: true,
   lastSeenAt: true,
@@ -141,6 +150,12 @@ export interface CoderProjectSummary {
   defaultBranch: string;
   kind: ProjectKind;
   chatMode: ChatMode;
+  /** Whether the viewer owns the project: false for one shared with them. */
+  isOwner: boolean;
+  /** The owner's account, set on a project shared with the viewer. */
+  ownerId?: string | undefined;
+  /** The owner as the list shows them, set on a project shared with the viewer. */
+  ownerName?: string | undefined;
   /** Worktrees still checked out, so removed ones do not inflate it. */
   worktreeCount: number;
   chatCount: number;
@@ -173,6 +188,10 @@ export interface CoderProjectChat {
   /** Why the last archive of this chat stopped, and whether a retry can force it. */
   archiveError: string | null;
   archiveErrorCode: string | null;
+  /** Who posted in the chat, other than the viewer, most recent first. */
+  participants: ChatParticipant[];
+  /** Whether the viewer may rename or delete the chat: its owner or the one who opened it. */
+  canManage: boolean;
   worktree: { path: string; branch: string; status: string } | null;
   /** What `gh` last said about the branch, null when there is none. */
   pullRequest: CoderPullRequestSummary | null;
@@ -219,6 +238,10 @@ export interface ProjectSettings {
 }
 
 export interface CoderProjectDetail extends ProjectSettings {
+  /** The owner's account: the workspace the project's chats run in. */
+  ownerId: string;
+  /** Whether the viewer owns the project, or reaches it as a member. */
+  isOwner: boolean;
   chats: CoderProjectChat[];
 }
 
@@ -429,6 +452,8 @@ export async function createProject(
 /** One chat row as the list holds it. */
 type ChatRow = {
   id: string;
+  userId: string;
+  createdById: string | null;
   title: string;
   lastActivityAt: Date;
   lastSeenAt: Date | null;
@@ -460,13 +485,20 @@ function mapPullRequest(row: ChatRow): CoderPullRequestSummary | null {
   };
 }
 
+/** What the viewer brings to a chat row: their read state and what they may do with it. */
+interface ChatRowView {
+  unread: boolean;
+  canManage: boolean;
+  participants: ChatParticipant[];
+}
+
 /** A chat row, with the worktree it runs in. */
-function mapChat(row: ChatRow): CoderProjectChat {
+function mapChat(row: ChatRow, view: ChatRowView): CoderProjectChat {
   return {
     id: row.id,
     title: row.title,
     lastActivityAt: row.lastActivityAt,
-    unread: row.lastSeenAt === null || row.lastActivityAt > row.lastSeenAt,
+    unread: view.unread,
     pinned: row.pinned,
     origin: row.origin,
     deleting: row.deletingAt !== null,
@@ -475,10 +507,163 @@ function mapChat(row: ChatRow): CoderProjectChat {
     deleteErrorCode: row.deleteErrorCode,
     archiveError: row.archiveError,
     archiveErrorCode: row.archiveErrorCode,
+    participants: view.participants,
+    canManage: view.canManage,
     worktree: row.coderWorktree,
     pullRequest: mapPullRequest(row),
     pullRequestCheckedAt: row.prCheckedAt,
   };
+}
+
+/** What a project summary is built from, whichever account the viewer is to it. */
+const PROJECT_SUMMARY_SELECT = {
+  id: true,
+  userId: true,
+  name: true,
+  slug: true,
+  repoPath: true,
+  defaultBranch: true,
+  chatMode: true,
+  kind: true,
+  updatedAt: true,
+  worktrees: { where: { status: WORKTREE_STATUS_ACTIVE }, select: { id: true } },
+  _count: { select: { chats: { where: LIVE_CHAT_WHERE } } },
+  chats: {
+    where: LIVE_CHAT_WHERE,
+    orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
+    take: CHATS_PER_PROJECT,
+    select: CHAT_ROW_SELECT,
+  },
+} satisfies Prisma.CoderProjectSelect;
+
+/** As above, with the account a shared project belongs to. */
+const SHARED_PROJECT_SELECT = {
+  ...PROJECT_SUMMARY_SELECT,
+  user: { select: PARTICIPANT_SELECT },
+} satisfies Prisma.CoderProjectSelect;
+
+/** A project row a summary is built from. */
+interface ProjectSummaryRow {
+  id: string;
+  userId: string;
+  name: string;
+  slug: string;
+  repoPath: string;
+  defaultBranch: string;
+  chatMode: string;
+  kind: string;
+  updatedAt: Date;
+  worktrees: { id: string }[];
+  _count: { chats: number };
+  chats: ChatRow[];
+  /** Selected on a shared project only. */
+  user?: {
+    id: string;
+    name: string | null;
+    username: string | null;
+    image: string | null;
+  } | null;
+}
+
+/** The viewer's read state and activity over every list a query returned. */
+interface ListChatState {
+  unread: Set<string>;
+  unreadCountByProject: Map<string, number>;
+  lastActivityByProject: Map<string, Date>;
+}
+
+/**
+ * The viewer's read marks over the live chats of some projects.
+ *
+ * The fold under a project carries a few chats. The row's dot counts every
+ * unread one, so the read state is read over all of them.
+ */
+async function loadListChatState(
+  viewerId: string,
+  projectIds: readonly string[],
+): Promise<ListChatState> {
+  const state: ListChatState = {
+    unread: new Set(),
+    unreadCountByProject: new Map(),
+    lastActivityByProject: new Map(),
+  };
+  if (projectIds.length === 0) return state;
+
+  const sessions = await prisma.chatSession.findMany({
+    where: { projectId: { in: [...projectIds] }, ...LIVE_CHAT_WHERE },
+    select: { id: true, userId: true, projectId: true, lastActivityAt: true, lastSeenAt: true },
+  });
+  state.unread = await unreadSessionIds(viewerId, sessions);
+
+  for (const session of sessions) {
+    const projectId = session.projectId;
+    if (!projectId) continue;
+    const last = state.lastActivityByProject.get(projectId);
+    if (!last || session.lastActivityAt > last) {
+      state.lastActivityByProject.set(projectId, session.lastActivityAt);
+    }
+    if (!state.unread.has(session.id)) continue;
+    state.unreadCountByProject.set(projectId, (state.unreadCountByProject.get(projectId) ?? 0) + 1);
+  }
+  return state;
+}
+
+/**
+ * One summary per project row, with the viewer's read state and teammates.
+ *
+ * `isOwner` is the viewer's relation to every row: the list either holds the
+ * projects they own or the ones shared with them.
+ */
+async function summarizeProjects(
+  viewerId: string,
+  rows: readonly ProjectSummaryRow[],
+  isOwner: boolean,
+  state?: ListChatState,
+): Promise<CoderProjectSummary[]> {
+  if (rows.length === 0) return [];
+
+  const chatState =
+    state ??
+    (await loadListChatState(
+      viewerId,
+      rows.map((row) => row.id),
+    ));
+  const folded = rows.flatMap((row) => row.chats);
+  const participants = await participantsBySession(
+    folded.map((chat) => ({ id: chat.id, userId: chat.userId })),
+    viewerId,
+  );
+
+  return rows.map((project) => ({
+    id: project.id,
+    name: project.name,
+    slug: project.slug,
+    repoPath: project.repoPath,
+    defaultBranch: project.defaultBranch,
+    kind: normalizeProjectKind(project.kind),
+    chatMode: normalizeChatMode(project.chatMode),
+    isOwner,
+    ...(project.user ? ownerFields(project.userId, project.user) : {}),
+    worktreeCount: project.worktrees.length,
+    chatCount: project._count.chats,
+    unreadChatCount: chatState.unreadCountByProject.get(project.id) ?? 0,
+    lastActivityAt: project.chats[0]?.lastActivityAt ?? null,
+    chats: project.chats.map((chat) =>
+      mapChat(chat, {
+        unread: chatState.unread.has(chat.id),
+        canManage: chat.userId === viewerId || chat.createdById === viewerId,
+        participants: participants.get(chat.id) ?? [],
+      }),
+    ),
+  }));
+}
+
+/** The owner columns a shared summary carries. */
+function ownerFields(
+  ownerId: string,
+  owner: NonNullable<ProjectSummaryRow["user"]>,
+): { ownerId: string; ownerName: string } {
+  return { ownerId, ownerName: toChatParticipant(owner).name };
 }
 
 /**
@@ -492,52 +677,37 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
   const projects = await prisma.coderProject.findMany({
     where: { userId },
     orderBy: [{ order: "asc" }, { updatedAt: "desc" }],
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      repoPath: true,
-      defaultBranch: true,
-      chatMode: true,
-      kind: true,
-      worktrees: { where: { status: WORKTREE_STATUS_ACTIVE }, select: { id: true } },
-      _count: { select: { chats: { where: LIVE_CHAT_WHERE } } },
-      chats: {
-        where: LIVE_CHAT_WHERE,
-        orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
-        take: CHATS_PER_PROJECT,
-        select: CHAT_ROW_SELECT,
-      },
-    },
+    select: PROJECT_SUMMARY_SELECT,
   });
+  return summarizeProjects(userId, projects, true);
+}
 
-  // The fold only carries the latest few chats, so the row's dot counts unread
-  // chats across all of them. Column-vs-column, so Prisma's where cannot say it.
-  const unreadRows = await prisma.$queryRaw<
-    { projectId: string; count: bigint | number }[]
-  >`SELECT "projectId", COUNT(*)::bigint AS count FROM "ChatSession"
-     WHERE "userId" = ${userId} AND "parentSessionId" IS NULL AND "projectId" IS NOT NULL
-       AND "origin" <> ${TRIAGE_CHAT_ORIGIN}
-       AND ("lastSeenAt" IS NULL OR "lastActivityAt" > "lastSeenAt")
-     GROUP BY "projectId"`;
-  const unreadByProject = new Map(unreadRows.map((row) => [row.projectId, Number(row.count)]));
+/**
+ * The projects other accounts have added the viewer to, latest activity first.
+ *
+ * A shared project's chats belong to its owner, so the viewer's read state is
+ * their own, each chat names the teammates who posted in it, and the summary
+ * names the account whose workspace the project lives in.
+ */
+export async function listSharedProjects(viewerId: string): Promise<CoderProjectSummary[]> {
+  const projects = await prisma.coderProject.findMany({
+    where: { members: { some: { userId: viewerId } } },
+    orderBy: { updatedAt: "desc" },
+    select: SHARED_PROJECT_SELECT,
+  });
+  if (projects.length === 0) return [];
 
-  const summaries = projects.map((project) => ({
-    id: project.id,
-    name: project.name,
-    slug: project.slug,
-    repoPath: project.repoPath,
-    defaultBranch: project.defaultBranch,
-    kind: normalizeProjectKind(project.kind),
-    chatMode: normalizeChatMode(project.chatMode),
-    worktreeCount: project.worktrees.length,
-    chatCount: project._count.chats,
-    unreadChatCount: unreadByProject.get(project.id) ?? 0,
-    lastActivityAt: project.chats[0]?.lastActivityAt ?? null,
-    chats: project.chats.map(mapChat),
-  }));
+  const state = await loadListChatState(
+    viewerId,
+    projects.map((project) => project.id),
+  );
+  const ordered = [...projects].sort((a, b) => activityTime(b, state) - activityTime(a, state));
+  return summarizeProjects(viewerId, ordered, false, state);
+}
 
-  return summaries;
+/** When a shared project last saw anything happen, for the list's order. */
+function activityTime(project: ProjectSummaryRow, state: ListChatState): number {
+  return (state.lastActivityByProject.get(project.id) ?? project.updatedAt).getTime();
 }
 
 /**
@@ -570,13 +740,16 @@ export async function reorderProjects(userId: string, orderedIds: string[]): Pro
   );
 }
 
-/** A project and its chats, or null when it is not this user's. */
+/** A project and its chats, or null when the viewer neither owns nor is a member of it. */
 export async function getProject(
-  userId: string,
+  viewerId: string,
   projectId: string,
 ): Promise<CoderProjectDetail | null> {
+  const access = await resolveProjectAccess(viewerId, projectId);
+  if (!access) return null;
+
   const project = await prisma.coderProject.findFirst({
-    where: { id: projectId, userId },
+    where: { id: projectId, userId: access.ownerId },
     select: {
       ...SETTINGS_SELECT,
       chats: {
@@ -588,6 +761,14 @@ export async function getProject(
   });
   if (!project) return null;
 
+  const [unread, participants] = await Promise.all([
+    unreadSessionIds(viewerId, project.chats),
+    participantsBySession(
+      project.chats.map((chat) => ({ id: chat.id, userId: chat.userId })),
+      viewerId,
+    ),
+  ]);
+
   return {
     id: project.id,
     name: project.name,
@@ -597,14 +778,24 @@ export async function getProject(
     defaultBranch: project.defaultBranch,
     kind: normalizeProjectKind(project.kind),
     chatMode: normalizeChatMode(project.chatMode),
-    envFiles: storedEnvFiles(project.envFiles),
-    setupScript: project.setupScript,
-    toolConfig: sparseToolConfig(project.toolConfig),
-    triageEnabled: project.triageEnabled,
-    triageModel: project.triageModel,
-    triageTimeoutMinutes: project.triageTimeoutMinutes,
-    triageLabels: project.triageLabels,
-    chats: project.chats.map(mapChat),
+    envFiles: access.isOwner ? storedEnvFiles(project.envFiles) : [],
+    setupScript: access.isOwner ? project.setupScript : null,
+    toolConfig: access.isOwner ? sparseToolConfig(project.toolConfig) : {},
+    triageEnabled: access.isOwner ? project.triageEnabled : false,
+    triageModel: access.isOwner ? project.triageModel : null,
+    triageTimeoutMinutes: access.isOwner
+      ? project.triageTimeoutMinutes
+      : MIN_TRIAGE_TIMEOUT_MINUTES,
+    triageLabels: access.isOwner ? project.triageLabels : [],
+    ownerId: access.ownerId,
+    isOwner: access.isOwner,
+    chats: project.chats.map((chat) =>
+      mapChat(chat, {
+        unread: unread.has(chat.id),
+        canManage: chat.userId === viewerId || chat.createdById === viewerId,
+        participants: participants.get(chat.id) ?? [],
+      }),
+    ),
   };
 }
 
@@ -868,6 +1059,36 @@ export async function generatingProjectIds(
   return new Set(rows.map((row) => row.projectId).filter((id): id is string => id !== null));
 }
 
+/**
+ * The active chats of the owners of shared projects, and which of those
+ * projects hold one.
+ *
+ * A shared project's chats belong to its owner, so their spinner reads the
+ * owner's Redis set. Each owner is asked once, however many projects they share.
+ */
+export async function sharedGenerating(
+  projects: ReadonlyArray<Pick<CoderProjectSummary, "ownerId">>,
+): Promise<{ generating: Set<string>; generatingProjects: Set<string> }> {
+  const generating = new Set<string>();
+  const generatingProjects = new Set<string>();
+
+  const ownerIds = [
+    ...new Set(projects.flatMap((project) => (project.ownerId ? [project.ownerId] : []))),
+  ];
+  const activeByOwner = new Map(
+    await Promise.all(
+      ownerIds.map(async (ownerId) => [ownerId, await getActiveSessions(ownerId)] as const),
+    ),
+  );
+
+  for (const [ownerId, active] of activeByOwner) {
+    for (const id of active) generating.add(id);
+    if (active.size === 0) continue;
+    for (const id of await generatingProjectIds(ownerId, active)) generatingProjects.add(id);
+  }
+  return { generating, generatingProjects };
+}
+
 /** A summary row as JSON, dates as ISO strings. */
 export function serializeProject(
   project: CoderProjectSummary,
@@ -882,6 +1103,8 @@ export function serializeProject(
     defaultBranch: project.defaultBranch,
     kind: project.kind,
     chatMode: project.chatMode,
+    isOwner: project.isOwner,
+    ...(project.ownerName === undefined ? {} : { ownerName: project.ownerName }),
     worktreeCount: project.worktreeCount,
     chatCount: project.chatCount,
     unreadChatCount: project.unreadChatCount,
@@ -891,14 +1114,23 @@ export function serializeProject(
   };
 }
 
-/** The list response body, with which chats are generating right now. */
+/**
+ * The list response body, with which chats are generating right now.
+ *
+ * `generating` and `generatingProjects` cover every workspace the list shows:
+ * the viewer's own, and each shared project's owner.
+ */
 export function serializeProjectList(
   projects: CoderProjectSummary[],
   generating: ReadonlySet<string>,
   generatingProjects: ReadonlySet<string> = new Set(),
+  sharedProjects: CoderProjectSummary[] = [],
 ) {
+  const serialize = (project: CoderProjectSummary) =>
+    serializeProject(project, generating, generatingProjects);
   return {
-    projects: projects.map((project) => serializeProject(project, generating, generatingProjects)),
+    projects: projects.map(serialize),
+    sharedProjects: sharedProjects.map(serialize),
   };
 }
 
@@ -933,6 +1165,8 @@ function serializeChat(chat: CoderProjectChat, generating: ReadonlySet<string>) 
     deleteErrorCode: chat.deleteErrorCode,
     archiveError: chat.archiveError,
     archiveErrorCode: chat.archiveErrorCode,
+    participants: chat.participants,
+    canManage: chat.canManage,
     worktree: chat.worktree,
     pullRequest: chat.pullRequest,
   };
@@ -956,6 +1190,7 @@ export function serializeProjectDetail(
       toolConfig: project.toolConfig,
       kind: project.kind,
       chatMode: project.chatMode,
+      isOwner: project.isOwner,
       triageEnabled: project.triageEnabled,
       triageModel: project.triageModel,
       triageTimeoutMinutes: project.triageTimeoutMinutes,

@@ -16,16 +16,18 @@ const {
   mockCount,
   mockCreate,
   mockGetActiveSessions,
-  mockOwnedProjectId,
-  mockGetProjectSettings,
+  mockResolveProjectAccess,
+  mockParticipantsBySession,
+  mockUnreadSessionIds,
 } = vi.hoisted(() => ({
   mockRequireSession: vi.fn(),
   mockFindMany: vi.fn(),
   mockCount: vi.fn(async () => 0),
   mockCreate: vi.fn(),
   mockGetActiveSessions: vi.fn(),
-  mockOwnedProjectId: vi.fn(),
-  mockGetProjectSettings: vi.fn(),
+  mockResolveProjectAccess: vi.fn(),
+  mockParticipantsBySession: vi.fn(),
+  mockUnreadSessionIds: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
@@ -42,9 +44,16 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/redis", () => ({ getActiveSessions: mockGetActiveSessions }));
 
-vi.mock("@/lib/coder/projects", () => ({
-  ownedProjectId: mockOwnedProjectId,
-  getProjectSettings: mockGetProjectSettings,
+vi.mock("@/lib/cowork/access", () => ({
+  resolveProjectAccess: mockResolveProjectAccess,
+}));
+
+vi.mock("@/lib/cowork/participants", () => ({
+  participantsBySession: mockParticipantsBySession,
+}));
+
+vi.mock("@/lib/cowork/seen", () => ({
+  unreadSessionIds: mockUnreadSessionIds,
 }));
 
 import { GET, POST } from "@/app/api/chat/sessions/route";
@@ -54,6 +63,8 @@ const NOW = new Date("2026-01-01T00:00:00.000Z");
 
 const STORED_ROW = {
   id: "chat-1",
+  userId: USER,
+  createdById: null,
   title: "Normal chat",
   temporary: false,
   messageCount: 2,
@@ -74,10 +85,11 @@ const PROJECT = {
   repoPath: "projects/saale-web",
   defaultBranch: "main",
   originUrl: null,
-  envFiles: [],
-  setupScript: null,
+  kind: "code" as const,
   chatMode: "worktree" as const,
 };
+
+const PROJECT_ACCESS = { project: PROJECT, ownerId: USER, isOwner: true };
 
 function listRequest(query = ""): NextRequest {
   return new NextRequest(`http://localhost/api/chat/sessions${query}`);
@@ -96,8 +108,19 @@ beforeEach(() => {
   mockRequireSession.mockResolvedValue({ ok: true, user: { id: USER, email: "ada@example.com" } });
   mockFindMany.mockResolvedValue([STORED_ROW]);
   mockGetActiveSessions.mockResolvedValue(new Set<string>());
-  mockOwnedProjectId.mockResolvedValue(null);
-  mockGetProjectSettings.mockResolvedValue(PROJECT);
+  mockResolveProjectAccess.mockResolvedValue(null);
+  mockParticipantsBySession.mockResolvedValue(new Map());
+  mockUnreadSessionIds.mockImplementation(
+    async (
+      _viewerId: string,
+      sessions: Array<{ id: string; lastActivityAt: Date; lastSeenAt: Date | null }>,
+    ) =>
+      new Set(
+        sessions
+          .filter((s) => s.lastSeenAt === null || s.lastActivityAt > s.lastSeenAt)
+          .map((s) => s.id),
+      ),
+  );
   mockCreate.mockImplementation(({ data }: { data: Record<string, unknown> }) =>
     Promise.resolve({ ...STORED_ROW, ...data }),
   );
@@ -125,13 +148,13 @@ describe("GET /api/chat/sessions", () => {
   });
 
   it("lists one project's coder chats when a project is given", async () => {
+    mockResolveProjectAccess.mockResolvedValue(PROJECT_ACCESS);
     const res = await GET(listRequest("?projectId=project-1"));
 
     expect(res.status).toBe(200);
-    expect(mockGetProjectSettings).toHaveBeenCalledWith(USER, "project-1");
+    expect(mockResolveProjectAccess).toHaveBeenCalledWith(USER, "project-1");
     const args = mockFindMany.mock.calls[0]![0] as { where: Record<string, unknown> };
     expect(args.where).toEqual({
-      userId: USER,
       projectId: "project-1",
       parentSessionId: null,
       archivedAt: null,
@@ -140,6 +163,7 @@ describe("GET /api/chat/sessions", () => {
   });
 
   it("names the project and each chat's branch in a project's list", async () => {
+    mockResolveProjectAccess.mockResolvedValue(PROJECT_ACCESS);
     mockFindMany.mockResolvedValue([
       { ...STORED_ROW, origin: "watcher", coderWorktree: { branch: "wt/chat-1" } },
     ]);
@@ -181,7 +205,7 @@ describe("GET /api/chat/sessions", () => {
   });
 
   it("answers 404 for a project that is not this user's", async () => {
-    mockGetProjectSettings.mockResolvedValue(null);
+    mockResolveProjectAccess.mockResolvedValue(null);
 
     const res = await GET(listRequest("?projectId=someone-elses"));
 
@@ -193,11 +217,12 @@ describe("GET /api/chat/sessions", () => {
     const res = await GET(listRequest());
     const body = (await res.json()) as { project: unknown };
 
-    expect(mockGetProjectSettings).not.toHaveBeenCalled();
+    expect(mockResolveProjectAccess).not.toHaveBeenCalled();
     expect(body.project).toBeNull();
   });
 
   it("marks a chat that is generating from the redis set", async () => {
+    mockResolveProjectAccess.mockResolvedValue(PROJECT_ACCESS);
     mockGetActiveSessions.mockResolvedValue(new Set(["chat-1"]));
 
     const res = await GET(listRequest("?projectId=project-1"));
@@ -229,20 +254,19 @@ describe("GET /api/chat/sessions", () => {
 
 describe("POST /api/chat/sessions with a project", () => {
   it("stores the project on the new coder chat", async () => {
-    mockOwnedProjectId.mockResolvedValue("project-1");
+    mockResolveProjectAccess.mockResolvedValue(PROJECT_ACCESS);
 
     const res = await POST(postRequest({ title: "Fix it", projectId: "project-1" }));
 
     expect(res.status).toBe(200);
-    expect(mockOwnedProjectId).toHaveBeenCalledWith(USER, "project-1");
+    expect(mockResolveProjectAccess).toHaveBeenCalledWith(USER, "project-1");
     const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
     expect(data.projectId).toBe("project-1");
     expect(data.userId).toBe(USER);
   });
 
   it("answers 404 for another user's project and creates nothing", async () => {
-    mockOwnedProjectId.mockResolvedValue(null);
-    mockGetProjectSettings.mockResolvedValue(PROJECT);
+    mockResolveProjectAccess.mockResolvedValue(null);
 
     const res = await POST(postRequest({ title: "Fix it", projectId: "someone-elses" }));
 
@@ -250,11 +274,34 @@ describe("POST /api/chat/sessions with a project", () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it("refuses a member's tool overrides and temporary chat when they create a project chat", async () => {
+    mockResolveProjectAccess.mockResolvedValue({
+      project: PROJECT_ACCESS.project,
+      ownerId: "owner-1",
+      isOwner: false,
+    });
+
+    const overrides = await POST(
+      postRequest({ projectId: "project-1", toolConfig: { email: true } }),
+    );
+    expect(overrides.status).toBe(403);
+    const temporary = await POST(postRequest({ projectId: "project-1", temporary: true }));
+    expect(temporary.status).toBe(403);
+    expect(mockCreate).not.toHaveBeenCalled();
+
+    const created = await POST(postRequest({ projectId: "project-1", title: "Shared work" }));
+    expect(created.status).toBe(200);
+    const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data.userId).toBe("owner-1");
+    expect(data.createdById).toBe(USER);
+    expect(data.toolConfig).toBeUndefined();
+  });
+
   it("creates a normal chat when no project is given", async () => {
     const res = await POST(postRequest({ title: "Just chatting" }));
 
     expect(res.status).toBe(200);
-    expect(mockOwnedProjectId).not.toHaveBeenCalled();
+    expect(mockResolveProjectAccess).not.toHaveBeenCalled();
     const data = mockCreate.mock.calls[0]![0].data as Record<string, unknown>;
     expect(data.projectId).toBeUndefined();
   });

@@ -14,6 +14,7 @@ function message(id: string, queuedAt = new Date("2026-01-01T00:00:00Z")): Queue
     id,
     sessionId: "session-1",
     role: "user",
+    senderId: null,
     content: `text of ${id}`,
     thinking: null,
     toolCalls: null,

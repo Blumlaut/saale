@@ -37,6 +37,11 @@ export function workspaceTmpPath(root: string): string {
   return path.join(root, WORKSPACE_TMP_DIR);
 }
 
+/** Scratch directory shared by one project's uploads and chats. */
+export function projectStagingPath(root: string, slug: string): string {
+  return requireWithinRoot(root, path.join(root, WORKSPACE_TMP_DIR, "projects", slug));
+}
+
 /** The owner the app gives files, taken from the account commands run as. */
 export function workspaceOwner(): { uid: number; gid: number } | null {
   const config = sandboxConfig();

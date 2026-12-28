@@ -15,7 +15,7 @@ const {
     chatMessage: { findMany: vi.fn(), findFirst: vi.fn() },
     coderProject: { findFirst: vi.fn() },
     appSettings: { findUnique: vi.fn() },
-    user: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     adminSettings: { findUnique: vi.fn() },
   },
   mockIsSessionActive: vi.fn().mockResolvedValue(false),

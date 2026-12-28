@@ -138,3 +138,28 @@ describe("expandPromptInChat", () => {
     ).toBe("/unknown src");
   });
 });
+
+describe("shared project chats", () => {
+  it("does not offer or expand the owner's personal prompts to a member", async () => {
+    hoisted.db.sharedPrompt.findMany.mockResolvedValue([
+      prompt({ id: "shared-1", userId: undefined, name: "wip", content: "Write the notes." }),
+    ]);
+
+    const prompts = await promptsForChat(
+      "owner-1",
+      { id: "chat-1", projectId: "project-1" },
+      { includePersonal: false },
+    );
+    expect(prompts.map((entry) => entry.name)).toEqual(["wip"]);
+    expect(hoisted.db.prompt.findMany).not.toHaveBeenCalled();
+
+    const text = await expandPromptInChat({
+      userId: "owner-1",
+      sessionId: "chat-1",
+      text: "/review",
+      includePersonal: false,
+    });
+    expect(text).toBe("/review");
+    expect(hoisted.db.prompt.findMany).not.toHaveBeenCalled();
+  });
+});

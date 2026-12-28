@@ -33,9 +33,10 @@ export interface Db {
       select: { id: true };
     }) => Promise<{ id: string } | null>;
     updateMany: (args: {
-      where: { email: string };
-      data: { role: string };
+      where: { email?: string; role?: string };
+      data: { role?: string };
     }) => Promise<{ count: number }>;
+    deleteMany: (args: { where: { email?: string; id?: string } }) => Promise<{ count: number }>;
   };
   chatMessage: {
     create: (args: Record<string, unknown>) => Promise<{ id: string }>;
@@ -50,6 +51,10 @@ export interface Db {
   };
   coderProject: {
     create: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>;
+    deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
+  };
+  coderProjectMember: {
+    findMany: (args: Record<string, unknown>) => Promise<Array<{ userId: string }>>;
     deleteMany: (args: { where: Record<string, unknown> }) => Promise<{ count: number }>;
   };
   emailAccount: {

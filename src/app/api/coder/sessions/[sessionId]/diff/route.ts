@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { assertRepoRelativePath, loadSessionDiff } from "@/lib/coder/changes";
 import { GitError } from "@/lib/coder/git";
 
@@ -9,7 +9,7 @@ import { GitError } from "@/lib/coder/git";
  * One file's unified diff. The path is repo-relative and re-checked here, so a
  * crafted path cannot walk out of the worktree.
  */
-export const GET = withSession<{ sessionId: string }>(
+export const GET = withChatSessionAccess<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
     const params = request.nextUrl.searchParams;
     const rawPath = params.get("path");

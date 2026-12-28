@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
+import { requireChatSessionAccess } from "@/lib/chat/access";
+import { resolveChatAccess } from "@/lib/cowork/access";
 import { prisma } from "@/lib/db";
 import {
   claimPendingPrompt,
@@ -38,6 +39,7 @@ import {
 } from "@/lib/chat/run-prompt";
 import { getPendingApprovals, toApprovalPayload } from "@/lib/pi/tool-approval-gate";
 import { pendingSubagentApprovals } from "@/lib/chat/subagent-approvals";
+import { promptContentFor } from "@/lib/chat/third-party";
 import { getPendingPluginUiRequests, toPluginUiPayload } from "@/lib/plugin-ui/requests";
 
 const SSE_HEADERS = {
@@ -60,6 +62,8 @@ const SSE_HEADERS = {
  * Last-Event-ID reconnection or the replay dedupe.
  */
 const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
+/** How often an open member stream checks that the account still has access. */
+const MEMBER_ACCESS_CHECK_MS = 15_000;
 
 /**
  * How often a connection observing someone else's generation checks that it is
@@ -121,13 +125,14 @@ export async function GET(
   const { sessionId } = await params;
 
   // ── Auth ──────────────────────────────────────────────────────────────
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return new Response("Unauthorized", { status: 401 });
-  const chatSession = authResult.session;
-
-  if (!chatSession) {
-    return new Response("Not found", { status: 404 });
-  }
+  const authResult = await requireChatSessionAccess(sessionId);
+  if (!authResult.ok) return authResult.response;
+  const chatSession = authResult.access.session;
+  // Every pool, run and Redis key hangs off the account the chat belongs to,
+  // even when an invited member is watching it.
+  const ownerId = authResult.access.ownerId;
+  const viewerId = authResult.access.viewerId;
+  const memberViewer = !authResult.access.isOwner;
 
   // ── User settings are loaded per run by `ensureChatAgent` ─────────────
 
@@ -164,12 +169,12 @@ export async function GET(
     },
   });
 
-  const poolKey = getPoolKey(authResult.userId, sessionId);
+  const poolKey = getPoolKey(ownerId, sessionId);
   const pooled = getPoolEntry(poolKey);
 
   const [isGenerating, pendingPromptMessageId, bufferedTail, queuedCount, queueHeld, runRecord] =
     await Promise.all([
-      isSessionActive(authResult.userId, sessionId),
+      isSessionActive(ownerId, sessionId),
       getPendingPrompt(sessionId),
       getLastBufferedEvent(sessionId),
       countQueuedMessages(sessionId),
@@ -245,10 +250,10 @@ export async function GET(
   log("decision", `${action.type} (${action.reason}), lastEventId=${lastEventId}`);
 
   // ── Model resolution (prompt path only) ───────────────────────────────
-  const model = await resolveChatModel(authResult.userId, chatSession);
+  const model = await resolveChatModel(ownerId, chatSession);
 
   if (action.type === "prompt" && !model) {
-    endChatRun(authResult.userId, sessionId).catch(console.error);
+    endChatRun(ownerId, sessionId).catch(console.error);
     log("decision", "no model configured. returning error stream");
     const encoder = new TextEncoder();
     const errorEvent = encoder.encode(
@@ -297,10 +302,16 @@ export async function GET(
     }
   };
 
+  let memberAccessTimer: ReturnType<typeof setInterval> | null = null;
+
   const closeStream = () => {
     if (streamClosed) return;
     streamClosed = true;
     stopSupervisor();
+    if (memberAccessTimer) {
+      clearInterval(memberAccessTimer);
+      memberAccessTimer = null;
+    }
     heartbeat?.stop();
     if (streamController) {
       dispatcher.unsubscribe(streamController);
@@ -315,16 +326,29 @@ export async function GET(
     }
   };
 
+  // A member who loses access to the project stops receiving the chat.
+  if (memberViewer) {
+    memberAccessTimer = setInterval(() => {
+      resolveChatAccess(viewerId, sessionId)
+        .then((access) => {
+          if (!access) closeStream();
+        })
+        .catch((err: unknown) => {
+          console.error(`Failed to recheck access to chat ${sessionId}:`, err);
+        });
+    }, MEMBER_ACCESS_CHECK_MS);
+  }
+
   // ── Prompt helpers ────────────────────────────────────────────────────
   // One code path prompts every message: the message a POST claimed, and
   // every message the send queue drains afterwards (see run-prompt.ts).
 
   const prepareRun = (target: ChatPromptTarget, resume: boolean): Promise<PreparedChatRun | null> =>
-    prepareChatRun({ userId: authResult.userId, chatSession, model, target, resume, log });
+    prepareChatRun({ userId: ownerId, chatSession, model, target, resume, log });
 
   const dispatchRun = (run: PreparedChatRun): Promise<boolean> =>
     dispatchPreparedChatRun({
-      userId: authResult.userId,
+      userId: ownerId,
       chatSession,
       run,
       log,
@@ -333,7 +357,7 @@ export async function GET(
 
   /** Deliver whatever the user queued behind the current run; never throws. */
   const drainQueue = createChatQueueDrain({
-    userId: authResult.userId,
+    userId: ownerId,
     chatSession,
     model,
     log,
@@ -350,11 +374,15 @@ export async function GET(
     // A resume names its message (the one whose run died, which may sit before
     // the turns that run had saved); a fresh prompt takes the last one.
     const resume = action.resume === true;
-    const target = resume
+    const resumeTarget = resume
       ? await findPromptTarget(sessionId, action.messageId ?? lastMessage?.id)
       : lastMessage && lastMessage.role === "user"
         ? lastMessage
         : null;
+    // The prompt carries the third-party prefix a member's message needs.
+    const target = resumeTarget
+      ? { ...resumeTarget, content: promptContentFor(resumeTarget, ownerId) }
+      : null;
 
     if (!target) {
       action = { type: "done", reason: "the message to prompt is gone" };
@@ -425,7 +453,7 @@ export async function GET(
           const local = getPoolEntry(poolKey);
           const bufferTail = await getLastBufferedEvent(sessionId);
           const next = decideStaleGenerationAction({
-            isActiveElsewhere: await isSessionActive(authResult.userId, sessionId),
+            isActiveElsewhere: await isSessionActive(ownerId, sessionId),
             localRunInFlight: local?.promptInFlight === true || local?.session.isStreaming === true,
             bufferTailIsTerminal: bufferTail !== null && isTerminalBufferedEvent(bufferTail),
           });
@@ -442,7 +470,7 @@ export async function GET(
           stopSupervisor();
           // Nothing is running, so nothing is running a tool: drop the
           // bookkeeping the dead run left behind before clients reload.
-          await clearActiveToolState(sessionId, authResult.userId).catch((err) => {
+          await clearActiveToolState(sessionId, ownerId).catch((err) => {
             console.error(`Failed to clear stale active tool state for ${sessionId}:`, err);
           });
           if (streamController) dispatcher.emitLocal(streamController, "done", {});
@@ -475,7 +503,7 @@ export async function GET(
           //    linger. Live events keep them in sync afterwards.
           const [pendingApprovals, subagentApprovals, pendingDialogs] = await Promise.all([
             getPendingApprovals(sessionId),
-            pendingSubagentApprovals(authResult.userId, sessionId),
+            pendingSubagentApprovals(ownerId, sessionId),
             getPendingPluginUiRequests(sessionId),
           ]);
           write("approvals_snapshot", {

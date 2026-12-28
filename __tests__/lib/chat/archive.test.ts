@@ -9,8 +9,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * mark is still there, so an unarchive can cancel it before it lands.
  */
 
-const { mockFindFirst, mockUpdateMany, mockTransaction, mockReleaseCheckout } = vi.hoisted(() => ({
+const {
+  mockFindFirst,
+  mockUpdateMany,
+  mockTransaction,
+  mockReleaseCheckout,
+  mockResolveChatAccess,
+} = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
+  mockResolveChatAccess: vi.fn(),
   mockUpdateMany: vi.fn<
     (args: { where: Record<string, unknown>; data?: Record<string, unknown> }) => Promise<{
       count: number;
@@ -32,6 +39,10 @@ vi.mock("@/lib/db", () => ({
     chatSession: { findFirst: mockFindFirst, updateMany: mockUpdateMany },
     $transaction: mockTransaction,
   },
+}));
+
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: (...args: unknown[]) => mockResolveChatAccess(...args),
 }));
 
 vi.mock("@/lib/coder/worktree-removal", async () => {
@@ -56,6 +67,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockUpdateMany.mockResolvedValue({ count: 1 });
   mockReleaseCheckout.mockResolvedValue(undefined);
+  mockResolveChatAccess.mockImplementation(async (viewerId: string, sessionId: string) => ({
+    session: { id: sessionId, userId: viewerId, createdById: null },
+    ownerId: viewerId,
+    viewerId,
+    projectId: null,
+    isOwner: true,
+    canManage: true,
+  }));
 });
 
 describe("canUnarchive", () => {
@@ -418,5 +437,46 @@ describe("unarchiveChats", () => {
 
     expect(result.archived).toEqual([]);
     expect(result.failed[0]?.error).toBe("Chat not found");
+  });
+
+  it("refuses a shared chat the viewer cannot manage", async () => {
+    mockResolveChatAccess.mockResolvedValueOnce({
+      session: { id: "chat-1", userId: "owner-1", createdById: "someone-else" },
+      ownerId: "owner-1",
+      viewerId: "user-1",
+      projectId: "project-1",
+      isOwner: false,
+      canManage: false,
+    });
+
+    const result = await unarchiveChats("user-1", ["chat-1"]);
+
+    expect(result.archived).toEqual([]);
+    expect(result.failed[0]?.error).toBe("Only the chat's owner or creator can manage this chat");
+    expect(mockFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("unarchives a shared chat under its owner", async () => {
+    mockResolveChatAccess.mockResolvedValueOnce({
+      session: { id: "chat-1", userId: "owner-1", createdById: "user-1" },
+      ownerId: "owner-1",
+      viewerId: "user-1",
+      projectId: "project-1",
+      isOwner: false,
+      canManage: true,
+    });
+    mockFindFirst.mockResolvedValue({
+      projectId: null,
+      archivedAt: new Date(),
+      archivingAt: null,
+    });
+
+    const result = await unarchiveChats("user-1", ["chat-1"]);
+
+    expect(result.archived).toEqual(["chat-1"]);
+    expect(mockUpdateMany.mock.calls[0]![0]).toMatchObject({
+      where: { id: "chat-1", userId: "owner-1" },
+      data: { archivedAt: null, archivingAt: null, archivingForce: false },
+    });
   });
 });

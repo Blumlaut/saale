@@ -18,7 +18,10 @@ const {
   mockProjectUpdate,
   mockTransaction,
   mockSessionFindMany,
-  mockQueryRaw,
+  mockSessionSeenFindMany,
+  mockMessageGroupBy,
+  mockUserFindMany,
+  mockGetActiveSessions,
   mockInitRepo,
   mockCloneRepo,
   mockRunGit,
@@ -57,7 +60,10 @@ const {
     mockProjectUpdate: vi.fn(),
     mockTransaction: vi.fn(),
     mockSessionFindMany: vi.fn(),
-    mockQueryRaw: vi.fn(),
+    mockSessionSeenFindMany: vi.fn(),
+    mockMessageGroupBy: vi.fn(),
+    mockUserFindMany: vi.fn(),
+    mockGetActiveSessions: vi.fn(),
     mockInitRepo: vi.fn(),
     mockCloneRepo: vi.fn(),
     mockRunGit: vi.fn(),
@@ -72,8 +78,7 @@ const {
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: mockTransaction,
-    $queryRaw: mockQueryRaw,
-    user: { findUnique: mockUserFindUnique },
+    user: { findUnique: mockUserFindUnique, findMany: mockUserFindMany },
     coderProject: {
       findMany: mockProjectFindMany,
       findFirst: mockProjectFindFirst,
@@ -82,8 +87,13 @@ vi.mock("@/lib/db", () => ({
       update: mockProjectUpdate,
     },
     chatSession: { findMany: mockSessionFindMany },
+    chatSessionSeen: { findMany: mockSessionSeenFindMany },
+    chatMessage: { groupBy: mockMessageGroupBy },
   },
 }));
+
+vi.mock("@/lib/notifications/notify", () => ({ notifyUser: vi.fn() }));
+vi.mock("@/lib/redis", () => ({ getActiveSessions: mockGetActiveSessions }));
 
 vi.mock("@/lib/coder/git", () => ({
   GitError,
@@ -113,8 +123,10 @@ import {
   createProject,
   getProject,
   listProjects,
+  listSharedProjects,
   reorderProjects,
   serializeProjectList,
+  sharedGenerating,
 } from "@/lib/coder/projects";
 
 const USER = "user-1";
@@ -129,7 +141,10 @@ beforeEach(() => {
   });
   mockProjectFindMany.mockResolvedValue([]);
   mockSessionFindMany.mockResolvedValue([]);
-  mockQueryRaw.mockResolvedValue([]);
+  mockSessionSeenFindMany.mockResolvedValue([]);
+  mockMessageGroupBy.mockResolvedValue([]);
+  mockUserFindMany.mockResolvedValue([]);
+  mockGetActiveSessions.mockResolvedValue(new Set());
   mockEnsureGitconfig.mockResolvedValue(`/workspaces/user-${USER}/.gitconfig`);
   mockInitRepo.mockResolvedValue(undefined);
   mockCloneRepo.mockResolvedValue(undefined);
@@ -391,45 +406,67 @@ describe("createProject: clone", () => {
 });
 
 describe("listProjects", () => {
+  const CHAT = {
+    id: "c1",
+    userId: USER,
+    createdById: null,
+    title: "Fix the build",
+    lastActivityAt: NOW,
+    lastSeenAt: new Date("2025-12-31T00:00:00.000Z"),
+    pinned: true,
+    origin: "user",
+    deletingAt: null,
+    archivingAt: null,
+    coderWorktree: { path: "worktrees/one/c1", branch: "wt/c1", status: "active" },
+  };
+
   it("scopes by user, counts active worktrees and carries the latest chats", async () => {
     mockProjectFindMany.mockResolvedValue([
       {
         id: "p1",
+        userId: USER,
         name: "One",
         slug: "one",
         repoPath: "projects/one",
         defaultBranch: "main",
         chatMode: "worktree",
+        updatedAt: NOW,
         worktrees: [{ id: "w1" }, { id: "w2" }],
         _count: { chats: 3 },
-        chats: [
-          {
-            id: "c1",
-            title: "Fix the build",
-            lastActivityAt: NOW,
-            lastSeenAt: new Date("2025-12-31T00:00:00.000Z"),
-            pinned: true,
-            origin: "user",
-            deletingAt: null,
-            archivingAt: null,
-            coderWorktree: { path: "worktrees/one/c1", branch: "wt/c1", status: "active" },
-          },
-        ],
+        chats: [CHAT],
       },
       {
         id: "p2",
+        userId: USER,
         name: "Two",
         slug: "two",
         repoPath: "projects/two",
         defaultBranch: "trunk",
         chatMode: "repo",
+        updatedAt: NOW,
         worktrees: [],
         _count: { chats: 0 },
         chats: [],
       },
     ]);
-
-    mockQueryRaw.mockResolvedValue([{ projectId: "p1", count: BigInt(2) }]);
+    // Two of the project's chats are unread: the folded one and one the fold
+    // does not carry.
+    mockSessionFindMany.mockResolvedValue([
+      {
+        id: "c1",
+        userId: USER,
+        projectId: "p1",
+        lastActivityAt: NOW,
+        lastSeenAt: new Date("2025-12-31T00:00:00.000Z"),
+      },
+      { id: "c2", userId: USER, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
+    ]);
+    mockMessageGroupBy.mockResolvedValue([
+      { sessionId: "c1", senderId: "user-2", _max: { createdAt: NOW } },
+    ]);
+    mockUserFindMany.mockResolvedValue([
+      { id: "user-2", name: "Grace Hopper", username: "grace", image: null },
+    ]);
 
     const projects = await listProjects(USER);
 
@@ -464,6 +501,16 @@ describe("listProjects", () => {
       archivedAt: null,
       origin: { not: "triage" },
     });
+    // The row's dot counts unread chats over all of them, not just the fold.
+    expect(mockSessionFindMany).toHaveBeenCalledWith({
+      where: {
+        projectId: { in: ["p1", "p2"] },
+        parentSessionId: null,
+        archivedAt: null,
+        origin: { not: "triage" },
+      },
+      select: { id: true, userId: true, projectId: true, lastActivityAt: true, lastSeenAt: true },
+    });
 
     expect(projects).toEqual([
       {
@@ -474,9 +521,9 @@ describe("listProjects", () => {
         defaultBranch: "main",
         kind: "code",
         chatMode: "worktree",
+        isOwner: true,
         worktreeCount: 2,
         chatCount: 3,
-        // The row's dot counts every unread chat, not just the folded ones.
         unreadChatCount: 2,
         lastActivityAt: NOW,
         chats: [
@@ -492,6 +539,9 @@ describe("listProjects", () => {
             archiving: false,
             worktree: { path: "worktrees/one/c1", branch: "wt/c1", status: "active" },
             pullRequest: null,
+            participants: [{ id: "user-2", name: "Grace Hopper", image: null }],
+            // The owner opened it, so it is theirs to rename or delete.
+            canManage: true,
           },
         ],
       },
@@ -503,6 +553,7 @@ describe("listProjects", () => {
         defaultBranch: "trunk",
         kind: "code",
         chatMode: "repo",
+        isOwner: true,
         worktreeCount: 0,
         chatCount: 0,
         unreadChatCount: 0,
@@ -516,22 +567,26 @@ describe("listProjects", () => {
     mockProjectFindMany.mockResolvedValue([
       {
         id: "fresh",
+        userId: USER,
         name: "fresh",
         slug: "fresh",
         repoPath: "projects/fresh",
         defaultBranch: "main",
         chatMode: "worktree",
+        updatedAt: NOW,
         worktrees: [],
         _count: { chats: 0 },
         chats: [],
       },
       {
         id: "busy",
+        userId: USER,
         name: "busy",
         slug: "busy",
         repoPath: "projects/busy",
         defaultBranch: "main",
         chatMode: "worktree",
+        updatedAt: NOW,
         worktrees: [],
         _count: { chats: 2 },
         chats: [],
@@ -543,6 +598,176 @@ describe("listProjects", () => {
     // The order the query produced (manual, smallest first) is the order the
     // row shows: no rule pushes an empty project below the rest.
     expect(projects.map((entry) => entry.id)).toEqual(["fresh", "busy"]);
+  });
+});
+
+describe("listSharedProjects", () => {
+  const OWNER = { id: "owner-1", name: "Ada Lovelace", username: "ada", image: null };
+
+  function sharedProject(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "p1",
+      userId: OWNER.id,
+      name: "Shared",
+      slug: "shared",
+      repoPath: "projects/shared",
+      defaultBranch: "main",
+      chatMode: "worktree",
+      kind: "code",
+      updatedAt: new Date("2025-12-20T00:00:00.000Z"),
+      user: OWNER,
+      worktrees: [{ id: "w1" }, { id: "w2" }],
+      _count: { chats: 2 },
+      chats: [],
+      ...overrides,
+    };
+  }
+
+  function sharedChat(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "c1",
+      userId: OWNER.id,
+      createdById: null,
+      title: "Fix the build",
+      lastActivityAt: NOW,
+      lastSeenAt: null,
+      pinned: false,
+      origin: "user",
+      deletingAt: null,
+      archivingAt: null,
+      coderWorktree: null,
+      ...overrides,
+    };
+  }
+
+  it("lists the projects shared with the viewer, naming the owner", async () => {
+    mockProjectFindMany.mockResolvedValue([sharedProject({ chats: [sharedChat()] })]);
+    mockSessionFindMany.mockResolvedValue([
+      { id: "c1", userId: OWNER.id, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
+    ]);
+
+    const projects = await listSharedProjects(USER);
+
+    expect(mockProjectFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { members: { some: { userId: USER } } } }),
+    );
+    expect(projects).toEqual([
+      {
+        id: "p1",
+        name: "Shared",
+        slug: "shared",
+        repoPath: "projects/shared",
+        defaultBranch: "main",
+        kind: "code",
+        chatMode: "worktree",
+        isOwner: false,
+        ownerId: OWNER.id,
+        ownerName: "Ada Lovelace",
+        worktreeCount: 2,
+        chatCount: 2,
+        // Nobody has seen it: the viewer's own read mark decides.
+        unreadChatCount: 1,
+        lastActivityAt: NOW,
+        chats: [
+          {
+            id: "c1",
+            title: "Fix the build",
+            lastActivityAt: NOW,
+            unread: true,
+            pinned: false,
+            origin: "user",
+            deleting: false,
+            archiving: false,
+            worktree: null,
+            pullRequest: null,
+            participants: [],
+            // The owner opened it, so a member cannot rename or delete it.
+            canManage: false,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("lets the member who opened a chat manage it, and reads their own marks", async () => {
+    mockProjectFindMany.mockResolvedValue([
+      sharedProject({
+        chats: [
+          sharedChat({ id: "mine", createdById: USER }),
+          sharedChat({ id: "theirs", createdById: "user-3" }),
+        ],
+      }),
+    ]);
+    mockSessionFindMany.mockResolvedValue([
+      { id: "mine", userId: OWNER.id, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
+      { id: "theirs", userId: OWNER.id, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
+    ]);
+    // The viewer has the project open, so both chats read.
+    mockSessionSeenFindMany.mockResolvedValue([
+      { sessionId: "mine", lastSeenAt: NOW },
+      { sessionId: "theirs", lastSeenAt: NOW },
+    ]);
+
+    const projects = await listSharedProjects(USER);
+
+    expect(mockSessionSeenFindMany).toHaveBeenCalledWith({
+      where: { userId: USER, sessionId: { in: ["mine", "theirs"] } },
+      select: { sessionId: true, lastSeenAt: true },
+    });
+    expect(projects[0]?.unreadChatCount).toBe(0);
+    expect(projects[0]?.chats.map((chat) => [chat.id, chat.unread, chat.canManage])).toEqual([
+      ["mine", false, true],
+      ["theirs", false, false],
+    ]);
+  });
+
+  it("orders the list by where work happened last", async () => {
+    const earlier = new Date("2025-12-01T00:00:00.000Z");
+    const later = new Date("2025-12-31T00:00:00.000Z");
+    mockProjectFindMany.mockResolvedValue([
+      // Updated most recently, but its last chat was a month ago.
+      sharedProject({
+        id: "quiet",
+        updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+        chats: [sharedChat({ id: "q1", lastActivityAt: earlier })],
+      }),
+      sharedProject({
+        id: "busy",
+        updatedAt: earlier,
+        chats: [sharedChat({ id: "b1", lastActivityAt: later })],
+      }),
+    ]);
+    mockSessionFindMany.mockResolvedValue([
+      { id: "q1", userId: OWNER.id, projectId: "quiet", lastActivityAt: earlier, lastSeenAt: null },
+      { id: "b1", userId: OWNER.id, projectId: "busy", lastActivityAt: later, lastSeenAt: null },
+    ]);
+
+    const projects = await listSharedProjects(USER);
+
+    expect(projects.map((project) => project.id)).toEqual(["busy", "quiet"]);
+  });
+});
+
+describe("sharedGenerating", () => {
+  it("asks each owner once for the chats they are running", async () => {
+    mockGetActiveSessions.mockImplementation(async (ownerId: string) =>
+      ownerId === "owner-1" ? new Set(["c1"]) : new Set(),
+    );
+    mockSessionFindMany.mockResolvedValue([{ projectId: "p1" }]);
+
+    const result = await sharedGenerating([
+      { ownerId: "owner-1" },
+      { ownerId: "owner-1" },
+      { ownerId: "owner-2" },
+    ]);
+
+    expect(mockGetActiveSessions).toHaveBeenCalledTimes(2);
+    expect(mockSessionFindMany).toHaveBeenCalledWith({
+      where: { userId: "owner-1", id: { in: ["c1"] }, origin: { not: "triage" } },
+      select: { projectId: true },
+    });
+    expect(result.generating).toEqual(new Set(["c1"]));
+    expect(result.generatingProjects).toEqual(new Set(["p1"]));
   });
 });
 
@@ -590,27 +815,83 @@ describe("getProject", () => {
     mockProjectFindFirst.mockResolvedValue(null);
 
     expect(await getProject(USER, "someone-elses")).toBeNull();
+    // Readable to the owner and to a member, and nobody else.
     expect(mockProjectFindFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "someone-elses", userId: USER } }),
+      expect.objectContaining({
+        where: {
+          id: "someone-elses",
+          OR: [{ userId: USER }, { members: { some: { userId: USER } } }],
+        },
+      }),
     );
+  });
+
+  it("reads a shared project as its member, without owner rights", async () => {
+    mockProjectFindFirst.mockResolvedValue({
+      id: "p1",
+      userId: "owner-1",
+      name: "Shared",
+      slug: "shared",
+      repoPath: "projects/shared",
+      originUrl: null,
+      defaultBranch: "main",
+      kind: "code",
+      chatMode: "worktree",
+      envFiles: JSON.stringify([{ path: ".env", content: "SECRET=owner" }]),
+      setupScript: "npm install",
+      toolConfig: { email: true },
+      triageEnabled: true,
+      triageModel: "openai:gpt-6",
+      triageTimeoutMinutes: 20,
+      triageLabels: ["bug"],
+      chats: [],
+    });
+
+    const project = await getProject(USER, "p1");
+
+    expect(project?.isOwner).toBe(false);
+    expect(project?.envFiles).toEqual([]);
+    expect(project?.setupScript).toBeNull();
+    expect(project?.toolConfig).toEqual({});
+    expect(project?.triageEnabled).toBe(false);
+    expect(project?.triageModel).toBeNull();
+    expect(project?.triageLabels).toEqual([]);
   });
 
   it("leaves the subchats out of a project's chats", async () => {
     mockProjectFindFirst.mockResolvedValue({
       id: "p1",
+      userId: USER,
       name: "One",
       slug: "one",
       repoPath: "projects/one",
       originUrl: null,
       defaultBranch: "main",
+      kind: "code",
+      chatMode: "worktree",
+      envFiles: null,
+      setupScript: null,
+      toolConfig: null,
+      triageEnabled: false,
+      triageModel: null,
+      triageTimeoutMinutes: 15,
+      triageLabels: [],
       chats: [],
     });
 
     await getProject(USER, "p1");
 
-    const args = mockProjectFindFirst.mock.calls[0]![0] as {
+    // The access check answers who the project belongs to; the read is theirs.
+    expect(mockProjectFindFirst.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({
+        where: { id: "p1", OR: [{ userId: USER }, { members: { some: { userId: USER } } }] },
+      }),
+    );
+    const args = mockProjectFindFirst.mock.calls.at(-1)![0] as {
+      where: { id: string; userId: string };
       select: { chats: { where: { parentSessionId: null; archivedAt: null } } };
     };
+    expect(args.where).toEqual({ id: "p1", userId: USER });
     expect(args.select.chats.where).toEqual({
       parentSessionId: null,
       archivedAt: null,
@@ -621,14 +902,26 @@ describe("getProject", () => {
   it("maps each chat with its worktree state", async () => {
     mockProjectFindFirst.mockResolvedValue({
       id: "p1",
+      userId: USER,
       name: "One",
       slug: "one",
       repoPath: "projects/one",
       originUrl: "https://github.com/acme/one.git",
       defaultBranch: "main",
+      kind: "code",
+      chatMode: "worktree",
+      envFiles: null,
+      setupScript: null,
+      toolConfig: null,
+      triageEnabled: false,
+      triageModel: null,
+      triageTimeoutMinutes: 15,
+      triageLabels: [],
       chats: [
         {
           id: "c1",
+          userId: USER,
+          createdById: null,
           title: "Fix the build",
           lastActivityAt: NOW,
           lastSeenAt: null,
@@ -643,6 +936,8 @@ describe("getProject", () => {
         },
         {
           id: "c2",
+          userId: USER,
+          createdById: null,
           title: "New Chat",
           lastActivityAt: NOW,
           lastSeenAt: NOW,
@@ -678,6 +973,8 @@ describe("getProject", () => {
         worktree: { path: "worktrees/one/c-abc", branch: "wt/c-abc", status: "active" },
         pullRequest: null,
         pullRequestCheckedAt: null,
+        participants: [],
+        canManage: true,
       },
       {
         id: "c2",
@@ -694,6 +991,8 @@ describe("getProject", () => {
         worktree: null,
         pullRequest: null,
         pullRequestCheckedAt: null,
+        participants: [],
+        canManage: true,
       },
     ]);
   });
@@ -702,16 +1001,29 @@ describe("getProject", () => {
     const checkedAt = new Date("2026-10-30T10:00:00.000Z");
     mockProjectFindFirst.mockResolvedValue({
       id: "p1",
+      userId: USER,
       name: "One",
       slug: "one",
       repoPath: "projects/one",
       originUrl: null,
       defaultBranch: "main",
+      kind: "code",
+      chatMode: "worktree",
+      envFiles: null,
+      setupScript: null,
+      toolConfig: null,
+      triageEnabled: false,
+      triageModel: null,
+      triageTimeoutMinutes: 15,
+      triageLabels: [],
       chats: [
         {
           id: "c1",
+          userId: USER,
+          createdById: null,
           title: "Fix the build",
           lastActivityAt: NOW,
+          lastSeenAt: NOW,
           pinned: false,
           origin: "user",
           prNumber: 128,
@@ -723,8 +1035,11 @@ describe("getProject", () => {
         },
         {
           id: "c2",
+          userId: USER,
+          createdById: null,
           title: "Never asked about",
           lastActivityAt: NOW,
+          lastSeenAt: NOW,
           pinned: false,
           origin: "user",
           prNumber: 7,
@@ -763,6 +1078,7 @@ describe("serializeProjectList", () => {
           defaultBranch: "main",
           kind: "code",
           chatMode: "worktree",
+          isOwner: true,
           worktreeCount: 1,
           chatCount: 4,
           unreadChatCount: 1,
@@ -781,6 +1097,8 @@ describe("serializeProjectList", () => {
               deleteErrorCode: null,
               archiveError: null,
               archiveErrorCode: null,
+              participants: [{ id: "user-2", name: "Grace Hopper", image: null }],
+              canManage: true,
               worktree: { path: "worktrees/one/c1", branch: "wt/c1", status: "active" },
               pullRequest: null,
               pullRequestCheckedAt: null,
@@ -791,6 +1109,8 @@ describe("serializeProjectList", () => {
       new Set(["c1"]),
     );
 
+    expect(body.sharedProjects).toEqual([]);
+    expect(body.projects[0]).toMatchObject({ isOwner: true });
     expect(body.projects[0]!.chats).toEqual([
       {
         id: "c1",
@@ -806,8 +1126,53 @@ describe("serializeProjectList", () => {
         deleteErrorCode: null,
         archiveError: null,
         archiveErrorCode: null,
+        participants: [{ id: "user-2", name: "Grace Hopper", image: null }],
+        canManage: true,
         worktree: { path: "worktrees/one/c1", branch: "wt/c1", status: "active" },
         pullRequest: null,
+      },
+    ]);
+  });
+
+  it("lists shared projects beside the owned ones, naming the owner", () => {
+    const shared = {
+      id: "p2",
+      name: "Shared",
+      slug: "shared",
+      repoPath: "projects/shared",
+      defaultBranch: "main",
+      kind: "code" as const,
+      chatMode: "repo" as const,
+      isOwner: false,
+      ownerId: "owner-1",
+      ownerName: "Ada Lovelace",
+      worktreeCount: 0,
+      chatCount: 1,
+      unreadChatCount: 1,
+      lastActivityAt: NOW,
+      chats: [],
+    };
+
+    const body = serializeProjectList([], new Set(), new Set(["p2"]), [shared]);
+
+    expect(body.projects).toEqual([]);
+    expect(body.sharedProjects).toEqual([
+      {
+        id: "p2",
+        name: "Shared",
+        slug: "shared",
+        repoPath: "projects/shared",
+        defaultBranch: "main",
+        kind: "code",
+        chatMode: "repo",
+        isOwner: false,
+        ownerName: "Ada Lovelace",
+        worktreeCount: 0,
+        chatCount: 1,
+        unreadChatCount: 1,
+        isGenerating: true,
+        lastActivityAt: NOW.toISOString(),
+        chats: [],
       },
     ]);
   });

@@ -14,6 +14,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { resolveChatAccess } from "@/lib/cowork/access";
 import { releaseChatCheckout } from "@/lib/coder/worktree-removal";
 import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
 import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
@@ -217,7 +218,7 @@ export async function unarchiveChat(userId: string, sessionId: string): Promise<
  * what did not, and the caller retries only the failures.
  */
 export async function unarchiveChats(
-  userId: string,
+  viewerId: string,
   ids: readonly string[],
 ): Promise<ArchivedChats> {
   const done: string[] = [];
@@ -225,7 +226,12 @@ export async function unarchiveChats(
 
   for (const sessionId of ids) {
     try {
-      await unarchiveChat(userId, sessionId);
+      const access = await resolveChatAccess(viewerId, sessionId);
+      if (!access) throw new ArchiveError("Chat not found", 404);
+      if (!access.canManage) {
+        throw new ArchiveError("Only the chat's owner or creator can manage this chat", 403);
+      }
+      await unarchiveChat(access.ownerId, sessionId);
       done.push(sessionId);
     } catch (err) {
       const refusal = err instanceof ArchiveError ? err : null;

@@ -262,6 +262,10 @@ export async function shellAvailability(
   const parsed = parseFileTargetToken(target);
   if (!parsed) return { available: false, reason: "Unknown terminal target" };
 
+  if (parsed.kind === "project") {
+    return { available: false, reason: "A shared project has no terminal" };
+  }
+
   if (parsed.kind === "workspace") {
     return canExec()
       ? { available: true, reason: null }
@@ -278,8 +282,9 @@ export async function shellAvailability(
  * Open a shell for a target, or hand back the one already running.
  *
  * The target is the same token the file browser sends: `user` or
- * `machine:<id>`. Ownership of the machine is checked before a connection is
- * made, because a machine id is guessable and its credentials are not.
+ * `machine:<id>`. A `project:<id>` token names files only, so it has no shell.
+ * Ownership of the machine is checked before a connection is made, because a
+ * machine id is guessable and its credentials are not.
  */
 export async function startShell(userId: string, target: string): Promise<ShellState> {
   const parsed = parseFileTargetToken(target);
@@ -294,6 +299,8 @@ export async function startShell(userId: string, target: string): Promise<ShellS
   if (parsed.kind === "machine") {
     const machine = await ownsMachine(parsed.machineId, userId);
     if (!machine) throw new ShellUnavailableError("That machine is not one of yours", 404);
+  } else if (parsed.kind === "project") {
+    throw new ShellUnavailableError("A shared project has no terminal", 400);
   } else if (!canExec()) {
     throw new ShellUnavailableError("This deployment cannot run commands");
   }

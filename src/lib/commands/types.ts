@@ -124,6 +124,10 @@ export interface WebCommandRequest extends CommandBaseContext {
   surface: "web";
   /** The chat session the command acts on (ownership already checked). */
   sessionId: string;
+  /** The signed-in account owns the workspace this chat runs in. */
+  isChatOwner?: boolean;
+  /** The signed-in account may manage this chat (owner or creator). */
+  canManageChat?: boolean;
 }
 
 export interface TelegramCommandRequest extends CommandBaseContext {

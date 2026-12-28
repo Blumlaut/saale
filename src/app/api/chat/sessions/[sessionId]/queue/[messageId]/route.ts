@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withChatSessionOwner } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import {
   isSessionActive,
   registerActiveSession,
@@ -17,6 +17,10 @@ import { loadAttachmentImages } from "@/lib/chat/attachment-images";
 import { requiredMessageText } from "@/lib/chat/message-content";
 import { serializeChatMessage } from "@/lib/chat/serialize-message";
 import { get, getPoolKey } from "@/lib/pi/agent-pool";
+import { promptContentFor } from "@/lib/chat/third-party";
+import { notifyMessagesChanged } from "@/lib/chat/message-events";
+import { canRemoveMessage, isMessageSender } from "@/lib/chat/message-auth";
+import { messageSenders } from "@/lib/chat/message-senders";
 
 /**
  * /api/chat/sessions/:sessionId/queue/:messageId. act on one queued message.
@@ -33,8 +37,16 @@ import { get, getPoolKey } from "@/lib/pi/agent-pool";
 
 type QueueMessageParams = { sessionId: string; messageId: string };
 
-export const PATCH = withChatSessionOwner<QueueMessageParams>(
-  async ({ request, sessionId, params: { messageId } }) => {
+export const PATCH = withChatSessionAccess<QueueMessageParams>(
+  async ({ request, sessionId, params: { messageId }, userId, viewerId, isOwner, session }) => {
+    const current = await getQueuedMessage(sessionId, messageId);
+    if (!current) {
+      return NextResponse.json({ error: "Message is no longer queued" }, { status: 409 });
+    }
+    if (!isMessageSender(current, viewerId, isOwner)) {
+      return NextResponse.json({ error: "You can only edit your own messages" }, { status: 403 });
+    }
+
     let content: unknown;
     try {
       ({ content } = (await request.json()) as { content?: unknown });
@@ -54,12 +66,30 @@ export const PATCH = withChatSessionOwner<QueueMessageParams>(
     }
 
     await publishQueueUpdate(sessionId);
-    return NextResponse.json({ ok: true, message: serializeChatMessage(updated) });
+    const sender = session.projectId
+      ? (
+          await messageSenders([updated], {
+            ownerId: userId,
+            shared: true,
+          })
+        ).get(updated.id)
+      : undefined;
+    return NextResponse.json({
+      ok: true,
+      message: serializeChatMessage(updated, sender),
+    });
   },
 );
 
-export const DELETE = withChatSessionOwner<QueueMessageParams>(
-  async ({ sessionId, params: { messageId }, userId }) => {
+export const DELETE = withChatSessionAccess<QueueMessageParams>(
+  async ({ sessionId, params: { messageId }, userId, viewerId, isOwner }) => {
+    const current = await getQueuedMessage(sessionId, messageId);
+    if (!current) {
+      return NextResponse.json({ error: "Message is no longer queued" }, { status: 409 });
+    }
+    if (!canRemoveMessage(current, viewerId, isOwner)) {
+      return NextResponse.json({ error: "You can only cancel your own messages" }, { status: 403 });
+    }
     const removed = await removeQueuedMessage(userId, sessionId, messageId);
     if (!removed) {
       return NextResponse.json({ error: "Message is no longer queued" }, { status: 409 });
@@ -70,11 +100,17 @@ export const DELETE = withChatSessionOwner<QueueMessageParams>(
   },
 );
 
-export const POST = withChatSessionOwner<QueueMessageParams>(
-  async ({ sessionId, params: { messageId }, userId }) => {
+export const POST = withChatSessionAccess<QueueMessageParams>(
+  async ({ sessionId, params: { messageId }, userId, viewerId, isOwner }) => {
     const message = await getQueuedMessage(sessionId, messageId);
     if (!message) {
       return NextResponse.json({ error: "Message is no longer queued" }, { status: 409 });
+    }
+    if (!canRemoveMessage(message, viewerId, isOwner)) {
+      return NextResponse.json(
+        { error: "You can only send your own queued messages" },
+        { status: 403 },
+      );
     }
 
     // An explicit "send now" is the user asking to keep going.
@@ -89,6 +125,7 @@ export const POST = withChatSessionOwner<QueueMessageParams>(
       await registerActiveSession(userId, sessionId);
       await setPendingPrompt(sessionId, messageId);
       await publishQueueUpdate(sessionId);
+      await notifyMessagesChanged(sessionId);
       return NextResponse.json({ ok: true, delivered: true, mode: "prompt" });
     }
 
@@ -113,10 +150,11 @@ export const POST = withChatSessionOwner<QueueMessageParams>(
       `steered message ${messageId}`,
     );
 
+    const content = promptContentFor(message, userId);
     try {
       await (images.length > 0
-        ? pooled.session.steer(message.content, images)
-        : pooled.session.steer(message.content));
+        ? pooled.session.steer(content, images)
+        : pooled.session.steer(content));
     } catch (err) {
       console.error(`Failed to steer queued message ${messageId}:`, err);
       return NextResponse.json(
@@ -135,6 +173,7 @@ export const POST = withChatSessionOwner<QueueMessageParams>(
       console.error(`Steered message ${messageId} was no longer queued`);
     }
     await publishQueueUpdate(sessionId);
+    await notifyMessagesChanged(sessionId);
     return NextResponse.json({ ok: true, delivered: true, mode: "steered" });
   },
 );

@@ -9,6 +9,12 @@ import type { CommandHandler } from "../types";
  */
 export const stopHandler: CommandHandler = {
   run: async (ctx) => {
+    if (ctx.surface === "web" && ctx.arguments.clear === "true" && ctx.canManageChat === false) {
+      return {
+        message: "Only the chat's owner or creator can clear its queue.",
+        tone: "error",
+      };
+    }
     if (ctx.surface === "telegram") {
       const wasActive = isTelegramSessionActive(ctx.userId, ctx.telegramChatId);
       if (wasActive) {

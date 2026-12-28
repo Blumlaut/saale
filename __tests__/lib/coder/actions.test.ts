@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   readStatus: vi.fn(),
   headSha: vi.fn(),
   resolveSandboxEnv: vi.fn(),
+  resolveGithubCommandEnv: vi.fn(),
 }));
 
 vi.mock("@/lib/coder/changes", () => ({ loadCoderSession: mocks.loadCoderSession }));
@@ -29,8 +30,14 @@ vi.mock("@/lib/coder/git", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/sandbox/env", () => ({ resolveSandboxEnv: mocks.resolveSandboxEnv }));
-vi.mock("@/lib/github/env", () => ({
-  resolveGithubCommandEnv: vi.fn(async () => ({})),
+vi.mock("@/lib/github/env", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/env")>()),
+  resolveGithubCommandEnv: mocks.resolveGithubCommandEnv,
+  resolveActorGithubCredential: async (actorId: string) => {
+    const ownEnv = await mocks.resolveSandboxEnv(actorId);
+    const commandEnv = await mocks.resolveGithubCommandEnv(actorId, { ownEnv });
+    return { token: commandEnv.GH_TOKEN ?? ownEnv.GH_TOKEN ?? null, ownEnv };
+  },
 }));
 
 import { GitActionNotReadyError, GitActionRefusedError, runGitAction } from "@/lib/coder/actions";
@@ -66,6 +73,7 @@ beforeEach(() => {
   });
   mocks.headSha.mockResolvedValue("abc");
   mocks.resolveSandboxEnv.mockResolvedValue({});
+  mocks.resolveGithubCommandEnv.mockResolvedValue({});
 });
 
 /** The arguments of the last `runGit` call. */
@@ -131,11 +139,53 @@ describe("push", () => {
       { args: string[]; env: Record<string, string> },
     ];
     expect(userId).toBe(USER);
-    expect(options.args[0]).toBe("-c");
-    expect(options.args[1]).toContain("credential.helper=");
-    expect(options.args[1]).toContain("$GH_TOKEN");
-    expect(options.args[1]).not.toContain("ghp_secret");
+    expect(options.args.slice(0, 4)).toEqual([
+      "-c",
+      "credential.helper=",
+      "-c",
+      expect.stringContaining("$GH_TOKEN"),
+    ]);
+    expect(options.args.join(" ")).not.toContain("ghp_secret");
     expect(options.env).toEqual({ GH_TOKEN: "ghp_secret" });
+  });
+
+  it("pushes with the credential of the account that asked, in the owner's workspace", async () => {
+    mocks.resolveSandboxEnv.mockResolvedValue({ GH_TOKEN: "owner-token" });
+    mocks.resolveGithubCommandEnv.mockResolvedValue({ GH_TOKEN: "member-token" });
+
+    await runGitAction(USER, SESSION, { action: "push" }, "member-1");
+
+    const [userId, options] = mocks.runGit.mock.calls.at(-1) as [
+      string,
+      { args: string[]; env: Record<string, string> },
+    ];
+    expect(userId).toBe(USER);
+    expect(options.env).toEqual({ GH_TOKEN: "member-token" });
+    expect(mocks.resolveGithubCommandEnv).toHaveBeenCalledWith("member-1", {
+      ownEnv: expect.any(Object),
+    });
+    expect(mocks.resolveSandboxEnv).toHaveBeenCalledWith("member-1");
+  });
+
+  it("gives a member with no GitHub connection no token and disables the owner's helpers", async () => {
+    // The owner's own sandbox variable must not answer for a member.
+    mocks.resolveSandboxEnv.mockImplementation(async (id: string) =>
+      id === "member-1" ? {} : { GH_TOKEN: "owner-token" },
+    );
+    mocks.resolveGithubCommandEnv.mockResolvedValue({});
+
+    await runGitAction(USER, SESSION, { action: "push" }, "member-1");
+
+    const [, options] = mocks.runGit.mock.calls.at(-1) as [
+      string,
+      { args: string[]; env: Record<string, string> },
+    ];
+    expect(options.args).toEqual(["push", "--set-upstream", "origin", "HEAD:wt/c-1a2b3c4d"]);
+    expect(options.env).toMatchObject({
+      GIT_TERMINAL_PROMPT: "0",
+      SAALE_NO_GITHUB_CREDENTIAL: "1",
+    });
+    expect(options.env.GH_TOKEN).toBeUndefined();
   });
 
   it("leaves git's own credentials alone when the user has no token", async () => {

@@ -12,7 +12,13 @@ const { mockRequireChatSessionOwner, mockCompactChatSession } = vi.hoisted(() =>
   mockCompactChatSession: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
+vi.mock("@/lib/auth", () => ({
+  requireChatSessionOwner: mockRequireChatSessionOwner,
+  getSession: vi.fn(async () => ({ user: { id: "fallback-user" } })),
+}));
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: vi.fn(async () => null),
+}));
 vi.mock("@/lib/chat/compact-chat", () => ({ compactChatSession: mockCompactChatSession }));
 
 import { POST } from "@/app/api/chat/sessions/[sessionId]/compact/route";

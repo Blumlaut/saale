@@ -312,6 +312,52 @@ describe("resolveGithubChatEnv", () => {
   });
 });
 
+describe("resolveGithubChatEnv for a member's run in the owner's workspace", () => {
+  const OWNER = "owner-1";
+  const MEMBER = "member-1";
+
+  it("uses the member's own variable and resets the workspace's git helpers", async () => {
+    const answer = await withSources("cli", () =>
+      resolveGithubChatEnv(MEMBER, SESSION, { GH_TOKEN: "ghp_member" }, { sessionOwnerId: OWNER }),
+    );
+
+    expect(answer.stripOwnToken).toBe(true);
+    expect(answer.env.GH_TOKEN).toBe("ghp_member");
+    expect(answer.env.GIT_CONFIG_COUNT).toBe("2");
+    expect(answer.env.GIT_CONFIG_VALUE_0).toBe("");
+    expect(answer.env.GIT_CONFIG_VALUE_1).toContain("$GH_TOKEN");
+    expect(answer.env.SAALE_NO_GITHUB_CREDENTIAL).toBeUndefined();
+    expect(app.githubInstallationForOwner).not.toHaveBeenCalled();
+  });
+
+  it("uses the app's authorization for the member rather than an installation", async () => {
+    app.readGithubUserAccess.mockResolvedValue({ accessToken: "ghu_member", login: "member" });
+
+    const answer = await withSources("app", () =>
+      resolveGithubChatEnv(MEMBER, SESSION, {}, { sessionOwnerId: OWNER }),
+    );
+
+    expect(answer.env.GH_TOKEN).toBe("ghu_member");
+    expect(app.readGithubUserAccess).toHaveBeenCalledWith(MEMBER);
+    expect(app.githubInstallationForOwner).not.toHaveBeenCalled();
+    expect(app.mintGithubInstallationToken).not.toHaveBeenCalled();
+  });
+
+  it("carries no credential and disables the workspace's readers when the member has none", async () => {
+    app.readGithubUserAccess.mockResolvedValue(null);
+    sandboxEnv.resolveSandboxEnvVar.mockResolvedValue(null);
+
+    const answer = await withSources("app", () =>
+      resolveGithubChatEnv(MEMBER, SESSION, {}, { sessionOwnerId: OWNER }),
+    );
+
+    expect(answer.env.GH_TOKEN).toBeUndefined();
+    expect(answer.env.SAALE_NO_GITHUB_CREDENTIAL).toBe("1");
+    expect(answer.env.GIT_TERMINAL_PROMPT).toBe("0");
+    expect(answer.stripOwnToken).toBe(true);
+  });
+});
+
 // ─── The token server-side commands carry ───────────────────────────────────
 
 describe("resolveGithubCommandEnv", () => {

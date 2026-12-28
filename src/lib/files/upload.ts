@@ -14,8 +14,8 @@
 
 import { MAX_UPLOAD_BYTES_PER_FILE, MAX_UPLOAD_CHUNK_BYTES } from "./config";
 import { FileConflictError, FileLimitError, FileNotFoundError, FileUploadError } from "./errors";
-import { isSafeEntryName, requireWithinRoot } from "./paths";
-import { WORKSPACE_TMP_DIR } from "@/lib/sandbox/workspace";
+import { isSafeEntryName } from "./paths";
+import { requireTargetPath } from "./request";
 import { formatFileSize } from "@/lib/utils";
 import type { OpenedFileTarget } from "./targets";
 import { newId } from "@/lib/ids";
@@ -24,13 +24,9 @@ import { newId } from "@/lib/ids";
 const UPLOAD_ID = /^[0-9A-Za-z]{12}$/;
 
 /** Where a chunked upload is assembled until it is finished. */
-export function stagedUploadPath(root: string, uploadId: string): string {
+export function stagedUploadPath(stagingRoot: string, uploadId: string): string {
   if (!UPLOAD_ID.test(uploadId)) throw new FileNotFoundError(uploadId);
-  return requireWithinRoot(root, `${root}/${WORKSPACE_TMP_DIR}/upload-${uploadId}`);
-}
-
-function stagingDir(root: string): string {
-  return requireWithinRoot(root, `${root}/${WORKSPACE_TMP_DIR}`);
+  return `${stagingRoot}/upload-${uploadId}`;
 }
 
 /** A file on its way in: where it lands, and how many bytes it has. */
@@ -50,7 +46,7 @@ function assertSize(size: number): void {
 
 function destinationPath(opened: OpenedFileTarget, spec: UploadDestination): string {
   if (!isSafeEntryName(spec.name)) throw new FileUploadError(`Not a valid file name: ${spec.name}`);
-  return requireWithinRoot(opened.info.root, `${spec.dir === "/" ? "" : spec.dir}/${spec.name}`);
+  return requireTargetPath(opened, `${spec.dir === "/" ? "" : spec.dir}/${spec.name}`);
 }
 
 /** Refuse a destination that is taken unless the caller asked to replace it. */
@@ -81,7 +77,7 @@ export async function beginUpload(
     await assertFree(opened, destination, spec.name, options.overwrite);
   }
 
-  await opened.provider.createDirectory(stagingDir(opened.info.root));
+  await opened.provider.createDirectory(opened.stagingRoot);
   return { uploadId: newId() };
 }
 
@@ -102,7 +98,7 @@ export async function appendUploadChunk(
     throw new FileLimitError(`A chunk may be at most ${formatFileSize(MAX_UPLOAD_CHUNK_BYTES)}`);
   }
 
-  const staged = stagedUploadPath(opened.info.root, uploadId);
+  const staged = stagedUploadPath(opened.stagingRoot, uploadId);
   const existing = await opened.provider.stat(staged);
   const offset = index * MAX_UPLOAD_CHUNK_BYTES;
   if ((existing?.size ?? 0) !== offset) {
@@ -128,7 +124,7 @@ export async function finishUpload(
   spec: UploadDestination,
   overwrite: boolean,
 ): Promise<{ path: string }> {
-  const staged = stagedUploadPath(opened.info.root, uploadId);
+  const staged = stagedUploadPath(opened.stagingRoot, uploadId);
   const assembled = await opened.provider.stat(staged);
   if (!assembled || assembled.kind !== "file") throw new FileNotFoundError(uploadId);
   if (assembled.size !== spec.size) {
@@ -143,5 +139,5 @@ export async function finishUpload(
 
 /** Drop an upload's bytes. Called when a client gives up, and safe to repeat. */
 export async function abortUpload(opened: OpenedFileTarget, uploadId: string): Promise<void> {
-  await opened.provider.remove(stagedUploadPath(opened.info.root, uploadId));
+  await opened.provider.remove(stagedUploadPath(opened.stagingRoot, uploadId));
 }

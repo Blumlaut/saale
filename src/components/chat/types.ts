@@ -1,4 +1,5 @@
 import type { TurnStats } from "@/lib/pi/turn-stats";
+import type { ChatParticipant } from "@/lib/cowork/types";
 
 export interface ToolCallData {
   id: string;
@@ -131,6 +132,8 @@ export interface Message {
   toolCalls: ToolCallData[] | undefined;
   parentMessageId: string | undefined;
   createdAt: string;
+  /** Who sent a user turn, when a shared chat attributes it. */
+  sender?: ChatParticipant | null | undefined;
   /** What the turn cost and how it filled the context (assistant turns only). */
   stats?: TurnStats | undefined;
   /**

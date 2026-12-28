@@ -33,6 +33,11 @@ export const NOTIFICATION_CATEGORIES = [
     label: "Automation failed",
     description: "An automation's run failed or timed out, and what it found was lost.",
   },
+  {
+    key: "collab",
+    label: "Shared projects",
+    description: "Someone added you to a project.",
+  },
 ] as const;
 
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number]["key"];
@@ -48,6 +53,7 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   calendar: DEFAULT_CATEGORY_ENABLED,
   email: DEFAULT_CATEGORY_ENABLED,
   automation: DEFAULT_CATEGORY_ENABLED,
+  collab: DEFAULT_CATEGORY_ENABLED,
 };
 
 function isCategory(value: string): value is NotificationCategory {

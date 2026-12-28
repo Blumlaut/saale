@@ -24,6 +24,8 @@ type ProjectParams = { projectId: string };
 /**
  * GET /api/coder/projects/:projectId: the project and its coder chats.
  *
+ * A member of a shared project reads it here too: their own read marks and
+ * teammates, and the workspace's active chats from the owner's Redis set.
  * `isGenerating` comes from Redis, the same source the chat list uses, so a
  * chat's spinner in the coder panel matches the one in the chat list.
  */
@@ -32,7 +34,7 @@ export const GET = withSession<ProjectParams>(async ({ userId, params: { project
     const project = await getProject(userId, projectId);
     if (!project) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    const generating = await getActiveSessions(userId);
+    const generating = await getActiveSessions(project.ownerId);
     return NextResponse.json(serializeProjectDetail(project, generating));
   } catch (err) {
     console.error(`Failed to load coder project ${projectId}:`, err);
@@ -67,7 +69,10 @@ const updateProjectSchema = z.object({
   triageLabels: z.array(z.string().max(50)).max(20).optional(),
 });
 
-/** PATCH /api/coder/projects/:projectId: name, branch, chat mode, env files, setup script, tools. */
+/**
+ * PATCH /api/coder/projects/:projectId: name, branch, chat mode, env files,
+ * setup script, tools. Only the owner may change them.
+ */
 export const PATCH = withSession<ProjectParams>(
   async ({ request, userId, params: { projectId } }) => {
     const body = await request.json().catch((err: unknown) => {
@@ -103,7 +108,7 @@ export const PATCH = withSession<ProjectParams>(
  *
  * Removes the project's worktrees through git first. A checkout holding
  * uncommitted work refuses, and the project (and every chat in it) stays, so a
- * delete never takes the only copy of anything.
+ * delete never takes the only copy of anything. Only the owner may delete.
  */
 export const DELETE = withSession<ProjectParams>(
   async ({ request, userId, params: { projectId } }) => {

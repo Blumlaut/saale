@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { DEFAULT_COMMIT_LIMIT, loadSessionState, MAX_COMMIT_LIMIT } from "@/lib/coder/changes";
 import { GitError } from "@/lib/coder/git";
 import { getProvisioning } from "@/lib/coder/provisioning";
@@ -21,8 +21,8 @@ import { getSetupFailure } from "@/lib/coder/setup-failure";
  * `?commits=` is how far back the history goes, so the panel can ask for more
  * without a second endpoint.
  */
-export const GET = withSession<{ sessionId: string }>(
-  async ({ request, userId, params: { sessionId } }) => {
+export const GET = withChatSessionAccess<{ sessionId: string }>(
+  async ({ request, userId, params: { sessionId }, canManage }) => {
     const requested = Number(request.nextUrl.searchParams.get("commits") ?? DEFAULT_COMMIT_LIMIT);
     const commitLimit = Number.isFinite(requested)
       ? Math.min(Math.max(Math.trunc(requested), 1), MAX_COMMIT_LIMIT)
@@ -35,7 +35,7 @@ export const GET = withSession<{ sessionId: string }>(
         getProvisioning(sessionId),
         getSetupFailure(sessionId),
       ]);
-      return NextResponse.json({ ...state, provisioning, setupFailure });
+      return NextResponse.json({ ...state, provisioning, setupFailure, canManage });
     } catch (err) {
       if (err instanceof GitError) {
         return NextResponse.json({ error: err.message }, { status: 502 });

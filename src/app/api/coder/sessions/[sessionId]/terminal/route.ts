@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonOrEmpty } from "@/lib/api-body";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import {
   MAX_TERMINAL_COMMAND_LENGTH,
   resolveTerminalTarget,
@@ -30,7 +30,7 @@ const commandSchema = z.object({
   rows: z.number().int().min(1).max(MAX_TERMINAL_DIMENSION).optional(),
 });
 
-export const POST = withSession<{ sessionId: string }>(
+export const POST = withChatSessionAccess<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
     const body = await readJsonOrEmpty(request, "terminal request body");
     const parsed = commandSchema.safeParse(body);
@@ -74,7 +74,7 @@ export const POST = withSession<{ sessionId: string }>(
 );
 
 /** DELETE /api/coder/sessions/:id/terminal. throw away what the run printed. */
-export const DELETE = withSession<{ sessionId: string }>(
+export const DELETE = withChatSessionAccess<{ sessionId: string }>(
   async ({ userId, params: { sessionId } }) =>
     NextResponse.json({ cleared: clearTerminalRun(userId, sessionId) }),
 );

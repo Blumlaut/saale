@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonOrEmpty } from "@/lib/api-body";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { MAX_TERMINAL_DIMENSION, resizeTerminalRun } from "@/lib/coder/terminal-runs";
 
 /**
@@ -17,7 +17,7 @@ const sizeSchema = z.object({
   rows: z.number().int().min(1).max(MAX_TERMINAL_DIMENSION),
 });
 
-export const POST = withSession<{ sessionId: string }>(
+export const POST = withChatSessionAccess<{ sessionId: string }>(
   async ({ request, userId, params: { sessionId } }) => {
     const body = await readJsonOrEmpty(request, "terminal resize body");
     const parsed = sizeSchema.safeParse(body);

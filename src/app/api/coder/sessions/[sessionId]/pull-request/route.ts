@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonOrEmpty } from "@/lib/api-body";
-import { withSession } from "@/lib/chat/route";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { createPullRequest, PullRequestError, syncPullRequest } from "@/lib/coder/pull-request";
 
 /**
@@ -11,12 +11,15 @@ import { createPullRequest, PullRequestError, syncPullRequest } from "@/lib/code
  * Asked on its own, not as part of the status read: `gh` talks to the forge, and
  * a panel that refreshed its changes every 20 seconds must not cost a network
  * round trip for a badge. What the forge answers is also what the landing page
- * reads, so it is written down on the chat row here.
+ * reads, so it is written down on the chat row here. `gh` answers with the
+ * signed-in viewer's own GitHub credential.
  */
-export const GET = withSession<{ sessionId: string }>(async ({ userId, params: { sessionId } }) => {
-  const pullRequest = await syncPullRequest(userId, sessionId);
-  return NextResponse.json({ pullRequest });
-});
+export const GET = withChatSessionAccess<{ sessionId: string }>(
+  async ({ userId, viewerId, params: { sessionId } }) => {
+    const pullRequest = await syncPullRequest(userId, sessionId, viewerId);
+    return NextResponse.json({ pullRequest });
+  },
+);
 
 const createSchema = z.object({
   draft: z.boolean().default(false),
@@ -25,8 +28,8 @@ const createSchema = z.object({
 });
 
 /** POST /api/coder/sessions/:id/pull-request. Open one for the branch. */
-export const POST = withSession<{ sessionId: string }>(
-  async ({ request, userId, params: { sessionId } }) => {
+export const POST = withChatSessionAccess<{ sessionId: string }>(
+  async ({ request, userId, viewerId, params: { sessionId } }) => {
     const body = await readJsonOrEmpty(request, `pull request body for ${sessionId}`);
     const parsed = createSchema.safeParse(body ?? {});
     if (!parsed.success) {
@@ -34,11 +37,12 @@ export const POST = withSession<{ sessionId: string }>(
     }
 
     try {
-      const pullRequest = await createPullRequest(userId, sessionId, {
-        draft: parsed.data.draft,
-        title: parsed.data.title,
-        body: parsed.data.body,
-      });
+      const pullRequest = await createPullRequest(
+        userId,
+        sessionId,
+        { draft: parsed.data.draft, title: parsed.data.title, body: parsed.data.body },
+        viewerId,
+      );
       return NextResponse.json({ pullRequest });
     } catch (err) {
       if (err instanceof PullRequestError) {

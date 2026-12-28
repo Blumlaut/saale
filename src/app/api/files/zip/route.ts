@@ -1,8 +1,12 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { contentDisposition } from "@/lib/files/http";
-import { requireWithinRoot } from "@/lib/files/paths";
-import { fileErrorResponse, openRequestTarget, resolveRequestPath } from "@/lib/files/request";
+import {
+  fileErrorResponse,
+  openRequestTarget,
+  requireTargetPath,
+  resolveRequestPath,
+} from "@/lib/files/request";
 import { planZip, streamZip } from "@/lib/files/zip";
 
 /**
@@ -24,9 +28,7 @@ export async function GET(request: NextRequest) {
 
     const params = request.nextUrl.searchParams;
     const dir = resolveRequestPath(target.opened, params.get("dir"));
-    const selections = params
-      .getAll("path")
-      .map((path) => requireWithinRoot(target.opened.info.root, path));
+    const selections = params.getAll("path").map((path) => requireTargetPath(target.opened, path));
 
     if (selections.length === 0) {
       return NextResponse.json({ error: "Nothing selected" }, { status: 400 });

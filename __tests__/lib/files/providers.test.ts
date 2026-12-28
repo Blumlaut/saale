@@ -131,3 +131,146 @@ describe("local file provider", () => {
     );
   });
 });
+
+describe("confined local file provider", () => {
+  let root: string;
+  let allowed: string;
+  let scratch: string;
+  let outside: string;
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "saale-confined-"));
+    allowed = path.join(root, "projects", "saale");
+    scratch = path.join(root, ".tmp");
+    outside = path.join(root, "private");
+    await fs.mkdir(allowed, { recursive: true });
+    await fs.mkdir(scratch, { recursive: true });
+    await fs.mkdir(outside, { recursive: true });
+    await fs.writeFile(path.join(outside, "secret.txt"), "top secret");
+    await fs.writeFile(path.join(allowed, "readme.md"), "shared notes");
+  });
+
+  afterEach(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  function confinedProvider() {
+    return createLocalFileProvider({ root, confineTo: [allowed, scratch] });
+  }
+
+  it("reaches its own folders, repo and upload scratch alike", async () => {
+    const provider = confinedProvider();
+
+    await expect(provider.read(path.join(allowed, "readme.md"))).resolves.toMatchObject({
+      mimeType: "text/markdown; charset=utf-8",
+    });
+    await expect(provider.stat(path.join(scratch, "upload-abc123"))).resolves.toBeNull();
+    await expect(provider.list(allowed)).resolves.toMatchObject({
+      entries: [{ name: "readme.md" }],
+    });
+  });
+
+  it("writes, renames and removes inside a confined folder that does not exist yet", async () => {
+    const provider = confinedProvider();
+    const fresh = path.join(allowed, "docs", "draft.md");
+
+    await provider.write(fresh, Buffer.from("v1"));
+    await provider.append(fresh, Buffer.from(" v2"));
+    await provider.rename(fresh, path.join(allowed, "docs", "final.md"));
+    await expect(provider.read(path.join(allowed, "docs", "final.md"))).resolves.toMatchObject({
+      mimeType: "text/markdown; charset=utf-8",
+    });
+    await provider.remove(path.join(allowed, "docs"));
+    await expect(provider.stat(path.join(allowed, "docs"))).resolves.toBeNull();
+  });
+
+  it("refuses every operation outside its folders", async () => {
+    const provider = confinedProvider();
+    const sibling = path.join(root, "projects", "other");
+    await fs.mkdir(sibling, { recursive: true });
+    await fs.writeFile(path.join(sibling, "plan.md"), "not yours");
+
+    await expect(provider.list(root)).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(provider.stat(path.join(sibling, "plan.md"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(provider.read(path.join(sibling, "plan.md"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(provider.read(path.join(outside, "secret.txt"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(provider.openReadStream(path.join(sibling, "plan.md"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(
+      provider.write(path.join(sibling, "new.md"), Buffer.from("x")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(
+      provider.append(path.join(sibling, "plan.md"), Buffer.from("x")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(
+      provider.copy(path.join(sibling, "plan.md"), path.join(allowed, "stolen.md")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(
+      provider.copy(path.join(allowed, "readme.md"), path.join(sibling, "leak.md")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(provider.createDirectory(path.join(sibling, "fresh"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(
+      provider.rename(path.join(allowed, "readme.md"), path.join(sibling, "moved.md")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(provider.remove(path.join(outside, "secret.txt"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+  });
+
+  it("creates nothing on disk for a refused write", async () => {
+    const provider = confinedProvider();
+    const sibling = path.join(root, "projects", "other");
+
+    await expect(
+      provider.write(path.join(sibling, "new.md"), Buffer.from("x")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+    await expect(fs.stat(sibling)).rejects.toThrow(/ENOENT/);
+  });
+
+  it("refuses a symlink that leaves its folders while staying in the workspace", async () => {
+    const provider = confinedProvider();
+    await fs.symlink(path.join(outside, "secret.txt"), path.join(allowed, "link.txt"));
+    await fs.symlink(outside, path.join(allowed, "linkdir"));
+
+    await expect(provider.read(path.join(allowed, "link.txt"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(provider.list(path.join(allowed, "linkdir"))).rejects.toBeInstanceOf(
+      FilePathEscapeError,
+    );
+    await expect(
+      provider.write(path.join(allowed, "linkdir", "new.txt"), Buffer.from("x")),
+    ).rejects.toBeInstanceOf(FilePathEscapeError);
+  });
+
+  it("checks the real path of the confined folders themselves", async () => {
+    // A workspace volume reached through a symlinked mount still matches: the
+    // provider resolves the folders it is confined to the same way as a request.
+    const linked = path.join(os.tmpdir(), `saale-link-${Date.now()}`);
+    await fs.symlink(root, linked);
+    try {
+      const provider = createLocalFileProvider({
+        root: linked,
+        confineTo: [path.join(linked, "projects", "saale")],
+      });
+
+      await expect(
+        provider.read(path.join(linked, "projects", "saale", "readme.md")),
+      ).resolves.toMatchObject({ mimeType: "text/markdown; charset=utf-8" });
+      await expect(
+        provider.read(path.join(linked, "private", "secret.txt")),
+      ).rejects.toBeInstanceOf(FilePathEscapeError);
+    } finally {
+      await fs.rm(linked, { recursive: true, force: true });
+    }
+  });
+});

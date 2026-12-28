@@ -1,21 +1,25 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
+import { resolveChatAccess, resolveProjectAccess } from "@/lib/cowork/access";
 import { contentEtag, matchesEtag, streamedFileResponse } from "@/lib/files/http";
+import { projectRoots } from "@/lib/files/targets";
+import { sessionArtifactPaths } from "@/lib/chat/session-artifacts";
 import { readWorkspaceFile, resolveWorkspaceFile } from "@/lib/files/workspace-file";
 import { FileNotFoundError, FilePathEscapeError } from "@/lib/files/errors";
 import type { FileEntry } from "@/lib/files/types";
+import { userWorkspacePath } from "@/lib/sandbox/workspace";
 
 /**
  * GET /api/chat/workspace-files?file=relative/path[&session=chatId][&download=1]
  *
- * Serve a file from the authenticated user's workspace.
+ * Serve a file from a chat's workspace.
  * Used by the show_file tool's FileCard component for on-demand file delivery.
  *
  * Inline by default (images preview in the card); `download=1` marks the
  * response as an attachment so the browser's own download machinery saves it.
- * The bytes come from the user's workspace directory, the same file the agent's
- * tools read, so a path an agent printed here resolves to what it printed.
+ * The bytes come from the workspace directory, the same file the agent's tools
+ * read, so a path an agent printed here resolves to what it printed.
  *
  * `stat=1` answers with the row a file browser renders instead of the bytes, so
  * a panel can open a path the agent named without listing its folder first.
@@ -35,13 +39,31 @@ export async function GET(request: NextRequest) {
     return new NextResponse("Missing 'file' query parameter", { status: 400 });
   }
 
-  const userId = authResult.user.id;
+  const viewerId = authResult.user.id;
 
   try {
-    // `session` is the chat that shared the file: its worktree is where the
-    // agent's relative paths point.
+    // `session` is the chat that shared the file: its owner's workspace is where
+    // the bytes live and its worktree is where the agent's relative paths point.
     const session = searchParams.get("session");
-    const options = session ? { session } : {};
+    let userId = viewerId;
+    let roots: readonly string[] | undefined;
+    if (session) {
+      const access = await resolveChatAccess(viewerId, session);
+      if (!access) return new NextResponse("Not found", { status: 404 });
+      userId = access.ownerId;
+      // A member of a shared project reads that project's folders, nothing else
+      // in the owner's workspace.
+      if (!access.isOwner && access.projectId) {
+        const project = await resolveProjectAccess(viewerId, access.projectId);
+        if (!project) return new NextResponse("Not found", { status: 404 });
+        const ownerRoot = userWorkspacePath(access.ownerId);
+        roots = [
+          ...projectRoots(ownerRoot, project.project.slug),
+          ...(await sessionArtifactPaths(access.ownerId, ownerRoot, session)),
+        ];
+      }
+    }
+    const options = { ...(session ? { session } : {}), ...(roots ? { roots } : {}) };
 
     if (searchParams.get("stat") === "1") {
       const file = await resolveWorkspaceFile(userId, fileParam, options);

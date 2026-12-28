@@ -29,6 +29,20 @@ const { mockRequireChatSessionOwner, mockPrisma, mockProcessAndStoreImage } = vi
 
 vi.mock("@/lib/auth", () => ({
   requireChatSessionOwner: mockRequireChatSessionOwner,
+  getSession: vi.fn(async () => ({ user: { id: USER_ID } })),
+}));
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: vi.fn(async () => null),
+  toChatParticipant: (row: {
+    id: string;
+    name: string | null;
+    username: string | null;
+    image: string | null;
+  }) => ({
+    id: row.id,
+    name: row.name?.trim() || row.username || "Saale user",
+    image: row.image,
+  }),
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -189,22 +203,22 @@ describe("POST with staged attachments", () => {
     expect(res.status).toBe(200);
 
     // The message content carries the file reference the model reads.
-    expect(createData().content).toBe(
-      `check this out\n[File attached: report.pdf (application/pdf) at ${path.join(userRoot, "uploads", chatUploadFileName("report.pdf", staged.uploadId))}]`,
-    );
-
+    const data = createData();
+    const att = data.attachments!.create[0]!;
     // The attachment record points at the host-side copy under files/.
-    const att = createData().attachments!.create[0]!;
+    expect(data.content).toBe(
+      `check this out\n[File attached: report.pdf (application/pdf) at ${path.join(userRoot, "uploads", chatUploadFileName("report.pdf", String(att.storageId)))}]`,
+    );
     expect(att.fileName).toBe("report.pdf");
     expect(att.mimeType).toBe("application/pdf");
     expect(att.storagePath).toMatch(/^files\/[0-9A-Za-z]{12}-report\.pdf$/);
     expect(att.width).toBeNull();
     expect(att.height).toBeNull();
 
-    // The file was delivered into the agent workspace, named after the upload.
+    // The file was delivered into the agent workspace, named after its storage id.
     expect(
       await fs.readFile(
-        path.join(userRoot, "uploads", chatUploadFileName("report.pdf", staged.uploadId)),
+        path.join(userRoot, "uploads", chatUploadFileName("report.pdf", String(att.storageId))),
       ),
     ).toEqual(Buffer.from(pdfBytes));
 
@@ -222,7 +236,7 @@ describe("POST with staged attachments", () => {
     expect(res.status).toBe(200);
 
     expect(createData().content).toBe(
-      `[Image attached: photo.png (image/png) at ${path.join(userRoot, "uploads", chatUploadFileName("photo.png", staged.uploadId))}]`,
+      `[Image attached: photo.png (image/png) at ${path.join(userRoot, "uploads", chatUploadFileName("photo.png", "img-uuid"))}]`,
     );
 
     // Re-encoded image keeps the existing storagePath + dimensions.
@@ -253,12 +267,9 @@ describe("POST with staged attachments", () => {
     const res = await POST(attachmentRequest("files", [archive, csv, blob]), params());
 
     expect(res.status).toBe(200);
+    const records = createData().attachments!.create;
     expect(await fs.readdir(path.join(userRoot, "uploads")).then((names) => names.sort())).toEqual(
-      [
-        chatUploadFileName("archive.zip", archive.uploadId),
-        chatUploadFileName("blob.bin", blob.uploadId),
-        chatUploadFileName("data.csv", csv.uploadId),
-      ].sort(),
+      records.map((att) => chatUploadFileName(String(att.fileName), String(att.storageId))).sort(),
     );
   });
 });

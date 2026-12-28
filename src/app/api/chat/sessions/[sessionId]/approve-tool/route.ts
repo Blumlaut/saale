@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
+import { withChatSessionAccess } from "@/lib/chat/route";
 import { resolveApproval } from "@/lib/pi/tool-approval-gate";
 
 /**
@@ -10,21 +9,19 @@ import { resolveApproval } from "@/lib/pi/tool-approval-gate";
  *
  * Body: { toolCallId: string, approved: boolean }
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export const POST = withChatSessionAccess(async ({ request, sessionId, canManage }) => {
+  if (!canManage) {
+    return NextResponse.json(
+      { error: "Only the chat owner or creator can answer tool approvals" },
+      { status: 403 },
+    );
   }
 
   let body: { toolCallId?: string; approved?: boolean };
   try {
     body = await request.json();
-  } catch {
+  } catch (err) {
+    console.error(`Failed to read the approval body for session ${sessionId}:`, err);
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
@@ -42,4 +39,4 @@ export async function POST(
   }
 
   return NextResponse.json({ ok: true });
-}
+});

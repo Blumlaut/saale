@@ -30,7 +30,11 @@ vi.mock("@/lib/files/targets", async (importOriginal) => ({
 }));
 
 import { requireSession } from "@/lib/auth";
-import { WorkspaceUnavailableError } from "@/lib/files/errors";
+import {
+  FilePathEscapeError,
+  FileTargetError,
+  WorkspaceUnavailableError,
+} from "@/lib/files/errors";
 import { createLocalFileProvider } from "@/lib/files/local-provider";
 import { openFileTarget } from "@/lib/files/targets";
 import { FULL_CAPABILITIES } from "@/lib/files/types";
@@ -69,6 +73,7 @@ function useTree(tree: FakeTree = TREE) {
       root: ROOT,
       capabilities: FULL_CAPABILITIES,
     },
+    stagingRoot: `${ROOT}/.tmp`,
   });
   return provider;
 }
@@ -181,6 +186,39 @@ describe("authorization", () => {
 
     expect(response.status).toBe(200);
     expect(openFileTarget).toHaveBeenCalledWith("user-1", { kind: "workspace" });
+  });
+
+  it("opens a shared project target", async () => {
+    useTree();
+
+    const response = await get(listRoute, "?target=project:proj1&path=/");
+
+    expect(response.status).toBe(200);
+    expect(openFileTarget).toHaveBeenCalledWith("user-1", {
+      kind: "project",
+      projectId: "proj1",
+    });
+  });
+
+  it("answers 400 when the provider refuses a path outside the target's folders", async () => {
+    const provider = useTree();
+    provider.list = async () => {
+      throw new FilePathEscapeError("/elsewhere");
+    };
+
+    const response = await get(listRoute, "?target=project:proj1&path=/");
+
+    expect(response.status).toBe(400);
+  });
+
+  it("answers 404 for a project the viewer cannot open", async () => {
+    vi.mocked(openFileTarget).mockRejectedValueOnce(
+      new FileTargetError("That project is not one of yours", 404),
+    );
+
+    const response = await get(listRoute, "?target=project:proj1&path=/");
+
+    expect(response.status).toBe(404);
   });
 });
 
@@ -348,6 +386,7 @@ describe("GET /api/files/raw", () => {
           root,
           capabilities: FULL_CAPABILITIES,
         },
+        stagingRoot: `${root}/.tmp`,
       });
 
       const response = await get(

@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
+import { requireChatSessionAccess } from "@/lib/chat/access";
 import { getProvisioning } from "@/lib/coder/provisioning";
 
 /**
@@ -16,9 +16,9 @@ export async function GET(
 ) {
   const { sessionId } = await context.params;
 
-  // Ownership, not just a session: the record is keyed by chat id, and a chat
-  // id alone must never be enough to read another user's state.
-  const authResult = await requireChatSessionOwner(sessionId);
+  // The record is keyed by chat id. A chat id alone must never be enough to
+  // read another user's state.
+  const authResult = await requireChatSessionAccess(sessionId);
   if (!authResult.ok) return authResult.response;
 
   return NextResponse.json({ provisioning: await getProvisioning(sessionId) });
