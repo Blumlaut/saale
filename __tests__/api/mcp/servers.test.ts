@@ -17,6 +17,8 @@ const mockOAuthFindMany = vi.fn();
 const mockOAuthFindFirst = vi.fn();
 const mockOAuthDeleteMany = vi.fn();
 const mockOAuthUpsert = vi.fn();
+const mockCoderProjectFindFirst = vi.fn();
+const mockCoderProjectFindMany = vi.fn();
 
 vi.mock("@/lib/auth", () => ({
   requireSession: (...args: unknown[]) => mockRequireSession(...args),
@@ -43,6 +45,10 @@ vi.mock("@/lib/db", () => ({
       findFirst: (...args: unknown[]) => mockOAuthFindFirst(...args),
       deleteMany: (...args: unknown[]) => mockOAuthDeleteMany(...args),
       upsert: (...args: unknown[]) => mockOAuthUpsert(...args),
+    },
+    coderProject: {
+      findFirst: (...args: unknown[]) => mockCoderProjectFindFirst(...args),
+      findMany: (...args: unknown[]) => mockCoderProjectFindMany(...args),
     },
   },
 }));
@@ -126,6 +132,8 @@ describe("/api/mcp/servers", () => {
     mockSharedFindMany.mockResolvedValue([]);
     mockOAuthFindMany.mockResolvedValue([]);
     mockOAuthFindFirst.mockResolvedValue(null);
+    mockCoderProjectFindFirst.mockResolvedValue(null);
+    mockCoderProjectFindMany.mockResolvedValue([]);
   });
 
   it("requires a session", async () => {
@@ -150,6 +158,22 @@ describe("/api/mcp/servers", () => {
       name: "homeassistant",
       hasToken: false,
       hasOAuth: true,
+    });
+  });
+
+  it("lists a project server with its project's name", async () => {
+    mockFindMany.mockResolvedValue([serverRow({ projectId: "proj-1" })]);
+    mockCoderProjectFindMany.mockResolvedValue([{ id: "proj-1", name: "saale" }]);
+
+    const body = await (await GET()).json();
+
+    expect(body.servers[0]).toMatchObject({
+      projectId: "proj-1",
+      projectName: "saale",
+    });
+    expect(mockCoderProjectFindMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID, id: { in: ["proj-1"] } },
+      select: { id: true, name: true },
     });
   });
 
@@ -199,6 +223,47 @@ describe("/api/mcp/servers", () => {
     expect(decrypt(data.encryptedToken as string)).toBe("ha-secret");
     // A new server changes what the user's pooled chats can call.
     expect(mockEvictUserSessions).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it("creates a server for a project when given its id", async () => {
+    mockCoderProjectFindFirst.mockResolvedValue({ id: "proj-1" });
+    mockCreate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) =>
+      serverRow({ ...data }),
+    );
+
+    const response = await POST(
+      request("POST", {
+        name: "linear",
+        url: "https://mcp.linear.app/mcp",
+        projectId: "proj-1",
+      }),
+    );
+
+    expect(response.status).toBe(201);
+    // The project must belong to the caller: an id alone is guessable.
+    expect(mockCoderProjectFindFirst).toHaveBeenCalledWith({
+      where: { id: "proj-1", userId: USER_ID },
+      select: { id: true },
+    });
+    const { data } = mockCreate.mock.calls[0]![0] as { data: Record<string, unknown> };
+    expect(data.projectId).toBe("proj-1");
+    const body = await response.json();
+    expect(body.server.projectId).toBe("proj-1");
+  });
+
+  it("refuses a project the caller does not have", async () => {
+    mockCoderProjectFindFirst.mockResolvedValue(null);
+
+    const response = await POST(
+      request("POST", {
+        name: "linear",
+        url: "https://mcp.linear.app/mcp",
+        projectId: "proj-x",
+      }),
+    );
+
+    expect(response.status).toBe(404);
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid name or URL", async () => {

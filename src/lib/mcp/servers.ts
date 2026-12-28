@@ -161,6 +161,11 @@ export interface McpSessionSettings {
   sessionId?: string;
   /** Where the session runs. Only the servers switched on for it connect. */
   scope: McpScope;
+  /**
+   * The project the session runs in, set for a project chat: the project's
+   * own servers join the set, and a regular chat never reaches them.
+   */
+  projectId?: string | null;
   /** The session's tool config. The `mcp` category decides whether servers connect. */
   toolConfig?: ToolConfig | null | undefined;
   /** Per-category exposure (`AppSettings.toolExposure`). How the tools reach the model. */
@@ -177,15 +182,26 @@ interface McpConnectable extends McpServerRow {
   toolPolicy: string;
 }
 
-/** The enabled server rows of one scope, both tables. */
+/**
+ * The enabled server rows of one scope, both tables.
+ *
+ * A project chat also reaches its project's own servers. Their scope switches
+ * are ignored: a project server lives in exactly one place, its project's
+ * chats, so `enabled` is its only switch. A regular chat reaches only the
+ * account's servers.
+ */
 export async function readUserMcpRows(
   userId: string,
   scope: McpScope,
+  projectId?: string | null,
 ): Promise<{ own: McpServer[]; shared: SharedMcpServer[] }> {
   const flag = scope === "chat" ? { chatEnabled: true } : { coderEnabled: true };
   const order = { orderBy: { createdAt: "asc" } } as const;
+  const ownWhere = projectId
+    ? { userId, enabled: true, OR: [{ projectId: null, ...flag }, { projectId }] }
+    : { userId, enabled: true, ...flag, projectId: null };
   const [own, shared] = await Promise.all([
-    prisma.mcpServer.findMany({ where: { userId, enabled: true, ...flag }, ...order }),
+    prisma.mcpServer.findMany({ where: ownWhere, ...order }),
     prisma.sharedMcpServer.findMany({ where: { enabled: true, ...flag }, ...order }),
   ]);
   return { own, shared };
@@ -194,9 +210,10 @@ export async function readUserMcpRows(
 /**
  * Load the enabled servers of one user, ready for the MCP extension.
  *
- * The set is the instance's shared servers plus the user's own. A user's server
- * wins a name clash: Pi folds `-` and `_` into one character, so two servers of
- * one key would contribute tool names nobody could tell apart.
+ * The set is the instance's shared servers plus the user's own, and for a
+ * project chat the project's servers too. A user's server wins a name clash:
+ * Pi folds `-` and `_` into one character, so two servers of one key would
+ * contribute tool names nobody could tell apart.
  *
  * Nothing is loaded while the `mcp` category is off for the session: the switch
  * is what keeps a configured server out of a conversation. A server also only
@@ -213,8 +230,8 @@ export async function loadUserMcpServers(
 
   const exposure = resolveCategoryExposure(settings.exposure, "mcp");
   const { own: ownRows, shared: sharedRows } = ctx
-    ? await ctx.mcpRows(settings.scope)
-    : await readUserMcpRows(userId, settings.scope);
+    ? await ctx.mcpRows(settings.scope, settings.projectId)
+    : await readUserMcpRows(userId, settings.scope, settings.projectId);
 
   const own: McpConnectable[] = ownRows;
   const shared: McpConnectable[] = sharedRows.map((row) => ({

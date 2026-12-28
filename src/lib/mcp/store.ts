@@ -78,6 +78,8 @@ interface NewMcpServerColumns extends McpServerColumns {
   enabled: boolean;
   chatEnabled: boolean;
   coderEnabled: boolean;
+  /** Set when the server belongs to one project; null for a regular server. */
+  projectId?: string | null;
 }
 
 export type McpServerWrite =
@@ -99,6 +101,8 @@ export interface NewMcpServer {
   enabled: boolean;
   chatEnabled: boolean;
   coderEnabled: boolean;
+  /** The project the server belongs to, or null for a regular server. */
+  projectId: string | null;
 }
 
 type ParseFailure = { ok: false; status: number; error: string };
@@ -136,6 +140,8 @@ export function parseNewMcpServer(body: unknown): { ok: true; value: NewMcpServe
   const parsedEnv = parseMcpEnv(transport === "stdio" ? input.env : undefined);
   if (!parsedEnv.ok) return { ok: false, status: 400, error: parsedEnv.error };
 
+  const projectId = typeof input.projectId === "string" ? input.projectId.trim() : "";
+
   return {
     ok: true,
     value: {
@@ -153,6 +159,7 @@ export function parseNewMcpServer(body: unknown): { ok: true; value: NewMcpServe
       enabled: typeof input.enabled === "boolean" ? input.enabled : true,
       chatEnabled: typeof input.chatEnabled === "boolean" ? input.chatEnabled : true,
       coderEnabled: typeof input.coderEnabled === "boolean" ? input.coderEnabled : true,
+      projectId: projectId || null,
     },
   };
 }
@@ -309,6 +316,24 @@ export async function createMcpServer(
     };
   }
 
+  if (input.projectId) {
+    if (owner.kind === "instance") {
+      return {
+        ok: false,
+        status: 400,
+        error: "A shared server connects everywhere, so it cannot belong to a project.",
+      };
+    }
+    // The project must be the caller's: an id alone is guessable.
+    const project = await prisma.coderProject.findFirst({
+      where: { id: input.projectId, userId: owner.userId },
+      select: { id: true },
+    });
+    if (!project) {
+      return { ok: false, status: 404, error: "That project does not exist." };
+    }
+  }
+
   const taken = await takenNames(owner, null);
   if (taken.some((name) => mcpNameKey(name) === mcpNameKey(input.name))) {
     return {
@@ -329,6 +354,7 @@ export async function createMcpServer(
     enabled: input.enabled,
     chatEnabled: input.chatEnabled,
     coderEnabled: input.coderEnabled,
+    ...(input.projectId ? { projectId: input.projectId } : {}),
     ...(input.token ? { encryptedToken: encrypt(input.token) } : {}),
     ...(input.transport === "stdio" && Object.keys(input.env).length > 0
       ? { env: sealEnv(input.env) }
@@ -499,7 +525,7 @@ export async function deleteMcpServer(owner: McpServerOwner, id: string): Promis
  * endpoint, which is why there is nothing to carry over.
  */
 function asInstanceRecord(row: SharedMcpServer): McpServerRecord {
-  return { ...row, transport: "http", command: null, cwd: null, env: null };
+  return { ...row, transport: "http", command: null, cwd: null, env: null, projectId: null };
 }
 
 /** The columns the shared table has, out of a patch that may hold transport-only ones. */

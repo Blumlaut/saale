@@ -13,12 +13,20 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
 import { ModelPicker } from "@/components/shared/model-picker";
 import { useFeatures } from "@/components/providers/features-provider";
+import { useMcpServers } from "@/hooks/use-mcp-servers";
+import { McpServerList } from "@/components/mcp/mcp-server-list";
+import {
+  McpServerManagerDialogs,
+  McpServerManagerRowActions,
+  useMcpServerManager,
+} from "@/components/mcp/mcp-server-manager";
 import { fetchJson, patchJson } from "@/lib/http";
 import { githubRepoFromRemote } from "@/lib/coder/remote-url";
 import { toPickerModelId, toStoredModelId } from "@/lib/pi/model-ref";
@@ -298,6 +306,13 @@ export function ProjectSettingsSheet({
                         setTools((current) => ({ ...current, [key]: !toolConfig[key] }))
                       }
                     />
+
+                    {projectId ? (
+                      <>
+                        <Separator className="mx-2" />
+                        <ProjectMcpServers projectId={projectId} />
+                      </>
+                    ) : null}
                   </TabsContent>
 
                   <TabsContent value="environment" className="flex flex-col gap-3">
@@ -482,5 +497,66 @@ export function ProjectSettingsSheet({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/**
+ * The project's MCP servers: the list, the forms and their dialogs.
+ *
+ * Its own component so the server list reads when the Tools tab shows, the way
+ * the project row reads when the sheet opens, and nothing is fetched while the
+ * sheet sits closed.
+ */
+function ProjectMcpServers({ projectId }: { projectId: string }) {
+  const mcp = useMcpServers();
+  const manager = useMcpServerManager(
+    { create: mcp.createServer, update: mcp.updateServer, remove: mcp.deleteServer },
+    { onDialogClose: () => void mcp.loadServers() },
+  );
+  const projectServers = mcp.servers.filter((server) => server.projectId === projectId);
+
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Label className="text-sm">MCP servers</Label>
+            <p className="text-muted-foreground text-xs">
+              Connect in this project&apos;s chats only. Their approval is set under Tools in
+              Settings.
+            </p>
+          </div>
+          <Button size="sm" variant="outline" className="shrink-0" onClick={manager.openAdd}>
+            <Plus className="h-3.5 w-3.5" /> Add server
+          </Button>
+        </div>
+
+        {mcp.loading ? (
+          <p className="text-muted-foreground text-xs">Loading servers…</p>
+        ) : mcp.error ? (
+          <p className="text-destructive text-xs">{mcp.error}</p>
+        ) : projectServers.length === 0 ? (
+          <p className="text-muted-foreground text-xs">No servers yet.</p>
+        ) : (
+          <div className="-mx-4 overflow-hidden rounded-lg border md:-mx-6">
+            <McpServerList
+              servers={projectServers}
+              actions={(server) => <McpServerManagerRowActions server={server} manager={manager} />}
+            />
+          </div>
+        )}
+      </div>
+
+      <McpServerManagerDialogs
+        manager={manager}
+        onTest={mcp.testServer}
+        onStartOAuth={mcp.startOAuth}
+        onOAuthStatus={mcp.readOAuthStatus}
+        onSignOutOAuth={mcp.signOutOAuth}
+        onCompleteOAuth={mcp.completeOAuth}
+        projectId={projectId}
+        deleteDescription="The project's chats lose this server's tools. Any OAuth sign-in or stored token for it is deleted."
+      />
+    </>
   );
 }

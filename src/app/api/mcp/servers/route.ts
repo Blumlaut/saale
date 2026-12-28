@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { loadMcpOAuthCredentialIds } from "@/lib/mcp/oauth";
 import { mcpWriteResponse } from "@/lib/mcp/route-response";
 import {
@@ -34,11 +35,27 @@ export async function GET() {
     own.map((server) => server.id),
   );
 
+  // A project server is listed with its project's name, so the Tools page can
+  // say where it belongs without a second read per row.
+  const projectIds = [
+    ...new Set(
+      own.map((server) => server.projectId).filter((id): id is string => typeof id === "string"),
+    ),
+  ];
+  const projects = projectIds.length
+    ? await prisma.coderProject.findMany({
+        where: { userId, id: { in: projectIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+
   const servers = mergeOwnedRows({ own, shared, keyOf: (server) => mcpNameKey(server.name) }).map(
     ({ shared: isShared, ...server }) =>
       toMcpServerView(server, {
         hasOAuth: !isShared && oauthIds.has(server.id),
         shared: isShared,
+        projectName: server.projectId ? (projectNames.get(server.projectId) ?? null) : null,
       }),
   );
 

@@ -275,6 +275,10 @@ export interface McpServerView {
   hasOAuth: boolean;
   /** Written by an admin for the whole instance, so the user cannot edit it. */
   shared: boolean;
+  /** Set when the server belongs to one project and connects only in its chats. */
+  projectId: string | null;
+  /** The project's name when `projectId` is set, for the listing's badge. */
+  projectName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -294,10 +298,11 @@ export function toMcpServerView(
     enabled: boolean;
     chatEnabled: boolean;
     coderEnabled: boolean;
+    projectId?: string | null;
     createdAt: Date;
     updatedAt: Date;
   },
-  options: { hasOAuth?: boolean; shared?: boolean } = {},
+  options: { hasOAuth?: boolean; shared?: boolean; projectName?: string | null } = {},
 ): McpServerView {
   return {
     id: server.id,
@@ -315,6 +320,8 @@ export function toMcpServerView(
     hasToken: server.encryptedToken !== null,
     hasOAuth: options.hasOAuth ?? false,
     shared: options.shared ?? false,
+    projectId: server.projectId ?? null,
+    projectName: options.projectName ?? null,
     createdAt: server.createdAt.toISOString(),
     updatedAt: server.updatedAt.toISOString(),
   };

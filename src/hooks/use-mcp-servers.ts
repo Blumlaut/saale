@@ -24,6 +24,8 @@ export interface McpServerInput {
   enabled?: boolean;
   chatEnabled?: boolean;
   coderEnabled?: boolean;
+  /** The project a new server belongs to; set from the project's settings. */
+  projectId?: string | null;
 }
 
 /** Result of a connection test: the server identity and the tools it offers. */

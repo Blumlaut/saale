@@ -172,6 +172,11 @@ export function McpApprovalRows({
                       Shared
                     </Badge>
                   )}
+                  {server.projectId && (
+                    <Badge variant="outline" className="shrink-0">
+                      {server.projectName ?? "Project"}
+                    </Badge>
+                  )}
                   {!server.enabled && <span className="text-muted-foreground text-xs"> - off</span>}
                 </div>
                 {server.description && (
@@ -179,14 +184,18 @@ export function McpApprovalRows({
                 )}
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-3">
-                <ScopeSwitches
-                  label={server.name}
-                  chat={server.chatEnabled}
-                  coder={server.coderEnabled}
-                  disabled={!server.enabled || server.shared}
-                  onChatChange={(checked) => onScopeChange(server, { chatEnabled: checked })}
-                  onCoderChange={(checked) => onScopeChange(server, { coderEnabled: checked })}
-                />
+                {/* A project server connects only in its project's chats, so it
+                    has no scope to switch. */}
+                {!server.projectId && (
+                  <ScopeSwitches
+                    label={server.name}
+                    chat={server.chatEnabled}
+                    coder={server.coderEnabled}
+                    disabled={!server.enabled || server.shared}
+                    onChatChange={(checked) => onScopeChange(server, { chatEnabled: checked })}
+                    onCoderChange={(checked) => onScopeChange(server, { coderEnabled: checked })}
+                  />
+                )}
                 {/* A shared server is the instance's, and its tools are listed for
                     the admin; nothing here can reach them. */}
                 {!server.shared && (

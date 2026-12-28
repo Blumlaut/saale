@@ -146,6 +146,8 @@ function savedServer(overrides: Partial<McpServer> = {}): McpServer {
     hasToken: false,
     hasOAuth: false,
     shared: false,
+    projectId: null,
+    projectName: null,
     createdAt: "2026-01-01T09:00:00.000Z",
     updatedAt: "2026-01-01T09:00:00.000Z",
     ...overrides,

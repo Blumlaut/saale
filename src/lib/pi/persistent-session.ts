@@ -79,6 +79,8 @@ export async function createPersistentSession(options: {
   unattended?: boolean | undefined;
   /** Where the session runs, so only the servers switched on for it connect. */
   mcpScope: McpScope;
+  /** The project the session runs in, so its own MCP servers connect too. */
+  projectId?: string | null;
   mcp?: boolean;
   /** One build's shared row reads; the factory's entry points pass the one they created. */
   sessionContext?: SessionBuildContext | undefined;
@@ -156,6 +158,7 @@ export async function createPersistentSession(options: {
               toolPolicies: options.toolPolicies,
               decisionModel: options.approvalDecisionModel,
               mcpScope: options.mcpScope,
+              ...(options.projectId ? { projectId: options.projectId } : {}),
               ...(options.commandScope ? { commandScope: options.commandScope } : {}),
               ...(options.readOnlyShell ? { readOnlyShell: true } : {}),
               ...(options.unattended ? { unattended: true } : {}),

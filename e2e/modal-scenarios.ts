@@ -248,7 +248,7 @@ const NOTES_DIALOG = "src/components/infra/machine-notes-dialog.tsx";
 const MEMORIES_TAB = "src/app/dashboard/settings/sections/memories-section.tsx";
 const PROMPTS_TAB = "src/app/dashboard/settings/sections/prompts-section.tsx";
 const PROMPT_DIALOG = "src/components/prompts/prompt-dialog.tsx";
-const MCP_TAB = "src/app/dashboard/settings/components/mcp-panel.tsx";
+const MCP_MANAGER = "src/components/mcp/mcp-server-manager.tsx";
 const MCP_DIALOG = "src/components/mcp/mcp-server-dialog.tsx";
 const SKILLS_PANEL = "src/components/skills/skills-panel.tsx";
 const WATCHER_DIALOG = "src/components/jobs/watcher-dialog.tsx";
@@ -1204,6 +1204,57 @@ async function mockCoderProjects(page: Page) {
               branch: "wt/c-1a2b3c4d-with-an-unusually-long-branch-name",
               status: "active",
             },
+          },
+        ],
+      },
+    }),
+  );
+}
+
+/** The project's own server next to an account one, so the sheet's Tools tab lists only the first. */
+async function mockProjectMcpServers(page: Page) {
+  await mockCoderProjects(page);
+  await page.route(/\/api\/mcp\/servers(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        servers: [
+          {
+            id: "e2e-mcp-project",
+            name: "a-project-mcp-server-with-a-very-long-name",
+            transport: "http",
+            url: "https://project-mcp.example.com/api/mcp",
+            command: null,
+            cwd: null,
+            description: "A server that belongs to this project and connects in its chats only",
+            toolPolicy: "ask",
+            enabled: true,
+            chatEnabled: true,
+            coderEnabled: false,
+            hasToken: false,
+            hasOAuth: false,
+            shared: false,
+            projectId: "e2e-project",
+            projectName: "e2e-project-with-a-long-name",
+            createdAt: NOW,
+            updatedAt: NOW,
+          },
+          {
+            id: "e2e-mcp-account",
+            name: "homeassistant",
+            transport: "http",
+            url: "https://homeassistant.local:8123/api/mcp",
+            command: null,
+            cwd: null,
+            description: "Control the smart home",
+            toolPolicy: "ask",
+            enabled: true,
+            chatEnabled: true,
+            coderEnabled: false,
+            hasToken: false,
+            hasOAuth: false,
+            shared: false,
+            createdAt: NOW,
+            updatedAt: NOW,
           },
         ],
       },
@@ -2207,7 +2258,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "settings · remove mcp server confirmation",
     path: SETTINGS,
-    sources: [MCP_TAB],
+    sources: [MCP_MANAGER],
     mock: mockMcpServers,
     open: async (page) => {
       await openSettingsSection(page, "integrations");
@@ -2489,6 +2540,17 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     open: async (page) => {
       await openRowMenu(page, "e2e-project-with-a-long-name");
       await click(page, '[role="menuitem"]:has-text("Project settings")');
+    },
+  },
+  {
+    name: "coder · project settings tools tab",
+    path: "/dashboard/coder",
+    sources: [PROJECT_SETTINGS_SHEET],
+    mock: mockProjectMcpServers,
+    open: async (page) => {
+      await openRowMenu(page, "e2e-project-with-a-long-name");
+      await click(page, '[role="menuitem"]:has-text("Project settings")');
+      await click(page, '[role="tab"]:has-text("Tools")');
     },
   },
   {

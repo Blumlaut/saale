@@ -89,7 +89,7 @@ const TRANSPORT_OPTIONS: { value: McpTransport; label: string; hint: string }[] 
   },
 ];
 
-interface McpServerDialogProps {
+export interface McpServerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The server being edited, or null when adding. */
@@ -135,7 +135,30 @@ interface McpServerDialogProps {
   loadTools?: (id: string) => Promise<McpToolSummary[] | null>;
   toolPolicies?: Record<string, ToolPolicy>;
   onToolPolicyChange?: (toolName: string, policy: ToolPolicy | null) => void;
+  /**
+   * The project a new server belongs to. A project server connects only in its
+   * project's chats, so the Chat/Projects switches are hidden and the save
+   * carries the project.
+   */
+  projectId?: string | null;
 }
+
+/**
+ * The dialog's optional callbacks, as the manager that renders it takes them:
+ * the test, the sign-in and the per-tool policies, each left out where a form
+ * has no use for it.
+ */
+export type McpServerDialogCallbacks = Pick<
+  McpServerDialogProps,
+  | "onTest"
+  | "onStartOAuth"
+  | "onOAuthStatus"
+  | "onSignOutOAuth"
+  | "onCompleteOAuth"
+  | "loadTools"
+  | "toolPolicies"
+  | "onToolPolicyChange"
+>;
 
 export function McpServerDialog({
   open,
@@ -152,10 +175,13 @@ export function McpServerDialog({
   loadTools,
   toolPolicies = {},
   onToolPolicyChange,
+  projectId,
 }: McpServerDialogProps) {
   /** The dialog offers a sign-in only where every part of it is available. */
   const canSignIn = Boolean(onStartOAuth && onOAuthStatus && onSignOutOAuth);
   const isEditing = server !== null;
+  /** A project server lives in exactly one place, so the scope switches are out. */
+  const projectScoped = projectId != null || server?.projectId != null;
 
   const [name, setName] = useState("");
   const [transport, setTransport] = useState<McpTransport>("http");
@@ -600,6 +626,10 @@ export function McpServerDialog({
     setError(null);
     setFieldError(null);
     const startedAt = session.current;
+    // A new project server carries the project it belongs to; a regular one
+    // carries the scopes it connects in. A server's project never changes.
+    const placement =
+      projectId && !server ? { projectId } : projectScoped ? {} : { chatEnabled, coderEnabled };
     try {
       const saved = await onSave(
         transport === "stdio"
@@ -613,8 +643,7 @@ export function McpServerDialog({
               description: description.trim(),
               toolPolicy,
               enabled,
-              chatEnabled,
-              coderEnabled,
+              ...placement,
             }
           : {
               name: normalizedName,
@@ -623,8 +652,7 @@ export function McpServerDialog({
               description: description.trim(),
               toolPolicy,
               enabled,
-              chatEnabled,
-              coderEnabled,
+              ...placement,
               // An empty field leaves an existing token alone; a typed value
               // replaces it. Clearing is offered explicitly below.
               ...(token.trim() ? { token: token.trim() } : {}),
@@ -666,6 +694,8 @@ export function McpServerDialog({
     canOfferTools,
     onOpenChange,
     probeTools,
+    projectScoped,
+    projectId,
     server,
     onSave,
     removedEnvNames,
@@ -987,38 +1017,47 @@ export function McpServerDialog({
                 <Switch checked={enabled} onCheckedChange={setEnabled} />
               </div>
 
-              <div className="space-y-2">
-                <Label className="text-sm">Connects in</Label>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-sm">Chat</p>
+              {projectScoped ? (
+                <div className="min-w-0 space-y-0.5">
+                  <Label className="text-sm">Connects in</Label>
+                  <p className="text-muted-foreground text-xs">This project&apos;s chats only.</p>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <Label className="text-sm">Connects in</Label>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm">Chat</p>
+                      <p className="text-muted-foreground text-xs">
+                        Conversations, Telegram and agent jobs.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={chatEnabled}
+                      onCheckedChange={setChatEnabled}
+                      aria-label="Connect in chat"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm">Projects</p>
+                      <p className="text-muted-foreground text-xs">
+                        Chats in one of your projects.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={coderEnabled}
+                      onCheckedChange={setCoderEnabled}
+                      aria-label="Connect in project chats"
+                    />
+                  </div>
+                  {!chatEnabled && !coderEnabled && (
                     <p className="text-muted-foreground text-xs">
-                      Conversations, Telegram and agent jobs.
+                      This server connects nowhere. Turn on Chat or Projects.
                     </p>
-                  </div>
-                  <Switch
-                    checked={chatEnabled}
-                    onCheckedChange={setChatEnabled}
-                    aria-label="Connect in chat"
-                  />
+                  )}
                 </div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-0.5">
-                    <p className="text-sm">Projects</p>
-                    <p className="text-muted-foreground text-xs">Chats in one of your projects.</p>
-                  </div>
-                  <Switch
-                    checked={coderEnabled}
-                    onCheckedChange={setCoderEnabled}
-                    aria-label="Connect in project chats"
-                  />
-                </div>
-                {!chatEnabled && !coderEnabled && (
-                  <p className="text-muted-foreground text-xs">
-                    This server connects nowhere. Turn on Chat or Projects.
-                  </p>
-                )}
-              </div>
+              )}
 
               <div className="space-y-2">
                 <Label className="text-sm">Tool approval</Label>

@@ -51,8 +51,8 @@ export interface SessionBuildContext {
   endpointRows(): Promise<EndpointRow[]>;
   /** The account's sandbox variables, read and decrypted once. */
   sandboxEnv(): Promise<SessionSandboxEnv>;
-  /** The enabled MCP server rows of one scope. */
-  mcpRows(scope: McpScope): Promise<SessionMcpRows>;
+  /** The enabled MCP server rows of one scope, a project's among them when set. */
+  mcpRows(scope: McpScope, projectId?: string | null): Promise<SessionMcpRows>;
 }
 
 /**
@@ -82,7 +82,7 @@ export function createSessionBuildContext(userId: string): SessionBuildContext {
     return { names: rows.map((row) => row.name), env: decryptSandboxEnvRows(userId, rows) };
   });
 
-  const mcpByScope = new Map<McpScope, Promise<SessionMcpRows>>();
+  const mcpByScope = new Map<string, Promise<SessionMcpRows>>();
 
   return {
     userId,
@@ -91,14 +91,17 @@ export function createSessionBuildContext(userId: string): SessionBuildContext {
     adminSettings,
     endpointRows,
     sandboxEnv,
-    mcpRows(scope) {
-      let pending = mcpByScope.get(scope);
+    mcpRows(scope, projectId) {
+      // One read per project the build reaches: a regular chat and a project
+      // chat ask for different rows.
+      const key = `${scope}|${projectId ?? ""}`;
+      let pending = mcpByScope.get(key);
       if (!pending) {
-        pending = readUserMcpRows(userId, scope).catch((err: unknown) => {
-          mcpByScope.delete(scope);
+        pending = readUserMcpRows(userId, scope, projectId).catch((err: unknown) => {
+          mcpByScope.delete(key);
           throw err;
         });
-        mcpByScope.set(scope, pending);
+        mcpByScope.set(key, pending);
       }
       return pending;
     },

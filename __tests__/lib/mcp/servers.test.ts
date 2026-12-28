@@ -56,7 +56,7 @@ describe("MCP server loading", () => {
     await loadUserMcpServers(USER_ID, { scope: "chat" });
 
     expect(mockFindMany).toHaveBeenCalledWith({
-      where: { userId: USER_ID, enabled: true, chatEnabled: true },
+      where: { userId: USER_ID, enabled: true, chatEnabled: true, projectId: null },
       orderBy: { createdAt: "asc" },
     });
   });
@@ -67,7 +67,23 @@ describe("MCP server loading", () => {
     await loadUserMcpServers(USER_ID, { scope: "coder" });
 
     expect(mockFindMany).toHaveBeenCalledWith({
-      where: { userId: USER_ID, enabled: true, coderEnabled: true },
+      where: { userId: USER_ID, enabled: true, coderEnabled: true, projectId: null },
+      orderBy: { createdAt: "asc" },
+    });
+  });
+
+  it("reads the project's servers alongside the account's for a project chat", async () => {
+    mockFindMany.mockResolvedValue([]);
+
+    await loadUserMcpServers(USER_ID, { scope: "coder", projectId: "proj-1" });
+
+    // The project's own servers carry no scope switches: `enabled` is enough.
+    expect(mockFindMany).toHaveBeenCalledWith({
+      where: {
+        userId: USER_ID,
+        enabled: true,
+        OR: [{ projectId: null, coderEnabled: true }, { projectId: "proj-1" }],
+      },
       orderBy: { createdAt: "asc" },
     });
   });

@@ -5,12 +5,14 @@ import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { FileJson, Loader2, Plug, Plus } from "lucide-react";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { useMcpServers, type McpServer } from "@/hooks/use-mcp-servers";
+import { useMcpServers } from "@/hooks/use-mcp-servers";
 import { isCategoryEnabled } from "@/lib/pi/tool-categories";
 import { McpServerList } from "@/components/mcp/mcp-server-list";
-import { McpServerRowActions } from "@/components/mcp/mcp-server-row-actions";
-import { McpServerDialog } from "@/components/mcp/mcp-server-dialog";
+import {
+  McpServerManagerDialogs,
+  McpServerManagerRowActions,
+  useMcpServerManager,
+} from "@/components/mcp/mcp-server-manager";
 import { McpImportDialog } from "@/components/mcp/mcp-import-dialog";
 import type { ToolPolicy } from "@/lib/pi/tool-infos";
 import { withToolPolicy } from "@/components/mcp/mcp-policy";
@@ -41,62 +43,21 @@ export function McpPanel() {
     loadServers,
   } = useMcpServers();
 
-  const [dialogOpen, setDialogOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [editing, setEditing] = useState<McpServer | null>(null);
-  /** The dialog was opened by a row's Sign in button, so it starts the sign-in. */
-  const [signInOnOpen, setSignInOnOpen] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<McpServer | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const openAdd = () => {
-    setEditing(null);
-    setSignInOnOpen(false);
-    setDialogOpen(true);
-  };
+  // A project's servers are configured in the project's settings, so this panel
+  // lists only the account's own.
+  const ownServers = servers.filter((server) => !server.projectId);
 
-  const openEdit = (server: McpServer) => {
-    setEditing(server);
-    setSignInOnOpen(false);
-    setDialogOpen(true);
-  };
-
-  const openSignIn = (server: McpServer) => {
-    setEditing(server);
-    setSignInOnOpen(true);
-    setDialogOpen(true);
-  };
+  const manager = useMcpServerManager(
+    { create: createServer, update: updateServer, remove: deleteServer },
+    { onDialogClose: () => void loadServers() },
+  );
 
   /** A tool's own policy outlives the server's, so it is the account's setting. */
   const handleToolPolicyChange = (toolName: string, policy: ToolPolicy | null) => {
     if (!settings) return;
     update({ toolPolicies: withToolPolicy(settings.toolPolicies, toolName, policy) });
-  };
-
-  const handleSave = async (input: Parameters<typeof createServer>[0]) => {
-    if (editing) return updateServer(editing.id, input);
-    return createServer(input);
-  };
-
-  const handleToggle = async (server: McpServer, enabled: boolean) => {
-    setBusyId(server.id);
-    try {
-      await updateServer(server.id, { enabled });
-    } catch (err) {
-      console.error("Failed to toggle MCP server:", err);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!pendingDelete) return;
-    try {
-      await deleteServer(pendingDelete.id);
-    } catch (err) {
-      console.error("Failed to delete MCP server:", err);
-      throw err;
-    }
   };
 
   if (loading) {
@@ -137,7 +98,7 @@ export function McpPanel() {
                 <FileJson className="h-4 w-4 md:mr-2" />
                 <span className="hidden md:inline">Import</span>
               </Button>
-              <Button size="sm" aria-label="Add server" onClick={openAdd}>
+              <Button size="sm" aria-label="Add server" onClick={manager.openAdd}>
                 <Plus className="h-4 w-4 md:mr-2" />
                 <span className="hidden md:inline">Add server</span>
               </Button>
@@ -146,7 +107,7 @@ export function McpPanel() {
 
           <Separator />
 
-          {servers.length === 0 ? (
+          {ownServers.length === 0 ? (
             <div className="flex flex-col items-center px-4 py-10 text-center md:px-6">
               <Plug className="text-muted-foreground/50 h-8 w-8" />
               <p className="text-muted-foreground mt-3 text-sm">
@@ -155,45 +116,15 @@ export function McpPanel() {
             </div>
           ) : (
             <McpServerList
-              servers={servers}
-              actions={(server) =>
-                // A shared server is the instance's: the account can see it
-                // and use its tools, but not edit or remove it.
-                server.shared ? null : (
-                  <McpServerRowActions
-                    server={server}
-                    busy={busyId === server.id}
-                    onToggle={(enabled) => void handleToggle(server, enabled)}
-                    onEdit={() => openEdit(server)}
-                    onDelete={() => setPendingDelete(server)}
-                    {...(server.transport === "http" && !server.hasOAuth
-                      ? { onSignIn: () => openSignIn(server) }
-                      : {})}
-                  />
-                )
-              }
+              servers={ownServers}
+              actions={(server) => <McpServerManagerRowActions server={server} manager={manager} />}
             />
           )}
         </GlassPanelContent>
       </GlassPanel>
 
-      <McpServerDialog
-        // Another server is another form, so nothing of the last one may show.
-        key={editing?.id ?? "new"}
-        open={dialogOpen}
-        onOpenChange={(open) => {
-          setDialogOpen(open);
-          if (!open) {
-            setSignInOnOpen(false);
-            // A sign-in completed in the browser changes `hasOAuth`, which the
-            // open dialog cannot see; refresh once it closes.
-            void loadServers();
-          }
-        }}
-        server={editing}
-        onSave={handleSave}
-        allowStdio
-        signInOnOpen={signInOnOpen}
+      <McpServerManagerDialogs
+        manager={manager}
         onTest={testServer}
         onStartOAuth={startOAuth}
         onOAuthStatus={readOAuthStatus}
@@ -202,19 +133,10 @@ export function McpPanel() {
         loadTools={loadTools}
         toolPolicies={(settings?.toolPolicies ?? {}) as Record<string, ToolPolicy>}
         onToolPolicyChange={handleToolPolicyChange}
+        deleteDescription="The assistant loses this server's tools in every chat. Any OAuth sign-in or stored token for it is deleted."
       />
 
       <McpImportDialog open={importOpen} onOpenChange={setImportOpen} onImport={importServers} />
-
-      <ConfirmDialog
-        open={pendingDelete !== null}
-        title={`Remove ${pendingDelete?.name ?? "this server"}?`}
-        description="The assistant loses this server's tools in every chat. Any OAuth sign-in or stored token for it is deleted."
-        confirmLabel="Remove"
-        busyLabel="Removing…"
-        onOpenChange={(open) => !open && setPendingDelete(null)}
-        onConfirm={handleDelete}
-      />
     </>
   );
 }

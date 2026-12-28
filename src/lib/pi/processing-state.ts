@@ -335,6 +335,8 @@ export interface AgentResourceOptions {
     toolPolicies: Record<string, string> | null | undefined;
     /** Where the session runs: only the MCP servers switched on for it connect. */
     mcpScope: McpScope;
+    /** The project the session runs in: its own MCP servers connect too. */
+    projectId?: string | null;
     /** Set for a coder chat: shell commands are judged by the workspace. */
     commandScope?: "workspace" | undefined;
     /** Set for a read-only subagent: its shell runs reads and asks about the rest. */
@@ -373,6 +375,7 @@ export async function createAgentResourceLoader(
           interactive.userId,
           {
             scope: interactive.mcpScope,
+            ...(interactive.projectId ? { projectId: interactive.projectId } : {}),
             sessionId: interactive.sessionId,
             toolConfig: options.toolConfig,
             exposure: options.toolExposure,

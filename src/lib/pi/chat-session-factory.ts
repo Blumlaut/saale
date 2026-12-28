@@ -192,6 +192,7 @@ async function buildSessionPrompt(options: {
     options.userId,
     {
       scope: options.projectId ? "coder" : "chat",
+      projectId: options.projectId,
       toolConfig: options.toolConfig,
       exposure: options.toolExposure,
     },
@@ -296,6 +297,7 @@ export async function createChatAgentSession(
     approvalDecisionModel: options.approvalDecisionModel,
     mcp: true,
     mcpScope: chatSession.projectId ? "coder" : "chat",
+    ...(chatSession.projectId ? { projectId: chatSession.projectId } : {}),
     ...(chatSession.projectId ? { commandScope: "workspace" as const } : {}),
     ...(role?.readOnlyShell ? { readOnlyShell: true } : {}),
     ...(chatSession.origin === TRIAGE_CHAT_ORIGIN ? { unattended: true } : {}),

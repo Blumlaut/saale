@@ -307,6 +307,7 @@ model CoderProject {
   updatedAt            DateTime            @updatedAt
   user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   chats                ChatSession[]
+  mcpServers           McpServer[]
   worktrees            CoderWorktree[]
   scriptWatchers       ScriptWatcher[]
   triages              CoderIssueTriage[]
@@ -1398,13 +1399,18 @@ model McpServer {
   chatEnabled     Boolean             @default(true)
   /// Whether the server connects in a coder chat.
   coderEnabled    Boolean             @default(true)
+  /// Set when the server belongs to a single project: it only connects in that
+  /// project's chats. Null is a regular server.
+  projectId       String?
   user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project         CoderProject?       @relation(fields: [projectId], references: [id], onDelete: Cascade)
   oauthCredential McpOAuthCredential?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
   @@unique([userId, name])
   @@index([userId])
+  @@index([projectId])
   @@map("McpServer")
 }
 

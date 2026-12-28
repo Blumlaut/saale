@@ -11,11 +11,18 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
  * refuses so the reason is visible next to the field that caused it.
  */
 
-const mocks = vi.hoisted(() => ({ fetchJson: vi.fn(), patchJson: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  fetchJson: vi.fn(),
+  patchJson: vi.fn(),
+  postJson: vi.fn(),
+  deleteJson: vi.fn(),
+}));
 
 vi.mock("@/lib/http", () => ({
   fetchJson: mocks.fetchJson,
   patchJson: mocks.patchJson,
+  postJson: mocks.postJson,
+  deleteJson: mocks.deleteJson,
 }));
 
 import { ProjectSettingsSheet } from "@/components/coder/project-settings-sheet";
@@ -52,7 +59,10 @@ function setup(onOpenChange = vi.fn(), onSaved = vi.fn()) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.fetchJson.mockResolvedValue({ project: PROJECT });
+  // The Tools tab reads the project's MCP servers through the same route.
+  mocks.fetchJson.mockImplementation(async (url: string) =>
+    url.startsWith("/api/mcp/servers") ? { servers: [] } : { project: PROJECT },
+  );
   mocks.patchJson.mockResolvedValue({ project: PROJECT });
 });
 
@@ -118,11 +128,12 @@ describe("ProjectSettingsSheet", () => {
   });
 
   it("shows the account's project defaults until the project overrides them", async () => {
-    mocks.fetchJson.mockImplementation((url: string) =>
-      url === "/api/settings"
-        ? Promise.resolve({ settings: { coderToolConfig: { infra: true } } })
-        : Promise.resolve({ project: PROJECT }),
-    );
+    mocks.fetchJson.mockImplementation((url: string) => {
+      if (url === "/api/settings")
+        return Promise.resolve({ settings: { coderToolConfig: { infra: true } } });
+      if (url.startsWith("/api/mcp/servers")) return Promise.resolve({ servers: [] });
+      return Promise.resolve({ project: PROJECT });
+    });
     setup();
     await screen.findByDisplayValue("Saale Web");
 
@@ -243,4 +254,51 @@ describe("ProjectSettingsSheet", () => {
       ),
     );
   });
+
+  it("lists the project's MCP servers and leaves out the account's and other projects'", async () => {
+    mocks.fetchJson.mockImplementation(async (url: string) => {
+      if (url.startsWith("/api/mcp/servers")) {
+        return {
+          servers: [
+            mcpServer({ id: "srv-account", name: "account_one", projectId: null }),
+            mcpServer({ id: "srv-here", name: "here", projectId: "project-1" }),
+            mcpServer({ id: "srv-there", name: "there", projectId: "project-2" }),
+          ],
+        };
+      }
+      return { project: PROJECT };
+    });
+    setup();
+    await screen.findByDisplayValue("Saale Web");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
+    expect(await screen.findByText("here")).toBeInTheDocument();
+    expect(screen.queryByText("account_one")).not.toBeInTheDocument();
+    expect(screen.queryByText("there")).not.toBeInTheDocument();
+  });
 });
+
+function mcpServer(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "srv-1",
+    name: "server",
+    transport: "http",
+    url: "https://example.com/mcp",
+    command: null,
+    cwd: null,
+    envNames: [],
+    description: "",
+    toolPolicy: "ask",
+    enabled: true,
+    chatEnabled: true,
+    coderEnabled: true,
+    hasToken: false,
+    hasOAuth: false,
+    shared: false,
+    projectId: null,
+    projectName: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
