@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
+import { findOwnedCalendar } from "@/lib/calendar/calendar-access";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
 import { newId } from "@/lib/ids";
 import { assertPublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
@@ -68,13 +69,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Verify calendar belongs to user
-  const calendar = await prisma.calendar.findFirst({
-    where: {
-      id: calendarId,
-      account: { userId: authResult.user.id },
-    },
-  });
+  const calendar = await findOwnedCalendar(authResult.user.id, calendarId);
   if (!calendar) {
     return NextResponse.json({ error: "Calendar not found" }, { status: 404 });
   }

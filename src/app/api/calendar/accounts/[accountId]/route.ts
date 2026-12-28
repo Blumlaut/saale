@@ -4,6 +4,7 @@ import { requireCalendarAccountOwner } from "@/lib/auth";
 import { CALENDAR_ACCOUNT_SELECT, serializeCalendarAccount } from "@/lib/calendar/account-summary";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
+import { definedFields } from "@/lib/calendar/update-fields";
 
 /**
  * GET /api/calendar/accounts/:accountId. Get account details
@@ -42,10 +43,8 @@ export async function PATCH(
   if (!authResult.ok) return authResult.response;
 
   const body = await request.json();
-  const updateData: Record<string, unknown> = {};
+  const updateData = definedFields(body, ["name", "enabled"]);
 
-  if (body.name !== undefined) updateData.name = body.name;
-  if (body.enabled !== undefined) updateData.enabled = body.enabled;
   if (body.password) {
     updateData.encryptedPassword = encrypt(body.password);
   }

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireCalendarAccountOwner, requireSession } from "@/lib/auth";
 import { sanitizeError } from "@/lib/auth";
 import { connectCalDAV } from "@/lib/calendar/caldav";
+import { upsertRemoteCalendar } from "@/lib/calendar/remote-calendars";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { newId } from "@/lib/ids";
@@ -76,29 +77,7 @@ export async function POST(
 
     // Save discovered calendars to the DB
     for (const remoteCal of calendars) {
-      await prisma.calendar.upsert({
-        where: {
-          accountId_remoteId: {
-            accountId: testAccountId,
-            remoteId: (remoteCal.url as string) || "",
-          },
-        },
-        update: {
-          name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
-          color: remoteCal.calendarColor ?? null,
-          description: remoteCal.description ?? null,
-          ctag: remoteCal.ctag ?? null,
-        },
-        create: {
-          id: newId(),
-          accountId: testAccountId,
-          remoteId: (remoteCal.url as string) || "",
-          name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
-          color: remoteCal.calendarColor ?? null,
-          description: remoteCal.description ?? null,
-          ctag: remoteCal.ctag ?? null,
-        },
-      });
+      await upsertRemoteCalendar(testAccountId, remoteCal);
     }
 
     return NextResponse.json({

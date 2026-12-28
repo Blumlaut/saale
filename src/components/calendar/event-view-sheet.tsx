@@ -65,28 +65,20 @@ export function EventViewSheet({
     }
   };
 
-  const formatDateTime = (iso: string | null) => {
+  const formatEventDate = (iso: string | null, withTime: boolean) => {
     if (!iso) return "";
     const d = new Date(iso);
-    return d.toLocaleDateString("en-US", {
+    const options: Intl.DateTimeFormatOptions = {
       weekday: "short",
       month: "short",
       day: "numeric",
       year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
-  };
-
-  const formatAllDayDate = (iso: string | null) => {
-    if (!iso) return "";
-    const d = new Date(iso);
-    return d.toLocaleDateString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    };
+    if (withTime) {
+      options.hour = "numeric";
+      options.minute = "2-digit";
+    }
+    return d.toLocaleDateString("en-US", options);
   };
 
   const formatDuration = () => {
@@ -154,8 +146,8 @@ export function EventViewSheet({
                       <p className="text-muted-foreground text-xs">Start</p>
                       <p className="text-sm font-medium">
                         {event.allDay
-                          ? formatAllDayDate(event.dtStart)
-                          : formatDateTime(event.dtStart)}
+                          ? formatEventDate(event.dtStart, false)
+                          : formatEventDate(event.dtStart, true)}
                       </p>
                     </div>
                   </div>
@@ -168,8 +160,8 @@ export function EventViewSheet({
                         <p className="text-muted-foreground text-xs">End</p>
                         <p className="text-sm">
                           {event.allDay
-                            ? formatAllDayDate(event.dtEnd)
-                            : formatDateTime(event.dtEnd)}
+                            ? formatEventDate(event.dtEnd, false)
+                            : formatEventDate(event.dtEnd, true)}
                         </p>
                         <p className="text-muted-foreground text-xs">{formatDuration()}</p>
                       </div>

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { parseCalendarEventFilters, ownedEnabledEventScope } from "@/lib/calendar/event-query";
 import { generateICSBulk } from "@/lib/calendar/ics-export";
 import { getWorkspaceName } from "@/lib/branding/workspace";
 
@@ -13,17 +14,9 @@ export async function GET(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const { searchParams } = new URL(request.url);
-  const from = searchParams.get("from");
-  const to = searchParams.get("to");
-  const calendarIds = searchParams.get("calendarIds");
+  const { from, to, calendarIds } = parseCalendarEventFilters(request);
 
-  const where: Record<string, unknown> = {
-    calendar: {
-      account: { userId: authResult.user.id },
-      enabled: true,
-    },
-  };
+  const where: Record<string, unknown> = ownedEnabledEventScope(authResult.user.id);
 
   const dtStartFilter: Record<string, unknown> = {};
   if (from) dtStartFilter.gte = new Date(from);
@@ -32,11 +25,7 @@ export async function GET(request: NextRequest) {
     where.dtStart = dtStartFilter;
   }
   if (calendarIds) {
-    const ids = calendarIds
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean);
-    where.calendarId = { in: ids };
+    where.calendarId = { in: calendarIds };
   }
 
   const events = await prisma.calendarEvent.findMany({

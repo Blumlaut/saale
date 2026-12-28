@@ -3,7 +3,9 @@ import type { DAVCalendar, DAVCalendarObject } from "tsdav";
 import { prisma } from "@/lib/db";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
 import { connectCalDAV } from "./caldav";
+import { parsedEventColumns } from "./event-data";
 import { parseICS, type ParsedEvent } from "./ics-import";
+import { upsertRemoteCalendar } from "./remote-calendars";
 import { newId } from "@/lib/ids";
 
 /**
@@ -45,30 +47,8 @@ export async function syncCalendarAccount(accountId: string): Promise<{
     for (const remoteCal of remoteCalendars) {
       try {
         // Step 2: Upsert the Calendar record
-        const localCalendar = await prisma.calendar.upsert({
-          where: {
-            accountId_remoteId: {
-              accountId,
-              remoteId: remoteCal.url || "",
-            },
-          },
-          update: {
-            name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
-            color: remoteCal.calendarColor ?? null,
-            description: remoteCal.description ?? null,
-            ctag: remoteCal.ctag ?? null,
-            syncToken: remoteCal.syncToken ?? null,
-          },
-          create: {
-            id: newId(),
-            accountId,
-            remoteId: remoteCal.url || "",
-            name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
-            color: remoteCal.calendarColor ?? null,
-            description: remoteCal.description ?? null,
-            ctag: remoteCal.ctag ?? null,
-            syncToken: remoteCal.syncToken ?? null,
-          },
+        const localCalendar = await upsertRemoteCalendar(accountId, remoteCal, {
+          includeSyncToken: true,
         });
 
         if (!localCalendar.enabled) continue;
@@ -333,43 +313,9 @@ async function upsertCalendarEvents(
 /**
  * Build CalendarEvent data from a parsed event and its remote object.
  */
-function buildEventData(
-  evt: ParsedEvent,
-  obj: DAVCalendarObject,
-): {
-  uid: string;
-  summary: string;
-  description: string | null;
-  location: string | null;
-  url: string | null;
-  status: string | null;
-  transparency: string | null;
-  sequence: number;
-  dtStart: Date;
-  dtEnd: Date | null;
-  allDay: boolean;
-  timeZone: string | null;
-  recurrenceRule: string | null;
-  alerts: string | null;
-  etag: string | null;
-  lastModified: Date;
-  source: string;
-} {
+function buildEventData(evt: ParsedEvent, obj: DAVCalendarObject) {
   return {
-    uid: evt.uid,
-    summary: evt.summary,
-    description: evt.description ?? null,
-    location: evt.location ?? null,
-    url: evt.url ?? null,
-    status: evt.status ?? null,
-    transparency: evt.transparency ?? null,
-    sequence: evt.sequence,
-    dtStart: evt.dtStart,
-    dtEnd: evt.dtEnd ?? null,
-    allDay: evt.allDay,
-    timeZone: evt.timeZone ?? null,
-    recurrenceRule: evt.recurrenceRule ?? null,
-    alerts: evt.alerts ? JSON.stringify(evt.alerts) : null,
+    ...parsedEventColumns(evt),
     etag: obj.etag?.replace(/"/g, "") ?? null,
     lastModified: new Date(),
     source: "caldav",

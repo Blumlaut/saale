@@ -3,6 +3,19 @@ import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { newId } from "@/lib/ids";
 
+const LOCAL_ACCOUNT_INCLUDE = {
+  calendars: {
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      enabled: true,
+      _count: { select: { events: true } },
+    },
+    orderBy: { name: "asc" },
+  },
+} as const;
+
 /**
  * GET /api/calendar/ensure-local-account. Ensure the user has a local calendar account.
  * Creates one if it doesn't exist, returns its details.
@@ -17,18 +30,7 @@ export async function GET() {
       userId: authResult.user.id,
       accountType: "local",
     },
-    include: {
-      calendars: {
-        select: {
-          id: true,
-          name: true,
-          color: true,
-          enabled: true,
-          _count: { select: { events: true } },
-        },
-        orderBy: { name: "asc" },
-      },
-    },
+    include: LOCAL_ACCOUNT_INCLUDE,
   });
 
   if (!localAccount) {
@@ -46,18 +48,7 @@ export async function GET() {
           },
         },
       },
-      include: {
-        calendars: {
-          select: {
-            id: true,
-            name: true,
-            color: true,
-            enabled: true,
-            _count: { select: { events: true } },
-          },
-          orderBy: { name: "asc" },
-        },
-      },
+      include: LOCAL_ACCOUNT_INCLUDE,
     });
     localAccount = created;
   }

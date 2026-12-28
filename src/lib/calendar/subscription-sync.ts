@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
+import { parsedEventColumns } from "./event-data";
 import { parseICS, type ParsedEvent } from "./ics-import";
 import { newId } from "@/lib/ids";
 import { fetchPinned, isRedirectStatus, resolvePublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
@@ -8,27 +9,6 @@ import { fetchPinned, isRedirectStatus, resolvePublicUrl, SsrfBlockedError } fro
 const ICS_TIMEOUT_MS = 15_000;
 const ICS_MAX_REDIRECTS = 5;
 const ICS_MAX_BYTES = 5 * 1024 * 1024;
-
-/**
- * The shared columns written for a subscription event, create and update alike.
- */
-function subscriptionEventData(evt: ParsedEvent) {
-  return {
-    summary: evt.summary,
-    description: evt.description ?? null,
-    location: evt.location ?? null,
-    url: evt.url ?? null,
-    status: evt.status ?? null,
-    transparency: evt.transparency ?? null,
-    sequence: evt.sequence,
-    dtStart: evt.dtStart,
-    dtEnd: evt.dtEnd ?? null,
-    allDay: evt.allDay,
-    timeZone: evt.timeZone ?? null,
-    recurrenceRule: evt.recurrenceRule ?? null,
-    alerts: evt.alerts ? JSON.stringify(evt.alerts) : null,
-  };
-}
 
 /** createMany binds every column of every row (16 here); keep batches far under 65535. */
 const CREATE_BATCH_SIZE = 1000;
@@ -219,8 +199,7 @@ export async function syncSubscription(
       data: batch.map((evt) => ({
         id: newId(),
         calendarId: subscription.calendarId,
-        uid: evt.uid,
-        ...subscriptionEventData(evt),
+        ...parsedEventColumns(evt),
         source: "subscription",
       })),
     });
@@ -233,7 +212,7 @@ export async function syncSubscription(
     await prisma.calendarEvent.update({
       where: { id },
       data: {
-        ...subscriptionEventData(evt),
+        ...parsedEventColumns(evt),
         source: "subscription",
       },
     });
