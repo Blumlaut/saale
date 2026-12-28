@@ -29,6 +29,8 @@ export interface SendMessageOptions {
   signal?: AbortSignal;
   /** Bytes on their way up, or null when the staging is done. */
   onProgress?: (progress: UploadProgress | null) => void;
+  /** The workspace attachments land in. `"user"` unless the chat is a shared project's. */
+  fileTarget?: string | undefined;
 }
 
 export async function sendChatMessage(
@@ -39,9 +41,14 @@ export async function sendChatMessage(
 ): Promise<SendMessageResult> {
   const url = `/api/chat/sessions/${sessionId}/messages`;
 
+  const target = options.fileTarget ?? "user";
   let attachments: StagedFile[] = [];
   if (files && files.length > 0) {
-    const staging = await stageAttachments(files, options);
+    const staging = await stageAttachments(files, {
+      target,
+      signal: options.signal,
+      onProgress: options.onProgress,
+    });
     if (!staging.ok) return { kind: "error", message: staging.message };
     attachments = staging.staged;
   }
@@ -56,7 +63,7 @@ export async function sendChatMessage(
   if (!res.ok) {
     // Nothing adopted the staged files, so they would sit in the scratch
     // directory until it is emptied.
-    await discardStaged(attachments);
+    await discardStaged(attachments, target);
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     if (res.status === 404) return { kind: "not-found" };
     if (res.status === 409) return { kind: "conflict" };

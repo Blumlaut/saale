@@ -21,6 +21,7 @@ import { SessionPanel, type SessionPanelTab } from "@/components/session/session
 import { SubagentRows } from "@/components/chat/subagent-rows";
 import { ToolsTabContent } from "@/components/chat/chat-panel";
 import { useFeature, useFeatures } from "@/components/providers/features-provider";
+import { projectFileTarget } from "@/lib/cowork/types";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import type { ToolCategoryKey, ToolConfig } from "@/lib/pi/tool-categories";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
@@ -187,8 +188,9 @@ export function WorktreePanel({
   const activeTab = hasSubagents || tab !== "agents" ? tab : "changes";
   // The commit the Diff tab shows, or null for no tab at all.
   const [diffTarget, setDiffTarget] = useState<{ commit: CoderCommit; path: string } | null>(null);
+  const fileTarget = state?.project ? projectFileTarget(state.project.id) : "user";
   const files = useFileTab({
-    target: "user",
+    target: fileTarget,
     rootPath: state?.worktree?.path ?? "",
     onClose: () => {
       if (tab === "file") setTab("files");
@@ -291,7 +293,7 @@ export function WorktreePanel({
       icon: <FolderTree className="size-3.5" />,
       content: state?.worktree ? (
         <FileBrowser
-          target="user"
+          target={fileTarget}
           rootPath={state.worktree.path}
           dense
           onOpenFile={(entry) => {
@@ -353,6 +355,7 @@ export function WorktreePanel({
                 sessionId={sessionId}
                 variant="panel"
                 enabled={activeTab === "agents"}
+                canManage={state?.canManage !== false}
               />
             ),
           },

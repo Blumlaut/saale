@@ -38,6 +38,7 @@ import { formatRelativeDate } from "@/lib/format";
 import { broadcastFilesChanged } from "@/lib/files/events";
 import { dirName, relativeToRoot } from "@/lib/files/paths";
 import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
+import { projectFileTarget } from "@/lib/cowork/types";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
 import { NewDocumentDialog } from "./new-document-dialog";
@@ -93,6 +94,7 @@ export function ProjectDocsRail({
   const [renaming, setRenaming] = useState<FileEntry | null>(null);
   const [moving, setMoving] = useState<FileEntry | null>(null);
   const [deleting, setDeleting] = useState<FileEntry[]>([]);
+  const target = projectFileTarget(project.id);
 
   // A document opened from elsewhere puts the rail back on its folder.
   useEffect(() => {
@@ -102,7 +104,9 @@ export function ProjectDocsRail({
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    fetchJson<FileListing>(`/api/files/list?target=user&path=${encodeURIComponent(dir)}`)
+    fetchJson<FileListing>(
+      `/api/files/list?target=${encodeURIComponent(target)}&path=${encodeURIComponent(dir)}`,
+    )
       .then((body) => {
         if (!cancelled) setListing(body);
       })
@@ -114,7 +118,7 @@ export function ProjectDocsRail({
     return () => {
       cancelled = true;
     };
-  }, [dir, reloadKey]);
+  }, [dir, reloadKey, target]);
 
   // The folder the project shares is the one its chats write, so the rail reads
   // again at the end of each writing turn: a document the agent makes shows up
@@ -122,7 +126,7 @@ export function ProjectDocsRail({
   const reread = useCallback(() => setReloadKey((key) => key + 1), []);
   useFilesChanged(reread, { poll: false });
 
-  const { upload, uploadProgress } = useFolderUpload({ target: "user", dir });
+  const { upload, uploadProgress } = useFolderUpload({ target, dir });
   // The chats under the folder: a chat started here, a title the server gave a
   // new one, a rename in the chat beside the rail all land without a reload.
   const chatHref = (chatId: string) =>
@@ -181,10 +185,13 @@ export function ProjectDocsRail({
 
   const renameEntry = async (entry: FileEntry, name: string): Promise<boolean> => {
     try {
-      const body = await postJson<{ path: string }>("/api/files/rename?target=user", {
-        path: entry.path,
-        name,
-      });
+      const body = await postJson<{ path: string }>(
+        `/api/files/rename?target=${encodeURIComponent(target)}`,
+        {
+          path: entry.path,
+          name,
+        },
+      );
       broadcastFilesChanged();
       follow(entry.path, body.path);
       return true;
@@ -198,7 +205,9 @@ export function ProjectDocsRail({
   const removeEntries = async (rows: FileEntry[]): Promise<boolean> => {
     try {
       for (const row of rows) {
-        await postJson("/api/files/delete?target=user", { path: row.path });
+        await postJson(`/api/files/delete?target=${encodeURIComponent(target)}`, {
+          path: row.path,
+        });
       }
       broadcastFilesChanged();
       for (const row of rows) forget(row.path);
@@ -393,7 +402,13 @@ export function ProjectDocsRail({
         </div>
       )}
 
-      <NewDocumentDialog open={creating} onOpenChange={setCreating} dir={dir} onCreated={open} />
+      <NewDocumentDialog
+        open={creating}
+        onOpenChange={setCreating}
+        dir={dir}
+        target={target}
+        onCreated={open}
+      />
 
       <FilePromptSheet
         open={renaming !== null}
@@ -406,7 +421,7 @@ export function ProjectDocsRail({
       <FileMoveDialog
         open={moving !== null}
         entry={moving}
-        target="user"
+        target={target}
         root={root ? `${root}/${project.repoPath}` : ""}
         onOpenChange={(next) => !next && setMoving(null)}
         onMoved={(to) => moving && follow(moving.path, to)}

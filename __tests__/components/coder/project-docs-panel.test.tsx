@@ -47,18 +47,18 @@ beforeEach(() => {
 
 describe("ProjectDocsPanel", () => {
   it("opens the document the chat was started from", async () => {
-    render(<ProjectDocsPanel rootPath="projects/one" />);
+    render(<ProjectDocsPanel projectId="p-one" rootPath="projects/one" />);
 
     // The tab is named after the file, so the panel says what is beside the chat.
     expect(await screen.findByRole("tab", { name: "q3-review.md" })).toBeInTheDocument();
     expect(mocks.fetchJson).toHaveBeenCalledWith(
-      `/api/files/list?target=user&path=${encodeURIComponent("projects/one")}`,
+      `/api/files/list?target=${encodeURIComponent("project:p-one")}&path=${encodeURIComponent("projects/one")}`,
     );
   });
 
   it("opens on the folder when the chat carried no document", async () => {
     mocks.search = "";
-    render(<ProjectDocsPanel rootPath="projects/one" />);
+    render(<ProjectDocsPanel projectId="p-one" rootPath="projects/one" />);
 
     expect(await screen.findByRole("tab", { name: "Files" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("tab", { name: "q3-review.md" })).toBeNull());

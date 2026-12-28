@@ -10,6 +10,7 @@ import { fetchJson } from "@/lib/http";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { dirName } from "@/lib/files/paths";
 import { DOC_PARAM, documentPath } from "@/lib/coder/doc-path";
+import { projectFileTarget } from "@/lib/cowork/types";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
 
 /**
@@ -21,11 +22,14 @@ import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
  * document the user was reading when they started the chat.
  */
 export function ProjectDocsPanel({
+  projectId,
   rootPath,
   collapsed = false,
   onExpand,
   onCollapse,
 }: {
+  /** The project whose folder the panel reads, shared or owned. */
+  projectId: string;
   /** Workspace-relative folder of the project. */
   rootPath: string;
   collapsed?: boolean;
@@ -36,7 +40,8 @@ export function ProjectDocsPanel({
   const [tab, setTab] = usePersistedState("docs:panelTab", "files", {
     validate: oneOf("files", "file"),
   });
-  const file = useFileTab({ target: "user", rootPath, initialView: "preview", docLinks: true });
+  const target = projectFileTarget(projectId);
+  const file = useFileTab({ target, rootPath, initialView: "preview", docLinks: true });
   const openFile = file.open;
   // The document the chat was started from opens once, and stays closed if the
   // user closes it.
@@ -47,7 +52,7 @@ export function ProjectDocsPanel({
     let cancelled = false;
 
     fetchJson<FileListing>(
-      `/api/files/list?target=user&path=${encodeURIComponent(dirName(carried))}`,
+      `/api/files/list?target=${encodeURIComponent(target)}&path=${encodeURIComponent(dirName(carried))}`,
     )
       .then((listing) => {
         if (cancelled) return;
@@ -70,7 +75,7 @@ export function ProjectDocsPanel({
     return () => {
       cancelled = true;
     };
-  }, [carried, openFile, setTab]);
+  }, [carried, openFile, setTab, target]);
 
   const tabs: SessionPanelTab[] = [
     {
@@ -79,7 +84,7 @@ export function ProjectDocsPanel({
       icon: <FolderTree className="h-3.5 w-3.5" />,
       content: (
         <FileBrowser
-          target="user"
+          target={target}
           rootPath={rootPath}
           dense
           onOpenFile={(entry: FileEntry) => {

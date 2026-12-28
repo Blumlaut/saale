@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Bell, CheckCircle, AlertCircle, Mail, Loader2, X } from "lucide-react";
+import { Bell, CheckCircle, AlertCircle, Mail, Loader2, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatRelativeDate } from "@/lib/format";
 import { fetchJson, patchJson } from "@/lib/http";
@@ -91,6 +91,8 @@ export function NotificationBell() {
         return <Mail className="h-3.5 w-3.5" />;
       case "job_completed":
         return <CheckCircle className="h-3.5 w-3.5" />;
+      case "collab":
+        return <Users className="h-3.5 w-3.5" />;
       case "automation":
       case "job_error":
         return <AlertCircle className="h-3.5 w-3.5" />;

@@ -26,6 +26,7 @@ import {
 } from "@/lib/chat/archive-chat";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
 import { isForcedRetryRefusal } from "@/lib/coder/force-delete";
+import type { ChatParticipant } from "@/lib/cowork/types";
 import { Archive, Trash2, Ghost, GitBranch, ChevronRight, Radar, X } from "lucide-react";
 
 /**
@@ -70,6 +71,10 @@ export interface ChatSession {
   archived?: boolean;
   /** Whether it can come back out. False for a project chat, whose checkout is gone. */
   canUnarchive?: boolean;
+  /** Other accounts that posted here, most recent first. Empty on a chat only the owner wrote in. */
+  participants?: ChatParticipant[];
+  /** The viewer may delete and archive this chat. False for a member's row another account owns. */
+  canManage?: boolean;
 }
 
 /** The project a coder chat list belongs to, as its header names it. */
@@ -785,11 +790,14 @@ function ChatSessionRow({ list, session }: { list: ChatSessionList; session: Cha
   const inArchive = session.archived === true;
   const subagentCount = subagentCountOf(session);
   const date = session.lastActivityAt ?? session.updatedAt;
+  // Rows from before sharing carry no flag, and the owner may manage them.
+  const canManage = session.canManage !== false;
 
   return (
     <Fragment>
       <ChatListRow
         title={session.title}
+        participants={session.participants ?? []}
         active={session.id === list.activeSessionId}
         pinned={session.pinned ?? false}
         // The spinner already says this chat is alive; the dot would be noise beside it.
@@ -837,23 +845,25 @@ function ChatSessionRow({ list, session }: { list: ChatSessionList; session: Cha
         // row of its own and the way out of the archive.
         {...(inArchive
           ? {}
-          : {
-              selection: {
-                selecting: list.selecting,
-                selected: list.selectedIds.has(session.id),
-                toggle: () => list.toggleSelect(session.id),
-                start: () => list.startSelect(session.id),
-              },
-              onTogglePin: () => list.togglePin(session.id, !session.pinned),
-              onArchive: () => list.archiveChats([session]),
-            })}
-        {...(inArchive && session.canUnarchive
+          : canManage
+            ? {
+                selection: {
+                  selecting: list.selecting,
+                  selected: list.selectedIds.has(session.id),
+                  toggle: () => list.toggleSelect(session.id),
+                  start: () => list.startSelect(session.id),
+                },
+                onTogglePin: () => list.togglePin(session.id, !session.pinned),
+                onArchive: () => list.archiveChats([session]),
+              }
+            : {})}
+        {...(inArchive && canManage && session.canUnarchive
           ? { onUnarchive: () => list.unarchiveChat(session) }
           : {})}
         href={list.hrefFor(session.id)}
-        onDelete={() => list.askDelete([session.id])}
+        {...(canManage ? { onDelete: () => list.askDelete([session.id]) } : {})}
         subagents={
-          !inArchive && hasSubagents && subagentCount > 0
+          !inArchive && canManage && hasSubagents && subagentCount > 0
             ? {
                 count: subagentCount,
                 onDelete: () => list.askDeleteSubagents(session.id, subagentCount),
@@ -868,6 +878,7 @@ function ChatSessionRow({ list, session }: { list: ChatSessionList; session: Cha
           activeSessionId={list.activeSessionId}
           parentHref={list.hrefFor(session.id)}
           onCountChange={(count) => list.setSubagentCount(session.id, count)}
+          canManage={canManage}
         />
       ) : null}
     </Fragment>

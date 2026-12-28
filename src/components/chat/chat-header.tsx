@@ -55,6 +55,10 @@ interface ChatHeaderProps {
   sessionPanelOpen?: boolean;
   /** Hide the temporary-mode toggle. a coder chat is bound to its worktree. */
   hideTemporaryToggle?: boolean;
+  /** Only the workspace owner can share a chat. */
+  isOwner?: boolean;
+  /** The viewer may rename this chat. */
+  canManage?: boolean;
   /** The chat that started this one, when this chat is a subagent. */
   subagentOf?: SubagentParent;
 }
@@ -89,6 +93,8 @@ export function ChatHeader({
   onToggleSessionPanel,
   sessionPanelOpen = false,
   hideTemporaryToggle,
+  isOwner = true,
+  canManage = true,
   subagentOf,
 }: ChatHeaderProps) {
   return (
@@ -116,7 +122,7 @@ export function ChatHeader({
           autoFocus
           className="h-6 w-40 text-sm font-semibold"
         />
-      ) : (
+      ) : canManage ? (
         <button
           onClick={onStartEditing}
           className="group/title hover:bg-accent/60 -ml-1 flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-sm font-semibold transition-colors"
@@ -126,6 +132,12 @@ export function ChatHeader({
           </span>
           <Pencil className="text-muted-foreground h-3 w-3 opacity-0 transition-opacity group-hover/title:opacity-70 any-pointer-coarse:opacity-70" />
         </button>
+      ) : (
+        <span className="flex min-w-0 items-center gap-1 px-1 py-0.5 text-sm font-semibold">
+          <span className="max-w-[140px] truncate @[36rem]:max-w-[300px]">
+            {sessionTitle || "Chat"}
+          </span>
+        </span>
       )}
       {temporaryMode && (
         // Redundant on mobile. the toggle icon already shows the state, and
@@ -150,7 +162,7 @@ export function ChatHeader({
       )}
       {isLoading && <Spinner className="text-muted-foreground h-3.5 w-3.5" />}
 
-      <ShareButton sessionId={sessionId} />
+      {isOwner && <ShareButton sessionId={sessionId} />}
 
       {/* Temporary mode, model & thinking selectors, new chat */}
       <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-1.5">

@@ -34,6 +34,10 @@ export interface CoderProjectSummary {
   /** A chat of this project is generating right now, fold or no fold. */
   isGenerating: boolean;
   lastActivityAt: string | null;
+  /** Whether the viewer owns the project. */
+  isOwner?: boolean;
+  /** The owner's display name, on a project shared with the viewer. */
+  ownerName?: string | null;
   /** The latest chats, listed under the project on the landing page. */
   chats: CoderProjectChat[];
 }
@@ -191,18 +195,21 @@ function useLoad<T>(
  */
 export function useProjects() {
   const refreshKey = useListRefresh();
-  const { data, loading, error, reload } = useLoad<{ projects: CoderProjectSummary[] }>(
-    "/api/coder/projects",
-    refreshKey,
-  );
+  const { data, loading, error, reload } = useLoad<{
+    projects: CoderProjectSummary[];
+    sharedProjects?: CoderProjectSummary[];
+  }>("/api/coder/projects", refreshKey);
   const projects = data?.projects ?? [];
+  const sharedProjects = data?.sharedProjects ?? [];
   // A chat on its way out or into the archive leaves its project row when the
   // server has finished, so the list is asked about until it is done.
   useRowWorkPoll(
-    projects.some((project) => project.chats.some((chat) => chat.deleting || chat.archiving)),
+    [...projects, ...sharedProjects].some((project) =>
+      project.chats.some((chat) => chat.deleting || chat.archiving),
+    ),
     reload,
   );
-  return { projects, loading, error, reload };
+  return { projects, sharedProjects, loading, error, reload };
 }
 
 /**

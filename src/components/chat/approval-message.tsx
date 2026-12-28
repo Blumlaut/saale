@@ -19,9 +19,16 @@ interface ApprovalMessageProps {
   sessionId: string;
   approval: ApprovalData;
   onResolved: (toolCallId: string) => void;
+  /** Whether the viewer may answer tool approvals in this chat. */
+  canManage?: boolean;
 }
 
-export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMessageProps) {
+export function ApprovalMessage({
+  sessionId,
+  approval,
+  onResolved,
+  canManage = true,
+}: ApprovalMessageProps) {
   const [status, setStatus] = useState<"pending" | "approving" | "denying" | "done">("pending");
   const [expanded, setExpanded] = useState(true);
   const [showRawArgs, setShowRawArgs] = useState(false);
@@ -178,35 +185,41 @@ export function ApprovalMessage({ sessionId, approval, onResolved }: ApprovalMes
           </div>
 
           <div className="border-border/30 border-t px-3 py-2">
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                className="flex-1 gap-1.5"
-                onClick={() => handleAction(true)}
-                disabled={status !== "pending"}
-              >
-                {status === "approving" ? (
-                  <Spinner className="h-3.5 w-3.5" />
-                ) : (
-                  <Check className="h-3.5 w-3.5" />
-                )}
-                Approve
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive flex-1 gap-1.5"
-                onClick={() => handleAction(false)}
-                disabled={status !== "pending"}
-              >
-                {status === "denying" ? (
-                  <Spinner className="h-3.5 w-3.5" />
-                ) : (
-                  <X className="h-3.5 w-3.5" />
-                )}
-                Deny
-              </Button>
-            </div>
+            {canManage ? (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  className="flex-1 gap-1.5"
+                  onClick={() => handleAction(true)}
+                  disabled={status !== "pending"}
+                >
+                  {status === "approving" ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive flex-1 gap-1.5"
+                  onClick={() => handleAction(false)}
+                  disabled={status !== "pending"}
+                >
+                  {status === "denying" ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : (
+                    <X className="h-3.5 w-3.5" />
+                  )}
+                  Deny
+                </Button>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-[11px]">
+                Only the chat&apos;s owner or creator can answer this approval.
+              </p>
+            )}
           </div>
         </div>
       )}

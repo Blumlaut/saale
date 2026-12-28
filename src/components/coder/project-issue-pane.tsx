@@ -263,7 +263,7 @@ export function ProjectIssuePane({
               )}
             </div>
 
-            {item.kind === "issue" && (
+            {item.kind === "issue" && project.isOwner && (
               <section
                 className="bg-muted border-border flex flex-col gap-2 rounded-xl border p-3"
                 aria-label="Triage"
@@ -344,7 +344,7 @@ export function ProjectIssuePane({
           />
           {actionError && <p className="text-destructive text-xs break-words">{actionError}</p>}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {thread.kind === "issue" && triage?.status !== "pending" && (
+            {project.isOwner && thread.kind === "issue" && triage?.status !== "pending" && (
               <Button
                 variant="outline"
                 size="sm"

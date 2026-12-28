@@ -87,6 +87,7 @@ export function ChatPanel({
   links,
   sharedFile,
   messages,
+  fileTarget,
   toolConfig,
   onToggleTool,
   collapsed = false,
@@ -102,6 +103,8 @@ export function ChatPanel({
   sharedFile: ShownFile | null;
   /** The transcript as the chat has it, for what its turns cost. */
   messages: readonly Message[];
+  /** The workspace this chat's files live in: the user's or the shared project's. */
+  fileTarget: string | null;
   /** Which tools this chat may use, and how to change them. */
   toolConfig?: ToolConfig;
   onToggleTool?: (category: ToolCategoryKey) => void;
@@ -112,7 +115,7 @@ export function ChatPanel({
 }) {
   const categories = availableToolCategories(useFeatures());
   const files = useFileTab({
-    target: "user",
+    target: fileTarget ?? "user",
     onClose: () => {
       if (tab === "file") onTabChange("files");
     },
@@ -204,9 +207,12 @@ export function ChatPanel({
                 Browse files
               </Button>
             </div>
+          ) : !fileTarget ? (
+            <p className="text-muted-foreground px-3 py-3 text-xs">Loading the workspace…</p>
           ) : (
             <FileBrowser
-              target="user"
+              key={fileTarget}
+              target={fileTarget}
               dense
               emptyHint="Files an agent writes and files you upload land here."
               onOpenFile={(entry) => {

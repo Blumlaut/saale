@@ -103,6 +103,8 @@ export interface ChatStreamOptions {
   onPluginWidget?: (widget: PluginWidgetData) => void;
   /** A plugin put text in the composer. */
   onPluginComposerText?: (text: string) => void;
+  /** Another account is typing in this chat. */
+  onTyping?: (payload: { userId: string; name: string }) => void;
   markDone: (id: string) => void;
   onTokenUsage?: (usage: TokenUsage) => void;
   onCompactionStart?: () => void;
@@ -622,6 +624,14 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
   eventSource.addEventListener("messages_changed", () => {
     void opts.onReload();
   });
+
+  // ── Someone else in a shared chat is typing ───────────────────────────
+  if (opts.onTyping) {
+    eventSource.addEventListener("typing", (event: MessageEvent) => {
+      const parsed = parseEvent<{ userId: string; name: string }>(event.data);
+      if (parsed?.userId && parsed.name) opts.onTyping!(parsed);
+    });
+  }
 
   // ── Token usage ───────────────────────────────────────────────────────
   if (opts.onTokenUsage) {

@@ -49,6 +49,8 @@ import { isStreamingMessage, messageKey } from "@/lib/chat/message-factories";
 import { formatFileSize, cn } from "@/lib/utils";
 import { AgentAvatar } from "@/components/brand/agent-avatar";
 import { UserAvatar } from "@/components/profile/user-avatar";
+import { ParticipantAvatar } from "./participant-avatar";
+import type { ChatParticipant } from "@/lib/cowork/types";
 import type { ApprovalData, Message, AttachmentData, ToolCallData } from "./types";
 import {
   CheckCircle,
@@ -95,6 +97,12 @@ interface MessageListProps {
   hasEarlier?: boolean;
   /** Read the page above the oldest message on screen. */
   onLoadEarlier?: () => void;
+  /** The signed-in account, whose messages stay right-aligned and editable. */
+  viewerId?: string | null | undefined;
+  /** The viewer owns the workspace. a sender-less message is the owner's own. */
+  isOwner?: boolean;
+  /** The viewer may answer pending tool approvals. */
+  canManage?: boolean;
 }
 
 const BOTTOM_EPSILON_PX = 1; // px from the tail that still counts as the tail
@@ -150,6 +158,9 @@ export const MessageList = memo(
       compactActivity = false,
       hasEarlier = false,
       onLoadEarlier,
+      viewerId,
+      isOwner = true,
+      canManage = true,
     },
     ref,
   ) {
@@ -643,7 +654,7 @@ export const MessageList = memo(
                 </Button>
               </div>
             )}
-            {visibleGroups.map((group) =>
+            {visibleGroups.map((group, index) =>
               group.type === "compaction" ? (
                 <CompactionMessage
                   key={group.message.id}
@@ -654,7 +665,11 @@ export const MessageList = memo(
                 <UserMessageItem
                   key={group.message.id}
                   message={group.message}
-                  {...(onEditMessage && { onEdit: onEditMessage })}
+                  viewerId={viewerId}
+                  canFollowSender={sameSenderAsPrevious(visibleGroups, index)}
+                  {...(onEditMessage && canEditMessage(group.message, viewerId, isOwner)
+                    ? { onEdit: onEditMessage }
+                    : {})}
                 />
               ) : group.type === "notice" ? (
                 <ChatNotice key={group.message.id} text={group.message.content} />
@@ -680,6 +695,7 @@ export const MessageList = memo(
                     sessionId={sessionId}
                     approval={approval}
                     onResolved={onApprovalResolved ?? (() => {})}
+                    canManage={canManage}
                   />
                 ))}
               </div>
@@ -735,12 +751,49 @@ export const MessageList = memo(
   }),
 );
 
+/** A message's sender, when a shared chat attributes it to another account. */
+function otherSender(
+  message: Message,
+  viewerId: string | null | undefined,
+): ChatParticipant | null {
+  const sender = message.sender ?? null;
+  if (!sender || !viewerId || sender.id === viewerId) return null;
+  return sender;
+}
+
+/** Editing is the speaker's own, and a sender-less message is the owner's. */
+function canEditMessage(
+  message: Message,
+  viewerId: string | null | undefined,
+  isOwner: boolean,
+): boolean {
+  const sender = message.sender ?? null;
+  if (!sender) return isOwner;
+  return sender.id === viewerId;
+}
+
+/** Two user turns in a row from the same person share one name line. */
+function sameSenderAsPrevious(groups: readonly MessageGroup[], index: number): boolean {
+  const current = groups[index];
+  const previous = index > 0 ? groups[index - 1] : undefined;
+  if (current?.type !== "user" || previous?.type !== "user") return false;
+  const sender = current.message.sender;
+  if (!sender) return false;
+  return previous.message.sender?.id === sender.id;
+}
+
 function UserMessageItem({
   message,
   onEdit,
+  viewerId,
+  canFollowSender = false,
 }: {
   message: Message;
   onEdit?: (messageId: string, newContent: string) => Promise<void>;
+  /** The signed-in account, whose messages stay right-aligned. */
+  viewerId?: string | null | undefined;
+  /** The name line was already drawn for the message above. */
+  canFollowSender?: boolean;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editDraft, setEditDraft] = useState(message.content);
@@ -810,6 +863,36 @@ function UserMessageItem({
     ? stripAttachmentPromptText(message.content)
     : message.content;
 
+  const sender = otherSender(message, viewerId);
+  const timestamp = new Date(message.createdAt).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  // Another account's turn reads like a group chat: name and avatar above the
+  // bubble, aligned with the agent's answers.
+  if (sender) {
+    return (
+      <div className="group/message flex min-w-0 flex-col items-start gap-1">
+        {!canFollowSender && (
+          <div className="flex max-w-full min-w-0 items-center gap-1.5">
+            <ParticipantAvatar participant={sender} className="size-4 shrink-0" />
+            <span className="text-muted-foreground truncate text-xs font-medium">
+              {sender.name}
+            </span>
+          </div>
+        )}
+        <div className="max-w-full min-w-0 space-y-2 md:max-w-[85%]">
+          <MessageAttachments views={attachmentViews} />
+          {displayContent && <MarkdownBubble content={displayContent} hardBreaks />}
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">{timestamp}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (isEditing) {
     return (
       <div className="flex flex-row-reverse gap-3">
@@ -878,12 +961,7 @@ function UserMessageItem({
         {displayContent && <MarkdownBubble content={displayContent} hardBreaks />}
         {/* Timestamp + edit button */}
         <div className="flex items-center justify-end gap-2 text-xs">
-          <span className="text-muted-foreground">
-            {new Date(message.createdAt).toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </span>
+          <span className="text-muted-foreground">{timestamp}</span>
           {onEdit && (
             <button
               onClick={startEditing}

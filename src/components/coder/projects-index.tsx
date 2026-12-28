@@ -11,6 +11,7 @@ import {
   FolderOpen,
   FolderPlus,
   GripVertical,
+  LogOut,
   MoreVertical,
   Plus,
   Settings,
@@ -26,10 +27,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Page, PageAction, PageActions, PageScroll } from "@/components/layout/page";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ForceDeleteDialog } from "@/components/shared/force-delete-dialog";
+import { useCurrentUser } from "@/hooks/use-current-user";
 import { cn } from "@/lib/utils";
 import { deleteJson, patchJson } from "@/lib/http";
 import { startChatSession } from "@/lib/chat-session";
+import { broadcastChatsChanged } from "@/lib/chat/session-events";
 import { formatRelativeDate } from "@/lib/format";
 import { PROJECT_KINDS, projectKindLabel } from "@/lib/coder/project-kind";
 import { ProjectCreateDialog } from "./project-create-dialog";
@@ -42,6 +46,141 @@ function projectHref(projectId: string): string {
 }
 
 /**
+ * One project row. A project the viewer owns takes the drag and the move
+ * buttons. A shared one carries the owner's name under its path.
+ */
+function ProjectRow({
+  project,
+  subtitle,
+  draggable = false,
+  dragging = false,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
+  move,
+  menu,
+  className,
+}: {
+  project: CoderProjectSummary;
+  /** A second line under the repo path, on a project shared with the viewer. */
+  subtitle?: string | null;
+  draggable?: boolean;
+  dragging?: boolean;
+  onDragStart?: (event: React.DragEvent) => void;
+  onDragOver?: (event: React.DragEvent) => void;
+  onDragEnd?: () => void;
+  /** The move up and down buttons, on a list the viewer orders. */
+  move?: React.ReactNode;
+  menu: React.ReactNode;
+  className?: string;
+}) {
+  const Icon = project.kind === "docs" ? FolderOpen : FolderGit2;
+
+  return (
+    <div
+      data-slot="project-row"
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDragEnd={onDragEnd}
+      className={cn(
+        "group border-border/40 hover:bg-accent/40 relative flex items-center gap-3 border-b px-4 py-2.5 transition-colors duration-150",
+        dragging && "bg-accent/40 opacity-60",
+        className,
+      )}
+    >
+      <Link
+        href={projectHref(project.id)}
+        // The row owns the drag; the anchor only opens the row.
+        draggable={false}
+        className={cn(
+          "absolute inset-0",
+          draggable ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
+        )}
+        aria-label={project.name}
+      />
+      {draggable && (
+        <GripVertical className="text-muted-foreground/50 hidden h-4 w-4 shrink-0 cursor-grab md:block" />
+      )}
+      <Icon className="text-muted-foreground h-4 w-4 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          {project.isGenerating ? (
+            <Spinner className="text-muted-foreground h-3 w-3 shrink-0" label="Generating" />
+          ) : project.unreadChatCount > 0 ? (
+            <span
+              role="img"
+              aria-label="Unread chats"
+              title="Unread chats"
+              className="bg-primary inline-block size-1.5 shrink-0 rounded-full"
+            />
+          ) : null}
+          <span className="truncate text-sm font-medium">{project.name}</span>
+        </div>
+        <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
+          {project.repoPath}
+        </div>
+        {subtitle ? (
+          <div className="text-muted-foreground mt-0.5 truncate text-[11px]">{subtitle}</div>
+        ) : null}
+      </div>
+      <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums md:block">
+        {project.chatCount === 1 ? "1 chat" : `${project.chatCount} chats`}
+      </span>
+      <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
+        {project.lastActivityAt ? formatRelativeDate(project.lastActivityAt) : ""}
+      </span>
+      {move}
+      {menu}
+      <ChevronRight className="text-muted-foreground/60 h-4 w-4 shrink-0" />
+    </div>
+  );
+}
+
+/** A project row's actions menu: the items every project offers, then the row's own. */
+function ProjectRowMenu({
+  project,
+  onStartChat,
+  children,
+}: {
+  project: CoderProjectSummary;
+  onStartChat: (projectId: string) => void;
+  children: React.ReactNode;
+}) {
+  const router = useRouter();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={(triggerProps) => (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="relative shrink-0"
+            aria-label={`Actions for ${project.name}`}
+            {...triggerProps}
+          >
+            <MoreVertical className="h-4 w-4" />
+          </Button>
+        )}
+      />
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => onStartChat(project.id)}>
+          <Plus className="mr-2 h-3.5 w-3.5" />
+          New chat
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => router.push(projectHref(project.id))}>
+          <FolderOpen className="mr-2 h-3.5 w-3.5" />
+          Open project
+        </DropdownMenuItem>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
  * The projects index: every project, grouped by kind, drag to reorder within
  * a kind.
  *
@@ -51,11 +190,13 @@ function projectHref(projectId: string): string {
  */
 export function ProjectsIndex() {
   const router = useRouter();
-  const { projects, loading, error, reload } = useProjects();
+  const { projects, sharedProjects, loading, error, reload } = useProjects();
+  const currentUser = useCurrentUser();
   const startChat = useCoderChatStarter();
   const [creating, setCreating] = useState(false);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CoderProjectSummary | null>(null);
+  const [leaving, setLeaving] = useState<CoderProjectSummary | null>(null);
 
   // The drag's preview: a flat id order, from which the sections are cut. The
   // server stays the source of truth; this is what the rows paint while the
@@ -197,7 +338,22 @@ export function ProjectsIndex() {
     reload();
   };
 
-  const chats = projects.reduce((total, project) => total + project.chatCount, 0);
+  const leave = async (project: CoderProjectSummary) => {
+    if (!currentUser) throw new Error("Still loading your account. Try again.");
+    try {
+      await deleteJson(
+        `/api/coder/projects/${encodeURIComponent(project.id)}/members/${encodeURIComponent(currentUser.id)}`,
+      );
+    } catch (err) {
+      console.error(`Failed to leave project ${project.id}:`, err);
+      throw err;
+    }
+    reload();
+    broadcastChatsChanged();
+  };
+
+  const listed = [...projects, ...sharedProjects];
+  const chats = listed.reduce((total, project) => total + project.chatCount, 0);
 
   return (
     <Page className="gap-0">
@@ -205,7 +361,7 @@ export function ProjectsIndex() {
         <PageActions
           leading={
             <span className="console-label">
-              {loading ? "loading" : `${projects.length} projects · ${chats} chats`}
+              {loading ? "loading" : `${listed.length} projects · ${chats} chats`}
             </span>
           }
         >
@@ -220,7 +376,7 @@ export function ProjectsIndex() {
             </p>
           )}
 
-          {!error && !loading && projects.length === 0 && (
+          {!error && !loading && listed.length === 0 && (
             <div className="flex flex-col items-center gap-3 p-6 text-center md:p-10">
               <FolderPlus className="text-muted-foreground h-8 w-8" />
               <p className="text-sm font-medium">No projects yet</p>
@@ -245,106 +401,45 @@ export function ProjectsIndex() {
                 </span>
               </h2>
               {section.projects.map((project, index) => {
-                const Icon = project.kind === "docs" ? FolderOpen : FolderGit2;
                 const isLastInSection = index === section.projects.length - 1;
                 return (
-                  <div
+                  <ProjectRow
                     key={project.id}
-                    data-slot="project-row"
+                    project={project}
                     draggable={!saving}
+                    dragging={draggingId === project.id}
                     onDragStart={(event) => handleDragStart(event, project.id)}
                     onDragOver={(event) => handleDragOver(event, project.id)}
                     onDragEnd={finishDrag}
-                    className={cn(
-                      "group border-border/40 hover:bg-accent/40 relative flex items-center gap-3 border-b px-4 py-2.5 transition-colors duration-150",
-                      isLastInSection && "border-b-0",
-                      draggingId === project.id && "bg-accent/40 opacity-60",
-                    )}
-                  >
-                    <Link
-                      href={projectHref(project.id)}
-                      // The row owns the drag; the anchor only opens the row.
-                      draggable={false}
-                      className="absolute inset-0 cursor-grab active:cursor-grabbing"
-                      aria-label={project.name}
-                    />
-                    <GripVertical className="text-muted-foreground/50 hidden h-4 w-4 shrink-0 cursor-grab md:block" />
-                    <Icon className="text-muted-foreground h-4 w-4 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        {project.isGenerating ? (
-                          <Spinner
-                            className="text-muted-foreground h-3 w-3 shrink-0"
-                            label="Generating"
-                          />
-                        ) : project.unreadChatCount > 0 ? (
-                          <span
-                            role="img"
-                            aria-label="Unread chats"
-                            title="Unread chats"
-                            className="bg-primary inline-block size-1.5 shrink-0 rounded-full"
-                          />
-                        ) : null}
-                        <span className="truncate text-sm font-medium">{project.name}</span>
-                      </div>
-                      <div className="text-muted-foreground mt-0.5 truncate font-mono text-[11px]">
-                        {project.repoPath}
-                      </div>
-                    </div>
-                    <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums md:block">
-                      {project.chatCount === 1 ? "1 chat" : `${project.chatCount} chats`}
-                    </span>
-                    <span className="text-muted-foreground hidden w-16 shrink-0 text-right text-xs tabular-nums md:block">
-                      {project.lastActivityAt ? formatRelativeDate(project.lastActivityAt) : ""}
-                    </span>
-                    <span className="flex shrink-0 gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="relative size-8"
-                        aria-label={`Move ${project.name} up`}
-                        disabled={saving || index === 0}
-                        onClick={() => moveProject(project.id, -1)}
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="relative size-8"
-                        aria-label={`Move ${project.name} down`}
-                        disabled={saving || index === section.projects.length - 1}
-                        onClick={() => moveProject(project.id, 1)}
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </Button>
-                    </span>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={(triggerProps) => (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            className="relative shrink-0"
-                            aria-label={`Actions for ${project.name}`}
-                            {...triggerProps}
-                          >
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        )}
-                      />
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => void startChat(project.id)}>
-                          <Plus className="mr-2 h-3.5 w-3.5" />
-                          New chat
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => router.push(projectHref(project.id))}>
-                          <FolderOpen className="mr-2 h-3.5 w-3.5" />
-                          Open project
-                        </DropdownMenuItem>
+                    className={cn(isLastInSection && "border-b-0")}
+                    move={
+                      <span className="flex shrink-0 gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="relative size-8"
+                          aria-label={`Move ${project.name} up`}
+                          disabled={saving || index === 0}
+                          onClick={() => moveProject(project.id, -1)}
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="relative size-8"
+                          aria-label={`Move ${project.name} down`}
+                          disabled={saving || index === section.projects.length - 1}
+                          onClick={() => moveProject(project.id, 1)}
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </Button>
+                      </span>
+                    }
+                    menu={
+                      <ProjectRowMenu project={project} onStartChat={startChat}>
                         <DropdownMenuItem onClick={() => setSettingsFor(project.id)}>
                           <Settings className="mr-2 h-3.5 w-3.5" />
                           Project settings
@@ -356,14 +451,44 @@ export function ProjectsIndex() {
                           <Trash2 className="mr-2 h-3.5 w-3.5" />
                           Delete project
                         </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                    <ChevronRight className="text-muted-foreground/60 h-4 w-4 shrink-0" />
-                  </div>
+                      </ProjectRowMenu>
+                    }
+                  />
                 );
               })}
             </section>
           ))}
+
+          {sharedProjects.length > 0 && (
+            <section>
+              <h2 className="console-label border-border/40 bg-card sticky top-0 z-10 flex items-center gap-2 border-b px-4 py-1.5">
+                Shared
+                <span aria-hidden="true" className="text-muted-foreground/50">
+                  {sharedProjects.length}
+                </span>
+              </h2>
+              {sharedProjects.map((project, index) => (
+                <ProjectRow
+                  key={project.id}
+                  project={project}
+                  subtitle={project.ownerName ? `shared by ${project.ownerName}` : null}
+                  className={cn(index === sharedProjects.length - 1 && "border-b-0")}
+                  menu={
+                    <ProjectRowMenu project={project} onStartChat={startChat}>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={!currentUser}
+                        onClick={() => setLeaving(project)}
+                      >
+                        <LogOut className="mr-2 h-3.5 w-3.5" />
+                        Leave project
+                      </DropdownMenuItem>
+                    </ProjectRowMenu>
+                  }
+                />
+              ))}
+            </section>
+          )}
         </PageScroll>
       </GlassPanel>
 
@@ -375,6 +500,16 @@ export function ProjectsIndex() {
       />
 
       <ProjectCreateDialog open={creating} onOpenChange={setCreating} onCreated={created} />
+
+      <ConfirmDialog
+        open={leaving !== null}
+        onOpenChange={(open) => !open && setLeaving(null)}
+        title={`Leave ${leaving?.name ?? "this project"}?`}
+        description="You lose access to its chats and files. The project stays with its owner."
+        confirmLabel="Leave project"
+        busyLabel="Leaving…"
+        onConfirm={() => (leaving ? leave(leaving) : Promise.resolve())}
+      />
 
       <ForceDeleteDialog
         open={deleting !== null}

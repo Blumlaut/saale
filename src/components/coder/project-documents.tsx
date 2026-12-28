@@ -13,6 +13,7 @@ import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { dirName } from "@/lib/files/paths";
 import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
+import { projectFileTarget } from "@/lib/cowork/types";
 import { startChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn, formatFileSize } from "@/lib/utils";
@@ -35,6 +36,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
   const [ask, setAsk] = useState("");
   const [asking, setAsking] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const target = projectFileTarget(project.id);
 
   // The open document's own folder, read for its row: name, size, and whether
   // the file is still there.
@@ -46,7 +48,9 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
     }
     let cancelled = false;
     setListError(false);
-    fetchJson<FileListing>(`/api/files/list?target=user&path=${encodeURIComponent(dirName(doc))}`)
+    fetchJson<FileListing>(
+      `/api/files/list?target=${encodeURIComponent(target)}&path=${encodeURIComponent(dirName(doc))}`,
+    )
       .then((body) => {
         if (!cancelled) setListing(body);
       })
@@ -59,7 +63,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
     return () => {
       cancelled = true;
     };
-  }, [doc, reloadKey]);
+  }, [doc, reloadKey, target]);
 
   // A chat beside the reader renames or deletes the document it is showing, so
   // the row follows the file.
@@ -120,7 +124,7 @@ export function ProjectDocuments({ project }: { project: ProjectHeaderInfo }) {
               </div>
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
                 {opened ? (
-                  <FileView target="user" entry={opened} initialView="preview" docLinks />
+                  <FileView target={target} entry={opened} initialView="preview" docLinks />
                 ) : missing || listError ? (
                   <p className="text-muted-foreground p-2 text-xs">
                     {listError

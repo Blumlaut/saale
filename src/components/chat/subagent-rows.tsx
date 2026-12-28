@@ -59,6 +59,7 @@ export function SubagentRows({
   enabled = true,
   parentHref,
   onCountChange,
+  canManage = true,
 }: {
   /** The chat that started them. */
   sessionId: string;
@@ -75,6 +76,8 @@ export function SubagentRows({
   parentHref?: string | undefined;
   /** How many are left, so a fold with nothing under it can go. */
   onCountChange?: ((count: number) => void) | undefined;
+  /** Whether the viewer may delete the children. */
+  canManage?: boolean;
 }) {
   const router = useRouter();
   const hasSubagents = useFeature("subagents");
@@ -160,6 +163,7 @@ export function SubagentRows({
           loading={loading}
           deleting={deleting}
           onDelete={(ids) => setPendingDelete(ids)}
+          canManage={canManage}
         />
         {dialog}
       </>
@@ -199,6 +203,7 @@ export function SubagentRows({
                 active={subagent.id === activeSessionId}
                 deleting={deleting.has(subagent.id)}
                 onDelete={() => setPendingDelete([subagent.id])}
+                canManage={canManage}
               />
             ))
           )}
@@ -216,11 +221,13 @@ function SubagentPanelList({
   loading,
   deleting,
   onDelete,
+  canManage,
 }: {
   subagents: SubagentSummary[] | null;
   loading: boolean;
   deleting: ReadonlySet<string>;
   onDelete: (ids: string[]) => void;
+  canManage: boolean;
 }) {
   if (subagents === null) {
     return (
@@ -252,6 +259,7 @@ function SubagentPanelList({
           variant="panel"
           deleting={deleting.has(subagent.id)}
           onDelete={() => onDelete([subagent.id])}
+          canManage={canManage}
         />
       ))}
     </div>
@@ -271,12 +279,14 @@ function SubagentRow({
   variant = "sidebar",
   deleting = false,
   onDelete,
+  canManage = true,
 }: {
   subagent: SubagentSummary;
   active?: boolean;
   variant?: "sidebar" | "panel";
   deleting?: boolean;
   onDelete: () => void;
+  canManage?: boolean;
 }) {
   const panel = variant === "panel";
 
@@ -317,12 +327,14 @@ function SubagentRow({
             : `${subagent.name} · ${statusText(subagent)}`}
         </span>
       </Link>
-      <ChatRowMenu
-        title={subagent.title}
-        busy={deleting ? "delete" : null}
-        onDelete={onDelete}
-        deleteLabel="Delete subagent"
-      />
+      {canManage ? (
+        <ChatRowMenu
+          title={subagent.title}
+          busy={deleting ? "delete" : null}
+          onDelete={onDelete}
+          deleteLabel="Delete subagent"
+        />
+      ) : null}
     </div>
   );
 }
