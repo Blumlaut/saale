@@ -158,10 +158,9 @@ export function useFileTab({
   const tab: SessionPanelTab | null = entry
     ? {
         id: "file",
-        icon: <FileText className="h-3.5 w-3.5" />,
-        pinIcon: true,
+        icon: <FileText className="size-3.5" />,
         ariaLabel: entry.name,
-        label: <span className="hidden max-w-24 truncate @min-[280px]:inline">{entry.name}</span>,
+        label: <span className="max-w-24 truncate">{entry.name}</span>,
         trailing: (
           <>
             {dirty ? <DirtyDot /> : null}

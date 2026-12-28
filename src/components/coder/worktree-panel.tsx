@@ -232,7 +232,7 @@ export function WorktreePanel({
     {
       id: "changes",
       label: "Project",
-      icon: <GitBranch className="h-3.5 w-3.5" />,
+      icon: <GitBranch className="size-3.5" />,
       ...(state?.changes.length
         ? {
             badge: (
@@ -274,7 +274,7 @@ export function WorktreePanel({
           {
             id: "tools",
             label: "Tools",
-            icon: <Wrench className="h-3.5 w-3.5" />,
+            icon: <Wrench className="size-3.5" />,
             content: (
               <ToolsTabContent
                 categories={toolCategories}
@@ -288,7 +288,7 @@ export function WorktreePanel({
     {
       id: "files",
       label: "Files",
-      icon: <FolderTree className="h-3.5 w-3.5" />,
+      icon: <FolderTree className="size-3.5" />,
       content: state?.worktree ? (
         <FileBrowser
           target="user"
@@ -308,7 +308,7 @@ export function WorktreePanel({
           {
             id: "diff",
             label: "Diff",
-            icon: <GitCommitHorizontal className="h-3.5 w-3.5" />,
+            icon: <GitCommitHorizontal className="size-3.5" />,
             trailing: <CloseTab label="Close the diff tab" onClose={closeDiffTab} />,
             content: (
               <CommitDiffView
@@ -325,7 +325,7 @@ export function WorktreePanel({
     {
       id: "terminal",
       label: "Terminal",
-      icon: <SquareTerminal className="h-3.5 w-3.5" />,
+      icon: <SquareTerminal className="size-3.5" />,
       content: (
         <TerminalView
           sessionId={sessionId}
@@ -347,7 +347,7 @@ export function WorktreePanel({
           {
             id: "agents",
             label: "Agents",
-            icon: <Bot className="h-3.5 w-3.5" />,
+            icon: <Bot className="size-3.5" />,
             content: (
               <SubagentRows
                 sessionId={sessionId}
@@ -361,7 +361,7 @@ export function WorktreePanel({
     {
       id: "ports",
       label: "Ports",
-      icon: <Globe className="h-3.5 w-3.5" />,
+      icon: <Globe className="size-3.5" />,
       ...(ports.data?.ports.length
         ? {
             badge: (

@@ -62,6 +62,28 @@ describe("SessionPanel", () => {
     // Still in the document, so whatever it holds is still there.
     expect(screen.getByRole("button", { name: "first content", hidden: true })).not.toBeVisible();
   });
+
+  it("names every tab, because a strip of many shows them as icons", () => {
+    const names = ["One", "Two", "Three", "Four", "Five"];
+    render(
+      <SessionPanel
+        value="one"
+        onValueChange={() => {}}
+        tabs={names.map((name) => ({
+          id: name.toLowerCase(),
+          label: name,
+          icon: <span data-testid={`${name}-icon`} />,
+          content: <p>{name} content</p>,
+        }))}
+      />,
+    );
+
+    for (const name of names) {
+      const tab = screen.getByRole("tab", { name });
+      expect(tab).toHaveAttribute("aria-label", name);
+      expect(tab).toHaveAttribute("title", name);
+    }
+  });
 });
 
 /**

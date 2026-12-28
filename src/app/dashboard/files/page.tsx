@@ -242,7 +242,7 @@ export default function FilesPage() {
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
-                  <PageTabStrip className="min-w-0 flex-1 px-2 py-1.5">
+                  <PageTabStrip className="px-2 py-1.5">
                     <TabsList>
                       {tabs.files.map((file) => (
                         <TabsTrigger

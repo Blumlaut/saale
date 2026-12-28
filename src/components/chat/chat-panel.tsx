@@ -165,7 +165,7 @@ export function ChatPanel({
     {
       id: "status",
       label: "Status",
-      icon: <Activity className="h-3.5 w-3.5" />,
+      icon: <Activity className="size-3.5" />,
       content: (
         <SessionStatusTab
           turns={messages.map((message) => message.stats)}
@@ -180,7 +180,7 @@ export function ChatPanel({
           {
             id: "tools",
             label: "Tools",
-            icon: <Wrench className="h-3.5 w-3.5" />,
+            icon: <Wrench className="size-3.5" />,
             content: (
               <ToolsTabContent
                 categories={categories}
@@ -194,7 +194,7 @@ export function ChatPanel({
     {
       id: "files",
       label: "Files",
-      icon: <FolderTree className="h-3.5 w-3.5" />,
+      icon: <FolderTree className="size-3.5" />,
       content: (
         <div className="flex min-h-0 flex-1 flex-col">
           {error ? (

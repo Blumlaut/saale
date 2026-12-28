@@ -188,8 +188,7 @@ export function PageScroll({ className, ...props }: React.ComponentProps<"div">)
  *     <TabsContent className="min-h-0 flex-1 overflow-y-auto">…</TabsContent>
  *   </Tabs>
  *
- * The scrollbar is hidden (`.no-scrollbar`) so it never overlaps the tabs.
+ * The scrollbar is hidden (`.no-scrollbar`) so it never overlaps the tabs, and
+ * the strip brings its own controls instead: see tab-strip.tsx.
  */
-export function PageTabStrip({ className, ...props }: React.ComponentProps<"div">) {
-  return <PageBox base="no-scrollbar shrink-0 overflow-x-auto" className={className} {...props} />;
-}
+export { PageTabStrip } from "./tab-strip";

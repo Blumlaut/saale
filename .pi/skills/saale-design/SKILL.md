@@ -298,8 +298,9 @@ Rules:
 - **Actions pinned** — the toolbar row is `shrink-0`; actions never scroll away.
 - **Content scrolls inside its panel** (`min-h-0 flex-1 overflow-y-auto`) or inside
   `PageScroll` for form pages — the only scrollable region on the page.
-- **Tab pages** — put the strip in `PageTabStrip` (pinned, swipe-scrollable,
-  hidden scrollbar) and the tab content in `PageScroll`:
+- **Tab pages** — put the strip in `PageTabStrip` (pinned, hidden scrollbar, a
+  chevron at each end that has tabs behind it and the wheel over the row) and the
+  tab content in `PageScroll`:
   `<Tabs className="flex min-h-0 flex-1 flex-col">` + `<TabsContent className="min-h-0 flex-1 overflow-y-auto">`.
 - **Never** use `h-dvh`, `h-screen`, or `calc(100vh - X)` on page components.
 - **Never** put `w-full` on a `TabsList` with many tabs — triggers squeeze and

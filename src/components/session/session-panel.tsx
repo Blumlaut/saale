@@ -12,15 +12,16 @@ import { cn } from "@/lib/utils";
 /** The width the panel keeps while it is put away: room for one column of icons. */
 export const SESSION_RAIL_WIDTH = 40;
 
+/** Past this many tabs the strip keeps icons only until the panel is wide enough for labels. */
+const LABELS_WITHIN_TABS = 4;
+
 /** One view the panel can show. */
 export interface SessionPanelTab {
   id: string;
   /** What the strip says. The file tab puts the file's name here. */
   label: ReactNode;
-  /** Beside the label, hidden once the panel is phone-narrow. */
+  /** The tab's mark, and what the strip shows alone when the panel is narrow. */
   icon?: ReactNode;
-  /** Keep the icon narrow too, for a tab that has nothing else to say. */
-  pinIcon?: boolean;
   /** After the label: a count, or the dot for something running. */
   badge?: ReactNode;
   /** Inside the trigger after the label, e.g. a close control. */
@@ -140,6 +141,10 @@ export function SessionPanel({
     setVisited((current) => (current.includes(value) ? current : [...current, value]));
   }, [value]);
 
+  // Six tabs have no room for six labels at panel width, so past a few the
+  // icons carry the strip until the panel is dragged wide enough for the names.
+  const compact = tabs.length > LABELS_WITHIN_TABS;
+
   const rail = collapsed ? (
     <SessionRail
       tabs={tabs}
@@ -181,27 +186,37 @@ export function SessionPanel({
           className="flex min-h-0 flex-1 flex-col gap-0"
         >
           {/* A container query, because the panel is 280px on a phone sheet and
-            720px when dragged wide; the icons only earn their room when it is. */}
+            720px when dragged wide; a strip of many tabs reads as icons until
+            there is room for its labels. */}
           <div className="@container flex items-center gap-1 border-b">
-            <PageTabStrip className="min-w-0 flex-1 px-2 py-1.5">
+            <PageTabStrip className="px-2 py-1.5">
               <TabsList>
-                {tabs.map((tab) => (
-                  <TabsTrigger
-                    key={tab.id}
-                    value={tab.id}
-                    {...(tab.ariaLabel ? { "aria-label": tab.ariaLabel } : {})}
-                    className="gap-1.5 text-xs"
-                  >
-                    {tab.icon ? (
-                      <span className={tab.pinIcon ? "flex" : "hidden @min-[390px]:flex"}>
-                        {tab.icon}
+                {tabs.map((tab) => {
+                  // A tab whose name lives only in its label keeps the label:
+                  // hiding it would leave the trigger nameless.
+                  const name = tab.ariaLabel ?? (typeof tab.label === "string" ? tab.label : null);
+                  const hideLabel = compact && Boolean(tab.icon) && name !== null;
+                  return (
+                    <TabsTrigger
+                      key={tab.id}
+                      value={tab.id}
+                      {...(name ? { "aria-label": name, title: name } : {})}
+                      className={cn("gap-1.5 text-xs", compact && "px-1 @min-[540px]:px-1.5")}
+                    >
+                      {tab.icon ? <span className="flex shrink-0">{tab.icon}</span> : null}
+                      <span
+                        className={cn(
+                          "min-w-0 items-center",
+                          hideLabel ? "hidden @min-[540px]:flex" : "flex",
+                        )}
+                      >
+                        {tab.label}
                       </span>
-                    ) : null}
-                    {tab.label}
-                    {tab.badge}
-                    {tab.trailing}
-                  </TabsTrigger>
-                ))}
+                      {tab.badge}
+                      {tab.trailing}
+                    </TabsTrigger>
+                  );
+                })}
               </TabsList>
             </PageTabStrip>
             {onCollapse && (

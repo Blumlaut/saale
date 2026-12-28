@@ -310,7 +310,7 @@ test.describe("coder panel", () => {
       { viewport: { width: 1600, height: 900 } },
     );
     const handle = shown(page, '[role="separator"][aria-label="Resize the worktree panel"]');
-    const panel = shownText(page, "Project");
+    const panel = shown(page, '[role="tab"][aria-label="Project"]');
 
     const before = (await handle.boundingBox())!;
     await page.mouse.move(before.x + before.width / 2, before.y + 200);
@@ -601,7 +601,7 @@ test.describe("coder panel", () => {
 
   test("keeps the file rows tight in the worktree panel", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Files")').click();
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
 
     const name = page.locator('button:has-text("README.md")').first();
     await expect(name).toBeVisible();
@@ -615,7 +615,7 @@ test.describe("coder panel", () => {
 
   test("opens a file as a tab in the panel", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Files")').click();
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
     await page.locator('button:has-text("README.md")').first().click();
 
     // The editor gets the width the user dragged the panel to.
@@ -640,7 +640,7 @@ test.describe("coder panel", () => {
       });
     });
 
-    await shown(page, '[role="tab"]:text-is("Files")').click();
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
     await page.locator('button:has-text("README.md")').first().click();
 
     // Monaco boots its worker after the file arrives, so the editor is late.
@@ -663,14 +663,97 @@ test.describe("coder panel", () => {
 
   test("keeps the panel tabs on one row when a file is open", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Files")').click();
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
     await page.locator('button:has-text("README.md")').first().click();
     await expect(shown(page, '[role="tab"][aria-label="README.md"]')).toBeVisible();
 
     // A wrapped row is clipped by the strip, so the tabs it holds go unseen.
-    const first = (await shown(page, '[role="tab"]:text-is("Project")').boundingBox())!;
-    const last = (await shown(page, '[role="tab"]:text-is("Ports")').boundingBox())!;
+    const first = (await shown(page, '[role="tab"][aria-label="Project"]').boundingBox())!;
+    const last = (await shown(page, '[role="tab"][aria-label="Ports"]').boundingBox())!;
     expect(Math.abs(first.y - last.y)).toBeLessThanOrEqual(1);
+
+    await context.close();
+  });
+
+  test("fits every panel tab in a narrow strip", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
+    await page.locator('button:has-text("README.md")').first().click();
+    await expect(shown(page, '[role="tab"][aria-label="README.md"]')).toBeVisible();
+
+    // Seven tabs in a 320px panel: the strip keeps the icons and names each one
+    // in its tooltip, and no tab hangs past its edge.
+    const strip = (await shown(page, '[data-slot="tab-strip"]').boundingBox())!;
+    expect(await page.locator('button[aria-label^="Scroll the tabs"]:visible').count()).toBe(0);
+    for (const name of ["Project", "Tools", "Files", "README.md", "Terminal", "Agents", "Ports"]) {
+      const tab = page.locator(`[role="tab"][aria-label="${name}"]:visible`).first();
+      const box = (await tab.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(strip.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width);
+      await expect(tab).toHaveAttribute("title", name);
+    }
+
+    await context.close();
+  });
+
+  test("scrolls its tabs to the one a narrow panel has no room for", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+    // A commit's file opens the Diff tab and a file from the tree opens the file
+    // tab: eight tabs, one past the strip's edge.
+    await page.route(/\/commit-diff\?/, (route) => {
+      const url = new URL(route.request().url());
+      return route.fulfill({
+        json: url.searchParams.get("path")
+          ? {
+              path: "src/a.ts",
+              binary: false,
+              original: "old\n",
+              modified: "new\n",
+              preview: null,
+            }
+          : {
+              files: [{ path: "src/a.ts", originalPath: null, status: "M", added: 1, deleted: 1 }],
+            },
+      });
+    });
+    await page.getByText("add the coder panel with a subject").first().click();
+    await page.getByText("a.ts", { exact: true }).first().click();
+    await expect(shown(page, '[role="tab"][aria-label="Diff"]')).toBeVisible();
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
+    await page.locator('button:has-text("README.md")').first().click();
+
+    const scroller = page.locator('[data-slot="tab-strip"] .no-scrollbar:visible').first();
+    const stripEdge = async () => {
+      const box = (await scroller.boundingBox())!;
+      return { left: box.x, right: box.x + box.width };
+    };
+    const ports = page.locator('[role="tab"][aria-label="Ports"]:visible').first();
+    const portsBox = (await ports.boundingBox())!;
+    expect(portsBox.x + portsBox.width).toBeGreaterThan((await stripEdge()).right);
+
+    // The chevron beside the strip scrolls it, and the wheel over the row does too.
+    const right = page.getByRole("button", { name: "Scroll the tabs right" });
+    await right.click();
+    await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+    await expect(page.getByRole("button", { name: "Scroll the tabs left" })).toBeVisible();
+    const box = (await scroller.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -400);
+    await expect.poll(() => scroller.evaluate((el) => el.scrollLeft)).toBe(0);
+
+    // The rail opens the panel on its tab, and the strip brings that tab into view.
+    await page.getByRole("button", { name: "Hide the worktree panel" }).click();
+    await page
+      .locator('[data-slot="session-panel-rail"]:visible')
+      .getByRole("button", { name: "Ports" })
+      .click();
+    await expect
+      .poll(async () => {
+        const tab = (await ports.boundingBox())!;
+        const edge = await stripEdge();
+        return tab.x >= edge.left && tab.x + tab.width <= edge.right;
+      })
+      .toBe(true);
 
     await context.close();
   });
@@ -734,7 +817,7 @@ test.describe("coder panel", () => {
 
   test("runs a command in the worktree from the terminal tab", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Terminal")').click();
+    await shown(page, '[role="tab"][aria-label="Terminal"]').click();
     await expect(page.getByText(BRANCH, { exact: false }).first()).toBeVisible();
     await expect(shown(page, '[aria-label="Terminal output"] .xterm')).toBeVisible();
 
@@ -756,7 +839,7 @@ test.describe("coder panel", () => {
 
   test("lists the ports a dev server took, each with a link that opens it", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Ports")').click();
+    await shown(page, '[role="tab"][aria-label="Ports"]').click();
 
     await expect(shownText(page, "5173")).toBeVisible();
     // A loopback bind is listed with a hint rather than a link.
@@ -774,7 +857,7 @@ test.describe("coder panel", () => {
 
   test("flips a tool switch from the panel's tools tab", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Tools")').click();
+    await shown(page, '[role="tab"][aria-label="Tools"]').click();
 
     const web = shown(page, '[role="switch"][aria-label="Web"]');
     await expect(web).toHaveAttribute("aria-checked", "true");
@@ -792,7 +875,7 @@ test.describe("coder panel", () => {
 
   test("stops a dev server from the port row menu", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
-    await shown(page, '[role="tab"]:text-is("Ports")').click();
+    await shown(page, '[role="tab"][aria-label="Ports"]').click();
     await shown(page, '[aria-label="Port 5173 actions"]').click();
 
     const kill = page.waitForRequest((request) => request.url().endsWith("/ports/5173/kill"));
@@ -853,7 +936,7 @@ test.describe("coder panel", () => {
       // sheet at this width.
       await gotoAndSettle(page, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
       await shown(page, '[aria-label="Open worktree panel"]').click();
-      await shown(page, '[role="tab"]:text-is("Ports")').click();
+      await shown(page, '[role="tab"][aria-label="Ports"]').click();
       await expect(shownText(page, "5173")).toBeVisible();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
