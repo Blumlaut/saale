@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { PanelPage } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -101,178 +102,180 @@ export function SecuritySection() {
   });
 
   return (
-    <GlassPanel>
-      <GlassPanelContent className="space-y-6">
-        <div>
-          <h3 className="flex items-center gap-2 text-lg font-medium">
-            <Shield className="h-5 w-5" />
-            Account
-          </h3>
-          <p className="text-muted-foreground mt-1 text-sm">
-            Manage your account security settings
-          </p>
-        </div>
-
-        {/* Password section */}
-        <div className="bg-muted space-y-5 rounded-2xl border-0 p-5">
+    <PanelPage>
+      <GlassPanel>
+        <GlassPanelContent className="space-y-6">
           <div>
-            <h4 className="text-sm font-medium">Change Password</h4>
-            <p className="text-muted-foreground mt-0.5 text-xs">
-              Update your password. Other devices will be signed out
+            <h3 className="flex items-center gap-2 text-lg font-medium">
+              <Shield className="h-5 w-5" />
+              Account
+            </h3>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Manage your account security settings
             </p>
           </div>
 
-          <form onSubmit={onSubmit} className="space-y-4">
-            {status === "error" && (
-              <div className="bg-destructive/10 text-destructive flex items-center gap-2 rounded-full px-4 py-2.5 text-sm">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                {errorMessage}
-              </div>
-            )}
-
-            {status === "success" && (
-              <div className="flex items-center gap-2 rounded-full bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-600 dark:text-emerald-400">
-                <CheckCircle className="h-4 w-4 shrink-0" />
-                Password updated successfully
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <Label htmlFor="currentPassword">Current Password</Label>
-              <Input
-                id="currentPassword"
-                type="password"
-                autoComplete="current-password"
-                {...register("currentPassword", {
-                  required: "Current password is required",
-                })}
-              />
-              {errors.currentPassword && (
-                <p className="text-destructive text-xs">{errors.currentPassword.message}</p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="newPassword">New Password</Label>
-              <Input
-                id="newPassword"
-                type="password"
-                autoComplete="new-password"
-                {...register("newPassword", {
-                  required: "New password is required",
-                  minLength: {
-                    value: policy.minPasswordLength,
-                    message: `Password must be at least ${policy.minPasswordLength} characters`,
-                  },
-                  maxLength: {
-                    value: policy.maxPasswordLength,
-                    message: `Password must be at most ${policy.maxPasswordLength} characters`,
-                  },
-                })}
-              />
-              {errors.newPassword ? (
-                <p className="text-destructive text-xs">{errors.newPassword.message}</p>
-              ) : (
-                <p className="text-muted-foreground text-xs">
-                  {passwordRules(policy.minPasswordLength)}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="confirmPassword">Confirm New Password</Label>
-              <Input
-                id="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                {...register("confirmPassword", {
-                  required: "Please confirm your new password",
-                  validate: (value) => value === newPassword || "Passwords do not match",
-                })}
-              />
-              {errors.confirmPassword && (
-                <p className="text-destructive text-xs">{errors.confirmPassword.message}</p>
-              )}
-            </div>
-
-            <div className="flex justify-end pt-1">
-              <Button type="submit" disabled={loading}>
-                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {loading ? "Updating..." : "Update Password"}
-              </Button>
-            </div>
-          </form>
-        </div>
-
-        {/* Two-factor section */}
-        <div className="bg-muted space-y-5 rounded-2xl border-0 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <h4 className="text-sm font-medium">Two-Factor Authentication</h4>
+          {/* Password section */}
+          <div className="bg-muted space-y-5 rounded-2xl border-0 p-5">
+            <div>
+              <h4 className="text-sm font-medium">Change Password</h4>
               <p className="text-muted-foreground mt-0.5 text-xs">
-                Confirm sign-in with a code from an authenticator app
+                Update your password. Other devices will be signed out
               </p>
             </div>
-            {twoFactorEnabled === true ? (
-              <Badge className="gap-1 bg-emerald-500/10 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-400">
-                <ShieldCheck className="h-3 w-3" />
-                Enabled
-              </Badge>
-            ) : twoFactorEnabled === false ? (
-              <Badge variant="secondary">Disabled</Badge>
-            ) : null}
+
+            <form onSubmit={onSubmit} className="space-y-4">
+              {status === "error" && (
+                <div className="bg-destructive/10 text-destructive flex items-center gap-2 rounded-full px-4 py-2.5 text-sm">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {errorMessage}
+                </div>
+              )}
+
+              {status === "success" && (
+                <div className="flex items-center gap-2 rounded-full bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle className="h-4 w-4 shrink-0" />
+                  Password updated successfully
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="currentPassword">Current Password</Label>
+                <Input
+                  id="currentPassword"
+                  type="password"
+                  autoComplete="current-password"
+                  {...register("currentPassword", {
+                    required: "Current password is required",
+                  })}
+                />
+                {errors.currentPassword && (
+                  <p className="text-destructive text-xs">{errors.currentPassword.message}</p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="newPassword">New Password</Label>
+                <Input
+                  id="newPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  {...register("newPassword", {
+                    required: "New password is required",
+                    minLength: {
+                      value: policy.minPasswordLength,
+                      message: `Password must be at least ${policy.minPasswordLength} characters`,
+                    },
+                    maxLength: {
+                      value: policy.maxPasswordLength,
+                      message: `Password must be at most ${policy.maxPasswordLength} characters`,
+                    },
+                  })}
+                />
+                {errors.newPassword ? (
+                  <p className="text-destructive text-xs">{errors.newPassword.message}</p>
+                ) : (
+                  <p className="text-muted-foreground text-xs">
+                    {passwordRules(policy.minPasswordLength)}
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword">Confirm New Password</Label>
+                <Input
+                  id="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  {...register("confirmPassword", {
+                    required: "Please confirm your new password",
+                    validate: (value) => value === newPassword || "Passwords do not match",
+                  })}
+                />
+                {errors.confirmPassword && (
+                  <p className="text-destructive text-xs">{errors.confirmPassword.message}</p>
+                )}
+              </div>
+
+              <div className="flex justify-end pt-1">
+                <Button type="submit" disabled={loading}>
+                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {loading ? "Updating..." : "Update Password"}
+                </Button>
+              </div>
+            </form>
           </div>
 
-          {twoFactorEnabled !== null && (
-            <div className="flex flex-wrap gap-2">
-              {twoFactorEnabled ? (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setTwoFactorDialog("backup-codes")}
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    Backup codes
-                  </Button>
-                  {!policy.requireTwoFactor && (
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => setTwoFactorDialog("disable")}
-                    >
-                      <PowerOff className="h-3.5 w-3.5" />
-                      Turn off
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <Button size="sm" onClick={() => setTwoFactorDialog("enable")}>
-                  <Smartphone className="h-3.5 w-3.5" />
-                  Set up two-factor
-                </Button>
-              )}
+          {/* Two-factor section */}
+          <div className="bg-muted space-y-5 rounded-2xl border-0 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="text-sm font-medium">Two-Factor Authentication</h4>
+                <p className="text-muted-foreground mt-0.5 text-xs">
+                  Confirm sign-in with a code from an authenticator app
+                </p>
+              </div>
+              {twoFactorEnabled === true ? (
+                <Badge className="gap-1 bg-emerald-500/10 text-emerald-600 dark:bg-emerald-400/10 dark:text-emerald-400">
+                  <ShieldCheck className="h-3 w-3" />
+                  Enabled
+                </Badge>
+              ) : twoFactorEnabled === false ? (
+                <Badge variant="secondary">Disabled</Badge>
+              ) : null}
             </div>
-          )}
 
-          {policy.requireTwoFactor && twoFactorEnabled && (
-            <p className="text-muted-foreground text-xs">
-              This instance requires two-factor sign-in. It cannot be turned off here.
-            </p>
-          )}
-        </div>
+            {twoFactorEnabled !== null && (
+              <div className="flex flex-wrap gap-2">
+                {twoFactorEnabled ? (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTwoFactorDialog("backup-codes")}
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Backup codes
+                    </Button>
+                    {!policy.requireTwoFactor && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={() => setTwoFactorDialog("disable")}
+                      >
+                        <PowerOff className="h-3.5 w-3.5" />
+                        Turn off
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <Button size="sm" onClick={() => setTwoFactorDialog("enable")}>
+                    <Smartphone className="h-3.5 w-3.5" />
+                    Set up two-factor
+                  </Button>
+                )}
+              </div>
+            )}
 
-        {twoFactorDialog && (
-          <TwoFactorDialog
-            open
-            onOpenChange={(open) => {
-              if (!open) setTwoFactorDialog(null);
-            }}
-            mode={twoFactorDialog}
-            onStateChange={refreshTwoFactor}
-          />
-        )}
-      </GlassPanelContent>
-    </GlassPanel>
+            {policy.requireTwoFactor && twoFactorEnabled && (
+              <p className="text-muted-foreground text-xs">
+                This instance requires two-factor sign-in. It cannot be turned off here.
+              </p>
+            )}
+          </div>
+
+          {twoFactorDialog && (
+            <TwoFactorDialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setTwoFactorDialog(null);
+              }}
+              mode={twoFactorDialog}
+              onStateChange={refreshTwoFactor}
+            />
+          )}
+        </GlassPanelContent>
+      </GlassPanel>
+    </PanelPage>
   );
 }

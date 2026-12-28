@@ -1,10 +1,5 @@
-import { SectionedAreaShell } from "@/components/layout/sectioned-area-shell";
-import { adminSections } from "@/lib/navigation/admin-sections";
+import { AdminAreaShell } from "@/components/layout/sectioned-area-shell";
 
 export default function AdminModelsLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <SectionedAreaShell areaLabel="Models" sections={adminSections("/admin/models")}>
-      {children}
-    </SectionedAreaShell>
-  );
+  return <AdminAreaShell href="/admin/models">{children}</AdminAreaShell>;
 }

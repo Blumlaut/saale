@@ -166,9 +166,22 @@ export const ADMIN_SECTIONS: Readonly<Record<string, readonly AdminSection[]>> =
   ],
 };
 
+/** The label each admin area shows in the top bar and the phone picker. */
+export const ADMIN_AREA_LABELS: Readonly<Record<string, string>> = {
+  "/admin/users": "Users",
+  "/admin/models": "Models",
+  "/admin/settings": "Settings",
+  "/admin/plugins": "Plugins",
+};
+
 /** The sections of an admin item, empty when it is a single page. */
 export function adminSections(itemHref: string): readonly AdminSection[] {
   return ADMIN_SECTIONS[itemHref] ?? [];
+}
+
+/** The label an admin area's picker carries; an unregistered item names itself. */
+export function adminAreaLabel(itemHref: string): string {
+  return ADMIN_AREA_LABELS[itemHref] ?? itemHref;
 }
 
 /** The sections the account may open. A section without an action is always shown. */

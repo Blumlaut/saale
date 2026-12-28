@@ -87,3 +87,17 @@ export function useAiDraft(onText: (text: string) => void, onError: (message: st
 
   return { generating, generate };
 }
+
+/**
+ * The draft generator wired to a composer's setters: words go into the body,
+ * and a failure reads in the form's error line.
+ */
+export function useComposerAiDraft(
+  setBody: (text: string) => void,
+  setError: (message: string) => void,
+) {
+  return useAiDraft(
+    useCallback((text: string) => setBody(text), [setBody]),
+    useCallback((message: string) => setError(message), [setError]),
+  );
+}

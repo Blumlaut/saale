@@ -2,7 +2,13 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_SECTIONS, adminSections, matchAdminSection } from "@/lib/navigation/admin-sections";
+import {
+  ADMIN_AREA_LABELS,
+  ADMIN_SECTIONS,
+  adminAreaLabel,
+  adminSections,
+  matchAdminSection,
+} from "@/lib/navigation/admin-sections";
 
 /**
  * Every section here is a page the admin sidebar and the phone picker link to.
@@ -45,6 +51,14 @@ describe("admin sections registry", () => {
 
   it("reports no sections for a single-page area", () => {
     expect(adminSections("/admin/roles")).toEqual([]);
+  });
+
+  it("names every area that has sections, and names an unregistered path itself", () => {
+    for (const itemHref of Object.keys(ADMIN_SECTIONS)) {
+      expect(ADMIN_AREA_LABELS[itemHref], `${itemHref} has no label`).toBeTruthy();
+    }
+    expect(adminAreaLabel("/admin/settings")).toBe("Settings");
+    expect(adminAreaLabel("/admin/roles")).toBe("/admin/roles");
   });
 
   it("keeps the accounts list and the workspaces audit in the users area", () => {

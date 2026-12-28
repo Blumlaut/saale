@@ -27,6 +27,34 @@ export async function closeRedis(): Promise<void> {
   }
 }
 
+/** Set a mark key with an expiry; `label` names the write a failure belongs to. */
+async function setFlag(key: string, ttlSeconds: number, label: string): Promise<void> {
+  try {
+    await getRedis().set(key, "1", "EX", ttlSeconds);
+  } catch (err) {
+    console.error(`Failed to ${label}:`, err);
+  }
+}
+
+/** Whether a mark key is set; a missing Redis reads as unset. */
+async function hasFlag(key: string, label: string): Promise<boolean> {
+  try {
+    return (await getRedis().exists(key)) === 1;
+  } catch (err) {
+    console.error(`Failed to ${label}:`, err);
+    return false;
+  }
+}
+
+/** Delete a key, with the caller's words for what a failed delete means. */
+export async function deleteRedisKey(key: string, label: string): Promise<void> {
+  try {
+    await getRedis().del(key);
+  } catch (err) {
+    console.error(`Failed to ${label}:`, err);
+  }
+}
+
 // ─── Rate Limiting ──────────────────────────────────────────────────────────
 
 /**
@@ -328,33 +356,21 @@ const COMPACTING_TTL_SECONDS = 600;
 
 /** Mark the session as held by a manual compaction. */
 export async function markCompactionInProgress(sessionId: string): Promise<void> {
-  try {
-    const redis = getRedis();
-    await redis.set(`${COMPACTING_PREFIX}${sessionId}`, "1", "EX", COMPACTING_TTL_SECONDS);
-  } catch (err) {
-    console.error("Failed to mark compaction in progress:", err);
-  }
+  await setFlag(
+    `${COMPACTING_PREFIX}${sessionId}`,
+    COMPACTING_TTL_SECONDS,
+    "mark compaction in progress",
+  );
 }
 
 /** Whether a manual compaction currently holds the session. */
 export async function isCompactionInProgress(sessionId: string): Promise<boolean> {
-  try {
-    const redis = getRedis();
-    return (await redis.exists(`${COMPACTING_PREFIX}${sessionId}`)) === 1;
-  } catch (err) {
-    console.error("Failed to read the compaction flag:", err);
-    return false;
-  }
+  return hasFlag(`${COMPACTING_PREFIX}${sessionId}`, "read the compaction flag");
 }
 
 /** Clear the compaction flag once the compaction settled (or failed). */
 export async function clearCompactionInProgress(sessionId: string): Promise<void> {
-  try {
-    const redis = getRedis();
-    await redis.del(`${COMPACTING_PREFIX}${sessionId}`);
-  } catch (err) {
-    console.error("Failed to clear the compaction flag:", err);
-  }
+  await deleteRedisKey(`${COMPACTING_PREFIX}${sessionId}`, "clear the compaction flag");
 }
 
 // ─── Agent Build Tracking ────────────────────────────────────────────────────
@@ -378,30 +394,17 @@ const BUILDING_TTL_SECONDS = 60 * 60;
 
 /** Mark the chat whose agent is being built. */
 export async function markAgentBuilding(sessionId: string): Promise<void> {
-  try {
-    await getRedis().set(`${BUILDING_PREFIX}${sessionId}`, "1", "EX", BUILDING_TTL_SECONDS);
-  } catch (err) {
-    console.error("Failed to mark the agent build:", err);
-  }
+  await setFlag(`${BUILDING_PREFIX}${sessionId}`, BUILDING_TTL_SECONDS, "mark the agent build");
 }
 
 /** Drop the mark once the agent exists, or the build gave up. */
 export async function clearAgentBuilding(sessionId: string): Promise<void> {
-  try {
-    await getRedis().del(`${BUILDING_PREFIX}${sessionId}`);
-  } catch (err) {
-    console.error("Failed to clear the agent build:", err);
-  }
+  await deleteRedisKey(`${BUILDING_PREFIX}${sessionId}`, "clear the agent build");
 }
 
 /** Whether this chat's agent is being built right now. */
 export async function isAgentBuilding(sessionId: string): Promise<boolean> {
-  try {
-    return (await getRedis().exists(`${BUILDING_PREFIX}${sessionId}`)) === 1;
-  } catch (err) {
-    console.error("Failed to read the agent build:", err);
-    return false;
-  }
+  return hasFlag(`${BUILDING_PREFIX}${sessionId}`, "read the agent build");
 }
 
 /**
@@ -453,11 +456,7 @@ export async function claimSendTurn(sessionId: string): Promise<boolean> {
 
 /** Release the send turn once the run is active or the request failed. */
 export async function releaseSendTurn(sessionId: string): Promise<void> {
-  try {
-    await getRedis().del(`${SEND_TURN_PREFIX}${sessionId}`);
-  } catch (err) {
-    console.error("Failed to release the send turn:", err);
-  }
+  await deleteRedisKey(`${SEND_TURN_PREFIX}${sessionId}`, "release the send turn");
 }
 
 // ─── Pending Prompt Claim ────────────────────────────────────────────────────
@@ -594,33 +593,17 @@ const QUEUE_HOLD_TTL_SECONDS = 600;
 
 /** Pause the session's send queue (called by the stop route). */
 export async function holdSendQueue(sessionId: string): Promise<void> {
-  try {
-    const redis = getRedis();
-    await redis.set(`${QUEUE_HOLD_PREFIX}${sessionId}`, "1", "EX", QUEUE_HOLD_TTL_SECONDS);
-  } catch (err) {
-    console.error("Failed to hold send queue:", err);
-  }
+  await setFlag(`${QUEUE_HOLD_PREFIX}${sessionId}`, QUEUE_HOLD_TTL_SECONDS, "hold send queue");
 }
 
 /** Whether the session's send queue is paused. */
 export async function isSendQueueHeld(sessionId: string): Promise<boolean> {
-  try {
-    const redis = getRedis();
-    return (await redis.exists(`${QUEUE_HOLD_PREFIX}${sessionId}`)) === 1;
-  } catch (err) {
-    console.error("Failed to read send queue hold:", err);
-    return false;
-  }
+  return hasFlag(`${QUEUE_HOLD_PREFIX}${sessionId}`, "read send queue hold");
 }
 
 /** Resume the session's send queue (a new message, or an explicit "send now"). */
 export async function releaseSendQueue(sessionId: string): Promise<void> {
-  try {
-    const redis = getRedis();
-    await redis.del(`${QUEUE_HOLD_PREFIX}${sessionId}`);
-  } catch (err) {
-    console.error("Failed to release send queue:", err);
-  }
+  await deleteRedisKey(`${QUEUE_HOLD_PREFIX}${sessionId}`, "release send queue");
 }
 
 /**
@@ -678,9 +661,8 @@ export async function claimEmailSync(accountId: string): Promise<boolean> {
 
 /** Release the account's sync claim. */
 export async function releaseEmailSync(accountId: string): Promise<void> {
-  try {
-    await getRedis().del(`${EMAIL_SYNC_CLAIM_PREFIX}${accountId}`);
-  } catch (err) {
-    console.error(`Failed to release the sync for email account ${accountId}:`, err);
-  }
+  await deleteRedisKey(
+    `${EMAIL_SYNC_CLAIM_PREFIX}${accountId}`,
+    `release the sync for email account ${accountId}`,
+  );
 }

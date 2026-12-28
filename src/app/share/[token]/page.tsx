@@ -1,6 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getAuth } from "@/auth";
-import { headers } from "next/headers";
+import { getSession } from "@/lib/auth";
 import { ShareViewer } from "@/components/chat/share-viewer";
 import { getWorkspaceName } from "@/lib/branding/workspace";
 import { loginPath } from "@/lib/auth/redirect";
@@ -13,8 +12,7 @@ interface SharePageProps {
 export default async function SharePage({ params }: SharePageProps) {
   const { token } = await params;
 
-  const auth = await getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getSession();
   const shared = await loadSharedChat(token, session?.user?.id ?? null);
 
   if (shared.state === "not-found") {

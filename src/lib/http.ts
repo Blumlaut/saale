@@ -35,64 +35,39 @@ export async function fetchJson<T = unknown>(url: string, init?: RequestInit): P
   return JSON.parse(text) as T;
 }
 
-/**
- * POST JSON data to an API endpoint.
- * Shortcut for the most common pattern: POST with JSON body.
- * `init` carries request options (e.g. an `AbortSignal`) without rebuilding the call.
- */
-export async function postJson<T = unknown>(
-  url: string,
-  body: unknown,
-  init?: RequestInit,
-): Promise<T> {
+/** A JSON request that carries a body. */
+function sendJson<T>(method: string, url: string, body: unknown, init?: RequestInit): Promise<T> {
   return fetchJson<T>(url, {
     ...init,
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", ...init?.headers },
     body: JSON.stringify(body),
   });
 }
 
-/**
- * PATCH JSON data to an API endpoint.
- */
-export async function patchJson<T = unknown>(
-  url: string,
-  body: unknown,
-  init?: RequestInit,
-): Promise<T> {
-  return fetchJson<T>(url, {
-    ...init,
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...init?.headers },
-    body: JSON.stringify(body),
-  });
+/** One JSON write helper bound to its HTTP method. */
+function jsonWriter(method: string) {
+  return <T = unknown>(url: string, body: unknown, init?: RequestInit): Promise<T> =>
+    sendJson<T>(method, url, body, init);
 }
+
+/**
+ * POST JSON data to an API endpoint.
+ * Shortcut for the most common pattern: POST with JSON body.
+ * `init` carries request options (e.g. an `AbortSignal`) without rebuilding the call.
+ */
+export const postJson = jsonWriter("POST");
+
+/** PATCH JSON data to an API endpoint. */
+export const patchJson = jsonWriter("PATCH");
+
+/** PUT JSON data to an API endpoint. */
+export const putJson = jsonWriter("PUT");
 
 /**
  * DELETE an API endpoint.
  */
 export async function deleteJson<T = unknown>(url: string, body?: unknown): Promise<T> {
   if (body === undefined) return fetchJson<T>(url, { method: "DELETE" });
-  return fetchJson<T>(url, {
-    method: "DELETE",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-}
-
-/**
- * PUT JSON data to an API endpoint.
- */
-export async function putJson<T = unknown>(
-  url: string,
-  body: unknown,
-  init?: RequestInit,
-): Promise<T> {
-  return fetchJson<T>(url, {
-    ...init,
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...init?.headers },
-    body: JSON.stringify(body),
-  });
+  return sendJson<T>("DELETE", url, body);
 }

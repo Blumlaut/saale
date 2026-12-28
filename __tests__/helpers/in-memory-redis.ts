@@ -675,3 +675,11 @@ export async function claimPendingPrompt(sessionId: string): Promise<string | nu
     return null;
   }
 }
+
+export async function deleteRedisKey(key: string, label: string): Promise<void> {
+  try {
+    await getRedis().del(key);
+  } catch (err) {
+    console.error(`Failed to ${label}:`, err);
+  }
+}

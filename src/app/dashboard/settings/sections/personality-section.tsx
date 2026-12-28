@@ -2,7 +2,7 @@
 
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Button } from "@/components/ui/button";
-import { PageAction, PageActions } from "@/components/layout/page";
+import { Page, PageAction, PageActions } from "@/components/layout/page";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -255,78 +255,80 @@ export function PersonalitySection() {
           : null;
 
   return (
-    <GlassPanel className="flex h-full flex-col overflow-hidden border-0">
-      <PageActions leading={state ? <AutosaveStatus state={state} /> : null}>
-        <PageAction
-          icon={Check}
-          label="Save"
-          busy={saving}
-          labelOnMobile
-          disabled={!dirty}
-          onClick={save}
-        />
-      </PageActions>
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <GlassPanelContent className="space-y-6">
-          {/* Header */}
-          <div>
-            <h3 className="flex items-center gap-2 text-lg font-medium">
-              <Bot className="h-5 w-5" />
-              AI Agent Persona
-            </h3>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Customize how your AI agent behaves in chat, in coding sessions, and how it writes
-              email replies on your behalf.
-            </p>
-          </div>
-
-          <Separator />
-
-          <PromptSection
-            title="Custom chat instructions"
-            description="These instructions are appended to Saale's default behavior. Use them to add specific rules, preferences, or formatting guidelines."
-            icon={MessageSquare}
-            label="Custom Instructions"
-            placeholder="e.g. Always respond in German. / Prefer bullet points. / Never use markdown headings..."
-            value={draft?.agentCustomInstructions ?? ""}
-            onChange={(value) => change({ agentCustomInstructions: value })}
-            examples={CHAT_EXAMPLE_INSTRUCTIONS}
-            exampleLabel="Example Instructions"
-            fieldKey="instruction"
+    <Page className="gap-0">
+      <GlassPanel className="flex h-full flex-col overflow-hidden border-0">
+        <PageActions leading={state ? <AutosaveStatus state={state} /> : null}>
+          <PageAction
+            icon={Check}
+            label="Save"
+            busy={saving}
+            labelOnMobile
+            disabled={!dirty}
+            onClick={save}
           />
+        </PageActions>
 
-          <Separator />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <GlassPanelContent className="space-y-6">
+            {/* Header */}
+            <div>
+              <h3 className="flex items-center gap-2 text-lg font-medium">
+                <Bot className="h-5 w-5" />
+                AI Agent Persona
+              </h3>
+              <p className="text-muted-foreground mt-1 text-sm">
+                Customize how your AI agent behaves in chat, in coding sessions, and how it writes
+                email replies on your behalf.
+              </p>
+            </div>
 
-          <PromptSection
-            title="Project instructions"
-            description="Used by project chats only, in place of the custom chat instructions above. Project chats also read their project's AGENTS.md and skills from the folder."
-            icon={Terminal}
-            label="Project Instructions"
-            placeholder="e.g. Never add a dependency without asking. / One commit per behaviour change. / Match the surrounding code style..."
-            value={draft?.coderCustomInstructions ?? ""}
-            onChange={(value) => change({ coderCustomInstructions: value })}
-            examples={CODER_EXAMPLE_INSTRUCTIONS}
-            exampleLabel="Example Instructions"
-            fieldKey="instruction"
-          />
+            <Separator />
 
-          <Separator />
+            <PromptSection
+              title="Custom chat instructions"
+              description="These instructions are appended to Saale's default behavior. Use them to add specific rules, preferences, or formatting guidelines."
+              icon={MessageSquare}
+              label="Custom Instructions"
+              placeholder="e.g. Always respond in German. / Prefer bullet points. / Never use markdown headings..."
+              value={draft?.agentCustomInstructions ?? ""}
+              onChange={(value) => change({ agentCustomInstructions: value })}
+              examples={CHAT_EXAMPLE_INSTRUCTIONS}
+              exampleLabel="Example Instructions"
+              fieldKey="instruction"
+            />
 
-          <PromptSection
-            title="Email Writing Style"
-            description="Defines how your AI drafts email replies so they sound like you. This is separate from the chat persona."
-            icon={Mail}
-            label="Email Writing Style"
-            placeholder="Write emails in a natural, conversational tone. Keep things brief and friendly..."
-            value={draft?.emailWritingStyle ?? ""}
-            onChange={(value) => change({ emailWritingStyle: value })}
-            examples={EMAIL_EXAMPLE_STYLES}
-            exampleLabel="Example Styles"
-            fieldKey="prompt"
-          />
-        </GlassPanelContent>
-      </div>
-    </GlassPanel>
+            <Separator />
+
+            <PromptSection
+              title="Project instructions"
+              description="Used by project chats only, in place of the custom chat instructions above. Project chats also read their project's AGENTS.md and skills from the folder."
+              icon={Terminal}
+              label="Project Instructions"
+              placeholder="e.g. Never add a dependency without asking. / One commit per behaviour change. / Match the surrounding code style..."
+              value={draft?.coderCustomInstructions ?? ""}
+              onChange={(value) => change({ coderCustomInstructions: value })}
+              examples={CODER_EXAMPLE_INSTRUCTIONS}
+              exampleLabel="Example Instructions"
+              fieldKey="instruction"
+            />
+
+            <Separator />
+
+            <PromptSection
+              title="Email Writing Style"
+              description="Defines how your AI drafts email replies so they sound like you. This is separate from the chat persona."
+              icon={Mail}
+              label="Email Writing Style"
+              placeholder="Write emails in a natural, conversational tone. Keep things brief and friendly..."
+              value={draft?.emailWritingStyle ?? ""}
+              onChange={(value) => change({ emailWritingStyle: value })}
+              examples={EMAIL_EXAMPLE_STYLES}
+              exampleLabel="Example Styles"
+              fieldKey="prompt"
+            />
+          </GlassPanelContent>
+        </div>
+      </GlassPanel>
+    </Page>
   );
 }

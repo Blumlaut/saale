@@ -2434,6 +2434,12 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     sources: ["src/app/dashboard/settings/sections/email-section.tsx"],
     skip: "requires a connected IMAP/SMTP account",
   },
+  {
+    name: "settings · sync refused",
+    path: SETTINGS,
+    sources: ["src/app/dashboard/settings/components/settings-error-dialog.tsx"],
+    skip: "needs a sync that answers with a reason  no account in the e2e instance is connected",
+  },
 
   {
     name: "settings · two-factor setup",

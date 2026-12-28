@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { PanelPage } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -251,7 +252,7 @@ export function MemoriesSection() {
   };
 
   return (
-    <>
+    <PanelPage>
       <GlassPanel className="border-0">
         <GlassPanelContent className="space-y-6">
           {/* Header */}
@@ -560,6 +561,6 @@ export function MemoriesSection() {
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         onConfirm={deleteTarget?.type === "memory" ? handleDeleteMemory : handleDeleteCollection}
       />
-    </>
+    </PanelPage>
   );
 }

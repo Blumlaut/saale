@@ -64,7 +64,7 @@ function requestOrigin(request: Request): string | null {
 }
 
 /** Origins that may send auth requests, the list better-auth reads. */
-function trustedOrigins(): string[] {
+export function trustedOrigins(): string[] {
   return (process.env.AUTH_TRUSTED_ORIGINS ?? "")
     .split(",")
     .map((origin) => origin.trim())

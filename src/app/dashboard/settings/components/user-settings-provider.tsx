@@ -4,7 +4,7 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState } from
 import { useRequiredContext } from "@/hooks/use-required-context";
 import { fetchJson, patchJson } from "@/lib/http";
 import type { UserSettings } from "../types";
-import { SAVE_STATE_CLEAR_MS, type SaveState } from "./save-state";
+import { useSaveState, type SaveState } from "./save-state";
 
 interface UserSettingsContextValue {
   settings: UserSettings | null;
@@ -39,7 +39,7 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveState, setSaveState] = useSaveState();
 
   /** The newest settings, including changes the server has not seen yet. */
   const latest = useRef<UserSettings | null>(null);
@@ -59,12 +59,6 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
         setLoading(false);
       });
   }, []);
-
-  useEffect(() => {
-    if (saveState !== "saved" && saveState !== "error") return;
-    const timer = setTimeout(() => setSaveState("idle"), SAVE_STATE_CLEAR_MS);
-    return () => clearTimeout(timer);
-  }, [saveState]);
 
   /** Show a change immediately and queue it for the server. */
   const stage = useCallback((change: Partial<UserSettings>) => {
@@ -101,7 +95,7 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
 
     setSaving(false);
     return landed;
-  }, []);
+  }, [setSaveState]);
 
   const flush = useCallback((): Promise<boolean> => {
     if (running.current) return running.current;

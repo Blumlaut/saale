@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { SettingsPage } from "../components/settings-page";
+import { PanelPage } from "@/components/layout/page";
 import { ProfileSection } from "../sections/profile-section";
 
 // The account details come from the row, not the session: a session carries the
@@ -18,7 +18,7 @@ export default async function SettingsProfilePage() {
   if (!user) redirect("/auth/login");
 
   return (
-    <SettingsPage>
+    <PanelPage>
       <ProfileSection
         user={{
           name: user.name,
@@ -28,6 +28,6 @@ export default async function SettingsProfilePage() {
           createdAt: user.createdAt.toISOString(),
         }}
       />
-    </SettingsPage>
+    </PanelPage>
   );
 }

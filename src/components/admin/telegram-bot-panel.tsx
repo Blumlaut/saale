@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PageSection } from "@/components/layout/page";
+import { PageSection, PanelPage } from "@/components/layout/page";
 import { GlassPanel, GlassPanelHeader, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -373,10 +373,12 @@ export function TelegramBotPanel({ flat }: { flat?: boolean } = {}) {
       {flat ? (
         <PageSection title="Telegram">{content}</PageSection>
       ) : (
-        <GlassPanel>
-          <GlassPanelHeader title="Telegram" />
-          {content}
-        </GlassPanel>
+        <PanelPage>
+          <GlassPanel>
+            <GlassPanelHeader title="Telegram" />
+            {content}
+          </GlassPanel>
+        </PanelPage>
       )}
 
       <ConfirmDialog

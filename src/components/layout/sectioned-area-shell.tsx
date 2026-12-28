@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { SectionPicker, type SectionPickerItem } from "@/components/layout/section-picker";
-import { matchAdminSection } from "@/lib/navigation/admin-sections";
+import { adminAreaLabel, adminSections, matchAdminSection } from "@/lib/navigation/admin-sections";
 
 /**
  * Frame for an area whose sections sit in the desktop bar's menu: on a phone the
@@ -32,5 +32,25 @@ export function SectionedAreaShell({
       />
       <div className="min-h-0 flex-1">{children}</div>
     </div>
+  );
+}
+
+/**
+ * The frame for an admin area's pages: its label and sections come from the
+ * registry, unless the area hands in the sections the account may open.
+ */
+export function AdminAreaShell({
+  href,
+  sections,
+  children,
+}: {
+  href: string;
+  sections?: readonly SectionPickerItem[];
+  children: React.ReactNode;
+}) {
+  return (
+    <SectionedAreaShell areaLabel={adminAreaLabel(href)} sections={sections ?? adminSections(href)}>
+      {children}
+    </SectionedAreaShell>
   );
 }

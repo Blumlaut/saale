@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import { Send } from "lucide-react";
 import { useEmailCompose } from "@/hooks/use-email-compose";
-import { useAiDraft } from "@/hooks/use-ai-draft";
+import { useComposerAiDraft } from "@/hooks/use-ai-draft";
 import { MailComposerModal } from "./mail-composer-modal";
 import { AiDraftControl } from "./ai-draft-control";
 import type { MailDraft } from "@/types/mail";
@@ -20,10 +20,7 @@ interface ComposeDialogProps {
 export function ComposeDialog({ open, onOpenChange, draft, onChanged }: ComposeDialogProps) {
   const { formProps, dirty, loadAccounts, reset, send, saveDraft, applyDraft, setBody, setError } =
     useEmailCompose();
-  const { generating, generate } = useAiDraft(
-    useCallback((text: string) => setBody(text), [setBody]),
-    useCallback((message: string) => setError(message), [setError]),
-  );
+  const { generating, generate } = useComposerAiDraft(setBody, setError);
 
   useEffect(() => {
     if (!open) return;

@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Forward, Reply, ReplyAll } from "lucide-react";
 import { parseAddresses } from "@/lib/email/utils";
 import { useEmailCompose } from "@/hooks/use-email-compose";
-import { useAiDraft } from "@/hooks/use-ai-draft";
+import { useComposerAiDraft } from "@/hooks/use-ai-draft";
 import { MailComposerModal } from "./mail-composer-modal";
 import { AiDraftControl } from "./ai-draft-control";
 
@@ -92,10 +92,7 @@ export function ReplyForwardDialog({
     setError,
   } = useEmailCompose({ preferredAccountId: originalMessage?.accountId });
   const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const { generating, generate } = useAiDraft(
-    useCallback((text: string) => setBody(text), [setBody]),
-    useCallback((message: string) => setError(message), [setError]),
-  );
+  const { generating, generate } = useComposerAiDraft(setBody, setError);
 
   // Pre-fill fields when the dialog opens or the message changes
   useEffect(() => {

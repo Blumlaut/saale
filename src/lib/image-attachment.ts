@@ -9,6 +9,14 @@ const MAX_DIMENSION = 2048;
 // Max upload size: 15MB
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
+/** Where an image landed, and what it measures. */
+export interface StoredImage {
+  storageId: string;
+  storagePath: string;
+  width: number;
+  height: number;
+}
+
 /** Allowed input MIME types for image uploads */
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
@@ -57,12 +65,7 @@ async function writeWorkspaceImage(
   userId: string,
   fileBuffer: Buffer,
   dir: string,
-): Promise<{
-  storageId: string;
-  storagePath: string;
-  width: number;
-  height: number;
-}> {
+): Promise<StoredImage> {
   const imageDir = path.join(userWorkspacePath(userId), dir);
   await fs.mkdir(imageDir, { recursive: true });
 
@@ -106,12 +109,7 @@ export async function processAndStoreImage(
   _originalName: string,
   _originalMimeType: string,
   _originalSize: number,
-): Promise<{
-  storageId: string;
-  storagePath: string;
-  width: number;
-  height: number;
-}> {
+): Promise<StoredImage> {
   return writeWorkspaceImage(userId, fileBuffer, "images");
 }
 
@@ -121,10 +119,7 @@ export async function processAndStoreImage(
  * Kept apart from `images/`: that directory is swept for files no
  * `ChatAttachment` owns, and a generated image has no attachment row.
  */
-export function storeGeneratedImage(
-  userId: string,
-  imageBuffer: Buffer,
-): Promise<{ storageId: string; storagePath: string; width: number; height: number }> {
+export function storeGeneratedImage(userId: string, imageBuffer: Buffer): Promise<StoredImage> {
   return writeWorkspaceImage(userId, imageBuffer, "generated");
 }
 

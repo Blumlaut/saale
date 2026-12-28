@@ -13,7 +13,7 @@
 
 import fs from "node:fs/promises";
 import { prisma } from "@/lib/db";
-import { countActiveSessionsByUser, getRedis } from "@/lib/redis";
+import { countActiveSessionsByUser, deleteRedisKey, getRedis } from "@/lib/redis";
 import * as sandboxClient from "@/lib/sandbox/client";
 import { parseIdentity, userIdentity } from "@/lib/sandbox/identity";
 import { destroySandbox } from "@/lib/sandbox/teardown";
@@ -262,11 +262,7 @@ async function keepLock(): Promise<void> {
 }
 
 async function releaseLock(): Promise<void> {
-  try {
-    await getRedis().del(MEASURE_LOCK_KEY);
-  } catch (err) {
-    console.error("Failed to release the workspace measurement lock:", err);
-  }
+  await deleteRedisKey(MEASURE_LOCK_KEY, "release the workspace measurement lock");
 }
 
 async function readSizeCache(): Promise<SizeCache> {
@@ -313,11 +309,7 @@ async function recordFailure(err: unknown): Promise<void> {
 }
 
 async function clearFailure(): Promise<void> {
-  try {
-    await getRedis().del(MEASURE_ERROR_KEY);
-  } catch (err) {
-    console.error("Failed to clear the workspace measurement failure:", err);
-  }
+  await deleteRedisKey(MEASURE_ERROR_KEY, "clear the workspace measurement failure");
 }
 
 /** Who an identity belongs to. */
