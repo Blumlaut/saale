@@ -121,6 +121,33 @@ describe("ModelPicker", () => {
     expect(screen.getByTitle("Change thinking effort")).toHaveTextContent("Medium");
   });
 
+  // "Default" on every reasoning row reads as the default model, not as the
+  // effort the model keeps.
+  it("keeps the effort control unworded at the model's own level", async () => {
+    render(
+      <ModelPicker
+        value=""
+        onChange={() => {}}
+        thinkingLevel="default"
+        onThinkingChange={() => {}}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByTitle("Change thinking effort")).toBeInTheDocument());
+    expect(screen.getByTitle("Change thinking effort")).toHaveTextContent("");
+    expect(screen.queryByText("Default")).not.toBeInTheDocument();
+  });
+
+  it("names a chosen level beside the effort control", async () => {
+    render(
+      <ModelPicker value="" onChange={() => {}} thinkingLevel="high" onThinkingChange={() => {}} />,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTitle("Change thinking effort")).toHaveTextContent("High"),
+    );
+  });
+
   it("opens the effort dialog from the label and applies model and effort together", async () => {
     const onChange = vi.fn();
     const onThinkingChange = vi.fn();
@@ -177,6 +204,32 @@ describe("ModelPicker", () => {
 
     await waitFor(() => expect(screen.getByText("Claude Haiku 4")).toBeInTheDocument());
     expect(screen.getAllByTitle("Change thinking effort")).toHaveLength(1);
+  });
+
+  it("clears the pick through the Default row that names what answers instead", async () => {
+    const onChange = vi.fn();
+    render(
+      <ModelPicker
+        value="anthropic/claude-haiku-4"
+        onChange={onChange}
+        fallback="anthropic/claude-sonnet-4"
+        allowDefault
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Default")).toBeInTheDocument());
+    const row = screen.getByText("Default").closest("button")!;
+    expect(row).toHaveTextContent("Claude Sonnet 4");
+
+    fireEvent.click(row);
+    expect(onChange).toHaveBeenCalledWith("");
+  });
+
+  it("offers no Default row unless the picker asks for one", async () => {
+    render(<ModelPicker value="" onChange={() => {}} fallback="anthropic/claude-sonnet-4" />);
+
+    await waitFor(() => expect(screen.getAllByTitle("Claude Sonnet 4").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Default")).not.toBeInTheDocument();
   });
 
   it("names the model to a screen reader when only the icon is drawn", async () => {

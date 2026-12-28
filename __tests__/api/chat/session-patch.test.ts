@@ -121,6 +121,30 @@ describe("PATCH session  live agent session", () => {
     expect(mockRemove).toHaveBeenCalledWith(`${USER_ID}:${SESSION_ID}`);
   });
 
+  it("clears the chat's own pick back to Default and drops the pooled session", async () => {
+    mockGetPooledSession.mockReturnValue({ session: makeSession() });
+
+    const res = await patch({ modelProvider: null, modelName: null });
+
+    expect(res.status).toBe(200);
+    const data = (mockUpdate.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
+    expect(data.modelProvider).toBeNull();
+    expect(data.modelName).toBeNull();
+    expect(mockRemove).toHaveBeenCalledWith(`${USER_ID}:${SESSION_ID}`);
+  });
+
+  it("writes nothing when the chat already follows the default", async () => {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: true,
+      userId: USER_ID,
+      session: { ...STORED, modelProvider: null, modelName: null },
+    });
+
+    await patch({ modelProvider: null, modelName: null });
+
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it("drops the pooled session when the thinking level changes", async () => {
     mockGetPooledSession.mockReturnValue({ session: makeSession() });
 

@@ -21,8 +21,8 @@ export interface SubagentParent {
 interface SessionData {
   title?: string;
   subagentOf?: SubagentParent | null;
-  modelProvider?: string;
-  modelName?: string;
+  modelProvider?: string | null;
+  modelName?: string | null;
   defaultModel?: { provider: string; name: string } | null;
   thinkingLevel?: string;
   /** The chat is in the archive. A project chat then has no checkout to run in. */
@@ -61,6 +61,10 @@ export function useChatSessionState(sessionId: string) {
   // echoing server data straight back as a redundant PATCH after every reload.
   const prevModelIdRef = useRef(modelId);
   const prevThinkingLevelRef = useRef(thinkingLevel);
+  // The pick the server last reported. A reload that still carries the pick we
+  // already knew leaves a fresh local choice alone, and one that dropped it
+  // (Default picked in another tab) clears ours.
+  const serverModelIdRef = useRef("");
 
   const applySession = useCallback(
     (session?: SessionData) => {
@@ -70,8 +74,12 @@ export function useChatSessionState(sessionId: string) {
       if (session.title) applyTitle(session.title);
       setSubagentOf(session.subagentOf ?? null);
       setArchivedReadOnly(session.archivedReadOnly === true);
-      if (session.modelProvider && session.modelName) {
-        const modelStr = `${session.modelProvider}/${session.modelName}`;
+      const modelStr =
+        session.modelProvider && session.modelName
+          ? `${session.modelProvider}/${session.modelName}`
+          : "";
+      if (modelStr !== serverModelIdRef.current) {
+        serverModelIdRef.current = modelStr;
         setModelId(modelStr);
         prevModelIdRef.current = modelStr;
       }
@@ -108,7 +116,6 @@ export function useChatSessionState(sessionId: string) {
   // below. effects run in declaration order, and the sync would otherwise
   // mask the change before the debounce gets to compare against it.
   useEffect(() => {
-    if (!modelId && thinkingLevel === "off") return;
     if (modelId === prevModelIdRef.current && thinkingLevel === prevThinkingLevelRef.current)
       return;
 
@@ -116,8 +123,9 @@ export function useChatSessionState(sessionId: string) {
       const [provider, ...modelParts] = modelId.split("/");
       try {
         await patchJson(`/api/chat/sessions/${sessionId}`, {
-          modelProvider: provider || undefined,
-          modelName: modelParts.join("/") || undefined,
+          // An empty pick is the chat following the model Settings names.
+          modelProvider: modelId ? provider || undefined : null,
+          modelName: modelId ? modelParts.join("/") || undefined : null,
           thinkingLevel,
         });
       } catch (err) {

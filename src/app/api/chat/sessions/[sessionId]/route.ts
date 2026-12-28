@@ -55,9 +55,17 @@ export async function PATCH(
   if (typeof temporary === "boolean" && temporary !== authResult.session.temporary)
     data.temporary = temporary;
   if (typeof pinned === "boolean" && pinned !== authResult.session.pinned) data.pinned = pinned;
-  if (modelProvider && modelProvider !== authResult.session.modelProvider)
+  // null clears the chat's own pick, so it answers with the model Settings names.
+  if (modelProvider === null) {
+    if (authResult.session.modelProvider !== null) data.modelProvider = null;
+  } else if (modelProvider && modelProvider !== authResult.session.modelProvider) {
     data.modelProvider = modelProvider;
-  if (modelName && modelName !== authResult.session.modelName) data.modelName = modelName;
+  }
+  if (modelName === null) {
+    if (authResult.session.modelName !== null) data.modelName = null;
+  } else if (modelName && modelName !== authResult.session.modelName) {
+    data.modelName = modelName;
+  }
   if (thinkingLevel && thinkingLevel !== authResult.session.thinkingLevel)
     data.thinkingLevel = thinkingLevel;
   if (toolConfig !== undefined) {

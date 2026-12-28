@@ -71,6 +71,58 @@ describe("useChatSessionState", () => {
     });
   });
 
+  it("clears the chat's own pick when the model goes back to Default", async () => {
+    const { result } = renderHook(() => useChatSessionState("sess-1"));
+
+    act(() => {
+      result.current.applySession({
+        modelProvider: "openai",
+        modelName: "gpt-4o",
+        thinkingLevel: "high",
+      });
+    });
+    act(() => {
+      result.current.setModelId("");
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+
+    expect(mockPatchJson).toHaveBeenCalledWith("/api/chat/sessions/sess-1", {
+      modelProvider: null,
+      modelName: null,
+      thinkingLevel: "high",
+    });
+  });
+
+  it("follows a pick the server dropped (Default chosen elsewhere)", () => {
+    const { result } = renderHook(() => useChatSessionState("sess-1"));
+
+    act(() => {
+      result.current.applySession({ modelProvider: "openai", modelName: "gpt-4o" });
+    });
+    act(() => {
+      result.current.applySession({ modelProvider: null, modelName: null });
+    });
+
+    expect(result.current.modelId).toBe("");
+  });
+
+  it("keeps an unsaved pick when a reload still reports the old model", async () => {
+    const { result } = renderHook(() => useChatSessionState("sess-1"));
+
+    act(() => {
+      result.current.applySession({ modelProvider: null, modelName: null });
+      result.current.setModelId("openai/gpt-4o");
+    });
+    // The reload lands before the debounced PATCH has reached the server.
+    act(() => {
+      result.current.applySession({ modelProvider: null, modelName: null });
+    });
+
+    expect(result.current.modelId).toBe("openai/gpt-4o");
+  });
+
   it("applySession announces a title the server assigned to a new chat", () => {
     // A new chat is named by its first message, server-side: no click happens,
     // so the lists outside this component only learn about it from the event.

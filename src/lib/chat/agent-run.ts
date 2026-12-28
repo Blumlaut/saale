@@ -17,7 +17,12 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { createAgentIdleTimeout, DEFAULT_AGENT_IDLE_TIMEOUT_MS } from "@/lib/pi/agent-idle-timeout";
 import { continueInterruptedTurn } from "@/lib/pi/interrupted-turn";
 import type { ImageContent } from "@/lib/pi/message-replay";
-import { createAndPool, get as getPoolEntry, getPoolKey } from "@/lib/pi/agent-pool";
+import {
+  createAndPool,
+  get as getPoolEntry,
+  getPoolKey,
+  markRebuildPending,
+} from "@/lib/pi/agent-pool";
 import {
   createChatAgentSession,
   loadChatUserSettings,
@@ -78,6 +83,14 @@ export async function ensureChatAgent(options: {
   const poolKey = getPoolKey(userId, sessionId);
   const existing = getPoolEntry(poolKey);
 
+  // A chat with no model of its own follows the default in Settings, and a
+  // default that changed while its agent was busy (or before the pool let the
+  // agent go) leaves the build answering with the previous model. The next
+  // claim rebuilds it.
+  if (existing && options.model && !builtWithModel(existing, options.model)) {
+    markRebuildPending(poolKey);
+  }
+
   // An archived project chat has no checkout left to run in, and `ensureWorktree`
   // would quietly build a fresh branch for it. Every entry point comes through here.
   await refuseArchivedRun(userId, sessionId);
@@ -130,6 +143,15 @@ export async function ensureChatAgent(options: {
   }
 
   return { entry, existedAlready: existing !== undefined };
+}
+
+/** Whether a pooled agent was built with the model this run resolved. */
+function builtWithModel(
+  entry: PooledChatSession,
+  model: { provider: string; name: string },
+): boolean {
+  const built = entry.session.model;
+  return built?.provider === model.provider && built?.id === model.name;
 }
 
 /**

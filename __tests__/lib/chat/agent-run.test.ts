@@ -9,10 +9,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockGetPoolEntry = vi.fn();
 const mockCreateAndPool = vi.fn();
+const mockMarkRebuildPending = vi.fn();
 vi.mock("@/lib/pi/agent-pool", () => ({
   getPoolKey: (userId: string, sessionId: string) => `${userId}:${sessionId}`,
   get: (...args: unknown[]) => mockGetPoolEntry(...args),
   remove: vi.fn(),
+  markRebuildPending: (...args: unknown[]) => mockMarkRebuildPending(...args),
   createAndPool: (...args: unknown[]) => mockCreateAndPool(...args),
 }));
 
@@ -173,6 +175,37 @@ describe("ensureChatAgent", () => {
     expect(mockCreateChatAgentSession.mock.calls[0]![0]).toMatchObject({
       model: { provider: "openai", name: "gpt-6" },
     });
+  });
+
+  it("marks a pooled agent built with another model for a rebuild", async () => {
+    mockGetPoolEntry.mockReturnValue({
+      session: { model: { provider: "anthropic", id: "claude-sonnet-4-5" } },
+    });
+
+    await ensureChatAgent({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      chatSession: CHAT,
+      model: { provider: "openai", name: "gpt-6" },
+    });
+
+    // The chat follows the default, which changed while its agent was pooled.
+    expect(mockMarkRebuildPending).toHaveBeenCalledWith(`${USER_ID}:${SESSION_ID}`);
+  });
+
+  it("leaves a pooled agent on the model the run resolved", async () => {
+    mockGetPoolEntry.mockReturnValue({
+      session: { model: { provider: "anthropic", id: "claude-sonnet-4-5" } },
+    });
+
+    await ensureChatAgent({
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      chatSession: CHAT,
+      model: { provider: "anthropic", name: "claude-sonnet-4-5" },
+    });
+
+    expect(mockMarkRebuildPending).not.toHaveBeenCalled();
   });
 
   it("refuses a run in a chat the archive closed", async () => {

@@ -28,7 +28,7 @@ interface ChatHeaderProps {
   isLoading: boolean;
   sessionId: string;
   modelId: string;
-  /** Model that answers while the chat has none picked (the default). */
+  /** Model that answers while the chat has none picked, as the Default row names it. */
   defaultModelId: string;
   onModelChange: (value: string) => void;
   onTitleChange: (value: string) => void;
@@ -180,7 +180,8 @@ export function ChatHeader({
           value={modelId}
           onChange={onModelChange}
           fallback={defaultModelId}
-          placeholder="No Model"
+          allowDefault
+          placeholder="Default"
           hideLabelWhenNarrow
           triggerClassName="@[30rem]:max-w-[200px]"
           thinkingLevel={settings?.thinkingLevel}
