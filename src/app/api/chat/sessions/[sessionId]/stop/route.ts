@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
 import { stopChatGeneration } from "@/lib/chat/stop-generation";
+import { withChatSessionOwner } from "@/lib/chat/route";
 
 /**
  * POST /api/chat/sessions/:sessionId/stop. explicitly cancel an in-progress
@@ -13,15 +12,7 @@ import { stopChatGeneration } from "@/lib/chat/stop-generation";
  * something. The work lives in `stopChatGeneration` so the `/stop` slash
  * command stops a run exactly the same way.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
-  await stopChatGeneration(authResult.userId, sessionId);
+export const POST = withChatSessionOwner(async ({ userId, sessionId }) => {
+  await stopChatGeneration(userId, sessionId);
   return NextResponse.json({ stopped: true });
-}
+});

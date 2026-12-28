@@ -1,17 +1,11 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api-body";
-import { requireChatSessionOwner } from "@/lib/auth";
+import { withChatSessionOwner } from "@/lib/chat/route";
 import { executeCommand } from "@/lib/commands/execute";
 import { getCommandMeta } from "@/lib/commands/catalog";
 import { takesFiles } from "@/lib/commands/arguments";
 import { chatCommandSchema } from "@/lib/chat/schema";
-import {
-  adoptChatUpload,
-  validateChatAttachment,
-  type AdoptedChatFile,
-} from "@/lib/file-attachment";
-import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
+import { adoptChatAttachments } from "@/lib/chat/attachments";
 import type { CommandFile } from "@/lib/commands/types";
 
 /**
@@ -27,15 +21,7 @@ import type { CommandFile } from "@/lib/commands/types";
  * carries: a command that works from files (`/edit`) reaches them through
  * `ctx.files`.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withChatSessionOwner(async ({ request, sessionId, userId }) => {
   const body = await readJsonBody(request, chatCommandSchema);
   if (!body.ok) return body.response;
 
@@ -47,36 +33,20 @@ export async function POST(
     return NextResponse.json({ error: `/${meta.name} does not take files` }, { status: 400 });
   }
 
-  const files: CommandFile[] = [];
-  for (const ref of body.data.attachments ?? []) {
-    const error = validateChatAttachment(ref);
-    if (error) return NextResponse.json({ error }, { status: 400 });
-
-    let adopted: AdoptedChatFile;
-    try {
-      adopted = await adoptChatUpload(authResult.userId, ref);
-    } catch (err) {
-      // A staged upload that is gone or short is the composer's mistake to fix
-      // by sending the file again, not a server fault.
-      if (err instanceof FileNotFoundError || err instanceof FileUploadError) {
-        return NextResponse.json({ error: `${ref.fileName}: ${err.message}` }, { status: 400 });
-      }
-      throw err;
-    }
-
-    files.push({
-      path: adopted.agentPath,
-      fileName: ref.fileName,
-      mimeType: ref.mimeType,
-      size: ref.size,
-    });
-  }
+  const adopted = await adoptChatAttachments(userId, body.data.attachments ?? []);
+  if (!adopted.ok) return NextResponse.json({ error: adopted.error }, { status: 400 });
+  const files: CommandFile[] = adopted.attachments.map((att) => ({
+    path: att.agentPath,
+    fileName: att.fileName,
+    mimeType: att.mimeType,
+    size: att.size,
+  }));
 
   const result = await executeCommand(
     body.data.name,
     {
       surface: "web",
-      userId: authResult.userId,
+      userId,
       sessionId,
       args: body.data.args ?? "",
       files,
@@ -89,4 +59,4 @@ export async function POST(
   }
 
   return NextResponse.json(result);
-}
+});

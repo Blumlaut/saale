@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { prisma } from "@/lib/db";
-import { DEFAULT_SHARE_ACCESS } from "@/lib/chat/share-access";
+import { DEFAULT_SHARE_ACCESS, type ShareAccess } from "@/lib/chat/share-access";
 import {
   serializeSharedChatMessage,
   type ShareableChatMessage,
@@ -12,6 +12,25 @@ import type { Message } from "@/components/chat/types";
  */
 export function generateShareToken(): string {
   return crypto.randomBytes(16).toString("hex");
+}
+
+/** The answer a share request gives once the chat has a token. */
+export function shareResponse(token: string, access: ShareAccess) {
+  return { ok: true, shareUrl: `/share/${token}`, shareToken: token, access };
+}
+
+/** Store the access level the caller chose, skipping the write when it already matches. */
+export async function syncShareAccess(
+  userId: string,
+  sessionId: string,
+  current: string | null,
+  access: ShareAccess,
+): Promise<void> {
+  if (current === access) return;
+  await prisma.chatSession.updateMany({
+    where: { id: sessionId, userId },
+    data: { shareAccess: access },
+  });
 }
 
 /** The session fields a share page shows. */

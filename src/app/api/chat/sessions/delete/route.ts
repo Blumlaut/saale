@@ -1,14 +1,12 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
 import { queueChatDeletes } from "@/lib/chat/delete-runner";
-
-/** A batch this large is a client bug, not a workflow. refuse before the loop. */
-const MAX_BATCH = 100;
+import { parseChatBatchBody } from "@/lib/chat/batch";
+import { withSession } from "@/lib/chat/route";
+import { chatBatchIdsSchema, MAX_CHAT_BATCH } from "@/lib/chat/schema";
 
 const bodySchema = z.object({
-  ids: z.array(z.string().min(1)).min(1).max(MAX_BATCH),
+  ids: chatBatchIdsSchema,
   force: z.boolean().optional(),
 });
 
@@ -24,30 +22,13 @@ const bodySchema = z.object({
  * refused. Every id is resolved per user inside `queueChatDeletes`, which
  * reports the ones that are not the user's (or nonexistent) as failures.
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+export const POST = withSession(async ({ request, userId }) => {
+  const body = await parseChatBatchBody(request, bodySchema, {
+    log: "Chat delete: request body is not JSON:",
+    invalidBody: `Expected an 'ids' array of 1-${MAX_CHAT_BATCH} chat ids`,
+  });
+  if (!body.ok) return body.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Chat delete: request body is not JSON:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  const parsed = bodySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: `Expected an 'ids' array of 1-${MAX_BATCH} chat ids` },
-      { status: 400 },
-    );
-  }
-
-  const result = await queueChatDeletes(
-    authResult.user.id,
-    parsed.data.ids,
-    parsed.data.force === true,
-  );
+  const result = await queueChatDeletes(userId, body.data.ids, body.data.force === true);
   return NextResponse.json(result);
-}
+});

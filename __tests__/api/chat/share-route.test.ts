@@ -10,7 +10,10 @@ const { mockRequireChatSessionOwner, mockUpdate, mockFindFirst, mockGenerateShar
   }));
 
 vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
-vi.mock("@/lib/chat/share", () => ({ generateShareToken: mockGenerateShareToken }));
+vi.mock("@/lib/chat/share", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/chat/share")>()),
+  generateShareToken: mockGenerateShareToken,
+}));
 vi.mock("@/lib/db", () => ({
   prisma: { chatSession: { updateMany: mockUpdate, findFirst: mockFindFirst } },
 }));

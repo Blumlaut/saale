@@ -14,20 +14,22 @@ export const MAX_AUTO_ARCHIVE_DAYS = 365;
 /** Upper bound for a retention window, as good as forever. */
 export const MAX_RETENTION_DAYS = 3650;
 
+/** A stored number of days, rounded and brought into range. */
+function clampDays(value: unknown, fallback: number, max: number): number {
+  if (value === null || value === undefined) return fallback;
+  const days = Math.round(Number(value));
+  if (!Number.isFinite(days)) return fallback;
+  return Math.min(Math.max(days, 0), max);
+}
+
 /** A stored idle window, brought back into range. 0 turns archiving off. */
 export function clampAutoArchiveDays(value: unknown): number {
-  if (value === null || value === undefined) return DEFAULT_AUTO_ARCHIVE_DAYS;
-  const days = Math.round(Number(value));
-  if (!Number.isFinite(days)) return DEFAULT_AUTO_ARCHIVE_DAYS;
-  return Math.min(Math.max(days, 0), MAX_AUTO_ARCHIVE_DAYS);
+  return clampDays(value, DEFAULT_AUTO_ARCHIVE_DAYS, MAX_AUTO_ARCHIVE_DAYS);
 }
 
 /** A stored retention window, brought back into range. 0 means "follow the instance". */
 export function clampRetentionDays(value: unknown): number {
-  if (value === null || value === undefined) return 0;
-  const days = Math.round(Number(value));
-  if (!Number.isFinite(days)) return 0;
-  return Math.min(Math.max(days, 0), MAX_RETENTION_DAYS);
+  return clampDays(value, 0, MAX_RETENTION_DAYS);
 }
 
 /**

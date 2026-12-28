@@ -1,23 +1,14 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { withChatSessionOwner } from "@/lib/chat/route";
 
 /**
  * GET /api/chat/sessions/:sessionId/automations. the automations that answer in
  * this conversation, for the chat's linked panel.
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withChatSessionOwner(async ({ sessionId, userId }) => {
   const watchers = await prisma.scriptWatcher.findMany({
-    where: { sessionId, userId: authResult.session.userId },
+    where: { sessionId, userId },
     orderBy: { createdAt: "asc" },
     select: {
       id: true,
@@ -43,4 +34,4 @@ export async function GET(
       fireCount: watcher.fireCount,
     })),
   });
-}
+});

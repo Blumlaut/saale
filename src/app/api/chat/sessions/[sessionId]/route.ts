@@ -7,74 +7,57 @@ import { Prisma } from "@prisma/client";
 import { syncPooledAgentSession } from "@/lib/pi/sync-pooled-session";
 import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { sparseToolConfig } from "@/lib/pi/tool-config";
+import { withChatSessionOwner } from "@/lib/chat/route";
 
 /**
  * GET /api/chat/sessions/:sessionId. Get session details
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
-  const tools = await loadChatToolConfigState(authResult.userId, authResult.session);
+export const GET = withChatSessionOwner(async ({ session, userId }) => {
+  const tools = await loadChatToolConfigState(userId, session);
   return NextResponse.json({
     session: {
-      ...authResult.session,
+      ...session,
       toolConfig: tools.effective,
-      createdAt: authResult.session.createdAt.toISOString(),
-      updatedAt: authResult.session.updatedAt.toISOString(),
+      createdAt: session.createdAt.toISOString(),
+      updatedAt: session.updatedAt.toISOString(),
     },
   });
-}
+});
 
 /**
  * PATCH /api/chat/sessions/:sessionId. Update session (title, model, etc.)
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const PATCH = withChatSessionOwner(async ({ request, sessionId, session, userId }) => {
   const body = await request.json();
   const { title, temporary, pinned, modelProvider, modelName, thinkingLevel, toolConfig } = body;
 
   // Build data only for fields that actually differ from current values (skip unchanged to avoid touching updatedAt)
   const data: Record<string, unknown> = {};
-  if (title && title !== authResult.session.title) {
+  if (title && title !== session.title) {
     data.title = title;
     data.titleSource = "user";
   }
-  if (typeof temporary === "boolean" && temporary !== authResult.session.temporary)
-    data.temporary = temporary;
-  if (typeof pinned === "boolean" && pinned !== authResult.session.pinned) data.pinned = pinned;
+  if (typeof temporary === "boolean" && temporary !== session.temporary) data.temporary = temporary;
+  if (typeof pinned === "boolean" && pinned !== session.pinned) data.pinned = pinned;
   // null clears the chat's own pick, so it answers with the model Settings names.
   if (modelProvider === null) {
-    if (authResult.session.modelProvider !== null) data.modelProvider = null;
-  } else if (modelProvider && modelProvider !== authResult.session.modelProvider) {
+    if (session.modelProvider !== null) data.modelProvider = null;
+  } else if (modelProvider && modelProvider !== session.modelProvider) {
     data.modelProvider = modelProvider;
   }
   if (modelName === null) {
-    if (authResult.session.modelName !== null) data.modelName = null;
-  } else if (modelName && modelName !== authResult.session.modelName) {
+    if (session.modelName !== null) data.modelName = null;
+  } else if (modelName && modelName !== session.modelName) {
     data.modelName = modelName;
   }
-  if (thinkingLevel && thinkingLevel !== authResult.session.thinkingLevel)
-    data.thinkingLevel = thinkingLevel;
+  if (thinkingLevel && thinkingLevel !== session.thinkingLevel) data.thinkingLevel = thinkingLevel;
   if (toolConfig !== undefined) {
     // The body carries only the categories the caller switched. Compare each
     // against what the chat would have without its own switch, so flipping back
     // to the project's value drops the chat's override instead of pinning it.
     const patch = sparseToolConfig(toolConfig);
     if (Object.keys(patch).length > 0) {
-      const state = await loadChatToolConfigState(authResult.userId, authResult.session);
+      const state = await loadChatToolConfigState(userId, session);
       const next = { ...state.overrides };
       for (const [key, value] of Object.entries(patch)) {
         const category = key as keyof typeof state.base;
@@ -101,12 +84,12 @@ export async function PATCH(
           where: { id: sessionId },
           data,
         })
-      : authResult.session;
+      : session;
 
   await syncPooledAgentSession({
-    userId: authResult.userId,
+    userId,
     sessionId,
-    previous: authResult.session,
+    previous: session,
     updated,
   });
 
@@ -121,7 +104,7 @@ export async function PATCH(
       toolConfig: updated.toolConfig,
     },
   });
-}
+});
 
 /**
  * POST /api/chat/sessions/:sessionId. Method override for sendBeacon (DELETE via POST)

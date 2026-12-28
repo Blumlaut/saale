@@ -1,9 +1,8 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { normalizeThinkingLevelSetting } from "@/lib/pi/thinking-levels";
 import { createChatSessionRow } from "@/lib/chat/create-session";
+import { withSession } from "@/lib/chat/route";
 import { getProjectSettings, ownedProjectId } from "@/lib/coder/projects";
 import { getActiveSessions } from "@/lib/redis";
 import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
@@ -20,21 +19,18 @@ import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
  * archived on top. The live answer counts them, so the list can offer the fold
  * without reading it.
  */
-export async function GET(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withSession(async ({ request, userId }) => {
   const { searchParams } = new URL(request.url);
   const projectId = searchParams.get("projectId");
   const archived = searchParams.get("archived") === "1";
 
-  const project = projectId ? await getProjectSettings(authResult.user.id, projectId) : null;
+  const project = projectId ? await getProjectSettings(userId, projectId) : null;
   if (projectId && !project) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   const scope = {
-    userId: authResult.user.id,
+    userId,
     projectId,
     ...LISTED_CHAT_WHERE,
     archivedAt: archived ? { not: null } : null,
@@ -82,7 +78,7 @@ export async function GET(request: NextRequest) {
   ]);
 
   // Source of truth: Redis tracks active generations (ephemeral. cleared on crash).
-  const activeSessionIds = await getActiveSessions(authResult.user.id);
+  const activeSessionIds = await getActiveSessions(userId);
 
   return NextResponse.json({
     // What the list's header names for a project's chats. A normal chat list
@@ -130,7 +126,7 @@ export async function GET(request: NextRequest) {
       lastActivityAt: s.lastActivityAt.toISOString(),
     })),
   });
-}
+});
 
 /**
  * POST /api/chat/sessions. Create a new chat session
@@ -138,10 +134,7 @@ export async function GET(request: NextRequest) {
  * `projectId` makes it a coder chat. The project is checked against the user
  * here, so a guessed id cannot attach a chat to someone else's repo.
  */
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json();
   const { title, temporary, modelProvider, modelName, thinkingLevel, toolConfig, projectId } = body;
 
@@ -150,11 +143,11 @@ export async function POST(request: NextRequest) {
     if (typeof projectId !== "string") {
       return NextResponse.json({ error: "projectId must be a string" }, { status: 400 });
     }
-    ownedProject = await ownedProjectId(authResult.user.id, projectId);
+    ownedProject = await ownedProjectId(userId, projectId);
     if (!ownedProject) return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const chatSession = await createChatSessionRow(authResult.user.id, {
+  const chatSession = await createChatSessionRow(userId, {
     title,
     temporary: !!temporary,
     modelProvider,
@@ -171,4 +164,4 @@ export async function POST(request: NextRequest) {
       createdAt: chatSession.createdAt.toISOString(),
     },
   });
-}
+});

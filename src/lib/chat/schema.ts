@@ -9,6 +9,11 @@
 import { z } from "zod";
 import { MAX_CHAT_ATTACHMENTS } from "./attachment-limits";
 
+/** A chat batch this large is a client bug. refuse before the loop. */
+export const MAX_CHAT_BATCH = 100;
+
+export const chatBatchIdsSchema = z.array(z.string().min(1)).min(1).max(MAX_CHAT_BATCH);
+
 export const chatAttachmentsSchema = z
   .array(
     z.object({
