@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import { readAiJson } from "@/lib/pi/ai-json";
 import { dispatchAiJob } from "@/lib/queue/job-handler";
+import type { FieldDef } from "@/lib/queue/job-schemas";
+import { maxSessionsField, modelField, type JobHandlerParams } from "./_helpers";
 
 export const metadata = {
   type: "chat_title_generation",
@@ -11,30 +13,12 @@ export const metadata = {
   usesAi: true,
 } as const;
 
-export const fields = [
-  {
-    key: "maxSessionsPerRun",
-    label: "Max sessions per run",
-    description: "Number of sessions to process per execution",
-    type: "number" as const,
-    default: 10,
-    min: 1,
-    max: 50,
-  },
-  {
-    key: "modelId",
-    label: "AI Model",
-    description: "Override the default model for this job",
-    type: "model" as const,
-    default: "",
-  },
+export const fields: FieldDef[] = [
+  maxSessionsField("Number of sessions to process per execution"),
+  modelField(),
 ];
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId, modelId } = params;
   const maxSessions = (config.maxSessionsPerRun as number) ?? 10;
 

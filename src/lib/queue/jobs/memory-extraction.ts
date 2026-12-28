@@ -3,7 +3,8 @@ import { prisma } from "@/lib/db";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import { aiResultList, readAiJson } from "@/lib/pi/ai-json";
 import { dispatchAiJob } from "@/lib/queue/job-handler";
-import { titleWordOverlap } from "./_helpers";
+import type { FieldDef } from "@/lib/queue/job-schemas";
+import { maxSessionsField, modelField, titleWordOverlap, type JobHandlerParams } from "./_helpers";
 import { newId } from "@/lib/ids";
 
 export const metadata = {
@@ -15,40 +16,22 @@ export const metadata = {
   usesAi: true,
 } as const;
 
-export const fields = [
-  {
-    key: "maxSessionsPerRun",
-    label: "Max sessions per run",
-    description: "Batch size. sessions processed per execution",
-    type: "number" as const,
-    default: 10,
-    min: 1,
-    max: 50,
-  },
+export const fields: FieldDef[] = [
+  maxSessionsField("Batch size. sessions processed per execution"),
   {
     key: "maxExistingMemories",
     label: "Context memories",
     description:
       "Existing memories included for deduplication (higher = more accurate, more tokens)",
-    type: "number" as const,
+    type: "number",
     default: 15,
     min: 5,
     max: 50,
   },
-  {
-    key: "modelId",
-    label: "AI Model",
-    description: "Override the default model for this job",
-    type: "model" as const,
-    default: "",
-  },
+  modelField(),
 ];
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId, modelId } = params;
   const maxSessions = (config.maxSessionsPerRun as number) ?? 10;
   const maxExisting = (config.maxExistingMemories as number) ?? 15;

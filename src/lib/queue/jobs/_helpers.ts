@@ -1,5 +1,12 @@
 import type { FieldDef } from "@/lib/queue/job-schemas";
 
+/** What the job runner hands a handler: the job's config and the user's model override. */
+export interface JobHandlerParams {
+  config: Record<string, unknown>;
+  userId: string;
+  modelId?: string | null;
+}
+
 /**
  * Compute word overlap ratio between two titles.
  * Returns a value between 0 (no overlap) and 1 (identical words).
@@ -19,8 +26,8 @@ export function titleWordOverlap(a: string, b: string): number {
   return matches / minSize;
 }
 
-/** Which email account a job reads, empty for every account the user has. */
-export function emailAccountField(
+/** Which account a job reads, empty for every account the user has. */
+export function accountField(
   label = "Account",
   description = "Leave empty to process all accounts",
 ): FieldDef {
@@ -74,5 +81,45 @@ export function modelField(description = "Override the default model for this jo
     description,
     type: "model",
     default: "",
+  };
+}
+
+/** Most sessions one conversation job reads per run. */
+export function maxSessionsField(description: string): FieldDef {
+  return {
+    key: "maxSessionsPerRun",
+    label: "Max sessions per run",
+    description,
+    type: "number",
+    default: 10,
+    min: 1,
+    max: 50,
+  };
+}
+
+/** The fields the per-email batch jobs open with: account, batch, age window, model. */
+export function emailBatchFields(): FieldDef[] {
+  return [
+    accountField(),
+    batchSizeField({
+      description: "Number of emails to process per run",
+      fallback: 10,
+      max: 100,
+    }),
+    maxEmailAgeField({ verb: "process", fallback: 24 }),
+    modelField(),
+  ];
+}
+
+/** The options a per-email scan job hands its extractor, read off its config. */
+export function emailScanOptions(
+  config: Record<string, unknown>,
+  modelId?: string | null,
+): { accountId?: string; limit: number; maxEmailAge: number; modelId?: string | null } {
+  return {
+    ...(config.accountId ? { accountId: config.accountId as string } : {}),
+    limit: (config.limit as number) ?? 20,
+    maxEmailAge: (config.maxEmailAge as number) ?? 48,
+    ...(modelId ? { modelId } : {}),
   };
 }

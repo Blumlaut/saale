@@ -19,7 +19,7 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/queue/job-handler", () => ({ dispatchAiJob: mockDispatch }));
 vi.mock("@/lib/queue/user-isolation", () => ({
-  resolveUserEmailAccountIds: mockResolveAccounts,
+  resolveUserAccountIds: mockResolveAccounts,
 }));
 
 import { runEmailAiJob } from "@/lib/queue/jobs/email-ai";

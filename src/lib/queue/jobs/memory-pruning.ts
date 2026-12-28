@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import type { JobHandlerParams } from "./_helpers";
 
 export const metadata = {
   type: "memory_pruning",
@@ -21,7 +22,7 @@ export const fields = [
   },
 ];
 
-export async function handler(params: { config: Record<string, unknown>; userId: string }) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId } = params;
   const unusedDays = (config.unusedDays as number) ?? 90;
 

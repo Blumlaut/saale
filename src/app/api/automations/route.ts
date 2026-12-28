@@ -3,7 +3,13 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { previewScript } from "@/lib/watchers/tick";
-import { createWatcher, serializeWatcher, WatcherInputError } from "@/lib/watchers/manage";
+import {
+  createWatcher,
+  findWatcherView,
+  serializeWatcher,
+  watcherViewInclude,
+  WatcherInputError,
+} from "@/lib/watchers/manage";
 
 /**
  * GET /api/automations. the user's automations.
@@ -15,7 +21,7 @@ export async function GET() {
   const watchers = await prisma.scriptWatcher.findMany({
     where: { userId: authResult.user.id },
     orderBy: { createdAt: "desc" },
-    include: { session: { select: { title: true } }, project: { select: { name: true } } },
+    include: watcherViewInclude,
   });
 
   return NextResponse.json({ watchers: watchers.map(serializeWatcher) });
@@ -65,10 +71,7 @@ export async function POST(request: NextRequest) {
     });
 
     // Read it back so the client gets the stored row, not an echo of the input.
-    const watcher = await prisma.scriptWatcher.findUniqueOrThrow({
-      where: { id: created.id },
-      include: { session: { select: { title: true } }, project: { select: { name: true } } },
-    });
+    const watcher = await findWatcherView(created.id);
 
     return NextResponse.json({ watcher: serializeWatcher(watcher) }, { status: 201 });
   } catch (err) {

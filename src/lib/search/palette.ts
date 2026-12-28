@@ -30,8 +30,8 @@ import {
   type CalendarEventHit,
   type ContactHit,
   type MachineHit,
-  type TaskHit,
 } from "./sources";
+import type { TaskRow } from "@/lib/tasks/task-row";
 
 /** How much of a matched body a row shows. */
 const SNIPPET_LENGTH = 100;
@@ -48,7 +48,7 @@ function contactSnippet(contact: ContactHit, query: string): string {
   return snippetAround(contact.notes ?? about, query, SNIPPET_LENGTH);
 }
 
-function taskSnippet(task: TaskHit, query: string): string {
+function taskSnippet(task: TaskRow, query: string): string {
   const excerpt = snippetAround(task.description ?? "", query, SNIPPET_LENGTH);
   if (excerpt) return excerpt;
   const due = task.dueDate ? task.dueDate.toISOString().slice(0, 10) : null;

@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { sendTelegramToUser } from "@/lib/telegram/notify";
 import type { TelegramDeliveryFailure } from "@/lib/telegram/notify";
 import { addInboxNotification } from "@/lib/notifications/inbox";
+import type { JobHandlerParams } from "./_helpers";
 
 export const metadata = {
   type: "task_reminders",
@@ -14,11 +15,7 @@ export const metadata = {
 
 export const fields = [];
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { userId } = params;
   const now = new Date();
   const tomorrow = new Date(now);

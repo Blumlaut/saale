@@ -1,5 +1,12 @@
 import { extractTasksFromEmails } from "@/lib/tasks/task-extraction";
-import { batchSizeField, emailAccountField, maxEmailAgeField, modelField } from "./_helpers";
+import {
+  accountField,
+  batchSizeField,
+  emailScanOptions,
+  maxEmailAgeField,
+  modelField,
+  type JobHandlerParams,
+} from "./_helpers";
 import type { FieldDef } from "@/lib/queue/job-schemas";
 
 export const metadata = {
@@ -12,7 +19,7 @@ export const metadata = {
 } as const;
 
 export const fields: FieldDef[] = [
-  emailAccountField("Email Account", "Leave empty to scan all enabled email accounts"),
+  accountField("Email Account", "Leave empty to scan all enabled email accounts"),
   batchSizeField({
     description: "Number of emails to scan per run",
     fallback: 20,
@@ -22,19 +29,12 @@ export const fields: FieldDef[] = [
   modelField("Model used for task extraction"),
 ];
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId, modelId } = params;
 
   const result = await extractTasksFromEmails({
     userId,
-    ...(config.accountId ? { accountId: config.accountId as string } : {}),
-    limit: (config.limit as number) ?? 20,
-    maxEmailAge: (config.maxEmailAge as number) ?? 48,
-    ...(modelId ? { modelId } : {}),
+    ...emailScanOptions(config, modelId),
   });
 
   return JSON.stringify(result);

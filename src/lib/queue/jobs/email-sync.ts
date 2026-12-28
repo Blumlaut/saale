@@ -1,6 +1,8 @@
 import { syncEmailAccount } from "@/lib/email/sync";
 import { claimEmailSync, releaseEmailSync } from "@/lib/redis";
-import { resolveUserEmailAccountIds } from "@/lib/queue/user-isolation";
+import type { FieldDef } from "@/lib/queue/job-schemas";
+import { resolveUserAccountIds } from "@/lib/queue/user-isolation";
+import { accountField, type JobHandlerParams } from "./_helpers";
 
 export const metadata = {
   type: "email_sync",
@@ -11,15 +13,8 @@ export const metadata = {
   usesAi: false,
 } as const;
 
-export const fields = [
-  {
-    key: "accountId",
-    label: "Account",
-    description: "Leave empty to sync all enabled accounts",
-    type: "select" as const,
-    default: "",
-    options: [] as Array<{ value: string; label: string }>,
-  },
+export const fields: FieldDef[] = [
+  accountField("Account", "Leave empty to sync all enabled accounts"),
 ];
 
 /** A sync's result, or the reason this run left the account alone. */
@@ -48,15 +43,16 @@ async function syncWithClaim(accountId: string): Promise<SyncOutcome> {
   }
 }
 
-export async function handler(params: { config: Record<string, unknown>; userId: string }) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId } = params;
-  const accountIds = await resolveUserEmailAccountIds(
+  const accountIds = await resolveUserAccountIds(
+    "email",
     userId,
     config.accountId as string | undefined,
   );
 
   if (config.accountId) {
-    // resolveUserEmailAccountIds has validated the account belongs to this
+    // resolveUserAccountIds has validated the account belongs to this
     // user and is enabled. sync the resolved id, never the raw config value.
     const targetId = accountIds[0];
     if (!targetId) {

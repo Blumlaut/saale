@@ -1,23 +1,14 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireJobOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { syncQueueTaskSchedule, triggerQueueTaskRun, unscheduleQueueTask } from "@/lib/queue";
 import { toStoredModelId } from "@/lib/pi/model-ref";
 import { validateJobConfig } from "@/lib/queue/job-schemas";
+import { withJobOwner } from "@/lib/jobs/route";
 
 /**
  * PATCH /api/jobs/:jobId. Update a job
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ jobId: string }> },
-) {
-  const { jobId } = await params;
-
-  const authResult = await requireJobOwner(jobId);
-  if (!authResult.ok) return authResult.response;
-
+export const PATCH = withJobOwner(async ({ request, jobId, job }) => {
   const body = await request.json();
   if (body.enabled !== undefined && typeof body.enabled !== "boolean") {
     return NextResponse.json({ error: "enabled must be a boolean" }, { status: 400 });
@@ -27,12 +18,12 @@ export async function PATCH(
   if (body.type !== undefined || body.config !== undefined) {
     let storedConfig: Record<string, unknown>;
     try {
-      storedConfig = JSON.parse(authResult.job.config) as Record<string, unknown>;
+      storedConfig = JSON.parse(job.config) as Record<string, unknown>;
     } catch (err) {
       console.error(`Job ${jobId} has a config that is not valid JSON:`, err);
       storedConfig = {};
     }
-    const effectiveType = body.type !== undefined ? body.type : authResult.job.type;
+    const effectiveType = body.type !== undefined ? body.type : job.type;
     const effectiveConfig = body.config !== undefined ? body.config : storedConfig;
     const validationError = validateJobConfig(effectiveType, effectiveConfig);
     if (validationError) {
@@ -76,20 +67,12 @@ export async function PATCH(
       updatedAt: updated.updatedAt.toISOString(),
     },
   });
-}
+});
 
 /**
  * DELETE /api/jobs/:jobId. Delete a job
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ jobId: string }> },
-) {
-  const { jobId } = await params;
-
-  const authResult = await requireJobOwner(jobId);
-  if (!authResult.ok) return authResult.response;
-
+export const DELETE = withJobOwner(async ({ jobId }) => {
   // Remove job scheduler from BullMQ
   await unscheduleQueueTask(jobId);
 
@@ -98,21 +81,12 @@ export async function DELETE(
   });
 
   return NextResponse.json({ ok: true });
-}
+});
 
 /**
  * POST /api/jobs/:jobId. Trigger manual run
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: Promise<{ jobId: string }> },
-) {
-  const { jobId } = await params;
-
-  const authResult = await requireJobOwner(jobId);
-  if (!authResult.ok) return authResult.response;
-  const job = authResult.job;
-
+export const POST = withJobOwner(async ({ job }) => {
   // Record the run and enqueue a one-off job for the worker
   const { runId } = await triggerQueueTaskRun(job);
 
@@ -120,4 +94,4 @@ export async function POST(
     queued: true,
     runId,
   });
-}
+});

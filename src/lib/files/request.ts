@@ -60,6 +60,24 @@ export function childPath(dir: string, name: string): string {
   return `${dir === "/" ? "" : dir}/${name}`;
 }
 
+/**
+ * The path of a new entry inside the directory a request names, refusing a name
+ * that is already taken.
+ */
+export async function newEntryPath(
+  opened: OpenedFileTarget,
+  parent: string | null,
+  name: string,
+): Promise<string> {
+  const path = childPath(resolveRequestPath(opened, parent), name);
+
+  // Replacing something an agent may be working in is not this endpoint's job;
+  // a name that is taken is a conflict the user can see.
+  if (await opened.provider.stat(path)) throw new FileConflictError([name]);
+
+  return path;
+}
+
 /** Map a thrown file error onto a status. */
 export function fileErrorResponse(err: unknown, context: string): NextResponse {
   if (err instanceof FilePathEscapeError) {

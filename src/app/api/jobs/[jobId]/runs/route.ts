@@ -1,20 +1,11 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireJobOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { withJobOwner } from "@/lib/jobs/route";
 
 /**
  * GET /api/jobs/:jobId/runs. Get run history for a job
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ jobId: string }> },
-) {
-  const { jobId } = await params;
-
-  const authResult = await requireJobOwner(jobId);
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withJobOwner(async ({ request, jobId }) => {
   const url = new URL(request.url);
   const limit = parseInt(url.searchParams.get("limit") ?? "20", 10);
   const status = url.searchParams.get("status");
@@ -65,4 +56,4 @@ export async function GET(
       }),
     ),
   });
-}
+});

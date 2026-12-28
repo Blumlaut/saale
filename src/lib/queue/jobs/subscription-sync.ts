@@ -1,3 +1,5 @@
+import type { JobHandlerParams } from "./_helpers";
+
 export const metadata = {
   type: "subscription_sync",
   label: "ICS Subscription Sync",
@@ -19,7 +21,7 @@ export const fields: Array<{
   step?: number;
 }> = [];
 
-export async function handler(params: { config: Record<string, unknown>; userId: string }) {
+export async function handler(params: JobHandlerParams) {
   const { syncAllSubscriptions } = await import("@/lib/calendar/subscription-sync");
   const result = await syncAllSubscriptions(params.userId);
   return JSON.stringify(result);
