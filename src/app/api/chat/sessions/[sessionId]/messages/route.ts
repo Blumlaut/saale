@@ -46,7 +46,7 @@ import {
   type StoredChatFile,
 } from "@/lib/file-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
-import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
+import { resolveChatDefaultModel } from "@/lib/pi/model-resolution";
 import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { newId } from "@/lib/ids";
 
@@ -161,8 +161,7 @@ export async function GET(
 
   // What the Default row in the model picker names. Resolved even when the chat
   // has its own pick: the row says what picking it would switch to.
-  const fallbackModel =
-    (await resolveModelForPurpose(authResult.userId, chatModelPurpose(chatSession))) ?? null;
+  const fallbackModel = (await resolveChatDefaultModel(authResult.userId, chatSession)) ?? null;
 
   // The active tool (if any) is persisted by the session event tracker at
   // tool_execution_start and cleared at tool_execution_end. It lets a client

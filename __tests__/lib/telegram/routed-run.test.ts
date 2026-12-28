@@ -66,9 +66,10 @@ vi.mock("@/lib/chat/agent-run", () => ({
   dispatchChatRun: (...args: unknown[]) => mockDispatchChatRun(...args),
 }));
 
-vi.mock("@/lib/pi/chat-session-factory", () => ({
-  resolveChatModel: (...args: unknown[]) => mockResolveChatModel(...args),
-}));
+vi.mock("@/lib/pi/model-resolution", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/pi/model-resolution")>();
+  return { ...actual, resolveChatModel: (...args: unknown[]) => mockResolveChatModel(...args) };
+});
 
 vi.mock("@/lib/telegram/client", () => ({
   sendTelegramMessage: (...args: unknown[]) => mockSendTelegramMessage(...args),

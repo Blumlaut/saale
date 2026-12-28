@@ -6,7 +6,7 @@ import { beginChatRun, dispatchChatRun, ensureChatAgent } from "@/lib/chat/agent
 import { appendChatMessage } from "@/lib/chat/append-message";
 import { chatUsageKind } from "@/lib/usage/record";
 import { promptTitleFields } from "@/lib/chat/derive-title";
-import { resolveChatModel } from "@/lib/pi/chat-session-factory";
+import { resolveChatModel } from "@/lib/pi/model-resolution";
 import type { ImageContent } from "@/lib/pi/message-replay";
 import { sendTelegramMessage, startTypingIndicator } from "./client";
 import { createTelegramRunChannel, type TelegramRunChannel } from "./run-channel";

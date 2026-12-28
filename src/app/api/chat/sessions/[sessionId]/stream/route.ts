@@ -7,7 +7,7 @@ import {
   isSendQueueHeld,
   isSessionActive,
 } from "@/lib/redis";
-import { chatModelPurpose, resolveModelForPurpose } from "@/lib/pi/model-resolution";
+import { resolveChatModel } from "@/lib/pi/model-resolution";
 import { get as getPoolEntry, getDispatcher, getPoolKey } from "@/lib/pi/agent-pool";
 import {
   decideStaleGenerationAction,
@@ -245,22 +245,9 @@ export async function GET(
   log("decision", `${action.type} (${action.reason}), lastEventId=${lastEventId}`);
 
   // ── Model resolution (prompt path only) ───────────────────────────────
-  let modelProvider = chatSession.modelProvider || undefined;
-  let modelName = chatSession.modelName || undefined;
+  const model = await resolveChatModel(authResult.userId, chatSession);
 
-  if (!modelProvider || !modelName) {
-    const resolved = await resolveModelForPurpose(
-      authResult.userId,
-      chatModelPurpose(chatSession),
-      undefined,
-    );
-    if (resolved) {
-      modelProvider = resolved.provider;
-      modelName = resolved.name;
-    }
-  }
-
-  if (action.type === "prompt" && (!modelProvider || !modelName)) {
+  if (action.type === "prompt" && !model) {
     endChatRun(authResult.userId, sessionId).catch(console.error);
     log("decision", "no model configured. returning error stream");
     const encoder = new TextEncoder();
@@ -331,9 +318,6 @@ export async function GET(
   // ── Prompt helpers ────────────────────────────────────────────────────
   // One code path prompts every message: the message a POST claimed, and
   // every message the send queue drains afterwards (see run-prompt.ts).
-
-  const model =
-    modelProvider && modelName ? { provider: modelProvider, name: modelName } : undefined;
 
   const prepareRun = (target: ChatPromptTarget, resume: boolean): Promise<PreparedChatRun | null> =>
     prepareChatRun({ userId: authResult.userId, chatSession, model, target, resume, log });

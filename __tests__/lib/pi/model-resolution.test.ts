@@ -8,7 +8,12 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { prisma } from "@/lib/db";
-import { resolveModelForPurpose, splitModelReference } from "@/lib/pi/model-resolution";
+import {
+  resolveChatDefaultModel,
+  resolveChatModel,
+  resolveModelForPurpose,
+  splitModelReference,
+} from "@/lib/pi/model-resolution";
 
 /**
  * Model references reach us in two shapes  Saale's `provider:modelId` (jobs,
@@ -99,5 +104,78 @@ describe("resolveModelForPurpose", () => {
       provider: "anthropic",
       name: "claude-sonnet-4",
     });
+  });
+});
+
+describe("resolveChatModel", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.appSettings.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.adminSettings.findUnique).mockResolvedValue(null);
+  });
+
+  it("prefers the model stored on the chat", async () => {
+    await expect(
+      resolveChatModel("user-1", {
+        modelProvider: "anthropic",
+        modelName: "claude-sonnet-4",
+        projectId: null,
+      }),
+    ).resolves.toEqual({ provider: "anthropic", name: "claude-sonnet-4" });
+    expect(prisma.appSettings.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the user's default model for a plain chat", async () => {
+    vi.mocked(prisma.appSettings.findUnique).mockResolvedValue({
+      defaultModelProvider: "openai",
+      defaultModelName: "gpt-6",
+      purposeModelOverrides: null,
+    } as never);
+
+    await expect(
+      resolveChatModel("user-1", { modelProvider: null, modelName: null, projectId: null }),
+    ).resolves.toEqual({ provider: "openai", name: "gpt-6" });
+  });
+
+  it("resolves the projects purpose for a coder chat without a model of its own", async () => {
+    vi.mocked(prisma.appSettings.findUnique).mockResolvedValue({
+      defaultModelProvider: "openai",
+      defaultModelName: "gpt-6",
+      purposeModelOverrides: { coder: { provider: "deepseek", model: "ds4.1f" } },
+    } as never);
+
+    await expect(
+      resolveChatModel("user-1", { modelProvider: null, modelName: null, projectId: "project-1" }),
+    ).resolves.toEqual({ provider: "deepseek", name: "ds4.1f" });
+  });
+
+  it("returns undefined when no model can be resolved", async () => {
+    await expect(
+      resolveChatModel("user-1", { modelProvider: null, modelName: null, projectId: null }),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("resolveChatDefaultModel", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(prisma.appSettings.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.adminSettings.findUnique).mockResolvedValue(null);
+  });
+
+  it("names the projects model even when the chat has its own pick", async () => {
+    vi.mocked(prisma.appSettings.findUnique).mockResolvedValue({
+      defaultModelProvider: "openai",
+      defaultModelName: "gpt-6",
+      purposeModelOverrides: { coder: { provider: "deepseek", model: "ds4.1f" } },
+    } as never);
+
+    await expect(
+      resolveChatDefaultModel("user-1", {
+        modelProvider: "anthropic",
+        modelName: "claude-sonnet-4",
+        projectId: "project-1",
+      } as { projectId: string }),
+    ).resolves.toEqual({ provider: "deepseek", name: "ds4.1f" });
   });
 });
