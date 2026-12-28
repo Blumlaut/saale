@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useLongPress } from "@/hooks/use-long-press";
-import { DeleteErrorMark, type ChatDeleteError } from "@/components/chat/delete-error-dialog";
+import { ChatErrorMark, type ChatActionError } from "@/components/chat/chat-error-dialog";
 import { cn } from "@/lib/utils";
 import {
   Check,
@@ -57,9 +57,9 @@ export interface ChatListRowProps {
    * it is gone, and the row menu's icon becomes the spinner that says so.
    */
   busy?: "delete" | "archive" | null;
-  /** Why the last delete of this chat stopped, which the row marks in red. */
-  deleteError?: ChatDeleteError | null;
-  onShowDeleteError?: () => void;
+  /** Why the last delete or archive of this chat stopped, which the row marks in red. */
+  error?: ChatActionError | null;
+  onShowError?: () => void;
   selection?: ChatRowSelection;
   onTogglePin?: () => void;
   /** Put the chat away. A list that shows archived rows offers `onUnarchive` instead. */
@@ -87,8 +87,8 @@ export function ChatListRow({
   pinned = false,
   unread = false,
   busy = null,
-  deleteError = null,
-  onShowDeleteError,
+  error = null,
+  onShowError,
   selection,
   onTogglePin,
   onArchive,
@@ -189,11 +189,9 @@ export function ChatListRow({
       >
         {content}
       </Link>
-      {/* A chat whose delete stopped says so, outside the row's link so the
-          mark is its own target. */}
-      {deleteError && !busy && (
-        <DeleteErrorMark title={title} onClick={() => onShowDeleteError?.()} />
-      )}
+      {/* A chat whose delete or archive stopped says so, outside the row's link
+          so the mark is its own target. */}
+      {error && !busy && <ChatErrorMark error={error} onClick={() => onShowError?.()} />}
       {/* Delete lives behind the row menu: a permanent one-tap delete next to
           every row is too easy to hit while scrolling. */}
       {!selection?.selecting && (

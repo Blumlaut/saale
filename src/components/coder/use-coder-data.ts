@@ -48,6 +48,9 @@ export interface CoderProjectChat {
   /** Why the last delete of this chat stopped, which the row marks in red. */
   deleteError: string | null;
   deleteErrorCode: string | null;
+  /** Why the last archive of this chat stopped, which the row marks in red. */
+  archiveError: string | null;
+  archiveErrorCode: string | null;
   /** "watcher" for a chat a watcher fire opened. */
   origin?: string;
   worktree: { path: string; branch: string; status: string } | null;

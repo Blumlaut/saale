@@ -15,6 +15,8 @@ const chats = new Map<
     userId: string;
     projectId: string | null;
     archivedAt: Date | null;
+    archiveError: string | null;
+    archiveErrorCode: string | null;
   }
 >();
 const marked = new Map<string, { userId: string; archivingForce: boolean; archivingAt: Date }>();
@@ -46,20 +48,39 @@ vi.mock("@/lib/db", () => ({
         where,
         data,
       }: {
-        where: { id: string };
-        data: { archivingAt: Date | null; archivingForce: boolean };
+        where: {
+          id: string;
+          userId?: string;
+          archivingAt?: Date | null;
+          archivedAt?: Date | null;
+        };
+        data: {
+          archivingAt?: Date | null;
+          archivingForce?: boolean;
+          archiveError?: string | null;
+          archiveErrorCode?: string | null;
+        };
       }) => {
         const chat = chats.get(where.id);
         if (!chat) return { count: 0 };
+        if (where.userId !== undefined && where.userId !== chat.userId) return { count: 0 };
+        if (where.archivedAt === null && chat.archivedAt !== null) return { count: 0 };
+        const mark = marked.get(where.id);
+        if (where.archivingAt !== undefined) {
+          const stamped = where.archivingAt?.getTime() ?? null;
+          if ((mark?.archivingAt.getTime() ?? null) !== stamped) return { count: 0 };
+        }
         if (data.archivingAt === null) {
           marked.delete(where.id);
-          return { count: 1 };
+        } else if (data.archivingAt !== undefined) {
+          marked.set(where.id, {
+            userId: chat.userId,
+            archivingForce: data.archivingForce ?? false,
+            archivingAt: data.archivingAt,
+          });
         }
-        marked.set(where.id, {
-          userId: chat.userId,
-          archivingForce: data.archivingForce,
-          archivingAt: data.archivingAt,
-        });
+        if (data.archiveError !== undefined) chat.archiveError = data.archiveError;
+        if (data.archiveErrorCode !== undefined) chat.archiveErrorCode = data.archiveErrorCode;
         return { count: 1 };
       },
     },
@@ -107,8 +128,20 @@ beforeEach(() => {
   marked.clear();
   markedAtArchive.length = 0;
   mockRefuse.mockResolvedValue(undefined);
-  chats.set("chat-1", { userId: USER_ID, projectId: null, archivedAt: null });
-  chats.set("chat-2", { userId: USER_ID, projectId: null, archivedAt: null });
+  chats.set("chat-1", {
+    userId: USER_ID,
+    projectId: null,
+    archivedAt: null,
+    archiveError: null,
+    archiveErrorCode: null,
+  });
+  chats.set("chat-2", {
+    userId: USER_ID,
+    projectId: null,
+    archivedAt: null,
+    archiveError: null,
+    archiveErrorCode: null,
+  });
 });
 
 describe("queueChatArchives", () => {
@@ -137,7 +170,13 @@ describe("queueChatArchives", () => {
   });
 
   it("refuses a checkout holding work, before marking anything", async () => {
-    chats.set("chat-1", { userId: USER_ID, projectId: "project-1", archivedAt: null });
+    chats.set("chat-1", {
+      userId: USER_ID,
+      projectId: "project-1",
+      archivedAt: null,
+      archiveError: null,
+      archiveErrorCode: null,
+    });
     mockRefuse.mockRejectedValue(
       new CoderCleanupError(
         "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
@@ -161,10 +200,21 @@ describe("queueChatArchives", () => {
     expect(marked.has("chat-1")).toBe(false);
     await runArchives();
     expect(mockArchiveChat).not.toHaveBeenCalled();
+    // The refusal stays on the row, so a refused archive is never silent.
+    expect(chats.get("chat-1")?.archiveError).toBe(
+      "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+    );
+    expect(chats.get("chat-1")?.archiveErrorCode).toBe(WORKTREE_KEPT_CODE);
   });
 
   it("takes the user's word for it when they confirmed the discard", async () => {
-    chats.set("chat-1", { userId: USER_ID, projectId: "project-1", archivedAt: null });
+    chats.set("chat-1", {
+      userId: USER_ID,
+      projectId: "project-1",
+      archivedAt: null,
+      archiveError: "kept work",
+      archiveErrorCode: WORKTREE_KEPT_CODE,
+    });
 
     const result = await queueChatArchives(USER_ID, ["chat-1"], true);
 
@@ -176,6 +226,9 @@ describe("queueChatArchives", () => {
     expect(mockArchiveChat).toHaveBeenCalledWith(USER_ID, "chat-1", true, {
       claim: expect.any(Date),
     });
+    // The new attempt answers the refusal the last one left behind.
+    expect(chats.get("chat-1")?.archiveError).toBeNull();
+    expect(chats.get("chat-1")?.archiveErrorCode).toBeNull();
   });
 
   it("never asks about a checkout a normal chat does not have", async () => {
@@ -186,7 +239,13 @@ describe("queueChatArchives", () => {
   });
 
   it("reports a chat that is not the user's instead of failing the batch", async () => {
-    chats.set("chat-2", { userId: OTHER_USER, projectId: null, archivedAt: null });
+    chats.set("chat-2", {
+      userId: OTHER_USER,
+      projectId: null,
+      archivedAt: null,
+      archiveError: null,
+      archiveErrorCode: null,
+    });
 
     const result = await queueChatArchives(USER_ID, ["chat-1", "chat-2"]);
 
@@ -206,7 +265,13 @@ describe("queueChatArchives", () => {
   });
 
   it("skips a chat that is already archived", async () => {
-    chats.set("chat-1", { userId: USER_ID, projectId: null, archivedAt: new Date() });
+    chats.set("chat-1", {
+      userId: USER_ID,
+      projectId: null,
+      archivedAt: new Date(),
+      archiveError: null,
+      archiveErrorCode: null,
+    });
 
     const result = await queueChatArchives(USER_ID, ["chat-1"]);
 
@@ -218,7 +283,7 @@ describe("queueChatArchives", () => {
 });
 
 describe("runArchives", () => {
-  it("puts the row back when an archive fails, so the chat can be tried again", async () => {
+  it("puts the row back wearing why when an archive fails, so the chat can be tried again", async () => {
     mockArchiveChat.mockRejectedValueOnce(new Error("disk on fire"));
 
     await queueChatArchives(USER_ID, ["chat-1"]);
@@ -227,6 +292,9 @@ describe("runArchives", () => {
     expect(marked.has("chat-1")).toBe(false);
     // The chat is still live: nothing was half-archived behind the failure.
     expect(chats.get("chat-1")?.archivedAt).toBeNull();
+    // The row says why it stayed instead of coming back looking untouched.
+    expect(chats.get("chat-1")?.archiveError).toBe("disk on fire");
+    expect(chats.get("chat-1")?.archiveErrorCode).toBeNull();
   });
 
   it("drops a stale claim and carries on instead of asking for the same row forever", async () => {

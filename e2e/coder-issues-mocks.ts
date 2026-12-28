@@ -63,6 +63,8 @@ export function githubChat(
     archiving: false,
     deleteError: null,
     deleteErrorCode: null,
+    archiveError: null,
+    archiveErrorCode: null,
     origin: "user",
     worktree: { branch: `wt/${id}` },
     subagentCount: 0,

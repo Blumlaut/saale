@@ -70,6 +70,8 @@ export async function GET(request: NextRequest) {
         archivingAt: true,
         deleteError: true,
         deleteErrorCode: true,
+        archiveError: true,
+        archiveErrorCode: true,
       },
     }),
     archived
@@ -115,6 +117,9 @@ export async function GET(request: NextRequest) {
       // Why the last attempt stopped, for the mark that explains it.
       deleteError: s.deleteError,
       deleteErrorCode: s.deleteErrorCode,
+      // Why the last archive stopped, for the mark that explains it.
+      archiveError: s.archiveError,
+      archiveErrorCode: s.archiveErrorCode,
       origin: s.origin,
       worktree: s.coderWorktree ? { branch: s.coderWorktree.branch } : null,
       // An archived project chat lost its checkout, so it cannot come back.

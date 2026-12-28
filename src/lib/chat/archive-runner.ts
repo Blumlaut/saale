@@ -5,7 +5,8 @@
  * and its transcript directory. None of that belongs between the click and the
  * answer, so an archive request marks the chat and this module puts it away.
  * The mark is what the lists show as a greyed row, and it clears when the
- * archive is done (or fails, so the row comes back and the user can try again).
+ * archive is done or stops. A stopped archive leaves its reason on the row, so
+ * the lists can show what happened instead of a chat that quietly stayed.
  *
  * The queue is the database rather than memory: an archive interrupted by a
  * restart is picked up on the next pass instead of leaving a chat marked
@@ -13,8 +14,8 @@
  */
 
 import { prisma } from "@/lib/db";
-import { CoderCleanupError, refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
-import type { CleanupCode } from "@/lib/coder/force-delete";
+import { refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
+import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
 import { archiveChat } from "./archive";
 
 /** How often a pass looks for what a restart left marked. */
@@ -58,7 +59,13 @@ async function queueChatArchive(
 
   await prisma.chatSession.updateMany({
     where: { id: sessionId, userId },
-    data: { archivingAt: new Date(), archivingForce: force },
+    data: {
+      archivingAt: new Date(),
+      archivingForce: force,
+      // A new attempt answers the last one's error.
+      archiveError: null,
+      archiveErrorCode: null,
+    },
   });
 
   void runArchives();
@@ -86,10 +93,21 @@ export async function queueChatArchives(
       queued.push(sessionId);
     } catch (err) {
       console.error(`Failed to queue the archive of chat session ${sessionId}:`, err);
+      const failure = cleanupFailure(err);
+      // The refused chat wears the reason, so it is never a chat that quietly
+      // stayed. The where clause leaves a newer queue entry alone.
+      await prisma.chatSession
+        .updateMany({
+          where: { id: sessionId, userId, archivingAt: null, archivedAt: null },
+          data: { archiveError: failure.error, archiveErrorCode: failure.code ?? null },
+        })
+        .catch((markErr: unknown) => {
+          console.error(`Failed to record the archive failure of chat ${sessionId}:`, markErr);
+        });
       failed.push({
         sessionId,
-        error: err instanceof Error ? err.message : String(err),
-        ...(err instanceof CoderCleanupError && err.code ? { code: err.code } : {}),
+        error: failure.error,
+        ...(failure.code ? { code: failure.code } : {}),
       });
     }
   }
@@ -165,18 +183,27 @@ async function archive(next: QueuedArchive): Promise<boolean> {
     return clearClaim(next);
   } catch (err) {
     console.error(`Failed to archive chat session ${next.id}:`, err);
-    return clearClaim(next);
+    return clearClaim(next, err);
   }
 }
 
-/** Drop a queued mark only while it is still the claim this pass read. */
-async function clearClaim(next: QueuedArchive): Promise<boolean> {
+/**
+ * Drop a queued mark only while it is still the claim this pass read.
+ *
+ * A failure carries the reason onto the row, so the chat that stayed wears it
+ * instead of coming back looking as though nothing happened.
+ */
+async function clearClaim(next: QueuedArchive, failure?: unknown): Promise<boolean> {
   try {
-    // The row comes back, so a chat that stayed is not a chat that quietly
-    // stayed greyed. A newer queue entry for the same chat keeps its mark.
+    const record = failure === undefined ? null : cleanupFailure(failure);
+    // A newer queue entry for the same chat keeps its mark.
     await prisma.chatSession.updateMany({
       where: { id: next.id, userId: next.userId, archivingAt: next.archivingAt },
-      data: { archivingAt: null, archivingForce: false },
+      data: {
+        archivingAt: null,
+        archivingForce: false,
+        ...(record ? { archiveError: record.error, archiveErrorCode: record.code ?? null } : {}),
+      },
     });
     return true;
   } catch (clearErr) {

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 import { newId } from "@/lib/ids";
+import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
 import { withDb } from "./db";
 import {
   E2E_EMAIL,
@@ -26,6 +27,7 @@ const PHONE_CHAT = "e2e archived chat on a phone";
 const PROJECT_NAME = "e2e archive project";
 const PROJECT_SLUG = "e2e-archive-project";
 const PROJECT_CHAT = "e2e archived project chat";
+const FAILED_CHAT = "e2e archive failed chat";
 
 /** The suite user's id, so a seeded row belongs to the account the specs use. */
 async function e2eUserId(): Promise<string> {
@@ -62,6 +64,25 @@ async function seedArchivedProjectChat(
       },
     });
     return { projectId: project.id, chatId: chat.id };
+  });
+}
+
+/** A chat whose last archive stopped on a checkout holding work nobody else has. */
+async function seedFailedArchiveChat(userId: string): Promise<string> {
+  return withDb(async (db) => {
+    const chat = await db.chatSession.create({
+      data: {
+        id: newId(),
+        userId,
+        title: FAILED_CHAT,
+        titleSource: "user",
+        archiveError:
+          "The branch wt/c-e2e has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+        archiveErrorCode: WORKTREE_KEPT_CODE,
+        lastActivityAt: new Date(),
+      },
+    });
+    return chat.id;
   });
 }
 
@@ -161,6 +182,35 @@ test.describe("chat archive", () => {
       await page.waitForURL(`**/dashboard/coder/${projectId}/${chatId}`);
       await expect(page.getByText("This chat is archived")).toBeVisible({ timeout: 20_000 });
       await expect(page.getByPlaceholder("Message Saale...")).toHaveCount(0);
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("says why a chat stayed and archives it once the discard is confirmed", async ({
+    browser,
+  }) => {
+    const id = await seedFailedArchiveChat(userId);
+    seeded.push(id);
+
+    const ctx = await sessionContext(browser, { viewport: { width: 768, height: 900 } });
+    const page = await ctx.newPage();
+    try {
+      await gotoAndSettle(page, "/dashboard/chat");
+      // The row that came back from a stopped archive still says why.
+      const mark = page.getByRole("button", { name: `Archive failed for ${FAILED_CHAT}` }).first();
+      await expect(mark).toBeVisible({ timeout: 20_000 });
+
+      await mark.click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog.getByText("This chat was not archived")).toBeVisible();
+      await expect(dialog.getByText(/commits that exist nowhere else/)).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Archive anyway" })).toBeVisible();
+
+      // The confirmed retry discards the checkout and puts the chat away.
+      await dialog.getByRole("button", { name: "Archive anyway" }).click();
+      await expect(row(page, FAILED_CHAT)).toHaveCount(0, { timeout: 20_000 });
+      await expect(fold(page)).toBeVisible();
     } finally {
       await ctx.close();
     }

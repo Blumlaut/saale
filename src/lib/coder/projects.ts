@@ -97,6 +97,8 @@ const CHAT_ROW_SELECT = {
   archivingAt: true,
   deleteError: true,
   deleteErrorCode: true,
+  archiveError: true,
+  archiveErrorCode: true,
   coderWorktree: { select: { path: true, branch: true, status: true } },
 } as const;
 
@@ -168,6 +170,9 @@ export interface CoderProjectChat {
   /** Why the last delete of this chat stopped, and whether a retry can force it. */
   deleteError: string | null;
   deleteErrorCode: string | null;
+  /** Why the last archive of this chat stopped, and whether a retry can force it. */
+  archiveError: string | null;
+  archiveErrorCode: string | null;
   worktree: { path: string; branch: string; status: string } | null;
   /** What `gh` last said about the branch, null when there is none. */
   pullRequest: CoderPullRequestSummary | null;
@@ -438,6 +443,8 @@ type ChatRow = {
   archivingAt: Date | null;
   deleteError: string | null;
   deleteErrorCode: string | null;
+  archiveError: string | null;
+  archiveErrorCode: string | null;
   coderWorktree: { path: string; branch: string; status: string } | null;
 };
 
@@ -466,6 +473,8 @@ function mapChat(row: ChatRow): CoderProjectChat {
     archiving: row.archivingAt !== null,
     deleteError: row.deleteError,
     deleteErrorCode: row.deleteErrorCode,
+    archiveError: row.archiveError,
+    archiveErrorCode: row.archiveErrorCode,
     worktree: row.coderWorktree,
     pullRequest: mapPullRequest(row),
     pullRequestCheckedAt: row.prCheckedAt,
@@ -922,6 +931,8 @@ function serializeChat(chat: CoderProjectChat, generating: ReadonlySet<string>) 
     archiving: chat.archiving,
     deleteError: chat.deleteError,
     deleteErrorCode: chat.deleteErrorCode,
+    archiveError: chat.archiveError,
+    archiveErrorCode: chat.archiveErrorCode,
     worktree: chat.worktree,
     pullRequest: chat.pullRequest,
   };

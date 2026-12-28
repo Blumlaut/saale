@@ -488,6 +488,84 @@ describe("SessionSidebar archive", () => {
     );
   });
 
+  it("marks a chat a refused archive left in the list, and retries it forced", async () => {
+    mockSessions([
+      {
+        ...session("s-stuck", "Stuck chat", 0.2),
+        archiveError: "The branch wt/s-stuck has commits that exist nowhere else.",
+        archiveErrorCode: WORKTREE_KEPT_CODE,
+      },
+    ]);
+
+    await renderSidebar(undefined, "Stuck chat");
+    fireEvent.click(screen.getByRole("button", { name: "Archive failed for Stuck chat" }));
+
+    expect(await screen.findByText("This chat was not archived")).toBeInTheDocument();
+    expect(screen.getByText(/commits that exist nowhere else/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/chat/sessions/archive",
+        expect.objectContaining({
+          body: JSON.stringify({ ids: ["s-stuck"], archived: true, force: true }),
+        }),
+      ),
+    );
+  });
+
+  it("offers no second question for an archive failure forcing cannot fix", async () => {
+    mockSessions([
+      {
+        ...session("s-stuck", "Stuck chat", 0.2),
+        archiveError: "Could not archive the chat",
+        archiveErrorCode: null,
+      },
+    ]);
+
+    await renderSidebar(undefined, "Stuck chat");
+    fireEvent.click(screen.getByRole("button", { name: "Archive failed for Stuck chat" }));
+
+    expect(await screen.findByText("This chat was not archived")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Archive anyway" })).not.toBeInTheDocument();
+  });
+
+  it("marks the rows when the archive request refuses them", async () => {
+    mockSessions();
+    await renderSidebar();
+    const base = fetchMock.getMockImplementation() as unknown as (
+      url: string,
+      init?: RequestInit,
+    ) => Promise<Response>;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url !== "/api/chat/sessions/archive") return base(url, init);
+      // The server keeps the reason on the row before it answers the refusal.
+      listSessions = listSessions.map((chat) =>
+        chat.id === "s-fresh"
+          ? { ...chat, archiveError: "Could not archive the chat", archiveErrorCode: null }
+          : chat,
+      );
+      return new Response(
+        JSON.stringify({
+          archived: [],
+          failed: [{ sessionId: "s-fresh", error: "Could not archive the chat" }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    await revealRowActions("Fresh chat");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive chat" }));
+
+    // The spinner gives way to the mark, so the chat that stayed says why.
+    expect(
+      await screen.findByRole("button", { name: "Archive failed for Fresh chat" }),
+    ).toBeInTheDocument();
+    expect(rowOf("Fresh chat")).not.toHaveAttribute("aria-busy");
+    expect(toast).not.toHaveBeenCalled();
+  });
+
   it("offers no way back for an archived project chat", async () => {
     mockSessions([coderChat("s-live", "Fix the sidebar")], undefined, PROJECT, [
       {

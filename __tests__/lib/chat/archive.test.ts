@@ -11,9 +11,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockFindFirst, mockUpdateMany, mockTransaction, mockReleaseCheckout } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
-  mockUpdateMany: vi.fn<(args: { where: Record<string, unknown> }) => Promise<{ count: number }>>(
-    async () => ({ count: 1 }),
-  ),
+  mockUpdateMany: vi.fn<
+    (args: { where: Record<string, unknown>; data?: Record<string, unknown> }) => Promise<{
+      count: number;
+    }>
+  >(async () => ({ count: 1 })),
   mockTransaction: vi.fn(async (input: unknown) => {
     if (typeof input === "function") {
       return (input as (tx: unknown) => Promise<unknown>)({
@@ -46,6 +48,8 @@ import {
   unarchiveChat,
   unarchiveChats,
 } from "@/lib/chat/archive";
+import { CoderCleanupError } from "@/lib/coder/worktree-removal";
+import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -103,7 +107,12 @@ describe("archiveChat", () => {
     expect(mockUpdateMany).toHaveBeenCalledTimes(2);
     expect(mockUpdateMany.mock.calls[0]![0]).toMatchObject({
       where: { id: "chat-1", userId: "user-1" },
-      data: { archivingAt: null, archivingForce: false },
+      data: {
+        archivingAt: null,
+        archivingForce: false,
+        archiveError: null,
+        archiveErrorCode: null,
+      },
     });
     expect(mockUpdateMany.mock.calls[1]![0]).toMatchObject({
       where: { parentSessionId: "chat-1", userId: "user-1", archivedAt: null },
@@ -223,6 +232,58 @@ describe("archiveChat", () => {
     mockFindFirst.mockResolvedValue(null);
 
     await expect(archiveChat("user-1", "chat-9")).rejects.toThrow("Chat not found");
+  });
+
+  it("leaves why a queued archive stopped on the row", async () => {
+    const mark = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: mark,
+    });
+    mockReleaseCheckout.mockRejectedValueOnce(
+      new CoderCleanupError(
+        "The branch has commits that exist nowhere else.",
+        409,
+        WORKTREE_KEPT_CODE,
+      ),
+    );
+
+    await expect(archiveChat("user-1", "chat-1", false, { claim: mark })).rejects.toThrow(
+      "commits that exist nowhere else",
+    );
+
+    expect(mockUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "chat-1", userId: "user-1", archivingAt: mark },
+        data: {
+          archivingAt: null,
+          archivingForce: false,
+          archiveError: "The branch has commits that exist nowhere else.",
+          archiveErrorCode: WORKTREE_KEPT_CODE,
+        },
+      }),
+    );
+  });
+
+  it("keeps an idle sweep failure off the row, since nobody asked for it", async () => {
+    const cutoff = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: null,
+      deletingAt: null,
+      lastActivityAt: new Date("2025-12-01T00:00:00.000Z"),
+    });
+    mockReleaseCheckout.mockRejectedValueOnce(new Error("git is unhappy"));
+
+    await expect(archiveChat("user-1", "chat-1", false, { idleBefore: cutoff })).rejects.toThrow(
+      "git is unhappy",
+    );
+
+    expect(mockUpdateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { archivingAt: null, archivingForce: false } }),
+    );
   });
 
   it("does nothing to a chat that is already archived", async () => {

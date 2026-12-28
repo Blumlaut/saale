@@ -267,7 +267,7 @@ const CODER_PROJECTS_INDEX = "src/components/coder/projects-index.tsx";
 const CODER_NEW_DOCUMENT = "src/components/coder/new-document-dialog.tsx";
 const DELETE_CHAT_DIALOG = "src/components/coder/delete-chat-dialog.tsx";
 const FORCE_DELETE_DIALOG = "src/components/shared/force-delete-dialog.tsx";
-const DELETE_ERROR_DIALOG = "src/components/chat/delete-error-dialog.tsx";
+const CHAT_ERROR_DIALOG = "src/components/chat/chat-error-dialog.tsx";
 const SUBAGENT_DELETE_DIALOG = "src/components/chat/subagent-delete-dialog.tsx";
 const PROJECT_SETTINGS_SHEET = "src/components/coder/project-settings-sheet.tsx";
 const SETTINGS = settingsSection("profile").href;
@@ -1011,6 +1011,41 @@ async function mockChatDeleteError(page: Page): Promise<void> {
   );
 }
 
+/** The chat a stopped archive reports on, long enough to need wrapping. */
+const ARCHIVE_ERROR_TITLE = "A chat whose checkout still held work nobody else had";
+
+/** One chat the list reports a stopped archive for, so it wears the mark. */
+async function mockChatArchiveError(page: Page): Promise<void> {
+  await page.route(/\/api\/chat\/sessions$/, (route) =>
+    route.fulfill({
+      json: {
+        project: null,
+        sessions: [
+          {
+            id: "e2e-archive-failed",
+            title: ARCHIVE_ERROR_TITLE,
+            temporary: false,
+            pinned: false,
+            messageCount: 2,
+            watcherCount: 0,
+            isGenerating: false,
+            deleting: false,
+            archiving: false,
+            archiveError:
+              "The branch wt/c-3f2a91c0-remove-the-old-token-refresh-path has commits that exist nowhere else, so the archive stopped.",
+            archiveErrorCode: WORKTREE_KEPT_CODE,
+            origin: "user",
+            worktree: { branch: "wt/c-3f2a91c0-remove-the-old-token-refresh-path" },
+            createdAt: NOW,
+            updatedAt: NOW,
+            lastActivityAt: NOW,
+          },
+        ],
+      },
+    }),
+  );
+}
+
 /** The chat a subagent confirmation belongs to, long enough to need wrapping. */
 const SUBAGENT_PARENT_TITLE = "A chat whose subagents worked in its own checkout";
 
@@ -1701,9 +1736,16 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
   {
     name: "chat · delete failure",
     path: "/dashboard/chat",
-    sources: [DELETE_ERROR_DIALOG],
+    sources: [CHAT_ERROR_DIALOG],
     mock: mockChatDeleteError,
     open: (page) => click(page, `button[aria-label="Delete failed for ${DELETE_ERROR_TITLE}"]`),
+  },
+  {
+    name: "chat · archive failure",
+    path: "/dashboard/chat",
+    sources: [CHAT_ERROR_DIALOG],
+    mock: mockChatArchiveError,
+    open: (page) => click(page, `button[aria-label="Archive failed for ${ARCHIVE_ERROR_TITLE}"]`),
   },
   {
     name: "chat · delete a subagent confirmation",
