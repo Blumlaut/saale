@@ -57,15 +57,26 @@ export async function startLoginResponse(
   }
 }
 
+/** The sign-in id the request names, or the 400 to answer with. */
+function requestedSignInId(
+  request: Request,
+): { ok: true; id: string } | { ok: false; response: NextResponse } {
+  const id = new URL(request.url).searchParams.get("id");
+  if (!id) {
+    return { ok: false, response: NextResponse.json({ error: "id is required" }, { status: 400 }) };
+  }
+  return { ok: true, id };
+}
+
 /** GET. the state of a running sign-in. */
 export async function loginStateResponse(
   scope: ProviderScope,
   request: Request,
 ): Promise<NextResponse> {
-  const id = new URL(request.url).searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
+  const named = requestedSignInId(request);
+  if (!named.ok) return named.response;
 
-  const state = await readProviderLogin(scope, id);
+  const state = await readProviderLogin(scope, named.id);
   if (!state) {
     // Expired, finished and swept, or never this caller's.
     return NextResponse.json({ error: "This sign-in is no longer running" }, { status: 404 });
@@ -103,14 +114,14 @@ export async function cancelLoginResponse(
   scope: ProviderScope,
   request: Request,
 ): Promise<NextResponse> {
-  const id = new URL(request.url).searchParams.get("id");
-  if (!id) return NextResponse.json({ error: "id is required" }, { status: 400 });
+  const named = requestedSignInId(request);
+  if (!named.ok) return named.response;
 
   try {
-    await cancelProviderLogin(scope, id);
+    await cancelProviderLogin(scope, named.id);
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error(`Failed to cancel the sign-in ${id}:`, err);
+    console.error(`Failed to cancel the sign-in ${named.id}:`, err);
     return NextResponse.json({ error: "Failed to cancel the sign-in" }, { status: 500 });
   }
 }

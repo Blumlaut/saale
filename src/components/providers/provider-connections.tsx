@@ -6,7 +6,6 @@ import {
   CheckCircle,
   Key,
   Loader2,
-  MoreVertical,
   Plus,
   ScanEye,
   SlidersHorizontal,
@@ -25,14 +24,10 @@ import {
   type ProviderLoginTarget,
 } from "@/components/providers/provider-login-sheet";
 import { ProviderOwnAccountItems } from "@/components/providers/provider-own-account-items";
+import { ProviderRowMenu } from "@/components/providers/provider-row-menu";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PageAction, PageActions } from "@/components/layout/page";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Separator } from "@/components/ui/separator";
@@ -523,43 +518,33 @@ function ProviderRow({
       </div>
 
       {(canSignIn || !inherited) && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={(triggerProps) => (
-              <Button variant="ghost" size="icon-sm" className="shrink-0" {...triggerProps}>
-                <MoreVertical className="h-3.5 w-3.5" />
-                <span className="sr-only">Actions for {entry.name}</span>
-              </Button>
-            )}
-          />
-          <DropdownMenuContent align="end">
-            {canSignIn && <ProviderOwnAccountItems entry={entry} onConnect={onConnect} />}
-            {!inherited && (
-              <>
-                {entry.custom && (
-                  <>
-                    <DropdownMenuItem onClick={onConfigureEndpoint}>
-                      <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
-                      Endpoint settings
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={onDetect} disabled={detecting}>
-                      {detecting ? (
-                        <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <ScanEye className="mr-2 h-3.5 w-3.5" />
-                      )}
-                      Detect model limits
-                    </DropdownMenuItem>
-                  </>
-                )}
-                <DropdownMenuItem variant="destructive" onClick={() => onDisconnect(entry.id)}>
-                  <Trash2 className="mr-2 h-3.5 w-3.5" />
-                  Disconnect
-                </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <ProviderRowMenu name={entry.name}>
+          {canSignIn && <ProviderOwnAccountItems entry={entry} onConnect={onConnect} />}
+          {!inherited && (
+            <>
+              {entry.custom && (
+                <>
+                  <DropdownMenuItem onClick={onConfigureEndpoint}>
+                    <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+                    Endpoint settings
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={onDetect} disabled={detecting}>
+                    {detecting ? (
+                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <ScanEye className="mr-2 h-3.5 w-3.5" />
+                    )}
+                    Detect model limits
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuItem variant="destructive" onClick={() => onDisconnect(entry.id)}>
+                <Trash2 className="mr-2 h-3.5 w-3.5" />
+                Disconnect
+              </DropdownMenuItem>
+            </>
+          )}
+        </ProviderRowMenu>
       )}
     </div>
   );

@@ -55,6 +55,7 @@ import {
   SIDEBAR_NAV_ITEMS,
   type SidebarNavEntry,
 } from "@/lib/navigation/sidebar-nav";
+import { asRecord } from "@/lib/json-record";
 import { mcpServerFromToolName } from "@/lib/mcp/shared";
 import { formatModelReference, splitModelReference } from "@/lib/pi/model-ref";
 import { MAX_WORKSPACE_NAME_LENGTH } from "@/lib/branding/workspace-name";
@@ -192,11 +193,15 @@ const policySchema = z
 
 // ─── Row helpers ─────────────────────────────────────────────────────────────
 
-/** A JSON column as a plain object (an absent or malformed column reads empty). */
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+/** A `write` that keeps a numeric column inside its allowed range. */
+function clampedNumberWrite(
+  column: keyof AdminSettings,
+  range: { min: number; max: number; fallback: number },
+) {
+  return (_row: AdminSettings, value: unknown): AdminSettingsUpdate =>
+    ({
+      [column]: clampSetting(Number(value ?? range.fallback), range.min, range.max, range.fallback),
+    }) as AdminSettingsUpdate;
 }
 
 /** A JSON column written back, or cleared when it holds nothing. */
@@ -1100,13 +1105,10 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     scope: "admin",
     schema: z.number().int().min(1).max(MAX_RESULTS_PER_CALL),
     read: (row) => row.webSearchResultsPerCall,
-    write: (_row, value) => ({
-      webSearchResultsPerCall: clampSetting(
-        Number(value ?? DEFAULT_RESULTS_PER_CALL),
-        1,
-        MAX_RESULTS_PER_CALL,
-        DEFAULT_RESULTS_PER_CALL,
-      ),
+    write: clampedNumberWrite("webSearchResultsPerCall", {
+      min: 1,
+      max: MAX_RESULTS_PER_CALL,
+      fallback: DEFAULT_RESULTS_PER_CALL,
     }),
   },
   {
@@ -1119,13 +1121,10 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     scope: "admin",
     schema: z.number().int().min(MIN_MAX_CHARS).max(MAX_MAX_CHARS),
     read: (row) => row.webFetchMaxChars,
-    write: (_row, value) => ({
-      webFetchMaxChars: clampSetting(
-        Number(value ?? DEFAULT_MAX_CHARS),
-        MIN_MAX_CHARS,
-        MAX_MAX_CHARS,
-        DEFAULT_MAX_CHARS,
-      ),
+    write: clampedNumberWrite("webFetchMaxChars", {
+      min: MIN_MAX_CHARS,
+      max: MAX_MAX_CHARS,
+      fallback: DEFAULT_MAX_CHARS,
     }),
   },
   {
@@ -1138,13 +1137,10 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     scope: "admin",
     schema: z.number().int().min(MIN_FETCH_TIMEOUT_MS).max(MAX_FETCH_TIMEOUT_MS),
     read: (row) => row.webFetchTimeoutMs,
-    write: (_row, value) => ({
-      webFetchTimeoutMs: clampSetting(
-        Number(value ?? DEFAULT_FETCH_TIMEOUT_MS),
-        MIN_FETCH_TIMEOUT_MS,
-        MAX_FETCH_TIMEOUT_MS,
-        DEFAULT_FETCH_TIMEOUT_MS,
-      ),
+    write: clampedNumberWrite("webFetchTimeoutMs", {
+      min: MIN_FETCH_TIMEOUT_MS,
+      max: MAX_FETCH_TIMEOUT_MS,
+      fallback: DEFAULT_FETCH_TIMEOUT_MS,
     }),
   },
   {
@@ -1157,13 +1153,10 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     scope: "admin",
     schema: z.number().int().min(0).max(MAX_MAX_REDIRECTS),
     read: (row) => row.webFetchMaxRedirects,
-    write: (_row, value) => ({
-      webFetchMaxRedirects: clampSetting(
-        Number(value ?? DEFAULT_MAX_REDIRECTS),
-        0,
-        MAX_MAX_REDIRECTS,
-        DEFAULT_MAX_REDIRECTS,
-      ),
+    write: clampedNumberWrite("webFetchMaxRedirects", {
+      min: 0,
+      max: MAX_MAX_REDIRECTS,
+      fallback: DEFAULT_MAX_REDIRECTS,
     }),
   },
   {

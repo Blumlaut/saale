@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/auth";
 import {
   deleteConfiguredProvider,
   listConfiguredProviders,
+  providerOutcomeResponse,
   saveCustomEndpoint,
   saveCustomEndpointLimits,
 } from "@/lib/providers/configured";
@@ -32,10 +33,9 @@ export async function POST(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const outcome = await saveCustomEndpoint({ userId: authResult.user.id }, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(
+    await saveCustomEndpoint({ userId: authResult.user.id }, await request.json()),
+  );
 }
 
 /**
@@ -46,13 +46,9 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const outcome = await saveCustomEndpointLimits(
-    { userId: authResult.user.id },
-    await request.json(),
+  return providerOutcomeResponse(
+    await saveCustomEndpointLimits({ userId: authResult.user.id }, await request.json()),
   );
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
 }
 
 /**
@@ -66,11 +62,7 @@ export async function DELETE(request: NextRequest) {
   if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
-  const outcome = await deleteConfiguredProvider(
-    { userId: authResult.user.id },
-    searchParams.get("provider"),
+  return providerOutcomeResponse(
+    await deleteConfiguredProvider({ userId: authResult.user.id }, searchParams.get("provider")),
   );
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
 }

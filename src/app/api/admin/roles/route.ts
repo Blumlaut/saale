@@ -2,17 +2,15 @@ import { Prisma } from "@prisma/client";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { roleGrantRefusal } from "@/lib/admin/roles";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getRoleAccess } from "@/lib/permissions/check";
 import { refreshRoleDefinitions, loadRoleDefinitions } from "@/lib/permissions/role-cache";
 import {
-  hasGrant,
   normalizeRolePermissions,
   splitRoles,
   storedPermissions,
   ROLE_NAME_PATTERN,
-  type RolePermissions,
 } from "@/lib/permissions/roles";
 
 const createBodySchema = z.object({
@@ -21,16 +19,6 @@ const createBodySchema = z.object({
   description: z.string().trim().max(200).default(""),
   permissions: z.unknown().optional(),
 });
-
-/** The first grant the caller does not hold, if any. nobody may grant more than they have. */
-function ungrantableGrant(caller: RolePermissions, requested: RolePermissions): string | null {
-  for (const resource of ["admin", "user", "session"] as const) {
-    for (const action of requested[resource]) {
-      if (!hasGrant(caller, resource, action)) return `${resource}:${action}`;
-    }
-  }
-  return null;
-}
 
 /** User counts by role name, splitting accounts that hold several roles. */
 async function userCountsByRole(): Promise<Map<string, number>> {
@@ -75,14 +63,8 @@ export async function POST(request: NextRequest) {
   }
 
   const permissions = normalizeRolePermissions(parsed.data.permissions);
-  const caller = await getRoleAccess(authResult.user.id);
-  const excess = ungrantableGrant(caller.permissions, permissions);
-  if (excess) {
-    return NextResponse.json(
-      { error: `Your role does not hold ${excess}, so it cannot grant it` },
-      { status: 403 },
-    );
-  }
+  const refusal = await roleGrantRefusal(authResult.user.id, permissions);
+  if (refusal) return refusal;
 
   const existing = await prisma.role.findUnique({ where: { name: parsed.data.name } });
   if (existing) {

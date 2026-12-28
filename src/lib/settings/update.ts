@@ -27,10 +27,8 @@ import {
   findProperty,
   propertiesForColumns,
   USER_PROPERTIES,
-  type AdminProperty,
   type Property,
   type PropertyScope,
-  type UserProperty,
 } from "./properties";
 import { newId } from "@/lib/ids";
 
@@ -98,25 +96,23 @@ export async function readAdminSettings(): Promise<AdminSettings | null> {
 
 // ─── Views ───────────────────────────────────────────────────────────────────
 
-function userView(property: UserProperty, row: AppSettings): PropertyView {
-  return {
-    key: property.key,
-    group: property.group,
-    label: property.label,
-    description: property.description,
-    scope: "user",
-    value: property.read(row),
-    ...(property.values ? { values: property.values } : {}),
-  };
-}
+/** A property bound to the row type of its own scope. */
+type RowProperty<Row> = Property & {
+  read: (row: Row) => unknown;
+  write: (row: Row, value: unknown) => object;
+};
 
-function adminView(property: AdminProperty, row: AdminSettings): PropertyView {
+function propertyView<Row>(
+  property: RowProperty<Row>,
+  row: Row,
+  scope: PropertyScope,
+): PropertyView {
   return {
     key: property.key,
     group: property.group,
     label: property.label,
     description: property.description,
-    scope: "admin",
+    scope,
     value: property.read(row),
     ...(property.values ? { values: property.values } : {}),
   };
@@ -148,13 +144,13 @@ export async function listSettings(
 
   const userRow = await ensureUserSettings(userId);
   for (const property of USER_PROPERTIES) {
-    if (matchesFilter(property, filter)) results.push(userView(property, userRow));
+    if (matchesFilter(property, filter)) results.push(propertyView(property, userRow, "user"));
   }
 
   if (await isAdminUser(userId)) {
     const adminRow = await ensureAdminSettings();
     for (const property of ADMIN_PROPERTIES) {
-      if (matchesFilter(property, filter)) results.push(adminView(property, adminRow));
+      if (matchesFilter(property, filter)) results.push(propertyView(property, adminRow, "admin"));
     }
   }
 
@@ -234,7 +230,7 @@ export async function setSetting(
       // least the acting admin's own pooled sessions.
       if (property.apply === "allSessions") await evictAllSessions();
       else if (property.apply === "sessions") await evictUserSessions(userId);
-      return adminView(property, updated);
+      return propertyView(property, updated, "admin");
     });
   }
 
@@ -251,7 +247,7 @@ export async function setSetting(
     // which includes the session the calling agent is running in.
     if (property.apply === "sessions") await evictUserSessions(userId);
 
-    return userView(property, updated);
+    return propertyView(property, updated, "user");
   });
 }
 
@@ -268,6 +264,30 @@ function pickCovered(
     if (allowed.has(key)) picked[key] = value;
   }
   return picked;
+}
+
+/** Validate a property's value from the candidate row and fold its canonical write into the patch. */
+function foldProperty<Row extends object>(
+  property: RowProperty<Row>,
+  candidate: Row,
+  working: Row,
+  update: Record<string, unknown>,
+): unknown {
+  const leaf = property.read(candidate);
+  if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
+  const written = property.write(working, leaf ?? null);
+  Object.assign(update, written);
+  Object.assign(working, written);
+  return leaf;
+}
+
+/** Whether a property's value differs from what the stored row holds. */
+function propertyChanged<Row extends object>(
+  property: RowProperty<Row>,
+  current: Row,
+  leaf: unknown,
+): boolean {
+  return !sameValue(property.read(current), leaf);
 }
 
 /**
@@ -301,12 +321,8 @@ export async function applyUserSettingsPatch(
     let evicts = false;
 
     for (const property of propertiesForColumns("user", Object.keys(picked))) {
-      const leaf = property.read(candidate);
-      if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
-      const written = property.write(working, leaf ?? null);
-      Object.assign(update, written);
-      Object.assign(working, written);
-      if (property.apply === "sessions" && !sameValue(property.read(current), leaf)) evicts = true;
+      const leaf = foldProperty(property, candidate, working, update);
+      if (property.apply === "sessions" && propertyChanged(property, current, leaf)) evicts = true;
     }
 
     const settings = await prisma.appSettings.update({
@@ -351,13 +367,8 @@ export async function applyAdminSettingsPatch(
     let evictsAll = false;
 
     for (const property of propertiesForColumns("admin", Object.keys(picked))) {
-      const leaf = property.read(candidate);
-      if (leaf !== null && leaf !== undefined) assertValid(property, leaf);
-      const written = property.write(working, leaf ?? null);
-      Object.assign(update, written);
-      Object.assign(working, written);
-      if (property.apply === "none") continue;
-      if (sameValue(property.read(current), leaf)) continue;
+      const leaf = foldProperty(property, candidate, working, update);
+      if (property.apply === "none" || !propertyChanged(property, current, leaf)) continue;
       if (property.apply === "allSessions") evictsAll = true;
       else evictsUser = true;
     }

@@ -1,14 +1,7 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRequiredContext } from "@/hooks/use-required-context";
 import { fetchJson, patchJson } from "@/lib/http";
 import {
   defaultSidebarNav,
@@ -120,10 +113,8 @@ export function SidebarNavProvider({ children }: { children: React.ReactNode }) 
   return <SidebarNavContext.Provider value={value}>{children}</SidebarNavContext.Provider>;
 }
 
+const MISSING_PROVIDER = "useSidebarNav must be used within a SidebarNavProvider";
+
 export function useSidebarNav(): SidebarNavContextValue {
-  const value = useContext(SidebarNavContext);
-  if (!value) {
-    throw new Error("useSidebarNav must be used within a SidebarNavProvider");
-  }
-  return value;
+  return useRequiredContext(SidebarNavContext, MISSING_PROVIDER);
 }

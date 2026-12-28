@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
-import { Building2, ChevronRight, KeyRound, MessageCircle, ShieldCheck } from "lucide-react";
+import { Building2, KeyRound, MessageCircle, ShieldCheck } from "lucide-react";
+import { AuthBrand } from "@/components/auth/auth-brand";
 import { ErrorBanner } from "@/components/auth/form-banner";
 import { authClient } from "@/lib/auth-client";
 import { safeNextPath } from "@/lib/auth/redirect";
@@ -251,16 +252,11 @@ function LoginFields({ telegram, sso, signupsEnabled }: LoginFormProps) {
   return (
     <GlassPanel className="animate-in fade-in slide-in-from-bottom-2 w-full max-w-md duration-200">
       <GlassPanelContent className="space-y-6">
-        {/* Brand */}
-        <div className="text-center">
-          <div className="mb-4 flex items-center justify-center gap-2">
-            <ChevronRight className="text-primary h-6 w-6" />
-            <span className="text-2xl font-bold tracking-tight">Saale</span>
-          </div>
-          <p className="text-muted-foreground text-sm">
-            {needsTwoFactor ? "Two-factor authentication required" : "Sign in to your account"}
-          </p>
-        </div>
+        <AuthBrand
+          subtitle={
+            needsTwoFactor ? "Two-factor authentication required" : "Sign in to your account"
+          }
+        />
 
         {needsTwoFactor ? (
           <TwoFactorForm onVerified={finishSignIn} />

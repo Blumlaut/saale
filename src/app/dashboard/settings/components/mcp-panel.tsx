@@ -8,7 +8,7 @@ import { FileJson, Loader2, Plug, Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { useMcpServers, type McpServer } from "@/hooks/use-mcp-servers";
 import { isCategoryEnabled } from "@/lib/pi/tool-categories";
-import { McpServerRow } from "@/components/mcp/mcp-server-row";
+import { McpServerList } from "@/components/mcp/mcp-server-list";
 import { McpServerRowActions } from "@/components/mcp/mcp-server-row-actions";
 import { McpServerDialog } from "@/components/mcp/mcp-server-dialog";
 import { McpImportDialog } from "@/components/mcp/mcp-import-dialog";
@@ -154,32 +154,25 @@ export function McpPanel() {
               </p>
             </div>
           ) : (
-            <div>
-              {servers.map((server, index) => (
-                <div key={server.id}>
-                  {index > 0 && <Separator />}
-                  <McpServerRow
+            <McpServerList
+              servers={servers}
+              actions={(server) =>
+                // A shared server is the instance's: the account can see it
+                // and use its tools, but not edit or remove it.
+                server.shared ? null : (
+                  <McpServerRowActions
                     server={server}
-                    actions={
-                      // A shared server is the instance's: the account can see it
-                      // and use its tools, but not edit or remove it.
-                      server.shared ? null : (
-                        <McpServerRowActions
-                          server={server}
-                          busy={busyId === server.id}
-                          onToggle={(enabled) => void handleToggle(server, enabled)}
-                          onEdit={() => openEdit(server)}
-                          onDelete={() => setPendingDelete(server)}
-                          {...(server.transport === "http" && !server.hasOAuth
-                            ? { onSignIn: () => openSignIn(server) }
-                            : {})}
-                        />
-                      )
-                    }
+                    busy={busyId === server.id}
+                    onToggle={(enabled) => void handleToggle(server, enabled)}
+                    onEdit={() => openEdit(server)}
+                    onDelete={() => setPendingDelete(server)}
+                    {...(server.transport === "http" && !server.hasOAuth
+                      ? { onSignIn: () => openSignIn(server) }
+                      : {})}
                   />
-                </div>
-              ))}
-            </div>
+                )
+              }
+            />
           )}
         </GlassPanelContent>
       </GlassPanel>

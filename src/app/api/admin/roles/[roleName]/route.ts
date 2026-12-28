@@ -2,17 +2,15 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { roleGrantRefusal } from "@/lib/admin/roles";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { getRoleAccess } from "@/lib/permissions/check";
 import { refreshRoleDefinitions } from "@/lib/permissions/role-cache";
 import {
-  hasGrant,
   isRoleEditable,
   normalizeRolePermissions,
   splitRoles,
   storedPermissions,
-  type RolePermissions,
 } from "@/lib/permissions/roles";
 
 const updateBodySchema = z
@@ -23,15 +21,6 @@ const updateBodySchema = z
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, "nothing to update");
-
-function ungrantableGrant(caller: RolePermissions, requested: RolePermissions): string | null {
-  for (const resource of ["admin", "user", "session"] as const) {
-    for (const action of requested[resource]) {
-      if (!hasGrant(caller, resource, action)) return `${resource}:${action}`;
-    }
-  }
-  return null;
-}
 
 type Params = { params: Promise<{ roleName: string }> };
 
@@ -73,14 +62,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   if (parsed.data.permissions !== undefined) {
     const permissions = normalizeRolePermissions(parsed.data.permissions);
-    const caller = await getRoleAccess(authResult.user.id);
-    const excess = ungrantableGrant(caller.permissions, permissions);
-    if (excess) {
-      return NextResponse.json(
-        { error: `Your role does not hold ${excess}, so it cannot grant it` },
-        { status: 403 },
-      );
-    }
+    const refusal = await roleGrantRefusal(authResult.user.id, permissions);
+    if (refusal) return refusal;
     data.permissions = storedPermissions(permissions);
   }
 

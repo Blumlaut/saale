@@ -1,14 +1,7 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRequiredContext } from "@/hooks/use-required-context";
 import { fetchJson, patchJson } from "@/lib/http";
 import type { UserSettings } from "../types";
 import { SAVE_STATE_CLEAR_MS, type SaveState } from "./save-state";
@@ -159,10 +152,8 @@ export function UserSettingsProvider({ children }: { children: React.ReactNode }
   return <UserSettingsContext.Provider value={value}>{children}</UserSettingsContext.Provider>;
 }
 
+const MISSING_PROVIDER = "useUserSettings must be used within a UserSettingsProvider";
+
 export function useUserSettings(): UserSettingsContextValue {
-  const value = useContext(UserSettingsContext);
-  if (!value) {
-    throw new Error("useUserSettings must be used within a UserSettingsProvider");
-  }
-  return value;
+  return useRequiredContext(UserSettingsContext, MISSING_PROVIDER);
 }

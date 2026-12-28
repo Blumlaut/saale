@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import {
   deleteConfiguredProvider,
   listConfiguredProviders,
+  providerOutcomeResponse,
   saveCustomEndpoint,
   saveCustomEndpointLimits,
 } from "@/lib/providers/configured";
@@ -32,10 +33,7 @@ export async function POST(request: NextRequest) {
   const authResult = await requirePermission("admin", "providers");
   if (!authResult.ok) return authResult.response;
 
-  const outcome = await saveCustomEndpoint({ userId: null }, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(await saveCustomEndpoint({ userId: null }, await request.json()));
 }
 
 /**
@@ -46,10 +44,9 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requirePermission("admin", "providers");
   if (!authResult.ok) return authResult.response;
 
-  const outcome = await saveCustomEndpointLimits({ userId: null }, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(
+    await saveCustomEndpointLimits({ userId: null }, await request.json()),
+  );
 }
 
 /** DELETE /api/admin/providers. remove the global provider's credentials. */
@@ -58,8 +55,7 @@ export async function DELETE(request: NextRequest) {
   if (!authResult.ok) return authResult.response;
 
   const { searchParams } = new URL(request.url);
-  const outcome = await deleteConfiguredProvider({ userId: null }, searchParams.get("provider"));
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(
+    await deleteConfiguredProvider({ userId: null }, searchParams.get("provider")),
+  );
 }

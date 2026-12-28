@@ -8,11 +8,13 @@ import {
   configuredImage,
   configuredImageInput,
   configuredLimits,
-  parseModelCapabilityMap,
-  type ModelCapabilityMap,
 } from "@/lib/providers/capabilities";
 import { definesProviderModels } from "@/lib/providers/config";
-import { readEndpointRows } from "@/lib/providers/endpoint";
+import {
+  endpointLimitsByProvider,
+  readEndpointRows,
+  storedCapabilitiesByProvider,
+} from "@/lib/providers/endpoint";
 
 /**
  * GET /api/providers/models. Returns available models based on user's configured providers.
@@ -34,12 +36,7 @@ export async function GET(request: NextRequest) {
 
   // What the user set per model on each endpoint, so the editor can tell an
   // override from an inherited value.
-  const storedByProvider = new Map<string, ModelCapabilityMap>(
-    endpoints.map((endpoint) => [
-      endpoint.provider,
-      parseModelCapabilityMap(endpoint.modelCapabilities),
-    ]),
-  );
+  const storedByProvider = storedCapabilitiesByProvider(endpoints);
 
   // Load disabled models for this user
   const settings = await prisma.appSettings.findUnique({
@@ -111,13 +108,6 @@ export async function GET(request: NextRequest) {
     totalModels: displayModels.length,
     disabledModels: Array.from(disabledSet),
     // Per endpoint: the defaults a model's own value falls back to.
-    endpointLimits: Object.fromEntries(
-      endpoints
-        .filter((endpoint) => endpoint.baseUrl)
-        .map((endpoint) => [
-          endpoint.provider,
-          { contextWindow: endpoint.contextWindow, maxOutputTokens: endpoint.maxOutputTokens },
-        ]),
-    ),
+    endpointLimits: endpointLimitsByProvider(endpoints),
   });
 }

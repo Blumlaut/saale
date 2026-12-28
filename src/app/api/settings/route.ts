@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { applyUserSettingsPatch, ensureUserSettings, SettingsError } from "@/lib/settings/update";
 import { serializeUserSettings } from "@/lib/settings/user-view";
+import { readSettingsPatch } from "@/lib/settings/patch-request";
 
 /**
  * GET /api/settings. Get user settings
@@ -28,23 +29,11 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Failed to parse settings update body:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return NextResponse.json({ error: "Expected a settings object" }, { status: 400 });
-  }
+  const patch = await readSettingsPatch(request, "settings update");
+  if (!patch.ok) return patch.response;
 
   try {
-    const settings = await applyUserSettingsPatch(
-      authResult.user.id,
-      body as Record<string, unknown>,
-    );
+    const settings = await applyUserSettingsPatch(authResult.user.id, patch.patch);
     return NextResponse.json({ settings: await serializeUserSettings(settings) });
   } catch (err) {
     if (err instanceof SettingsError) {

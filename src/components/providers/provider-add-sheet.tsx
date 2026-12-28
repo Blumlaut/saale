@@ -1,25 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  ArrowLeft,
-  Key,
-  Loader2,
-  MoreVertical,
-  Search,
-  Shield,
-  SlidersHorizontal,
-  Trash2,
-} from "lucide-react";
+import { ArrowLeft, Key, Loader2, Search, Shield, SlidersHorizontal, Trash2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -31,6 +17,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ProviderOwnAccountItems } from "@/components/providers/provider-own-account-items";
+import { ProviderRowMenu } from "@/components/providers/provider-row-menu";
 import type { ProviderCatalogView } from "@/lib/providers/catalog";
 import { CUSTOM_PROVIDER_ID, CUSTOM_PROVIDER_LABEL } from "@/lib/providers/config";
 import { PI_DEFAULT_CONTEXT_WINDOW, PI_DEFAULT_MAX_OUTPUT_TOKENS } from "@/lib/providers/limits";
@@ -409,43 +396,23 @@ function CandidateRow({
             linked
           </Badge>
           {inherited && !entry.custom && entry.methods.length > 0 && onConnect && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={(triggerProps) => (
-                  <Button variant="ghost" size="icon-sm" className="shrink-0" {...triggerProps}>
-                    <MoreVertical className="h-3.5 w-3.5" />
-                    <span className="sr-only">Actions for {entry.name}</span>
-                  </Button>
-                )}
-              />
-              <DropdownMenuContent align="end">
-                <ProviderOwnAccountItems entry={entry} onConnect={onConnect} />
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ProviderRowMenu name={entry.name}>
+              <ProviderOwnAccountItems entry={entry} onConnect={onConnect} />
+            </ProviderRowMenu>
           )}
           {canManage && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={(triggerProps) => (
-                  <Button variant="ghost" size="icon-sm" className="shrink-0" {...triggerProps}>
-                    <MoreVertical className="h-3.5 w-3.5" />
-                    <span className="sr-only">Actions for {entry.name}</span>
-                  </Button>
-                )}
-              />
-              <DropdownMenuContent align="end">
-                {entry.custom && onConfigureEndpoint && (
-                  <DropdownMenuItem onClick={onConfigureEndpoint}>
-                    <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
-                    Endpoint settings
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem variant="destructive" onClick={onDisconnect}>
-                  <Trash2 className="mr-2 h-3.5 w-3.5" />
-                  Unlink
+            <ProviderRowMenu name={entry.name}>
+              {entry.custom && onConfigureEndpoint && (
+                <DropdownMenuItem onClick={onConfigureEndpoint}>
+                  <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+                  Endpoint settings
                 </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+              )}
+              <DropdownMenuItem variant="destructive" onClick={onDisconnect}>
+                <Trash2 className="mr-2 h-3.5 w-3.5" />
+                Unlink
+              </DropdownMenuItem>
+            </ProviderRowMenu>
           )}
         </div>
       ) : (
