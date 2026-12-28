@@ -5,16 +5,12 @@
  * the account its own row plus this value.
  */
 
-import { prisma } from "@/lib/db";
+import { readAdminColumn } from "@/lib/settings/admin-column";
 
 /**
  * Days an archived chat is kept on this instance. 0 leaves the window to each
  * account, and the account's own 0 keeps its archived chats forever.
  */
 export async function readInstanceRetentionDays(): Promise<number> {
-  const admin = await prisma.adminSettings.findUnique({
-    where: { id: "global" },
-    select: { archivedRetentionDays: true },
-  });
-  return admin?.archivedRetentionDays ?? 0;
+  return readAdminColumn("archivedRetentionDays", 0);
 }
