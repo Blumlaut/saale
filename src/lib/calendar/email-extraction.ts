@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { findDefaultCalendar } from "@/lib/calendar/calendar-access";
 import { askForJson, scanUnreadEmails } from "@/lib/email/extraction-scan";
 import { newId } from "@/lib/ids";
 
@@ -206,10 +207,7 @@ async function createCalendarEvent(
 
   if (!calendarId) {
     // Find the first enabled calendar for THIS user only
-    const defaultCalendar = await prisma.calendar.findFirst({
-      where: { enabled: true, account: { userId } },
-      orderBy: { createdAt: "asc" },
-    });
+    const defaultCalendar = await findDefaultCalendar(userId);
     if (!defaultCalendar) {
       throw new Error("No calendar found to create event in");
     }

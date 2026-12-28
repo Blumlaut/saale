@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
 import { assertPublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
+import { definedFields } from "@/lib/calendar/update-fields";
 
 /**
  * PATCH /api/calendar/subscriptions/:id. Update a subscription
@@ -29,12 +30,8 @@ export async function PATCH(
       );
     }
   }
-  const updateData: Record<string, unknown> = {};
+  const updateData = definedFields(body, ["name", "url", "enabled", "username"]);
 
-  if (body.name !== undefined) updateData.name = body.name;
-  if (body.url !== undefined) updateData.url = body.url;
-  if (body.enabled !== undefined) updateData.enabled = body.enabled;
-  if (body.username !== undefined) updateData.username = body.username;
   if (body.password) {
     updateData.password = encrypt(body.password);
   }

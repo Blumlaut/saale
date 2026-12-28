@@ -6,6 +6,7 @@ import { encrypt } from "@/lib/crypto";
 import { CALENDAR_ACCOUNT_SELECT, serializeCalendarAccount } from "@/lib/calendar/account-summary";
 import { discoverCalendars } from "@/lib/calendar/caldav";
 import { syncCalendarAccount } from "@/lib/calendar/sync";
+import { upsertRemoteCalendar } from "@/lib/calendar/remote-calendars";
 import { newId } from "@/lib/ids";
 
 /**
@@ -62,35 +63,13 @@ export async function POST(request: NextRequest) {
 
       // Save discovered calendars
       for (const remoteCal of remoteCalendars) {
-        await prisma.calendar.upsert({
-          where: {
-            accountId_remoteId: {
-              accountId: account.id,
-              remoteId: (remoteCal.url as string) || "",
-            },
-          },
-          update: {
-            name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
-            color: remoteCal.calendarColor ?? null,
-            description: remoteCal.description ?? null,
-            ctag: remoteCal.ctag ?? null,
-          },
-          create: {
-            id: newId(),
-            accountId: account.id,
-            remoteId: (remoteCal.url as string) || "",
-            name: (remoteCal.displayName as string) || remoteCal.url || "Unnamed",
-            color: remoteCal.calendarColor ?? null,
-            description: remoteCal.description ?? null,
-            ctag: remoteCal.ctag ?? null,
-          },
-        });
+        await upsertRemoteCalendar(account.id, remoteCal);
       }
 
       // Initial sync
       await syncCalendarAccount(account.id);
-    } catch {
-      // Discovery or sync failed. account still exists, user can retry manually
+    } catch (err) {
+      console.error("Failed to discover or sync calendar account:", err);
     }
   })();
 

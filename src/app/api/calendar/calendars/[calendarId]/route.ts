@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireCalendarOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { definedFields } from "@/lib/calendar/update-fields";
 
 /**
  * PATCH /api/calendar/calendars/:calendarId. Update a calendar
@@ -16,11 +17,7 @@ export async function PATCH(
   if (!authResult.ok) return authResult.response;
 
   const body = await request.json();
-  const updateData: Record<string, unknown> = {};
-
-  if (body.name !== undefined) updateData.name = body.name;
-  if (body.enabled !== undefined) updateData.enabled = body.enabled;
-  if (body.color !== undefined) updateData.color = body.color;
+  const updateData = definedFields(body, ["name", "enabled", "color"]);
 
   const updated = await prisma.calendar.update({
     where: { id: calendarId },

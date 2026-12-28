@@ -4,6 +4,7 @@ import { requireCalendarEventOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { pushUpdateToCalDAV, pushDeleteToCalDAV } from "@/lib/calendar/caldav";
 import { resolveEventTimeUpdate } from "@/lib/calendar/event-times";
+import { serializeCalendarEvent } from "@/lib/calendar/event-summary";
 import type { ICSExportEvent } from "@/lib/calendar/ics-export";
 
 /**
@@ -27,27 +28,7 @@ export async function GET(
   if (!calendar) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   return NextResponse.json({
-    event: {
-      id: event.id,
-      uid: event.uid,
-      calendarId: event.calendarId,
-      calendarName: calendar.name,
-      calendarColor: calendar.color,
-      summary: event.summary,
-      description: event.description,
-      location: event.location,
-      url: event.url,
-      status: event.status,
-      transparency: event.transparency,
-      dtStart: event.dtStart.toISOString(),
-      dtEnd: event.dtEnd?.toISOString() ?? null,
-      allDay: event.allDay,
-      timeZone: event.timeZone,
-      recurrenceRule: event.recurrenceRule,
-      source: event.source,
-      createdAt: event.createdAt.toISOString(),
-      updatedAt: event.updatedAt.toISOString(),
-    },
+    event: serializeCalendarEvent(event, calendar),
   });
 }
 

@@ -3,6 +3,10 @@ import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { chunk, IN_LIST_CHUNK_SIZE } from "@/lib/db-batch";
+import { findDefaultCalendar, findOwnedCalendar } from "@/lib/calendar/calendar-access";
+import { parsedEventColumns } from "@/lib/calendar/event-data";
+import { parseCalendarEventFilters, ownedEnabledEventScope } from "@/lib/calendar/event-query";
+import { serializeCalendarEvent } from "@/lib/calendar/event-summary";
 import { parseICS, type ParsedEvent } from "@/lib/calendar/ics-import";
 import { resolveNewEventTimes } from "@/lib/calendar/event-times";
 import { newId } from "@/lib/ids";
@@ -18,18 +22,10 @@ export async function GET(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const { searchParams } = new URL(request.url);
-  const from = searchParams.get("from");
-  const to = searchParams.get("to");
-  const calendarIds = searchParams.get("calendarIds");
+  const { from, to, calendarIds } = parseCalendarEventFilters(request);
 
   // Build where clause. scope to user's calendars
-  const where: Record<string, unknown> = {
-    calendar: {
-      account: { userId: authResult.user.id },
-      enabled: true,
-    },
-  };
+  const where: Record<string, unknown> = ownedEnabledEventScope(authResult.user.id);
 
   // Date range: include events that START within range OR SPAN across range
   // Combine: (dtStart >= from AND dtStart <= to) OR (dtStart < from AND dtEnd >= from)
@@ -48,11 +44,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (calendarIds) {
-    const ids = calendarIds
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean);
-    where.calendarId = { in: ids };
+    where.calendarId = { in: calendarIds };
   }
 
   const events = await prisma.calendarEvent.findMany({
@@ -71,27 +63,7 @@ export async function GET(request: NextRequest) {
   });
 
   return NextResponse.json({
-    events: events.map((e) => ({
-      id: e.id,
-      uid: e.uid,
-      calendarId: e.calendarId,
-      calendarName: e.calendar.name,
-      calendarColor: e.calendar.color,
-      summary: e.summary,
-      description: e.description,
-      location: e.location,
-      url: e.url,
-      status: e.status,
-      transparency: e.transparency,
-      dtStart: e.dtStart.toISOString(),
-      dtEnd: e.dtEnd?.toISOString() ?? null,
-      allDay: e.allDay,
-      timeZone: e.timeZone,
-      recurrenceRule: e.recurrenceRule,
-      source: e.source,
-      createdAt: e.createdAt.toISOString(),
-      updatedAt: e.updatedAt.toISOString(),
-    })),
+    events: events.map((e) => serializeCalendarEvent(e, e.calendar)),
   });
 }
 
@@ -124,13 +96,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Verify calendar belongs to user
-  const calendar = await prisma.calendar.findFirst({
-    where: {
-      id: calendarId,
-      account: { userId: authResult.user.id },
-    },
-  });
+  const calendar = await findOwnedCalendar(authResult.user.id, calendarId);
   if (!calendar) {
     return NextResponse.json({ error: "Calendar not found" }, { status: 404 });
   }
@@ -199,23 +165,14 @@ export async function PUT(request: NextRequest) {
   // Find target calendar
   let targetCalendarId = calendarId;
   if (!targetCalendarId) {
-    const defaultCalendar = await prisma.calendar.findFirst({
-      where: { account: { userId: authResult.user.id }, enabled: true },
-      orderBy: { createdAt: "asc" },
-    });
+    const defaultCalendar = await findDefaultCalendar(authResult.user.id);
     if (!defaultCalendar) {
       return NextResponse.json({ error: "No calendar found. Create one first." }, { status: 400 });
     }
     targetCalendarId = defaultCalendar.id;
   }
 
-  // Verify calendar belongs to user
-  const calendar = await prisma.calendar.findFirst({
-    where: {
-      id: targetCalendarId,
-      account: { userId: authResult.user.id },
-    },
-  });
+  const calendar = await findOwnedCalendar(authResult.user.id, targetCalendarId);
   if (!calendar) {
     return NextResponse.json({ error: "Calendar not found" }, { status: 404 });
   }
@@ -263,20 +220,7 @@ export async function PUT(request: NextRequest) {
       data: batch.map((evt) => ({
         id: newId(),
         calendarId: targetCalendarId,
-        uid: evt.uid,
-        summary: evt.summary,
-        description: evt.description ?? null,
-        location: evt.location ?? null,
-        url: evt.url ?? null,
-        status: evt.status ?? null,
-        transparency: evt.transparency ?? null,
-        sequence: evt.sequence,
-        dtStart: evt.dtStart,
-        dtEnd: evt.dtEnd ?? null,
-        allDay: evt.allDay,
-        timeZone: evt.timeZone ?? null,
-        recurrenceRule: evt.recurrenceRule ?? null,
-        alerts: evt.alerts ? JSON.stringify(evt.alerts) : null,
+        ...parsedEventColumns(evt),
         source: "ics_import",
       })),
     });
