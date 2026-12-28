@@ -96,6 +96,10 @@ and keep the better version for both. Shared helpers a client imports stay
 browser-safe (`src/lib/pi/commit-attribution.ts`). Merging would need a prop per
 difference? Keep both and say so in the PR.
 
+A route takes its auth through a wrapper: `withSession` /
+`withChatSessionOwner` in `src/lib/chat/route.ts`, and the per-domain ones
+beside them (`src/lib/{jobs,tasks,watchers,calendar,email,mcp}/route.ts`).
+
 `pnpm run dup:report` lists clones per area in `.tmp/dup/`, `pnpm run dup:check`
 fails past `.jscpd-budget.json` (in `check` and CI; lower it as dedupe lands).
 
