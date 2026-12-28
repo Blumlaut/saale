@@ -1,13 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import {
-  createPrompt,
-  INSTANCE_PROMPTS,
-  listPrompts,
-  normalizePromptInput,
-  serializePrompt,
-} from "@/lib/prompts/store";
+import { promptWriteResponse, readPromptInput } from "@/lib/prompts/route-response";
+import { createPrompt, INSTANCE_PROMPTS, listPrompts, serializePrompt } from "@/lib/prompts/store";
 
 /**
  * GET /api/admin/shared-prompts. the prompts every account gets.
@@ -28,13 +23,8 @@ export async function POST(request: NextRequest) {
   const authResult = await requirePermission("admin", "settings");
   if (!authResult.ok) return authResult.response;
 
-  const input = normalizePromptInput(await request.json());
-  if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
+  const input = await readPromptInput(request);
+  if (!input.ok) return input.response;
 
-  const result = await createPrompt(INSTANCE_PROMPTS, input.value);
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.conflict ? 409 : 400 });
-  }
-
-  return NextResponse.json({ prompt: serializePrompt(result.prompt) });
+  return promptWriteResponse(await createPrompt(INSTANCE_PROMPTS, input.value));
 }

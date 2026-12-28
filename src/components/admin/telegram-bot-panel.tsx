@@ -34,6 +34,30 @@ interface SaveResponse {
   webhookRegistered: boolean;
 }
 
+/** The bot token field both states share. Enter saves, and the value stays hidden. */
+function BotTokenInput({
+  value,
+  onChange,
+  onSave,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSave: () => void;
+}) {
+  return (
+    <Input
+      type="password"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder="123456:aBcDeF_gHiJkLmNoP-q"
+      className="h-9 rounded-full border-0 bg-transparent shadow-none"
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onSave();
+      }}
+    />
+  );
+}
+
 /**
  * Whether users can sign in with Telegram, and what is left to configure.
  *
@@ -267,16 +291,7 @@ export function TelegramBotPanel({ flat }: { flat?: boolean } = {}) {
           <div className="space-y-2">
             <Label className="text-xs">Replace bot token</Label>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                type="password"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="123456:aBcDeF_gHiJkLmNoP-q"
-                className="h-9 rounded-full border-0 bg-transparent shadow-none"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") saveToken();
-                }}
-              />
+              <BotTokenInput value={token} onChange={setToken} onSave={saveToken} />
               <Button
                 size="sm"
                 className="h-9 shrink-0"
@@ -321,16 +336,7 @@ export function TelegramBotPanel({ flat }: { flat?: boolean } = {}) {
             </p>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="123456:aBcDeF_gHiJkLmNoP-q"
-              className="h-9 rounded-full border-0 bg-transparent shadow-none"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveToken();
-              }}
-            />
+            <BotTokenInput value={token} onChange={setToken} onSave={saveToken} />
             <Button
               size="sm"
               className="h-9 shrink-0"

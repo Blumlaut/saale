@@ -22,7 +22,7 @@
  * compact. An absent limit inherits the endpoint's default for that field.
  */
 
-import { isImageSize, MAX_IMAGE_SIZES } from "./images/sizes";
+import { dedupeImageSizes, isImageSize, MAX_IMAGE_SIZES } from "./images/sizes";
 
 /** What Saale knows about one discovered model. */
 export interface ModelCapabilities {
@@ -496,13 +496,7 @@ function parseStoredImageSizes(value: unknown): string[] | undefined {
 /** Valid sizes out of a list, deduplicated and capped, or undefined when none. */
 export function parseImageSizesList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const sizes: string[] = [];
-  for (const entry of value) {
-    const size = typeof entry === "string" ? entry.trim().toLowerCase() : "";
-    if (!isImageSize(size) || sizes.includes(size)) continue;
-    sizes.push(size);
-    if (sizes.length === MAX_IMAGE_SIZES) break;
-  }
+  const sizes = dedupeImageSizes(value);
   return sizes.length > 0 ? sizes : undefined;
 }
 

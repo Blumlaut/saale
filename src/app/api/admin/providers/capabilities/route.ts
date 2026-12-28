@@ -1,7 +1,10 @@
 import type { NextRequest } from "next/server";
-import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
-import { detectModelCapabilities, saveModelCapabilities } from "@/lib/providers/configured";
+import {
+  detectModelCapabilities,
+  providerOutcomeResponse,
+  saveModelCapabilities,
+} from "@/lib/providers/configured";
 
 /**
  * PATCH /api/admin/providers/capabilities. Record what one model of a global
@@ -13,10 +16,9 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requirePermission("admin", "providers");
   if (!authResult.ok) return authResult.response;
 
-  const outcome = await saveModelCapabilities({ userId: null }, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(
+    await saveModelCapabilities({ userId: null }, await request.json()),
+  );
 }
 
 /**
@@ -27,8 +29,7 @@ export async function POST(request: NextRequest) {
   const authResult = await requirePermission("admin", "providers");
   if (!authResult.ok) return authResult.response;
 
-  const outcome = await detectModelCapabilities({ userId: null }, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(
+    await detectModelCapabilities({ userId: null }, await request.json()),
+  );
 }

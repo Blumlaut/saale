@@ -26,6 +26,8 @@
 import { createPrivateKey } from "node:crypto";
 import { importPKCS8, SignJWT } from "jose";
 
+import { asRecord } from "@/lib/json-record";
+
 const API_BASE = "https://api.github.com";
 const DEVICE_CODE_URL = "https://github.com/login/device/code";
 const ACCESS_TOKEN_URL = "https://github.com/login/oauth/access_token";
@@ -529,12 +531,6 @@ function parseJson(raw: string): Record<string, unknown> | null {
     console.error("Failed to parse a JSON answer from GitHub:", err);
     return null;
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 function text(value: unknown): string | null {

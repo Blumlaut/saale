@@ -12,6 +12,7 @@
 
 import { decrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
+import { parseModelCapabilityMap, type ModelCapabilityMap } from "@/lib/providers/capabilities";
 import { CUSTOM_PROVIDER_LABEL, isEndpointProvider } from "@/lib/providers/config";
 import type { ProviderScope } from "@/lib/providers/credential-store";
 
@@ -93,4 +94,30 @@ export function endpointApiKey(row: EndpointRow): string | undefined {
     console.error(`Failed to decrypt the ${CUSTOM_PROVIDER_LABEL} API key:`, err);
     return undefined;
   }
+}
+
+/** Per endpoint provider, the capability map recorded on its row. */
+export function storedCapabilitiesByProvider(
+  endpoints: readonly EndpointRow[],
+): Map<string, ModelCapabilityMap> {
+  return new Map(
+    endpoints.map((endpoint) => [
+      endpoint.provider,
+      parseModelCapabilityMap(endpoint.modelCapabilities),
+    ]),
+  );
+}
+
+/** Per endpoint provider, the limits a model's own value falls back to. */
+export function endpointLimitsByProvider(
+  endpoints: readonly EndpointRow[],
+): Record<string, { contextWindow: number | null; maxOutputTokens: number | null }> {
+  return Object.fromEntries(
+    endpoints
+      .filter((endpoint) => endpoint.baseUrl)
+      .map((endpoint) => [
+        endpoint.provider,
+        { contextWindow: endpoint.contextWindow, maxOutputTokens: endpoint.maxOutputTokens },
+      ]),
+  );
 }

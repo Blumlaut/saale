@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { readJson } from "@/lib/api-body";
 import { requirePermission } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { readGithubTokenPrecedence } from "@/lib/github";
@@ -95,15 +96,10 @@ export async function PUT(request: NextRequest) {
   const authResult = await requirePermission("admin", "github");
   if (!authResult.ok) return authResult.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Failed to parse the GitHub App credentials body:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJson(request, "GitHub App credentials");
+  if (!read.ok) return read.response;
 
-  const parsed = SAVE_BODY.safeParse(body);
+  const parsed = SAVE_BODY.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "All four fields are needed: app id, client id, client secret, private key." },
@@ -132,15 +128,10 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requirePermission("admin", "github");
   if (!authResult.ok) return authResult.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Failed to parse the GitHub App toggle body:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJson(request, "GitHub App toggle");
+  if (!read.ok) return read.response;
 
-  const parsed = PATCH_BODY.safeParse(body);
+  const parsed = PATCH_BODY.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Send 'enabled' and/or 'tokenPrecedence'." },

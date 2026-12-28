@@ -1,7 +1,10 @@
 import type { NextRequest } from "next/server";
-import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { detectModelCapabilities, saveModelCapabilities } from "@/lib/providers/configured";
+import {
+  detectModelCapabilities,
+  providerOutcomeResponse,
+  saveModelCapabilities,
+} from "@/lib/providers/configured";
 
 /**
  * PATCH /api/providers/capabilities. Record what one model can do and how big
@@ -14,10 +17,7 @@ export async function PATCH(request: NextRequest) {
   if (!authResult.ok) return authResult.response;
 
   const owner = { userId: authResult.user.id };
-  const outcome = await saveModelCapabilities(owner, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(await saveModelCapabilities(owner, await request.json()));
 }
 
 /**
@@ -33,8 +33,5 @@ export async function POST(request: NextRequest) {
   if (!authResult.ok) return authResult.response;
 
   const owner = { userId: authResult.user.id };
-  const outcome = await detectModelCapabilities(owner, await request.json());
-  return outcome.ok
-    ? NextResponse.json(outcome.data)
-    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+  return providerOutcomeResponse(await detectModelCapabilities(owner, await request.json()));
 }

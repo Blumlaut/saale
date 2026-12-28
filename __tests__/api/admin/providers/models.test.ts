@@ -19,7 +19,8 @@ vi.mock("@/lib/pi/model-slots", () => ({
   listSlotModels: vi.fn(),
 }));
 
-vi.mock("@/lib/providers/endpoint", () => ({
+vi.mock("@/lib/providers/endpoint", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/providers/endpoint")>()),
   readEndpointRows: vi.fn(),
 }));
 

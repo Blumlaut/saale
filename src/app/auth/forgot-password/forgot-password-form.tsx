@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
-import { AlertCircle, CheckCircle, ChevronRight } from "lucide-react";
+import { AlertCircle, CheckCircle } from "lucide-react";
+import { AuthBrand } from "@/components/auth/auth-brand";
 import { ErrorBanner, NoteBanner } from "@/components/auth/form-banner";
 import { authClient } from "@/lib/auth-client";
 
@@ -53,13 +54,7 @@ export function ForgotPasswordForm({ mailConfigured }: ForgotPasswordFormProps) 
   return (
     <GlassPanel className="animate-in fade-in slide-in-from-bottom-2 w-full max-w-md duration-200">
       <GlassPanelContent className="space-y-6">
-        <div className="text-center">
-          <div className="mb-4 flex items-center justify-center gap-2">
-            <ChevronRight className="text-primary h-6 w-6" />
-            <span className="text-2xl font-bold tracking-tight">Saale</span>
-          </div>
-          <p className="text-muted-foreground text-sm">Reset your password</p>
-        </div>
+        <AuthBrand subtitle="Reset your password" />
 
         {!mailConfigured ? (
           <NoteBanner icon={<AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />}>

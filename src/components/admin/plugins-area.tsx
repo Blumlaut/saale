@@ -70,6 +70,28 @@ function formatDate(iso: string | null): string | null {
   return date.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
 }
 
+type Notice = { tone: "success" | "error"; text: string };
+
+/** The result line a section shows after a save or a failure. */
+function NoticeBanner({ notice, className }: { notice: Notice; className: string }) {
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center gap-1 text-xs",
+        className,
+        notice.tone === "success" ? "text-green-600 dark:text-green-400" : "text-destructive",
+      )}
+    >
+      {notice.tone === "success" ? (
+        <CheckCircle className="h-3.5 w-3.5" />
+      ) : (
+        <AlertCircle className="h-3.5 w-3.5" />
+      )}
+      {notice.text}
+    </span>
+  );
+}
+
 /** Panel toolbar button: icon-only on a phone, icon and label from `md` up. */
 export type PluginsSection = "installed" | "configuration" | "logs";
 
@@ -81,7 +103,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
   const [busy, setBusy] = useState<null | "save" | "reload" | "updates" | "clear" | "install">(
     null,
   );
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [updates, setUpdates] = useState<Record<string, PluginUpdate> | null>(null);
   const [installOpen, setInstallOpen] = useState(false);
@@ -258,21 +280,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
 
   return (
     <Page>
-      {notice && (
-        <span
-          className={cn(
-            "flex shrink-0 items-center justify-end gap-1 px-1 text-xs",
-            notice.tone === "success" ? "text-green-600 dark:text-green-400" : "text-destructive",
-          )}
-        >
-          {notice.tone === "success" ? (
-            <CheckCircle className="h-3.5 w-3.5" />
-          ) : (
-            <AlertCircle className="h-3.5 w-3.5" />
-          )}
-          {notice.text}
-        </span>
-      )}
+      {notice && <NoticeBanner notice={notice} className="justify-end px-1" />}
 
       {/* ─── Installed ─── */}
       {section === "installed" && (
@@ -791,21 +799,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
         </div>
       )}
 
-      {notice && (
-        <p
-          className={cn(
-            "flex shrink-0 items-center gap-1 px-2 text-xs md:hidden",
-            notice.tone === "success" ? "text-green-600 dark:text-green-400" : "text-destructive",
-          )}
-        >
-          {notice.tone === "success" ? (
-            <CheckCircle className="h-3.5 w-3.5" />
-          ) : (
-            <AlertCircle className="h-3.5 w-3.5" />
-          )}
-          {notice.text}
-        </p>
-      )}
+      {notice && <NoticeBanner notice={notice} className="px-2 md:hidden" />}
 
       <PluginInstallDialog
         open={installOpen}

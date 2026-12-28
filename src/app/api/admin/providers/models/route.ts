@@ -7,11 +7,13 @@ import {
   configuredImage,
   configuredImageSizes,
   configuredLimits,
-  parseModelCapabilityMap,
-  type ModelCapabilityMap,
 } from "@/lib/providers/capabilities";
 import { definesProviderModels } from "@/lib/providers/config";
-import { readEndpointRows } from "@/lib/providers/endpoint";
+import {
+  endpointLimitsByProvider,
+  readEndpointRows,
+  storedCapabilitiesByProvider,
+} from "@/lib/providers/endpoint";
 
 /**
  * GET /api/admin/providers/models. List every model the *global* provider
@@ -36,12 +38,7 @@ export async function GET() {
 
   // What the admin set per model on each global endpoint, so the editor can tell
   // an override from an inherited value.
-  const storedByProvider = new Map<string, ModelCapabilityMap>(
-    endpoints.map((endpoint) => [
-      endpoint.provider,
-      parseModelCapabilityMap(endpoint.modelCapabilities),
-    ]),
-  );
+  const storedByProvider = storedCapabilitiesByProvider(endpoints);
 
   // Group by provider
   const models: Record<
@@ -97,13 +94,6 @@ export async function GET() {
     // Image models, for the picker that renders pictures.
     imageModels,
     // Per endpoint: the defaults a model's own value falls back to.
-    endpointLimits: Object.fromEntries(
-      endpoints
-        .filter((endpoint) => endpoint.baseUrl)
-        .map((endpoint) => [
-          endpoint.provider,
-          { contextWindow: endpoint.contextWindow, maxOutputTokens: endpoint.maxOutputTokens },
-        ]),
-    ),
+    endpointLimits: endpointLimitsByProvider(endpoints),
   });
 }

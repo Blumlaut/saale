@@ -22,20 +22,32 @@ async function findTarget(userId: string): Promise<{ role: string } | null> {
   return prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
 }
 
+type TargetResult =
+  { ok: true; userId: string; target: { role: string } } | { ok: false; response: NextResponse };
+
+/** Authorize the caller and resolve the account the route addresses. */
+async function requireTarget(params: Promise<{ userId: string }>): Promise<TargetResult> {
+  const authResult = await requirePermission("admin", "users");
+  if (!authResult.ok) return authResult;
+
+  const { userId } = await params;
+  const target = await findTarget(userId);
+  if (!target) {
+    return { ok: false, response: NextResponse.json({ error: "User not found" }, { status: 404 }) };
+  }
+  return { ok: true, userId, target };
+}
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const authResult = await requirePermission("admin", "users");
-  if (!authResult.ok) return authResult.response;
-
-  const { userId } = await params;
-  const target = await findTarget(userId);
-  if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const addressed = await requireTarget(params);
+  if (!addressed.ok) return addressed.response;
 
   return NextResponse.json({
-    features: await loadUserFeatures(userId),
-    readOnly: isAdminRole(target.role),
+    features: await loadUserFeatures(addressed.userId),
+    readOnly: isAdminRole(addressed.target.role),
   });
 }
 
@@ -43,12 +55,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ userId: string }> },
 ) {
-  const authResult = await requirePermission("admin", "users");
-  if (!authResult.ok) return authResult.response;
-
-  const { userId } = await params;
-  const target = await findTarget(userId);
-  if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  const addressed = await requireTarget(params);
+  if (!addressed.ok) return addressed.response;
+  const { userId, target } = addressed;
   if (isAdminRole(target.role)) {
     return NextResponse.json({ error: "Admins always have every feature" }, { status: 400 });
   }

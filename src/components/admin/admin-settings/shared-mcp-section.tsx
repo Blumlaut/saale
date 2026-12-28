@@ -3,12 +3,11 @@
 import { useState } from "react";
 import { Loader2, Plug, Plus } from "lucide-react";
 import { GlassPanel } from "@/components/ui/glass-panel";
-import { Separator } from "@/components/ui/separator";
 import { Page, PageAction, PageActions, PageScroll } from "@/components/layout/page";
 import { toast } from "sonner";
 import { useAdminCollection } from "@/hooks/use-admin-collection";
 import type { McpServer, McpServerInput } from "@/hooks/use-mcp-servers";
-import { McpServerRow } from "@/components/mcp/mcp-server-row";
+import { McpServerList } from "@/components/mcp/mcp-server-list";
 import { McpServerRowActions } from "@/components/mcp/mcp-server-row-actions";
 import { McpServerDialog } from "@/components/mcp/mcp-server-dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -85,28 +84,21 @@ export function SharedMcpServersSection() {
               </p>
             </div>
           ) : (
-            <div>
-              {servers.map((server, index) => (
-                <div key={server.id}>
-                  {index > 0 && <Separator />}
-                  <McpServerRow
-                    server={server}
-                    actions={
-                      <McpServerRowActions
-                        server={server}
-                        busy={busyId === server.id}
-                        onToggle={(enabled) => void toggle(server, enabled)}
-                        onEdit={() => {
-                          setEditing(server);
-                          setSheetOpen(true);
-                        }}
-                        onDelete={() => setPendingDelete(server)}
-                      />
-                    }
-                  />
-                </div>
-              ))}
-            </div>
+            <McpServerList
+              servers={servers}
+              actions={(server) => (
+                <McpServerRowActions
+                  server={server}
+                  busy={busyId === server.id}
+                  onToggle={(enabled) => void toggle(server, enabled)}
+                  onEdit={() => {
+                    setEditing(server);
+                    setSheetOpen(true);
+                  }}
+                  onDelete={() => setPendingDelete(server)}
+                />
+              )}
+            />
           )}
         </PageScroll>
       </GlassPanel>

@@ -116,6 +116,12 @@ export function defaultImageSize(sizes: readonly string[]): string | undefined {
  * default list rather than no render at all.
  */
 export function normalizeImageSizes(value: unknown): string[] {
+  const sizes = dedupeImageSizes(value);
+  return sizes.length > 0 ? sizes : [...DEFAULT_IMAGE_SIZES];
+}
+
+/** Valid sizes out of a list, in the caller's order, without repeats, capped. */
+export function dedupeImageSizes(value: unknown): string[] {
   const raw = Array.isArray(value) ? value : [];
   const sizes: string[] = [];
 
@@ -126,7 +132,7 @@ export function normalizeImageSizes(value: unknown): string[] {
     if (sizes.length === MAX_IMAGE_SIZES) break;
   }
 
-  return sizes.length > 0 ? sizes : [...DEFAULT_IMAGE_SIZES];
+  return sizes;
 }
 
 /** The frame a render uses, out of the model's list, when the agent names one. */

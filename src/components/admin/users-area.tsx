@@ -51,6 +51,35 @@ interface UserFeatures {
   readOnly: boolean;
 }
 
+/** Role buttons for a user dialog. */
+function RolePicker({
+  roles,
+  value,
+  onChange,
+  disabled,
+}: {
+  roles: RoleDefinition[];
+  value: string;
+  onChange: (role: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {roles.map((role) => (
+        <Button
+          key={role.name}
+          variant={value === role.name ? "default" : "outline"}
+          size="sm"
+          onClick={() => onChange(role.name)}
+          disabled={disabled}
+        >
+          {role.label}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 export function UsersArea() {
   const access = useSessionPermissions();
   const policy = useAccountPolicy();
@@ -452,18 +481,7 @@ export function UsersArea() {
             </div>
             <div className="space-y-2">
               <Label>Role</Label>
-              <div className="flex flex-wrap gap-2">
-                {roles.map((role) => (
-                  <Button
-                    key={role.name}
-                    variant={createRole === role.name ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setCreateRole(role.name)}
-                  >
-                    {role.label}
-                  </Button>
-                ))}
-              </div>
+              <RolePicker roles={roles} value={createRole} onChange={setCreateRole} />
             </div>
           </div>
           <DialogFooter>
@@ -551,19 +569,12 @@ export function UsersArea() {
             </div>
             <div className="space-y-2">
               <Label>Role</Label>
-              <div className="flex flex-wrap gap-2">
-                {roles.map((role) => (
-                  <Button
-                    key={role.name}
-                    variant={editRole === role.name ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setEditRole(role.name)}
-                    disabled={!can("set-role")}
-                  >
-                    {role.label}
-                  </Button>
-                ))}
-              </div>
+              <RolePicker
+                roles={roles}
+                value={editRole}
+                onChange={setEditRole}
+                disabled={!can("set-role")}
+              />
               {!can("set-role") && (
                 <p className="text-muted-foreground text-xs">Your role cannot change roles.</p>
               )}

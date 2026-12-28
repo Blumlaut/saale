@@ -1,13 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import {
-  deletePrompt,
-  normalizePromptInput,
-  serializePrompt,
-  updatePrompt,
-  userPrompts,
-} from "@/lib/prompts/store";
+import { promptWriteResponse, readPromptInput } from "@/lib/prompts/route-response";
+import { deletePrompt, updatePrompt, userPrompts } from "@/lib/prompts/store";
 
 /** PATCH /api/prompts/[id]. Replace a prompt the user owns. */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -16,16 +11,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const input = normalizePromptInput(await request.json());
-  if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
+  const input = await readPromptInput(request);
+  if (!input.ok) return input.response;
 
-  const result = await updatePrompt(userPrompts(authResult.user.id), id, input.value);
-  if (!result) return NextResponse.json({ error: "Prompt not found" }, { status: 404 });
-  if (!result.ok) {
-    return NextResponse.json({ error: result.error }, { status: result.conflict ? 409 : 400 });
-  }
-
-  return NextResponse.json({ prompt: serializePrompt(result.prompt) });
+  return promptWriteResponse(await updatePrompt(userPrompts(authResult.user.id), id, input.value));
 }
 
 /** DELETE /api/prompts/[id]. Delete a prompt the user owns. */

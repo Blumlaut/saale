@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
-import { AlertCircle, CheckCircle, ChevronRight } from "lucide-react";
+import { AlertCircle, CheckCircle } from "lucide-react";
+import { AuthBrand } from "@/components/auth/auth-brand";
 import { ErrorBanner, NoteBanner } from "@/components/auth/form-banner";
 import { authClient } from "@/lib/auth-client";
 import { passwordProblem, passwordRules } from "@/lib/auth/password";
@@ -23,18 +24,6 @@ export interface ResetPasswordFormProps {
 interface ResetFields {
   password: string;
   confirmPassword: string;
-}
-
-function Brand() {
-  return (
-    <div className="text-center">
-      <div className="mb-4 flex items-center justify-center gap-2">
-        <ChevronRight className="text-primary h-6 w-6" />
-        <span className="text-2xl font-bold tracking-tight">Saale</span>
-      </div>
-      <p className="text-muted-foreground text-sm">Choose a new password</p>
-    </div>
-  );
 }
 
 function ResetFields({ minPasswordLength }: ResetPasswordFormProps) {
@@ -83,7 +72,7 @@ function ResetFields({ minPasswordLength }: ResetPasswordFormProps) {
   return (
     <GlassPanel className="animate-in fade-in slide-in-from-bottom-2 w-full max-w-md duration-200">
       <GlassPanelContent className="space-y-6">
-        <Brand />
+        <AuthBrand subtitle="Choose a new password" />
 
         {expired ? (
           <>

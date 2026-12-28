@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/api-body";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/auth";
 import {
@@ -80,15 +81,10 @@ export async function POST(request: NextRequest) {
   const authResult = await requirePermission("admin", "telegram");
   if (!authResult.ok) return authResult.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Failed to parse the Telegram bot token body:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJson(request, "Telegram bot token");
+  if (!read.ok) return read.response;
 
-  const token = (body as { token?: unknown } | null)?.token;
+  const token = (read.body as { token?: unknown } | null)?.token;
   if (typeof token !== "string" || token.trim().length < 10) {
     return NextResponse.json({ error: "Invalid bot token" }, { status: 400 });
   }
@@ -121,15 +117,10 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requirePermission("admin", "telegram");
   if (!authResult.ok) return authResult.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Failed to parse the Telegram bot toggle body:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const read = await readJson(request, "Telegram bot toggle");
+  if (!read.ok) return read.response;
 
-  const enabled = (body as { enabled?: unknown } | null)?.enabled;
+  const enabled = (read.body as { enabled?: unknown } | null)?.enabled;
   if (typeof enabled !== "boolean") {
     return NextResponse.json({ error: "Missing 'enabled' field" }, { status: 400 });
   }

@@ -4,6 +4,8 @@
  * they build, so the owner is the only argument.
  */
 
+import { NextResponse } from "next/server";
+
 import { decrypt, encrypt } from "@/lib/crypto";
 import { prisma } from "@/lib/db";
 import { buildGlobalModelRuntime, buildModelRuntime, fetchOpenAIModels } from "@/lib/pi/models";
@@ -63,6 +65,13 @@ export interface ConfiguredProviderList {
 /** What a write did, or the message and status the route should answer with. */
 export type ProviderWriteOutcome =
   { ok: true; data: Record<string, unknown> } | { ok: false; status: number; error: string };
+
+/** Answer a provider write: its data on success, or its message and status. */
+export function providerOutcomeResponse(outcome: ProviderWriteOutcome): NextResponse {
+  return outcome.ok
+    ? NextResponse.json(outcome.data)
+    : NextResponse.json({ error: outcome.error }, { status: outcome.status });
+}
 
 /** The body a configure call carries. Model limits come through the same object. */
 export interface ConfiguredProviderBody {

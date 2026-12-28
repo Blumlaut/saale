@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useMemo, useState } from "react";
 import { CommandPalette } from "@/components/layout/command-palette";
+import { useRequiredContext } from "@/hooks/use-required-context";
 
 interface CommandPaletteContextValue {
   open: boolean;
@@ -14,12 +15,10 @@ interface CommandPaletteContextValue {
 const CommandPaletteContext = createContext<CommandPaletteContextValue | null>(null);
 
 /** The one ⌘K box the shell renders, wherever it is opened from. */
+const MISSING_PROVIDER = "useCommandPalette must be used within a CommandPaletteProvider";
+
 export function useCommandPalette(): CommandPaletteContextValue {
-  const context = useContext(CommandPaletteContext);
-  if (!context) {
-    throw new Error("useCommandPalette must be used within a CommandPaletteProvider");
-  }
-  return context;
+  return useRequiredContext(CommandPaletteContext, MISSING_PROVIDER);
 }
 
 export function CommandPaletteProvider({ children }: { children: React.ReactNode }) {

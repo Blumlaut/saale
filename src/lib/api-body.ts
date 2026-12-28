@@ -20,6 +20,26 @@ export function formatValidationError(error: z.ZodError): string {
     .join("; ");
 }
 
+/**
+ * Parse a request's JSON body without a schema, or produce the 400 to send instead.
+ *
+ * `what` names the body in the log line, e.g. "GitHub App credentials".
+ */
+export async function readJson(
+  request: NextRequest,
+  what: string,
+): Promise<{ ok: true; body: unknown } | { ok: false; response: NextResponse }> {
+  try {
+    return { ok: true, body: await request.json() };
+  } catch (err) {
+    console.error(`Failed to parse the ${what} body:`, err);
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }),
+    };
+  }
+}
+
 /** Parse and validate a JSON body, or produce the 400 to send instead. */
 export async function readJsonBody<T>(
   request: NextRequest,

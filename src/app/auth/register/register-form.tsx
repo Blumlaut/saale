@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
-import { AlertCircle, CheckCircle, ChevronRight, Loader2, MessageCircle } from "lucide-react";
+import { AlertCircle, CheckCircle, Loader2, MessageCircle } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
+import { AuthBrand } from "@/components/auth/auth-brand";
 import { authClient } from "@/lib/auth-client";
 import { fetchJson } from "@/lib/http";
 import { TELEGRAM_OIDC_PROVIDER_ID } from "@/lib/telegram/login";
@@ -121,16 +122,11 @@ export function RegisterForm({ telegram }: RegisterFormProps) {
     return (
       <GlassPanel className="animate-in fade-in slide-in-from-bottom-2 w-full max-w-md duration-200">
         <GlassPanelContent className="space-y-6">
-          <div className="text-center">
-            <div className="mb-4 flex items-center justify-center gap-2">
-              <ChevronRight className="text-primary h-6 w-6" />
-              <span className="text-2xl font-bold tracking-tight">Saale</span>
-            </div>
-            <p className="text-muted-foreground text-sm">Registration is currently disabled</p>
+          <AuthBrand subtitle="Registration is currently disabled">
             <p className="text-muted-foreground mt-2 text-xs">
               Please check back later or contact an administrator
             </p>
-          </div>
+          </AuthBrand>
           <Button variant="secondary" className="w-full" onClick={() => router.push("/auth/login")}>
             Sign in instead
           </Button>
@@ -142,14 +138,7 @@ export function RegisterForm({ telegram }: RegisterFormProps) {
   return (
     <GlassPanel className="animate-in fade-in slide-in-from-bottom-2 w-full max-w-md duration-200">
       <GlassPanelContent className="space-y-6">
-        {/* Brand */}
-        <div className="text-center">
-          <div className="mb-4 flex items-center justify-center gap-2">
-            <ChevronRight className="text-primary h-6 w-6" />
-            <span className="text-2xl font-bold tracking-tight">Saale</span>
-          </div>
-          <p className="text-muted-foreground text-sm">Create your account</p>
-        </div>
+        <AuthBrand subtitle="Create your account" />
 
         {/* Form */}
         <form onSubmit={onSubmit} className="space-y-4">

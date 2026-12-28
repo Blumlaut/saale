@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { applyAdminSettingsPatch, ensureAdminSettings, SettingsError } from "@/lib/settings/update";
 import { serializeAdminSettings } from "@/lib/settings/admin-view";
+import { readSettingsPatch } from "@/lib/settings/patch-request";
 
 /**
  * GET /api/admin/settings. Get admin settings
@@ -26,23 +27,11 @@ export async function PATCH(request: NextRequest) {
   const authResult = await requirePermission("admin", "settings");
   if (!authResult.ok) return authResult.response;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch (err) {
-    console.error("Failed to parse admin settings update body:", err);
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
-
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return NextResponse.json({ error: "Expected a settings object" }, { status: 400 });
-  }
+  const patch = await readSettingsPatch(request, "admin settings update");
+  if (!patch.ok) return patch.response;
 
   try {
-    const settings = await applyAdminSettingsPatch(
-      authResult.user.id,
-      body as Record<string, unknown>,
-    );
+    const settings = await applyAdminSettingsPatch(authResult.user.id, patch.patch);
     return NextResponse.json({ settings: serializeAdminSettings(settings) });
   } catch (err) {
     if (err instanceof SettingsError) {
