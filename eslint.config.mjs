@@ -19,6 +19,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     "next-env.d.ts",
     "prisma/generated/**",
+    ".tmp/**",
   ]),
   {
     // eslint-config-next sets `settings.react.version: "detect"`, which makes
