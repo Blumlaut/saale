@@ -1,9 +1,8 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireChatSessionOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { generateShareToken } from "@/lib/chat/share";
+import { withChatSessionOwner } from "@/lib/chat/route";
+import { generateShareToken, shareResponse, syncShareAccess } from "@/lib/chat/share";
 import { DEFAULT_SHARE_ACCESS, SHARE_ACCESSES, type ShareAccess } from "@/lib/chat/share-access";
 
 const shareBodySchema = z.object({
@@ -11,7 +10,7 @@ const shareBodySchema = z.object({
 });
 
 /** The access level a POST asks for, or null when the body is not one. */
-async function requestedAccess(request: NextRequest): Promise<ShareAccess | null> {
+async function requestedAccess(request: Request): Promise<ShareAccess | null> {
   const raw = await request.text();
   if (!raw.trim()) return DEFAULT_SHARE_ACCESS;
 
@@ -35,28 +34,20 @@ async function requestedAccess(request: NextRequest): Promise<ShareAccess | null
 /**
  * GET /api/chat/sessions/:sessionId/share. Get current share state.
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
+export const GET = withChatSessionOwner(async ({ session }) => {
+  const access = session.shareAccess as ShareAccess;
 
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
-  const access = authResult.session.shareAccess as ShareAccess;
-
-  if (authResult.session.shared && authResult.session.shareToken) {
+  if (session.shared && session.shareToken) {
     return NextResponse.json({
       ok: true,
       isShared: true,
-      shareUrl: `/share/${authResult.session.shareToken}`,
+      shareUrl: `/share/${session.shareToken}`,
       access,
     });
   }
 
   return NextResponse.json({ ok: true, isShared: false, access });
-}
+});
 
 /**
  * POST /api/chat/sessions/:sessionId/share. Enable sharing for a chat session.
@@ -64,42 +55,22 @@ export async function GET(
  * Returns the share URL. Idempotent: calling again returns the existing token
  * and applies the access level in the body.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withChatSessionOwner(async ({ request, sessionId, session, userId }) => {
   const access = await requestedAccess(request);
   if (!access) {
     return NextResponse.json({ error: "Unknown share access" }, { status: 400 });
   }
 
   // Already shared. keep the token and store the chosen access
-  if (authResult.session.shared && authResult.session.shareToken) {
-    const token = authResult.session.shareToken;
-
-    if (authResult.session.shareAccess !== access) {
-      await prisma.chatSession.updateMany({
-        where: { id: sessionId, userId: authResult.userId },
-        data: { shareAccess: access },
-      });
-    }
-
-    return NextResponse.json({
-      ok: true,
-      shareUrl: `/share/${token}`,
-      shareToken: token,
-      access,
-    });
+  if (session.shared && session.shareToken) {
+    const token = session.shareToken;
+    await syncShareAccess(userId, sessionId, session.shareAccess, access);
+    return NextResponse.json(shareResponse(token, access));
   }
 
   const token = generateShareToken();
   const claimed = await prisma.chatSession.updateMany({
-    where: { id: sessionId, userId: authResult.userId, shared: false },
+    where: { id: sessionId, userId, shared: false },
     data: { shared: true, shareToken: token, shareAccess: access },
   });
 
@@ -107,52 +78,29 @@ export async function POST(
     // Another request shared this chat while this one was reading it. Its token
     // is the live one; hand that back so both callers get a working link.
     const current = await prisma.chatSession.findFirst({
-      where: { id: sessionId, userId: authResult.userId },
+      where: { id: sessionId, userId },
       select: { shared: true, shareToken: true, shareAccess: true },
     });
     if (!current?.shared || !current.shareToken) {
       return NextResponse.json({ error: "The chat changed. Try sharing again." }, { status: 409 });
     }
-    if (current.shareAccess !== access) {
-      await prisma.chatSession.updateMany({
-        where: { id: sessionId, userId: authResult.userId },
-        data: { shareAccess: access },
-      });
-    }
-    return NextResponse.json({
-      ok: true,
-      shareUrl: `/share/${current.shareToken}`,
-      shareToken: current.shareToken,
-      access,
-    });
+    await syncShareAccess(userId, sessionId, current.shareAccess, access);
+    return NextResponse.json(shareResponse(current.shareToken, access));
   }
 
-  return NextResponse.json({
-    ok: true,
-    shareUrl: `/share/${token}`,
-    shareToken: token,
-    access,
-  });
-}
+  return NextResponse.json(shareResponse(token, access));
+});
 
 /**
  * DELETE /api/chat/sessions/:sessionId/share. Disable sharing for a chat session.
  *
  * Clears the share token and sets shared = false.
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const DELETE = withChatSessionOwner(async ({ sessionId, userId }) => {
   await prisma.chatSession.updateMany({
-    where: { id: sessionId, userId: authResult.userId },
+    where: { id: sessionId, userId },
     data: { shared: false, shareToken: null },
   });
 
   return NextResponse.json({ ok: true });
-}
+});

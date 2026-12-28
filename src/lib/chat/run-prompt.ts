@@ -14,7 +14,6 @@
 import { claimNextQueuedMessage, publishQueueUpdate, restoreQueuedMessage } from "@/lib/chat/queue";
 import { drainSendQueue } from "@/lib/chat/drain-queue";
 import { RUN_HEARTBEAT_STALE_MS, touchChatRun } from "@/lib/chat/run-record";
-import { readImageAsBase64 } from "@/lib/image-attachment";
 import { get as getPoolEntry, getPoolKey } from "@/lib/pi/agent-pool";
 import type { ChatSessionModelConfig } from "@/lib/pi/chat-session-factory";
 import {
@@ -27,6 +26,7 @@ import type { ImageContent } from "@/lib/pi/message-replay";
 import { applyPendingHistoryRewind, rewindDuplicatePrompt } from "@/lib/pi/message-rewind";
 import { isSendQueueHeld } from "@/lib/redis";
 import { chatUsageKind } from "@/lib/usage/record";
+import { loadAttachmentImages } from "./attachment-images";
 import {
   beginChatRun,
   dispatchChatRun,
@@ -59,28 +59,6 @@ export interface PreparedChatRun {
 export interface ChatRunSession extends ChatSessionModelConfig {
   id: string;
   origin: string;
-}
-
-/**
- * Collect vision content for a message's image attachments. Non-image files are
- * referenced by path in the message content instead (the agent reads them from
- * its workspace).
- */
-async function loadPromptImages(
-  userId: string,
-  attachments: ChatPromptTarget["attachments"],
-): Promise<ImageContent[]> {
-  const images: ImageContent[] = [];
-  for (const att of attachments) {
-    if (!att.mimeType.startsWith("image/")) continue;
-    try {
-      const { data, mimeType } = await readImageAsBase64(userId, att.storagePath);
-      images.push({ type: "image" as const, data, mimeType });
-    } catch (err) {
-      console.error("Failed to load image for message:", err);
-    }
-  }
-  return images;
 }
 
 /**
@@ -157,7 +135,8 @@ export async function prepareChatRun(options: {
     });
 
     // A continued turn already carries its message's images.
-    const images = mode === "prompt" ? await loadPromptImages(userId, target.attachments) : [];
+    const images =
+      mode === "prompt" ? await loadAttachmentImages(userId, target.attachments, "message") : [];
     log?.("prompt", `claimed ${mode} for message ${target.id}`);
     return { entry, target, mode, images };
   } catch (err) {

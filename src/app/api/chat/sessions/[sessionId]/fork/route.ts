@@ -1,8 +1,7 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api-body";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { ForkRefusedError, forkChatSession, type ForkRefusal } from "@/lib/chat/fork-session";
 
 /** The status and sentence each refusal gets, so a fork that cannot happen says why. */
@@ -28,21 +27,15 @@ const REFUSALS: Record<ForkRefusal, { status: number; error: string }> = {
  * POST /api/chat/sessions/:sessionId/fork. Start a new chat from this chat's
  * conversation, up to and including one of its answers.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { sessionId } = await params;
+export const POST = withSession<{ sessionId: string }>(async ({ request, params, userId }) => {
+  const { sessionId } = params;
 
   const body = await readJsonBody(request, z.object({ messageId: z.string().min(1) }));
   if (!body.ok) return body.response;
 
   try {
     const forked = await forkChatSession({
-      userId: authResult.user.id,
+      userId,
       sessionId,
       messageId: body.data.messageId,
     });
@@ -55,4 +48,4 @@ export async function POST(
     console.error(`Failed to fork chat ${sessionId}:`, err);
     return NextResponse.json({ error: "Could not branch this chat" }, { status: 500 });
   }
-}
+});

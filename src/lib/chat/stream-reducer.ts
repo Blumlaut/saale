@@ -127,6 +127,25 @@ function ensureTurnMessage(
   return [...messages, makeStreamingMessage(turnId, rootMessageId ?? undefined, patch)];
 }
 
+/** Rewrite one tool call on a turn's message, leaving the rest untouched. */
+function updateToolCall(
+  state: StreamState,
+  target: Message,
+  toolCallId: string,
+  patch: (toolCall: ToolCallData) => ToolCallData,
+): StreamState {
+  return {
+    ...state,
+    messages: state.messages.map((m) => {
+      if (m !== target || !m.toolCalls) return m;
+      return {
+        ...m,
+        toolCalls: m.toolCalls.map((tc) => (tc.id === toolCallId ? patch(tc) : tc)),
+      };
+    }),
+  };
+}
+
 /**
  * Append a streamed chunk to a turn's text or thinking.
  *
@@ -211,19 +230,10 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
       // Already executing (or finished, after a replay): its arguments are the
       // authoritative ones and must not be overwritten by a later partial.
       if (known.status !== "pending") return state;
-      return {
-        ...state,
-        messages: state.messages.map((m) =>
-          m === existing
-            ? {
-                ...m,
-                toolCalls: (m.toolCalls || []).map((tc) =>
-                  tc.id === action.toolCallId ? { ...tc, args: action.args } : tc,
-                ),
-              }
-            : m,
-        ),
-      };
+      return updateToolCall(state, existing, action.toolCallId, (tc) => ({
+        ...tc,
+        args: action.args,
+      }));
     }
 
     case "tool_start": {
@@ -242,19 +252,9 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
         // so the badge flips and the arguments become the call's final ones.
         // Any other status means a re-delivered event (a replay); leave it.
         if (known.status !== "pending") return state;
-        return {
-          ...state,
-          messages: state.messages.map((m) =>
-            m === existing
-              ? {
-                  ...m,
-                  toolCalls: (m.toolCalls || []).map((tc) =>
-                    tc.id === action.toolCallId ? buildRunningToolCall(action) : tc,
-                  ),
-                }
-              : m,
-          ),
-        };
+        return updateToolCall(state, existing, action.toolCallId, () =>
+          buildRunningToolCall(action),
+        );
       }
       return {
         ...state,
@@ -269,44 +269,20 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
     case "tool_update": {
       const target = findTurnMessage(state.messages, action.turnId);
       if (!target?.toolCalls) return state;
-      return {
-        ...state,
-        messages: state.messages.map((m) => {
-          if (m !== target || !m.toolCalls) return m;
-          return {
-            ...m,
-            toolCalls: m.toolCalls.map((tc) =>
-              tc.id === action.toolCallId && tc.status === "running"
-                ? { ...tc, result: action.partialResult ?? undefined }
-                : tc,
-            ),
-          };
-        }),
-      };
+      return updateToolCall(state, target, action.toolCallId, (tc) =>
+        tc.status === "running" ? { ...tc, result: action.partialResult ?? undefined } : tc,
+      );
     }
 
     case "tool_end": {
       const target = findTurnMessage(state.messages, action.turnId);
       if (!target?.toolCalls) return state;
-      return {
-        ...state,
-        messages: state.messages.map((m) => {
-          if (m !== target || !m.toolCalls) return m;
-          return {
-            ...m,
-            toolCalls: m.toolCalls.map((tc) =>
-              tc.id === action.toolCallId
-                ? {
-                    ...tc,
-                    status: action.isError ? ("error" as const) : ("completed" as const),
-                    result: action.result ?? undefined,
-                    error: action.isError ? (action.result ?? undefined) : undefined,
-                  }
-                : tc,
-            ),
-          };
-        }),
-      };
+      return updateToolCall(state, target, action.toolCallId, (tc) => ({
+        ...tc,
+        status: action.isError ? ("error" as const) : ("completed" as const),
+        result: action.result ?? undefined,
+        error: action.isError ? (action.result ?? undefined) : undefined,
+      }));
     }
 
     case "turn_end":
@@ -386,33 +362,28 @@ export function streamReducer(state: StreamState, action: StreamAction): StreamS
   }
 }
 
-export function buildRunningToolCall(parsed: {
+interface ToolCallStart {
   toolCallId: string;
   toolName: string;
   args: Record<string, unknown>;
-}): ToolCallData {
+}
+
+function buildToolCall(parsed: ToolCallStart, status: ToolCallData["status"]): ToolCallData {
   return {
     id: parsed.toolCallId,
     name: parsed.toolName,
     args: parsed.args,
-    status: "running",
+    status,
     result: undefined,
     error: undefined,
   };
 }
 
+export function buildRunningToolCall(parsed: ToolCallStart): ToolCallData {
+  return buildToolCall(parsed, "running");
+}
+
 /** A call the model has announced but not started yet: its arguments are still arriving. */
-export function buildPendingToolCall(parsed: {
-  toolCallId: string;
-  toolName: string;
-  args: Record<string, unknown>;
-}): ToolCallData {
-  return {
-    id: parsed.toolCallId,
-    name: parsed.toolName,
-    args: parsed.args,
-    status: "pending",
-    result: undefined,
-    error: undefined,
-  };
+export function buildPendingToolCall(parsed: ToolCallStart): ToolCallData {
+  return buildToolCall(parsed, "pending");
 }

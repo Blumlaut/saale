@@ -1,8 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { readJsonBody } from "@/lib/api-body";
-import { requireChatSessionOwner } from "@/lib/auth";
 import { chatHref } from "@/lib/chat/chat-href";
 import { prisma } from "@/lib/db";
 import {
@@ -38,14 +36,10 @@ import {
   serializeChatMessage,
   type ChatMessageWithAttachments,
 } from "@/lib/chat/serialize-message";
-import {
-  adoptChatUpload,
-  buildAttachmentPromptText,
-  validateChatAttachment,
-  type AdoptedChatFile,
-  type StoredChatFile,
-} from "@/lib/file-attachment";
-import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
+import { buildAttachmentPromptText } from "@/lib/file-attachment";
+import { adoptChatAttachments } from "@/lib/chat/attachments";
+import { sanitizeMessageText } from "@/lib/chat/message-content";
+import { withChatSessionOwner } from "@/lib/chat/route";
 import { resolveChatDefaultModel } from "@/lib/pi/model-resolution";
 import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { newId } from "@/lib/ids";
@@ -120,15 +114,8 @@ const TRANSCRIPT_ORDER: Prisma.ChatMessageOrderByWithRelationInput[] = [
  * GET /api/chat/sessions/:sessionId/messages. The newest page of the
  * conversation, or the page before `?before=<messageId>`.
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-  const chatSession = authResult.session;
+export const GET = withChatSessionOwner(async ({ request, sessionId, userId, session }) => {
+  const chatSession = session;
 
   const { searchParams } = new URL(request.url);
 
@@ -151,7 +138,7 @@ export async function GET(
   // Source of truth: Redis tracks active generations (ephemeral. cleared on crash).
   // processingSince is a DB timestamp that survives crashes and must not be trusted.
   const [isGenerating, isBuilding, queueHeld] = await Promise.all([
-    isSessionActive(authResult.userId, sessionId),
+    isSessionActive(userId, sessionId),
     // The first message of a coder chat builds the workspace before any of it
     // streams. A client that comes back to the chat mid-build has to know a
     // reply is still owed, or it reads as idle and never asks for the build.
@@ -161,7 +148,7 @@ export async function GET(
 
   // What the Default row in the model picker names. Resolved even when the chat
   // has its own pick: the row says what picking it would switch to.
-  const fallbackModel = (await resolveChatDefaultModel(authResult.userId, chatSession)) ?? null;
+  const fallbackModel = (await resolveChatDefaultModel(userId, chatSession)) ?? null;
 
   // The active tool (if any) is persisted by the session event tracker at
   // tool_execution_start and cleared at tool_execution_end. It lets a client
@@ -182,7 +169,7 @@ export async function GET(
   // it. Read here, so opening a child from its own page needs no second request.
   const parent = chatSession.parentSessionId
     ? await prisma.chatSession.findFirst({
-        where: { id: chatSession.parentSessionId, userId: authResult.userId },
+        where: { id: chatSession.parentSessionId, userId },
         select: { id: true, title: true, projectId: true },
       })
     : null;
@@ -207,7 +194,7 @@ export async function GET(
       thinkingLevel: chatSession.thinkingLevel,
       // The switches this chat actually runs with: its own over its project's
       // over the account's defaults, gated by features.
-      toolConfig: (await loadChatToolConfigState(authResult.userId, chatSession)).effective,
+      toolConfig: (await loadChatToolConfigState(userId, chatSession)).effective,
       isGenerating,
       isBuilding,
       queueHeld,
@@ -225,7 +212,7 @@ export async function GET(
     queuedMessages: serializeQueuedMessages(queuedMessages),
     hasEarlier,
   });
-}
+});
 
 /**
  * POST /api/chat/sessions/:sessionId/messages. Add a message (triggers streaming via SSE)
@@ -242,20 +229,13 @@ export async function GET(
  * pending, the message counts as a denial of all of them and is steered into
  * the running turn immediately (`interruptPendingApprovals`).
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-  const chatSession = authResult.session;
+export const POST = withChatSessionOwner(async ({ request, sessionId, userId, session }) => {
+  const chatSession = session;
 
   // An archived project chat lost its checkout, so a message here could never be
   // answered. Says so before anything is written to the transcript.
   try {
-    await refuseArchivedRun(authResult.userId, sessionId);
+    await refuseArchivedRun(userId, sessionId);
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "This chat is archived" },
@@ -263,7 +243,7 @@ export async function POST(
     );
   }
 
-  let runBusy = await isSessionBusy(authResult.userId, sessionId);
+  let runBusy = await isSessionBusy(userId, sessionId);
   let queued = runBusy;
   // One send owns the next turn. A second send while the first is still
   // building its message queues behind it instead of overwriting its claim.
@@ -290,60 +270,30 @@ export async function POST(
     if (!body.ok) return body.response;
 
     const content = body.data.content ?? "";
-    const attachments: Array<{
-      stored: StoredChatFile;
-      fileName: string;
-      mimeType: string;
-      size: number;
-      /** Absolute path in the agent workspace, or null when not delivered. */
-      agentPath: string | null;
-    }> = [];
 
     // Adopt every staged upload before the message exists: a file the agent
     // cannot reach is worse than a send that failed and can be retried.
-    for (const ref of body.data.attachments ?? []) {
-      const error = validateChatAttachment(ref);
-      if (error) return NextResponse.json({ error }, { status: 400 });
-
-      let adopted: AdoptedChatFile;
-      try {
-        adopted = await adoptChatUpload(authResult.userId, ref);
-      } catch (err) {
-        // A staged upload that is gone or short is the composer's mistake to
-        // fix by sending the file again, not a server fault.
-        if (err instanceof FileNotFoundError || err instanceof FileUploadError) {
-          return NextResponse.json({ error: `${ref.fileName}: ${err.message}` }, { status: 400 });
-        }
-        throw err;
-      }
-
-      attachments.push({
-        stored: adopted.stored,
-        fileName: ref.fileName,
-        mimeType: ref.mimeType,
-        size: ref.size,
-        agentPath: adopted.agentPath,
-      });
-    }
+    const adopted = await adoptChatAttachments(userId, body.data.attachments ?? []);
+    if (!adopted.ok) return NextResponse.json({ error: adopted.error }, { status: 400 });
+    const attachments = adopted.attachments;
 
     if (!content.trim() && attachments.length === 0) {
       return NextResponse.json({ error: "Content is required" }, { status: 400 });
     }
 
-    // Strip null bytes and limit length
-    const sanitizedContent = content.replace(/\0/g, "").slice(0, 100_000);
+    const sanitizedContent = sanitizeMessageText(content);
 
     // A prompt expands before the row is written, so the stored text is the
     // text the model gets and an edit still finds it in the transcript.
     const messageContent = await expandPromptInChat({
-      userId: authResult.userId,
+      userId,
       sessionId,
       text: sanitizedContent,
     });
 
     // A run may have started while the message was being built (a recovered
     // run, a drain in another tab). Queue behind it instead of prompting over it.
-    if (sendClaimHeld && (await isSessionBusy(authResult.userId, sessionId))) {
+    if (sendClaimHeld && (await isSessionBusy(userId, sessionId))) {
       await releaseSendTurn(sessionId);
       sendClaimHeld = false;
       runBusy = true;
@@ -370,7 +320,7 @@ export async function POST(
     let interruptMode: ApprovalInterruptMode | null = null;
     if (runBusy) {
       interruptMode = await interruptPendingApprovals({
-        userId: authResult.userId,
+        userId,
         sessionId,
         content: promptContent,
         attachments: attachments.map((att) => ({
@@ -418,7 +368,7 @@ export async function POST(
     // named here, in the request that carried the prompt.
     const titleText = messageContent || attachments[0]?.fileName || "Attachment";
     const updatedSession = await prisma.chatSession.update({
-      where: { id: sessionId, userId: authResult.userId },
+      where: { id: sessionId, userId },
       data: {
         messageCount: { increment: 1 },
         lastActivityAt: new Date(),
@@ -456,7 +406,7 @@ export async function POST(
 
     // Register in Redis so the 409 guard works before the SSE connection is made.
     // Cleared when the run settles, fails, or is stopped.
-    await registerActiveSession(authResult.userId, sessionId);
+    await registerActiveSession(userId, sessionId);
 
     // Claim the prompt: the SSE connection for this message is the expected
     // prompter. The stream route atomically claims this key. exactly one
@@ -485,20 +435,12 @@ export async function POST(
   } finally {
     if (sendClaimHeld) await releaseSendTurn(sessionId);
   }
-}
+});
 
 /**
  * DELETE /api/chat/sessions/:sessionId/messages. Delete a message
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const DELETE = withChatSessionOwner(async ({ request, sessionId, userId }) => {
   const url = new URL(request.url);
   const messageId = url.searchParams.get("id");
 
@@ -523,7 +465,7 @@ export async function DELETE(
   const storagePaths = [
     ...attachments.map((a) => a.storagePath),
     ...(await renderedImagesToDelete({
-      userId: authResult.userId,
+      userId,
       paths: [...new Set(renderedImagePaths(message.toolCalls))],
       excluded: { messageId },
     })),
@@ -532,7 +474,7 @@ export async function DELETE(
   // Delete image files from disk. throws if any deletion fails
   if (storagePaths.length > 0) {
     try {
-      await deleteAllImages(authResult.userId, storagePaths);
+      await deleteAllImages(userId, storagePaths);
     } catch (err) {
       console.error(
         `Failed to delete images for message ${messageId}:`,
@@ -564,4 +506,4 @@ export async function DELETE(
     });
 
   return NextResponse.json({ ok: true });
-}
+});

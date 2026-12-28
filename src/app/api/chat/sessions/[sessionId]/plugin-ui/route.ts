@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
+import { withChatSessionOwner } from "@/lib/chat/route";
 import { resolvePluginUiRequest, type PluginUiResponse } from "@/lib/plugin-ui/requests";
 
 /**
@@ -10,15 +9,7 @@ import { resolvePluginUiRequest, type PluginUiResponse } from "@/lib/plugin-ui/r
  * which field it reads, so the body is validated per kind by the plugin side;
  * here it only has to be one of the three.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withChatSessionOwner(async ({ request, sessionId }) => {
   let body: { id?: unknown; value?: unknown; confirmed?: unknown; cancelled?: unknown };
   try {
     body = await request.json();
@@ -45,4 +36,4 @@ export async function POST(
   }
 
   return NextResponse.json({ ok: true });
-}
+});

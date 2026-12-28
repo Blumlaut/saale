@@ -1,10 +1,9 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { createReadStream } from "node:fs";
 import fs from "fs/promises";
 import { Readable } from "node:stream";
-import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { withSession } from "@/lib/chat/route";
 import { resolveImagePath } from "@/lib/image-attachment";
 
 /**
@@ -13,19 +12,14 @@ import { resolveImagePath } from "@/lib/image-attachment";
  * Authenticates the user, verifies ownership of the parent chat session,
  * and serves the file with appropriate caching headers.
  */
-export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { id } = await params;
-
+export const GET = withSession<{ id: string }>(async ({ params: { id }, userId }) => {
   // Look up the attachment and verify ownership via session
   const attachment = await prisma.chatAttachment.findFirst({
     where: {
       storageId: id,
       message: {
         session: {
-          userId: authResult.user.id,
+          userId,
         },
       },
     },
@@ -45,10 +39,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   }
 
   // Resolve the user from the chat session (not the auth session. could differ if sharing)
-  const userId = attachment.message.session.userId;
+  const ownerId = attachment.message.session.userId;
 
   try {
-    const fullPath = resolveImagePath(userId, attachment.storagePath);
+    const fullPath = resolveImagePath(ownerId, attachment.storagePath);
     // Streamed: an attachment can be a snapshot of a gigabyte, and reading one
     // into a buffer to hand it back is an out-of-memory kill for the whole app.
     const stats = await fs.stat(fullPath);
@@ -76,4 +70,4 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     console.error(`Failed to read attachment ${attachment.storageId}:`, err);
     return new NextResponse("File not found", { status: 404 });
   }
-}
+});

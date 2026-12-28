@@ -18,9 +18,7 @@ import { refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
 import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
 import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
 import { archiveChat } from "./archive";
-
-/** How often a pass looks for what a restart left marked. */
-const SWEEP_INTERVAL_MS = 30_000;
+import { createChatQueueRunner } from "./queue-runner";
 
 /** A chat an archive request has marked, and the answer the user already gave. */
 interface QueuedArchive {
@@ -118,16 +116,10 @@ export async function queueChatArchives(
   return { queued, failed };
 }
 
-/** The pass in flight, so two callers share one walk through the queue. */
-let running: Promise<void> | null = null;
+const archives = createChatQueueRunner(drain);
 
 /** Archive the chats an archive request has marked. */
-export async function runArchives(): Promise<void> {
-  running ??= drain().finally(() => {
-    running = null;
-  });
-  return running;
-}
+export const runArchives = archives.run;
 
 /**
  * Look for marked chats that nothing is working on.
@@ -136,11 +128,7 @@ export async function runArchives(): Promise<void> {
  * request behind it: an archive the previous process did not finish. Called by
  * the server's boot hook (`src/instrumentation.ts`).
  */
-export function startArchiveSweep(): void {
-  const timer = setInterval(() => void runArchives(), SWEEP_INTERVAL_MS);
-  // A sweep is never a reason for the process to stay up.
-  timer.unref();
-}
+export const startArchiveSweep = archives.startSweep;
 
 /** Work through the marked chats one at a time: each may be a git removal. */
 async function drain(): Promise<void> {

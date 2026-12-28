@@ -12,7 +12,7 @@ import { NextRequest } from "next/server";
  */
 
 const {
-  mockRequireSession,
+  mockRequireChatSessionOwner,
   mockPrisma,
   mockTx,
   mockIsSessionActive,
@@ -25,9 +25,8 @@ const {
   mockGetPoolKey,
   mockGetPoolEntry,
 } = vi.hoisted(() => ({
-  mockRequireSession: vi.fn(),
+  mockRequireChatSessionOwner: vi.fn(),
   mockPrisma: {
-    chatSession: { findFirst: vi.fn() },
     chatMessage: { findFirst: vi.fn(), findMany: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -45,7 +44,7 @@ const {
   mockGetPoolEntry: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
+vi.mock("@/lib/auth", () => ({ requireChatSessionOwner: mockRequireChatSessionOwner }));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/redis", () => ({
   isSessionActive: mockIsSessionActive,
@@ -92,8 +91,11 @@ function patch(content: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockRequireSession.mockResolvedValue({ ok: true, user: { id: USER_ID } });
-  mockPrisma.chatSession.findFirst.mockResolvedValue({ id: SESSION_ID });
+  mockRequireChatSessionOwner.mockResolvedValue({
+    ok: true,
+    userId: USER_ID,
+    session: {},
+  });
   mockPrisma.chatMessage.findFirst.mockResolvedValue(storedMessage());
   // Two saved user messages; the edited one is the second.
   mockPrisma.chatMessage.findMany.mockResolvedValue([{ id: "msg-1" }, { id: MESSAGE_ID }]);

@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
 import { compactChatSession, type CompactChatErrorCode } from "@/lib/chat/compact-chat";
+import { withChatSessionOwner } from "@/lib/chat/route";
 
 /** HTTP mapping for the compaction failure reasons. see `compactChatSession`. */
 const ERROR_STATUS: Record<CompactChatErrorCode, number> = {
@@ -22,16 +21,8 @@ const ERROR_CODE: Partial<Record<CompactChatErrorCode, string>> = {
  * The work lives in `compactChatSession` so the `/compact` slash command
  * compacts a chat exactly the same way.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
-  const result = await compactChatSession({ userId: authResult.userId, sessionId });
+export const POST = withChatSessionOwner(async ({ userId, sessionId }) => {
+  const result = await compactChatSession({ userId, sessionId });
   if (!result.ok) {
     const code = ERROR_CODE[result.code];
     return NextResponse.json(
@@ -41,4 +32,4 @@ export async function POST(
   }
 
   return NextResponse.json({ compacted: true, tokensBefore: result.tokensBefore });
-}
+});

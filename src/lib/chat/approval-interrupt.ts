@@ -1,7 +1,6 @@
-import { readImageAsBase64 } from "@/lib/image-attachment";
 import { get, getPoolKey } from "@/lib/pi/agent-pool";
-import type { ImageContent } from "@/lib/pi/message-replay";
 import { getPendingApprovals, resolveApproval } from "@/lib/pi/tool-approval-gate";
+import { loadAttachmentImages } from "./attachment-images";
 import { pendingSubagentApprovals } from "./subagent-approvals";
 
 export type ApprovalInterruptMode = "steered" | "queued";
@@ -53,7 +52,7 @@ export async function interruptPendingApprovals(options: {
     return "queued";
   }
 
-  const images = await loadImageContent(userId, options.attachments ?? []);
+  const images = await loadAttachmentImages(userId, options.attachments ?? [], "steered message");
 
   try {
     await (images.length > 0
@@ -70,24 +69,4 @@ export async function interruptPendingApprovals(options: {
   }
 
   return "steered";
-}
-
-/** Vision content for image attachments; non-image files are already
- *  referenced by path in the content. A failing read is logged and skipped,
- *  never the whole steer. */
-async function loadImageContent(
-  userId: string,
-  attachments: { storagePath: string; mimeType: string }[],
-): Promise<ImageContent[]> {
-  const images: ImageContent[] = [];
-  for (const att of attachments) {
-    if (!att.mimeType.startsWith("image/")) continue;
-    try {
-      const { data, mimeType } = await readImageAsBase64(userId, att.storagePath);
-      images.push({ type: "image" as const, data, mimeType });
-    } catch (err) {
-      console.error(`Failed to load image for steered message:`, err);
-    }
-  }
-  return images;
 }

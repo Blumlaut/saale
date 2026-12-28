@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireChatSessionOwner } from "@/lib/auth";
+import { withChatSessionOwner } from "@/lib/chat/route";
 import { getCommandMeta } from "@/lib/commands/catalog";
 import { COMMAND_HANDLERS } from "@/lib/commands/handlers";
 import type { CommandName } from "@/lib/commands/catalog";
@@ -14,15 +13,7 @@ import type { CommandOptions } from "@/lib/commands/types";
  * here while the user is filling a `size:` in. Everything else (a fixed list
  * of options, a boolean) it offers by itself.
  */
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> },
-) {
-  const { sessionId } = await params;
-
-  const authResult = await requireChatSessionOwner(sessionId);
-  if (!authResult.ok) return authResult.response;
-
+export const GET = withChatSessionOwner(async ({ request, sessionId, userId }) => {
   const name = request.nextUrl.searchParams.get("name")?.toLowerCase() ?? "";
   const meta = getCommandMeta(name);
   if (!meta) {
@@ -35,7 +26,7 @@ export async function GET(
   try {
     const options: CommandOptions = await handler.options({
       surface: "web",
-      userId: authResult.userId,
+      userId,
       sessionId,
       args: "",
       files: [],
@@ -49,4 +40,4 @@ export async function GET(
       { status: 500 },
     );
   }
-}
+});

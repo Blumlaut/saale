@@ -17,9 +17,7 @@ import { prisma } from "@/lib/db";
 import { CoderCleanupError, refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
 import type { CleanupCode } from "@/lib/coder/force-delete";
 import { deleteChatSession } from "./delete-session";
-
-/** How often a pass looks for what a restart left marked. */
-const SWEEP_INTERVAL_MS = 30_000;
+import { createChatQueueRunner } from "./queue-runner";
 
 /** A chat a delete has marked, and the answer the user already gave. */
 interface QueuedDelete {
@@ -102,16 +100,10 @@ export async function queueChatDeletes(
   return { queued, failed };
 }
 
-/** The pass in flight, so two callers share one walk through the queue. */
-let running: Promise<void> | null = null;
+const deletes = createChatQueueRunner(drain);
 
 /** Remove the chats a delete has marked. */
-export async function runDeletes(): Promise<void> {
-  running ??= drain().finally(() => {
-    running = null;
-  });
-  return running;
-}
+export const runDeletes = deletes.run;
 
 /**
  * Look for marked chats that nothing is working on.
@@ -120,11 +112,7 @@ export async function runDeletes(): Promise<void> {
  * request behind it: a removal the previous process did not finish. Called by
  * the server's boot hook (`src/instrumentation.ts`).
  */
-export function startDeleteSweep(): void {
-  const timer = setInterval(() => void runDeletes(), SWEEP_INTERVAL_MS);
-  // A sweep is never a reason for the process to stay up.
-  timer.unref();
-}
+export const startDeleteSweep = deletes.startSweep;
 
 /** Work through the marked chats one at a time: each may be a git removal. */
 async function drain(): Promise<void> {
