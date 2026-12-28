@@ -1,34 +1,18 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireCalendarSubscriptionOwner } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
 import { syncSubscription } from "@/lib/calendar/subscription-sync";
-import { assertPublicUrl, SsrfBlockedError } from "@/lib/web/ssrf";
+import { subscriptionUrlRefusal, withCalendarSubscriptionOwner } from "@/lib/calendar/route";
 import { definedFields } from "@/lib/calendar/update-fields";
 
 /**
  * PATCH /api/calendar/subscriptions/:id. Update a subscription
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ subscriptionId: string }> },
-) {
-  const { subscriptionId } = await params;
-
-  const authResult = await requireCalendarSubscriptionOwner(subscriptionId);
-  if (!authResult.ok) return authResult.response;
-
+export const PATCH = withCalendarSubscriptionOwner(async ({ request, subscriptionId }) => {
   const body = await request.json();
   if (body.url !== undefined) {
-    try {
-      await assertPublicUrl(body.url);
-    } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof SsrfBlockedError ? err.message : "Invalid subscription URL" },
-        { status: 400 },
-      );
-    }
+    const refusal = await subscriptionUrlRefusal(body.url);
+    if (refusal) return refusal;
   }
   const updateData = definedFields(body, ["name", "url", "enabled", "username"]);
 
@@ -50,21 +34,13 @@ export async function PATCH(
       updatedAt: updated.updatedAt.toISOString(),
     },
   });
-}
+});
 
 /**
  * POST /api/calendar/subscriptions/:id/sync. Trigger immediate sync
  */
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: Promise<{ subscriptionId: string }> },
-) {
-  const { subscriptionId } = await params;
-
-  const authResult = await requireCalendarSubscriptionOwner(subscriptionId);
-  if (!authResult.ok) return authResult.response;
-
-  const result = await syncSubscription(subscriptionId, authResult.userId);
+export const POST = withCalendarSubscriptionOwner(async ({ subscriptionId, userId }) => {
+  const result = await syncSubscription(subscriptionId, userId);
 
   return NextResponse.json({
     sync: {
@@ -75,21 +51,12 @@ export async function POST(
       parsedEvents: result.parsedEvents ?? null,
     },
   });
-}
+});
 
 /**
  * DELETE /api/calendar/subscriptions/:id. Delete a subscription
  */
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ subscriptionId: string }> },
-) {
-  const { subscriptionId } = await params;
-
-  const authResult = await requireCalendarSubscriptionOwner(subscriptionId);
-  if (!authResult.ok) return authResult.response;
-  const subscription = authResult.subscription;
-
+export const DELETE = withCalendarSubscriptionOwner(async ({ subscriptionId, subscription }) => {
   await prisma.calendarSubscription.delete({
     where: { id: subscriptionId },
   });
@@ -103,4 +70,4 @@ export async function DELETE(
   });
 
   return NextResponse.json({ ok: true });
-}
+});
