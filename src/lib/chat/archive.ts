@@ -16,6 +16,7 @@
 import { prisma } from "@/lib/db";
 import { releaseChatCheckout } from "@/lib/coder/worktree-removal";
 import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
+import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
 
 /** A chat that cannot be moved to or out of the archive. */
 export class ArchiveError extends Error {
@@ -84,6 +85,7 @@ export async function archiveChat(
   options: ArchiveChatOptions = {},
 ): Promise<boolean> {
   const { claim, idleBefore } = options;
+  const budget = startCleanupBudget();
   const session = await prisma.chatSession.findFirst({
     where: { id: sessionId, userId },
     select: {
@@ -123,7 +125,7 @@ export async function archiveChat(
   try {
     // Same rule as a delete: a checkout holding work nobody else has refuses
     // until the user says the work can go.
-    if (session.projectId) await releaseChatCheckout(userId, sessionId, force);
+    if (session.projectId) await releaseChatCheckout(userId, sessionId, force, budget);
 
     // The children work in this chat's checkout, so they go away with it.
     const archivedAt = new Date();

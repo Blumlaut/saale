@@ -16,6 +16,7 @@
 import { prisma } from "@/lib/db";
 import { refuseChatWorktreeDelete } from "@/lib/coder/worktree-removal";
 import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
+import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
 import { archiveChat } from "./archive";
 
 /** How often a pass looks for what a restart left marked. */
@@ -55,7 +56,9 @@ async function queueChatArchive(
   if (!session) throw new Error(`Chat not found: ${sessionId}`);
   if (session.archivedAt || session.archivingAt) return;
 
-  if (session.projectId && !force) await refuseChatWorktreeDelete(userId, sessionId);
+  if (session.projectId && !force) {
+    await refuseChatWorktreeDelete(userId, sessionId, startCleanupBudget());
+  }
 
   await prisma.chatSession.updateMany({
     where: { id: sessionId, userId },

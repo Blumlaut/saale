@@ -50,6 +50,7 @@ import {
 } from "@/lib/chat/archive";
 import { CoderCleanupError } from "@/lib/coder/worktree-removal";
 import { WORKTREE_KEPT_CODE } from "@/lib/coder/force-delete";
+import { ARCHIVE_TIMEOUT_MS, CleanupTimeoutError } from "@/lib/coder/cleanup-budget";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -128,7 +129,7 @@ describe("archiveChat", () => {
 
     await archiveChat("user-1", "chat-1", true);
 
-    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", true);
+    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", true, expect.anything());
     expect(mockUpdateMany).toHaveBeenCalled();
   });
 
@@ -210,7 +211,7 @@ describe("archiveChat", () => {
         lastActivityAt: { lt: cutoff },
       },
     });
-    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", false);
+    expect(mockReleaseCheckout).toHaveBeenCalledWith("user-1", "chat-1", false, expect.anything());
   });
 
   it("stops before the checkout when another writer claimed the idle row", async () => {
@@ -262,6 +263,30 @@ describe("archiveChat", () => {
           archiveError: "The branch has commits that exist nowhere else.",
           archiveErrorCode: WORKTREE_KEPT_CODE,
         },
+      }),
+    );
+  });
+
+  it("stops an archive that runs past its deadline and says so on the row", async () => {
+    const mark = new Date("2026-01-01T00:00:00.000Z");
+    mockFindFirst.mockResolvedValue({
+      projectId: "project-1",
+      archivedAt: null,
+      archivingAt: mark,
+    });
+    mockReleaseCheckout.mockRejectedValueOnce(new CleanupTimeoutError(ARCHIVE_TIMEOUT_MS));
+
+    await expect(archiveChat("user-1", "chat-1", false, { claim: mark })).rejects.toThrow(
+      /15 minutes/,
+    );
+
+    expect(mockUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          archivingAt: null,
+          archiveError: expect.stringMatching(/15 minutes/),
+          archiveErrorCode: null,
+        }),
       }),
     );
   });
