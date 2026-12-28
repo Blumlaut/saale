@@ -6,18 +6,31 @@
  * check the same permission.
  */
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getAuth } from "@/auth";
+import { getSession, readPageRequest } from "@/lib/auth";
+import { enforceTwoFactorSetup } from "@/lib/auth/two-factor-policy";
 import { hasFeature, hasPermission, getRoleAccess, type RoleAccess } from "./check";
 import { hasGrant } from "./roles";
 import type { FeatureKey } from "./features";
 import type { AdminAction } from "./statements";
 
 async function currentUserId(): Promise<string | null> {
-  const auth = await getAuth();
-  const session = await auth.api.getSession({ headers: await headers() });
-  return session?.user?.id ?? null;
+  return (await getSession())?.user?.id ?? null;
+}
+
+/**
+ * The session a dashboard or admin layout renders for, past the two-factor gate.
+ *
+ * A signed-out visitor goes to whatever `loginTarget` names, given the path the
+ * render was reached on.
+ */
+export async function requireLayoutSession(
+  loginTarget: (path: string | null) => string,
+): Promise<{ session: NonNullable<Awaited<ReturnType<typeof getSession>>> }> {
+  const { session, path } = await readPageRequest();
+  if (!session) redirect(loginTarget(path));
+  await enforceTwoFactorSetup(session, path ?? "");
+  return { session };
 }
 
 /** Send the caller back to chat unless their role holds this admin slice. */

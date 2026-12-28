@@ -150,6 +150,18 @@ export function PageSection({
 }
 
 /**
+ * A page of panels that bring no scroll frame of their own: the page scrolls
+ * and the panels stack inside it.
+ */
+export function PanelPage({ className, children, ...props }: React.ComponentProps<"div">) {
+  return (
+    <Page {...props}>
+      <PageScroll className={cn("space-y-6", className)}>{children}</PageScroll>
+    </Page>
+  );
+}
+
+/**
  * PageScroll. the single scrollable content region of a page.
  * Everything below the header lives here; it scrolls internally.
  */

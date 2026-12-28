@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { hasPermission } from "@/lib/permissions/check";
 import type { PermissionResource } from "@/lib/permissions/statements";
 import { headers } from "next/headers";
+import { PATH_HEADER } from "@/lib/auth/redirect";
 
 /**
  * Sanitize error messages for API responses.
@@ -33,6 +34,18 @@ export function sanitizeError(err: unknown): string {
 export async function getSession() {
   const auth = await getAuth();
   return auth.api.getSession({ headers: await headers() });
+}
+
+/**
+ * The session and the stamped path of this render, for a layout or a page that
+ * has to send a signed-out visitor somewhere specific.
+ */
+export async function readPageRequest(): Promise<{
+  session: Awaited<ReturnType<typeof getSession>>;
+  path: string | null;
+}> {
+  const requestHeaders = await headers();
+  return { session: await getSession(), path: requestHeaders.get(PATH_HEADER) };
 }
 
 /**

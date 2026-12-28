@@ -121,41 +121,28 @@ function threadNumber(item: GithubIssueItem): number | null {
   return Number.isFinite(number) && number > 0 ? number : null;
 }
 
-function mapIssue(repo: GithubRepoRef, item: GithubIssueItem): RepoThreadSummary | null {
+function mapThread(
+  repo: GithubRepoRef,
+  item: GithubPullItem,
+  kind: ThreadKind,
+): RepoThreadSummary | null {
   const number = threadNumber(item);
   if (number === null) return null;
+  const isPull = kind === "pr";
   return {
     number,
-    kind: "issue",
-    title: String(item.title ?? "Untitled issue"),
-    state: String(item.state ?? "open").toLowerCase(),
-    draft: false,
+    kind,
+    title: String(item.title ?? (isPull ? "Untitled pull request" : "Untitled issue")),
+    // A merged pull request answers "merged" on a page that only has `merged_at`.
+    state: isPull && item.merged_at ? "merged" : String(item.state ?? "open").toLowerCase(),
+    draft: isPull && item.draft === true,
     author: item.user?.login ?? null,
     avatarUrl: item.user?.avatar_url ?? null,
     labels: labelsOf(item.labels),
     commentCount: Number(item.comments ?? 0) || 0,
     body: clip(item.body, MAX_BODY_CHARS),
     updatedAt: updatedAtOf(item.updated_at),
-    url: item.html_url ?? `${repo.url}/issues/${number}`,
-  };
-}
-
-function mapPull(repo: GithubRepoRef, item: GithubPullItem): RepoThreadSummary | null {
-  const number = threadNumber(item);
-  if (number === null) return null;
-  return {
-    number,
-    kind: "pr",
-    title: String(item.title ?? "Untitled pull request"),
-    state: item.merged_at ? "merged" : String(item.state ?? "open").toLowerCase(),
-    draft: item.draft === true,
-    author: item.user?.login ?? null,
-    avatarUrl: item.user?.avatar_url ?? null,
-    labels: labelsOf(item.labels),
-    commentCount: Number(item.comments ?? 0) || 0,
-    body: clip(item.body, MAX_BODY_CHARS),
-    updatedAt: updatedAtOf(item.updated_at),
-    url: item.html_url ?? `${repo.url}/pull/${number}`,
+    url: item.html_url ?? `${repo.url}/${isPull ? "pull" : "issues"}/${number}`,
   };
 }
 
@@ -292,10 +279,10 @@ async function fetchRepoThreads(
   const list: RepoThreadList = {
     issues: issueItems
       .filter((item) => !item.pull_request)
-      .map((item) => mapIssue(repo, item))
+      .map((item) => mapThread(repo, item, "issue"))
       .filter((item): item is RepoThreadSummary => item !== null),
     pullRequests: pullItems
-      .map((item) => mapPull(repo, item))
+      .map((item) => mapThread(repo, item, "pr"))
       .map((item) =>
         item && item.commentCount === 0
           ? { ...item, commentCount: prComments.get(item.number) ?? 0 }
@@ -354,7 +341,7 @@ async function fetchRepoThread(
     ),
   ]);
 
-  const summary = kind === "pr" ? mapPull(repo, item) : mapIssue(repo, item);
+  const summary = mapThread(repo, item, kind);
   if (!summary) throw new GithubRepoError("GitHub did not answer with that thread.", 502);
 
   const mapped = Array.isArray(comments) ? comments.map(mapComment) : [];

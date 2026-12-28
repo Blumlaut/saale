@@ -16,7 +16,7 @@ import {
   AVATAR_MIME_TYPES,
   AVATAR_SIZE,
 } from "@/lib/profile/avatar-config";
-import { AutosaveStatus, SAVE_STATE_CLEAR_MS, type SaveState } from "../components/save-state";
+import { AutosaveStatus, useSaveState } from "../components/save-state";
 import { toast } from "sonner";
 import { ImageUp, Loader2, LogOut, Trash2 } from "lucide-react";
 
@@ -49,7 +49,7 @@ export function ProfileSection({ user }: { user: ProfileUser }) {
   const [image, setImage] = useState(user.image);
   const [name, setName] = useState(user.name ?? "");
   const [uploading, setUploading] = useState(false);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveState, setSaveState] = useSaveState();
   const [error, setError] = useState<string | null>(null);
 
   const cleanName = name.trim();
@@ -78,13 +78,7 @@ export function ProfileSection({ user }: { user: ProfileUser }) {
     }, AUTOSAVE_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [cleanName, dirty, router]);
-
-  useEffect(() => {
-    if (saveState !== "saved" && saveState !== "error") return;
-    const timer = setTimeout(() => setSaveState("idle"), SAVE_STATE_CLEAR_MS);
-    return () => clearTimeout(timer);
-  }, [saveState]);
+  }, [cleanName, dirty, router, setSaveState]);
 
   const memberSince = new Date(user.createdAt).toLocaleDateString(undefined, {
     year: "numeric",

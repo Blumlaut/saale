@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { cache } from "react";
 import { readAdminSettings } from "@/lib/settings/update";
 import { normalizeWorkspaceName } from "./workspace-name";
@@ -12,3 +13,8 @@ export const getWorkspaceName = cache(async (): Promise<string> => {
   const settings = await readAdminSettings();
   return normalizeWorkspaceName(settings?.workspaceName);
 });
+
+/** The page title a layout hands down: the workspace's name. */
+export async function workspaceMetadata(): Promise<Metadata> {
+  return { title: await getWorkspaceName() };
+}

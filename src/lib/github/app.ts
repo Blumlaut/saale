@@ -319,33 +319,23 @@ export async function saveGithubApp(input: GithubAppInput): Promise<GithubAppSum
     ? { permissions: identity.permissions as Prisma.InputJsonValue }
     : {};
 
+  const credentials = {
+    appId,
+    clientId,
+    encryptedClientSecret: encrypt(clientSecret),
+    encryptedPrivateKey: encrypt(privateKey),
+    slug: identity.slug,
+    name: identity.name,
+    ownerLogin: identity.ownerLogin,
+    ...permissions,
+    enabled: true,
+    updatedByUserId: input.adminUserId,
+  };
+
   const row = await prisma.githubApp.upsert({
     where: { id: GITHUB_APP_ID },
-    create: {
-      id: GITHUB_APP_ID,
-      appId,
-      clientId,
-      encryptedClientSecret: encrypt(clientSecret),
-      encryptedPrivateKey: encrypt(privateKey),
-      slug: identity.slug,
-      name: identity.name,
-      ownerLogin: identity.ownerLogin,
-      ...permissions,
-      enabled: true,
-      updatedByUserId: input.adminUserId,
-    },
-    update: {
-      appId,
-      clientId,
-      encryptedClientSecret: encrypt(clientSecret),
-      encryptedPrivateKey: encrypt(privateKey),
-      slug: identity.slug,
-      name: identity.name,
-      ownerLogin: identity.ownerLogin,
-      ...permissions,
-      enabled: true,
-      updatedByUserId: input.adminUserId,
-    },
+    create: { id: GITHUB_APP_ID, ...credentials },
+    update: credentials,
   });
 
   // The row is the answer. GitHub's verification is the freshest one there is,
@@ -561,6 +551,14 @@ function refreshFailureMessage(err: unknown): string {
     : "GitHub refused to renew this connection.";
 }
 
+/** The account's token row, or null when there is none or the read failed. */
+async function readUserTokenRow(userId: string): Promise<StoredUserToken | null> {
+  return prisma.githubUserToken.findUnique({ where: { userId } }).catch((err: unknown) => {
+    console.error(`Failed to read the GitHub token of ${userId}:`, err);
+    return null;
+  });
+}
+
 /**
  * The user's access token, refreshed when it is about to expire.
  *
@@ -569,12 +567,7 @@ function refreshFailureMessage(err: unknown): string {
  * the linked account and records why it needs reconnecting.
  */
 export async function readGithubUserAccess(userId: string): Promise<GithubUserAccess | null> {
-  const row = await prisma.githubUserToken
-    .findUnique({ where: { userId } })
-    .catch((err: unknown) => {
-      console.error(`Failed to read the GitHub token of ${userId}:`, err);
-      return null;
-    });
+  const row = await readUserTokenRow(userId);
   if (!row) return null;
   if (tokenIsFresh(row)) return storedAccess(userId, row);
   if (refreshRecentlyFailed(row)) return null;
@@ -602,12 +595,7 @@ async function refreshGithubUserToken(
 ): Promise<GithubUserAccess | null> {
   try {
     return await withRefreshLock(`github-token-refresh:${userId}`, async () => {
-      const row = await prisma.githubUserToken
-        .findUnique({ where: { userId } })
-        .catch((err: unknown) => {
-          console.error(`Failed to read the GitHub token of ${userId}:`, err);
-          return null;
-        });
+      const row = await readUserTokenRow(userId);
       if (!row) return null;
       if (row.encryptedRefreshToken !== seen.encryptedRefreshToken || tokenIsFresh(row)) {
         return storedAccess(userId, row);
@@ -687,12 +675,7 @@ async function recordRefreshFailure(
     });
   if (recorded.count > 0) return null;
 
-  const latest = await prisma.githubUserToken
-    .findUnique({ where: { userId } })
-    .catch((err: unknown) => {
-      console.error(`Failed to read the GitHub token of ${userId}:`, err);
-      return null;
-    });
+  const latest = await readUserTokenRow(userId);
   if (!latest || latest.refreshError) return null;
   return storedAccess(userId, latest);
 }
@@ -709,12 +692,7 @@ async function waitForRefreshedToken(
 ): Promise<StoredUserToken | null> {
   const deadline = Date.now() + REFRESH_LOCK_WAIT_MS;
   for (;;) {
-    const row = await prisma.githubUserToken
-      .findUnique({ where: { userId } })
-      .catch((err: unknown) => {
-        console.error(`Failed to read the GitHub token of ${userId}:`, err);
-        return null;
-      });
+    const row = await readUserTokenRow(userId);
     if (!row) return null;
     if (row.encryptedRefreshToken !== staleEncryptedRefreshToken) return row;
     if (Date.now() >= deadline) return null;
@@ -745,12 +723,7 @@ async function rotateUserTokens(
     };
   }
 
-  const latest = await prisma.githubUserToken
-    .findUnique({ where: { userId } })
-    .catch((err: unknown) => {
-      console.error(`Failed to read the GitHub token of ${userId}:`, err);
-      return null;
-    });
+  const latest = await readUserTokenRow(userId);
   return latest ? storedAccess(userId, latest) : null;
 }
 
@@ -834,26 +807,18 @@ export async function syncGithubInstallations(
         : null;
     if (repositories) repositoryReads += 1;
 
+    const installationFields = {
+      accountLogin: summary.accountLogin,
+      accountType: summary.accountType,
+      repositorySelection: summary.repositorySelection,
+      ...(repositories ? { repositories } : {}),
+      ...(summary.permissions ? { permissions: summary.permissions } : {}),
+      suspendedAt: summary.suspended ? new Date() : null,
+    };
     const installation = await prisma.githubInstallation.upsert({
       where: { installationId: summary.installationId },
-      create: {
-        id: newId(),
-        installationId: summary.installationId,
-        accountLogin: summary.accountLogin,
-        accountType: summary.accountType,
-        repositorySelection: summary.repositorySelection,
-        ...(repositories ? { repositories } : {}),
-        ...(summary.permissions ? { permissions: summary.permissions } : {}),
-        suspendedAt: summary.suspended ? new Date() : null,
-      },
-      update: {
-        accountLogin: summary.accountLogin,
-        accountType: summary.accountType,
-        repositorySelection: summary.repositorySelection,
-        ...(repositories ? { repositories } : {}),
-        ...(summary.permissions ? { permissions: summary.permissions } : {}),
-        suspendedAt: summary.suspended ? new Date() : null,
-      },
+      create: { id: newId(), installationId: summary.installationId, ...installationFields },
+      update: installationFields,
     });
 
     await prisma.githubInstallationAccess.upsert({

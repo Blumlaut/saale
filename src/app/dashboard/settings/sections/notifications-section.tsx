@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Bell, BellOff, Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { Page } from "@/components/layout/page";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { deleteJson, fetchJson, postJson } from "@/lib/http";
@@ -141,99 +142,101 @@ export function NotificationsSection() {
   };
 
   return (
-    <AutosavedPage state={saveState}>
-      <GlassPanel>
-        <GlassPanelContent className="space-y-6">
-          <div>
-            <h3 className="flex items-center gap-2 text-lg font-medium">
-              <Bell className="h-5 w-5" />
-              Notifications
-            </h3>
-            <p className="text-muted-foreground mt-1 text-sm">
-              Get a notification when something needs you, even when Saale is closed.
-            </p>
-          </div>
+    <Page className="gap-0">
+      <AutosavedPage state={saveState}>
+        <GlassPanel>
+          <GlassPanelContent className="space-y-6">
+            <div>
+              <h3 className="flex items-center gap-2 text-lg font-medium">
+                <Bell className="h-5 w-5" />
+                Notifications
+              </h3>
+              <p className="text-muted-foreground mt-1 text-sm">
+                Get a notification when something needs you, even when Saale is closed.
+              </p>
+            </div>
 
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
-                <Label>This device</Label>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  {device === "checking" && "Checking this browser…"}
-                  {device === "unsupported" &&
-                    "This browser cannot show notifications. On iPhone and iPad, add Saale to your home screen first."}
-                  {device === "unconfigured" &&
-                    "This instance has no push keys, so notifications stay in the bell. An administrator has to add the VAPID keys to reach a device that is closed."}
-                  {device === "denied" &&
-                    "Notifications are blocked for Saale in this browser. Allow them in the browser's site settings, then reload."}
-                  {device === "off" && "Notifications are off on this device."}
-                  {device === "on" && "Notifications are on for this device."}
-                </p>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <Label>This device</Label>
+                  <p className="text-muted-foreground mt-1 text-sm">
+                    {device === "checking" && "Checking this browser…"}
+                    {device === "unsupported" &&
+                      "This browser cannot show notifications. On iPhone and iPad, add Saale to your home screen first."}
+                    {device === "unconfigured" &&
+                      "This instance has no push keys, so notifications stay in the bell. An administrator has to add the VAPID keys to reach a device that is closed."}
+                    {device === "denied" &&
+                      "Notifications are blocked for Saale in this browser. Allow them in the browser's site settings, then reload."}
+                    {device === "off" && "Notifications are off on this device."}
+                    {device === "on" && "Notifications are on for this device."}
+                  </p>
+                </div>
+
+                {device === "checking" ||
+                device === "unsupported" ||
+                device === "unconfigured" ? null : (
+                  <div className="flex shrink-0 items-center gap-2">
+                    {device === "on" ? (
+                      <>
+                        <Button variant="secondary" size="sm" onClick={sendTest} disabled={busy}>
+                          {busy ? <Loader2 className="animate-spin" /> : <Send />}
+                          Send test
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={disable} disabled={busy}>
+                          <BellOff />
+                          Turn off
+                        </Button>
+                      </>
+                    ) : (
+                      <Button onClick={enable} disabled={busy || device === "denied"}>
+                        {busy ? <Loader2 className="animate-spin" /> : <Bell />}
+                        Enable on this device
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {device === "checking" ||
-              device === "unsupported" ||
-              device === "unconfigured" ? null : (
-                <div className="flex shrink-0 items-center gap-2">
-                  {device === "on" ? (
-                    <>
-                      <Button variant="secondary" size="sm" onClick={sendTest} disabled={busy}>
-                        {busy ? <Loader2 className="animate-spin" /> : <Send />}
-                        Send test
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={disable} disabled={busy}>
-                        <BellOff />
-                        Turn off
-                      </Button>
-                    </>
-                  ) : (
-                    <Button onClick={enable} disabled={busy || device === "denied"}>
-                      {busy ? <Loader2 className="animate-spin" /> : <Bell />}
-                      Enable on this device
-                    </Button>
-                  )}
-                </div>
+              {sent && (
+                <p className="text-muted-foreground text-sm">
+                  Test sent. Nothing appeared? Check that the browser is allowed to show
+                  notifications.
+                </p>
               )}
-            </div>
 
-            {sent && (
               <p className="text-muted-foreground text-sm">
-                Test sent. Nothing appeared? Check that the browser is allowed to show
-                notifications.
+                Computers get notified right away. A phone gets its copy a few minutes later, unless
+                you have already seen it.
               </p>
-            )}
 
-            <p className="text-muted-foreground text-sm">
-              Computers get notified right away. A phone gets its copy a few minutes later, unless
-              you have already seen it.
-            </p>
+              <SettingsError>{error}</SettingsError>
 
-            <SettingsError>{error}</SettingsError>
-
-            <div className="space-y-4 border-t pt-4">
-              {NOTIFICATION_CATEGORIES.map((category) => (
-                <div key={category.key} className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <Label htmlFor={`notify-${category.key}`}>{category.label}</Label>
-                    <p className="text-muted-foreground mt-1 text-sm">{category.description}</p>
+              <div className="space-y-4 border-t pt-4">
+                {NOTIFICATION_CATEGORIES.map((category) => (
+                  <div key={category.key} className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <Label htmlFor={`notify-${category.key}`}>{category.label}</Label>
+                      <p className="text-muted-foreground mt-1 text-sm">{category.description}</p>
+                    </div>
+                    <span className="flex shrink-0 items-center gap-2 pt-1">
+                      {saveState === "saving" && (
+                        <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
+                      )}
+                      <Switch
+                        id={`notify-${category.key}`}
+                        checked={preferences[category.key]}
+                        disabled={!settings}
+                        onCheckedChange={(checked) => setCategory(category.key, checked)}
+                      />
+                    </span>
                   </div>
-                  <span className="flex shrink-0 items-center gap-2 pt-1">
-                    {saveState === "saving" && (
-                      <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />
-                    )}
-                    <Switch
-                      id={`notify-${category.key}`}
-                      checked={preferences[category.key]}
-                      disabled={!settings}
-                      onCheckedChange={(checked) => setCategory(category.key, checked)}
-                    />
-                  </span>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
-        </GlassPanelContent>
-      </GlassPanel>
-    </AutosavedPage>
+          </GlassPanelContent>
+        </GlassPanel>
+      </AutosavedPage>
+    </Page>
   );
 }

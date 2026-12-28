@@ -352,14 +352,7 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
   }, [selection, scopedAccountId, refresh]);
 
   const handleMarkAllRead = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (selection.kind === "folder") {
-      params.set("accountId", selection.accountId);
-      params.set("folder", selection.path);
-    } else {
-      params.set("mailbox", selection.role);
-      if (scopedAccountId) params.set("accountId", scopedAccountId);
-    }
+    const params = selectionQuery(selection, scopedAccountId);
     if (tagFilter) params.set("tag", tagFilter);
 
     try {

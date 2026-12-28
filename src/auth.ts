@@ -48,14 +48,7 @@ import {
   SESSION_REFRESH_WINDOW_SECONDS,
   sessionCookieAttributes,
 } from "@/lib/auth/session-config";
-
-/** Origins that may send auth requests, comma separated in `AUTH_TRUSTED_ORIGINS`. */
-function trustedOriginsFromEnv(): string[] {
-  return (process.env.AUTH_TRUSTED_ORIGINS ?? "")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-}
+import { trustedOrigins } from "@/lib/public-url";
 
 function createAuth(sso: SsoOidcConfig[]) {
   return betterAuth({
@@ -64,7 +57,7 @@ function createAuth(sso: SsoOidcConfig[]) {
     }),
     // A preview hostname is under the deployment's own domain and changes per
     // port, so the wildcard is configured once rather than per host.
-    trustedOrigins: trustedOriginsFromEnv(),
+    trustedOrigins: trustedOrigins(),
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD_MIN_LENGTH,

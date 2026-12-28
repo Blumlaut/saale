@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { PanelPage } from "@/components/layout/page";
 import { Plug } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { deleteJson } from "@/lib/http";
@@ -52,7 +53,7 @@ export function IntegrationsSection() {
   // ─── Render ──────────────────────────────────────────────────────────────────
 
   return (
-    <>
+    <PanelPage>
       <GlassPanel className="border-0">
         <GlassPanelContent className="space-y-6">
           <div>
@@ -118,6 +119,6 @@ export function IntegrationsSection() {
         onOpenChange={(open) => !open && setDeleteIntegrationId(null)}
         onConfirm={handleDelete}
       />
-    </>
+    </PanelPage>
   );
 }

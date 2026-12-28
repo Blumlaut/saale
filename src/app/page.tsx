@@ -1,17 +1,12 @@
-import { getAuth } from "@/auth";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { loginPath, PATH_HEADER, queryOf } from "@/lib/auth/redirect";
+import { readPageRequest } from "@/lib/auth";
+import { loginPath, queryOf } from "@/lib/auth/redirect";
 
 export default async function Home() {
-  const requestHeaders = await headers();
-  const auth = await getAuth();
-  const session = await auth.api.getSession({
-    headers: requestHeaders,
-  });
+  const { session, path } = await readPageRequest();
 
   // A browser opening the bare URL with a prompt has to reach the chat with it.
-  const chat = `/dashboard/chat${queryOf(requestHeaders.get(PATH_HEADER))}`;
+  const chat = `/dashboard/chat${queryOf(path)}`;
 
   if (session) {
     redirect(chat);

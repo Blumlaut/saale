@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { PanelPage } from "@/components/layout/page";
 import { fetchJson, postJson, patchJson, deleteJson } from "@/lib/http";
 import {
   Mail,
@@ -21,17 +21,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { AccountSheet } from "@/components/mail/account-sheet";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { SettingsErrorDialog } from "../components/settings-error-dialog";
+import { EnableSwitch, SyncAllButton, lastSyncedSuffix } from "../components/sync-controls";
 import type { EmailAccount } from "../types";
 
 export function EmailSection() {
@@ -128,7 +121,7 @@ export function EmailSection() {
   };
 
   return (
-    <>
+    <PanelPage>
       <GlassPanel className="border-0">
         <GlassPanelContent className="space-y-6">
           <div className="flex items-center justify-between">
@@ -143,19 +136,11 @@ export function EmailSection() {
             </div>
             <div className="flex items-center gap-2">
               {emailAccounts.length > 0 && (
-                <Button
+                <SyncAllButton
                   variant="secondary"
-                  size="sm"
+                  busy={actionLoading === "sync-all"}
                   onClick={handleSyncAll}
-                  disabled={actionLoading === "sync-all"}
-                >
-                  {actionLoading === "sync-all" ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="mr-2 h-4 w-4" />
-                  )}
-                  Sync All
-                </Button>
+                />
               )}
               <Button
                 size="sm"
@@ -203,9 +188,7 @@ export function EmailSection() {
                       </div>
                       <p className="text-muted-foreground text-xs">
                         {account.messageCount} messages
-                        {account.lastSyncedAt
-                          ? ` · Last synced ${new Date(account.lastSyncedAt).toLocaleString()}`
-                          : " · Never synced"}
+                        {lastSyncedSuffix(account.lastSyncedAt)}
                       </p>
                       {account.lastSyncError && (
                         <p className="text-destructive mt-1 flex items-start gap-1.5 text-xs">
@@ -222,13 +205,10 @@ export function EmailSection() {
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-muted-foreground text-xs">Enable</span>
-                        <Switch
-                          checked={account.enabled}
-                          onCheckedChange={(v) => handleToggleEnabled(account.id, v)}
-                        />
-                      </div>
+                      <EnableSwitch
+                        checked={account.enabled}
+                        onChange={(v) => handleToggleEnabled(account.id, v)}
+                      />
 
                       <DropdownMenu>
                         <DropdownMenuTrigger
@@ -298,18 +278,7 @@ export function EmailSection() {
         onSuccess={loadAccounts}
       />
 
-      {/* A sync that came back with a reason of its own. */}
-      <AlertDialog open={alertError !== null} onOpenChange={(open) => !open && setAlertError(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Error</AlertDialogTitle>
-            <AlertDialogDescription>{alertError}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogAction onClick={() => setAlertError(null)}>OK</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsErrorDialog message={alertError} onClose={() => setAlertError(null)} />
 
       <ConfirmDialog
         open={confirmTarget !== null}
@@ -328,6 +297,6 @@ export function EmailSection() {
         onOpenChange={(open) => !open && setConfirmTarget(null)}
         onConfirm={runConfirmed}
       />
-    </>
+    </PanelPage>
   );
 }

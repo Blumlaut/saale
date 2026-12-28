@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
+import { PanelPage } from "@/components/layout/page";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -104,85 +105,87 @@ export function PromptsSection() {
   };
 
   return (
-    <div className="space-y-6">
-      <GlassPanel>
-        <GlassPanelContent className="p-0">
-          <div className="px-4 pt-5 pb-4 md:px-6">
-            <div className="flex items-start justify-between gap-3">
-              <h3 className="flex items-center gap-2 text-lg font-medium">
-                <FileText className="h-5 w-5" />
-                Prompts
-              </h3>
-              <Button size="sm" onClick={() => openDraft()}>
-                <Plus className="mr-2 h-4 w-4" />
-                New prompt
-              </Button>
-            </div>
-            <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
-              Prompts you send as <span className="font-mono">/name</span> in a chat. A project chat
-              also offers the templates in its checkout&apos;s{" "}
-              <span className="font-mono">.pi/prompts</span>. The shared ones come from your
-              workspace and are read-only here.
-            </p>
-          </div>
-
-          {loading ? (
-            <SkeletonRows
-              label="Loading prompts"
-              rows={3}
-              leading="none"
-              trailing
-              className="pb-2"
-              rowClassName="gap-3 px-4 py-3 md:px-6"
-            />
-          ) : prompts.length === 0 ? (
-            <div className="border-border/60 mx-4 mb-4 rounded-xl border border-dashed p-8 text-center md:mx-6">
-              <FileText className="text-muted-foreground/50 mx-auto h-8 w-8" />
-              <p className="text-muted-foreground mt-3 text-sm">
-                No prompts yet. Write one, then type its name in any chat.
+    <PanelPage>
+      <div className="space-y-6">
+        <GlassPanel>
+          <GlassPanelContent className="p-0">
+            <div className="px-4 pt-5 pb-4 md:px-6">
+              <div className="flex items-start justify-between gap-3">
+                <h3 className="flex items-center gap-2 text-lg font-medium">
+                  <FileText className="h-5 w-5" />
+                  Prompts
+                </h3>
+                <Button size="sm" onClick={() => openDraft()}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  New prompt
+                </Button>
+              </div>
+              <p className="text-muted-foreground mt-1 max-w-2xl text-sm">
+                Prompts you send as <span className="font-mono">/name</span> in a chat. A project
+                chat also offers the templates in its checkout&apos;s{" "}
+                <span className="font-mono">.pi/prompts</span>. The shared ones come from your
+                workspace and are read-only here.
               </p>
             </div>
-          ) : (
-            <div className="pb-2">
-              {prompts.map((prompt, index) => (
-                <div key={prompt.id}>
-                  {index > 0 && <Separator />}
-                  <PromptRow
-                    prompt={prompt}
-                    actions={
-                      prompt.shared ? null : (
-                        <PromptRowActions
-                          name={prompt.name}
-                          onEdit={() => openDraft(prompt)}
-                          onDelete={() => setDeleteTarget(prompt)}
-                        />
-                      )
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-          )}
-        </GlassPanelContent>
-      </GlassPanel>
 
-      <PromptDialog
-        open={draft !== null}
-        draft={draft}
-        saving={saving}
-        error={error}
-        onChange={setDraft}
-        onOpenChange={(open) => !open && setDraft(null)}
-        onSave={() => void save()}
-      />
+            {loading ? (
+              <SkeletonRows
+                label="Loading prompts"
+                rows={3}
+                leading="none"
+                trailing
+                className="pb-2"
+                rowClassName="gap-3 px-4 py-3 md:px-6"
+              />
+            ) : prompts.length === 0 ? (
+              <div className="border-border/60 mx-4 mb-4 rounded-xl border border-dashed p-8 text-center md:mx-6">
+                <FileText className="text-muted-foreground/50 mx-auto h-8 w-8" />
+                <p className="text-muted-foreground mt-3 text-sm">
+                  No prompts yet. Write one, then type its name in any chat.
+                </p>
+              </div>
+            ) : (
+              <div className="pb-2">
+                {prompts.map((prompt, index) => (
+                  <div key={prompt.id}>
+                    {index > 0 && <Separator />}
+                    <PromptRow
+                      prompt={prompt}
+                      actions={
+                        prompt.shared ? null : (
+                          <PromptRowActions
+                            name={prompt.name}
+                            onEdit={() => openDraft(prompt)}
+                            onDelete={() => setDeleteTarget(prompt)}
+                          />
+                        )
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </GlassPanelContent>
+        </GlassPanel>
 
-      <ConfirmDialog
-        open={deleteTarget !== null}
-        title={deleteTarget ? `Delete /${deleteTarget.name}?` : "Delete this prompt?"}
-        description="The prompt is removed from your `/` menu. Anything you already sent with it stays in the chat."
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
-        onConfirm={remove}
-      />
-    </div>
+        <PromptDialog
+          open={draft !== null}
+          draft={draft}
+          saving={saving}
+          error={error}
+          onChange={setDraft}
+          onOpenChange={(open) => !open && setDraft(null)}
+          onSave={() => void save()}
+        />
+
+        <ConfirmDialog
+          open={deleteTarget !== null}
+          title={deleteTarget ? `Delete /${deleteTarget.name}?` : "Delete this prompt?"}
+          description="The prompt is removed from your `/` menu. Anything you already sent with it stays in the chat."
+          onOpenChange={(open) => !open && setDeleteTarget(null)}
+          onConfirm={remove}
+        />
+      </div>
+    </PanelPage>
   );
 }

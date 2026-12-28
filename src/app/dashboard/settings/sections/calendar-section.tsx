@@ -3,7 +3,7 @@
 import { Fragment, useState, useEffect } from "react";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { PanelPage } from "@/components/layout/page";
 import { fetchJson, postJson, patchJson, deleteJson } from "@/lib/http";
 import { OVERLAY_EXIT_MS } from "@/lib/utils";
 import {
@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { CalendarsExpandable } from "../components/calendars-expandable";
 import { SettingsError } from "../components/settings-error";
+import { SettingsErrorDialog } from "../components/settings-error-dialog";
+import { EnableSwitch, SyncAllButton, lastSyncedSuffix } from "../components/sync-controls";
 import { SyncResult } from "../components/sync-result";
 import {
   DropdownMenu,
@@ -27,15 +29,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { CalendarAccountDialog } from "@/components/calendar/calendar-account-dialog";
 import { SubscriptionDialog } from "@/components/calendar/subscription-dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -250,7 +243,7 @@ export function CalendarSection() {
   const caldavAccounts = accounts.filter((a) => a.accountType === "caldav");
 
   return (
-    <>
+    <PanelPage>
       {/* Accounts */}
       <GlassPanel>
         <GlassPanelContent className="space-y-6">
@@ -267,19 +260,11 @@ export function CalendarSection() {
             </div>
             <div className="flex items-center gap-2">
               {accounts.length > 0 && (
-                <Button
+                <SyncAllButton
                   variant="outline"
-                  size="sm"
+                  busy={actionLoading === "sync-all"}
                   onClick={handleSyncAll}
-                  disabled={actionLoading === "sync-all"}
-                >
-                  {actionLoading === "sync-all" ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <RefreshCw className="mr-2 h-4 w-4" />
-                  )}
-                  Sync All
-                </Button>
+                />
               )}
               <Button size="sm" onClick={() => setAccountDialogOpen(true)}>
                 <Plus className="mr-2 h-4 w-4" />
@@ -352,20 +337,15 @@ export function CalendarSection() {
                         <p className="text-muted-foreground text-xs">
                           {account.username} · {account.calendars.length} calendar
                           {account.calendars.length !== 1 ? "s" : ""}
-                          {account.lastSyncedAt
-                            ? ` · Last synced ${new Date(account.lastSyncedAt).toLocaleString()}`
-                            : " · Never synced"}
+                          {lastSyncedSuffix(account.lastSyncedAt)}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-muted-foreground text-xs">Enable</span>
-                          <Switch
-                            checked={account.enabled}
-                            onCheckedChange={(v) => handleToggleAccountEnabled(account.id, v)}
-                          />
-                        </div>
+                        <EnableSwitch
+                          checked={account.enabled}
+                          onChange={(v) => handleToggleAccountEnabled(account.id, v)}
+                        />
 
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -489,20 +469,15 @@ export function CalendarSection() {
                         </div>
                         <p className="text-muted-foreground text-xs">
                           {sub.calendarName}
-                          {sub.lastSyncedAt
-                            ? ` · Last synced ${new Date(sub.lastSyncedAt).toLocaleString()}`
-                            : " · Never synced"}
+                          {lastSyncedSuffix(sub.lastSyncedAt)}
                         </p>
                       </div>
 
                       <div className="flex items-center gap-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-muted-foreground text-xs">Enable</span>
-                          <Switch
-                            checked={sub.enabled}
-                            onCheckedChange={(v) => handleToggleSubscriptionEnabled(sub.id, v)}
-                          />
-                        </div>
+                        <EnableSwitch
+                          checked={sub.enabled}
+                          onChange={(v) => handleToggleSubscriptionEnabled(sub.id, v)}
+                        />
 
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -600,18 +575,7 @@ export function CalendarSection() {
         }
       />
 
-      {/* A sync that came back with a reason of its own. */}
-      <AlertDialog open={alertError !== null} onOpenChange={(open) => !open && setAlertError(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Error</AlertDialogTitle>
-            <AlertDialogDescription>{alertError}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogAction onClick={() => setAlertError(null)}>OK</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsErrorDialog message={alertError} onClose={() => setAlertError(null)} />
 
       <ConfirmDialog
         open={deleteTarget !== null}
@@ -626,6 +590,6 @@ export function CalendarSection() {
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         onConfirm={handleDelete}
       />
-    </>
+    </PanelPage>
   );
 }

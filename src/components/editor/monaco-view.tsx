@@ -10,11 +10,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type * as monaco from "monaco-editor";
-import { Loader2 } from "lucide-react";
 import { initMonaco } from "@/lib/editor/monaco";
 import type { ColorMode } from "@/lib/theme";
-
-const MONACO_FONT = "Geist Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+import { MONACO_FONT, MonacoSurface, useMonacoTheme } from "./monaco-surface";
 
 export interface MonacoViewProps {
   content: string;
@@ -134,19 +132,7 @@ export function MonacoView({
     void m;
   }, [language]);
 
-  useEffect(() => {
-    void initMonaco().then((m) => m.editor.setTheme(mode === "dark" ? "vs-dark" : "vs"));
-  }, [mode]);
+  useMonacoTheme(mode);
 
-  return (
-    <div className="relative h-full w-full">
-      <div ref={containerRef} className="h-full w-full" />
-      {!ready && (
-        <div className="text-muted-foreground absolute inset-0 flex items-center justify-center gap-2 text-xs">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Opening…
-        </div>
-      )}
-    </div>
-  );
+  return <MonacoSurface containerRef={containerRef} ready={ready} label="Opening…" />;
 }
