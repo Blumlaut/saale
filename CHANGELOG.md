@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026.12.19 - 2026-12-28
+
+- fix shortlink test mock for header reads (3a50a483)
+- let the pdf viewer run unsandboxed (a601cbb8)
+- fix cron bounds and guard job PATCH (6c381021)
+- flag curl write flags and fix tar pattern (cc8acba0)
+- harden ssrf checks and pin fetches (f025ea2e)
+- validate jobs and harden low findings (48f63830)
+- tighten shell classifier for writes (42ae13ea)
+- vet every hop of public fetches (e38d05e0)
+- resolve chat models through one helper (b1472199)
+- name the default model for chats with their own (6a4aba6c)
+- keep chat model when a title arrives alone (d3ef3457)
+- give an archive one fifteen minute budget (eba324fe)
+- show why a chat archive stopped (3cc7cf04)
+- let chats follow the default model from the picker (62a3de69)
+
 ## 2026.12.18 - 2026-12-27
 
 - resolve chat tools from one layered config (15e1dcd0)
