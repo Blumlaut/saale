@@ -1,7 +1,12 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
-import { createContact, listContacts, contactCreateSchema } from "@/lib/contacts/contacts";
+import {
+  createContact,
+  listContacts,
+  contactCreateSchema,
+  parseContactInput,
+} from "@/lib/contacts/contacts";
 
 /**
  * GET /api/contacts. List contacts with optional search
@@ -34,11 +39,9 @@ export async function POST(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const body = await request.json();
-  const parsed = contactCreateSchema.safeParse(body);
-  if (!parsed.success) {
-    const message = parsed.error.issues.map((issue) => issue.message).join(", ");
-    return NextResponse.json({ error: message }, { status: 400 });
+  const parsed = parseContactInput(contactCreateSchema, await request.json());
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
   try {

@@ -1,4 +1,5 @@
 import { format } from "date-fns";
+import { splitCommaList } from "@/lib/utils";
 
 /**
  * Strip null bytes and other invalid UTF-8 codepoints that PostgreSQL rejects.
@@ -40,10 +41,14 @@ export function parseAddresses(raw: unknown): string[] {
  * Split a comma-separated email address string into trimmed, non-empty parts.
  */
 export function splitEmailAddresses(input: string): string[] {
-  return input
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  return splitCommaList(input);
+}
+
+/** A query-string date, or undefined when it is missing or unparseable. */
+export function searchDate(value: string | null | undefined): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 /** The name to show for a message's sender, falling back to their address. */

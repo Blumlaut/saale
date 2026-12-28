@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { NextResponse } from "next/server";
-import { requireAccountOwner, sanitizeError } from "@/lib/auth";
+import { requireAccountOwner } from "@/lib/auth";
+import { emailSyncResponse } from "@/lib/email/route-response";
 import { refreshEmailAccount } from "@/lib/email/sync";
 
 /**
@@ -15,21 +15,5 @@ export async function POST(
   const authResult = await requireAccountOwner(accountId);
   if (!authResult.ok) return authResult.response;
 
-  try {
-    const result = await refreshEmailAccount(accountId);
-    return NextResponse.json({
-      synced: true,
-      newMessages: result.newMessages,
-      updatedMessages: result.updatedMessages,
-      errors: result.errors,
-    });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        synced: false,
-        error: sanitizeError(err),
-      },
-      { status: 500 },
-    );
-  }
+  return emailSyncResponse(() => refreshEmailAccount(accountId));
 }

@@ -1,8 +1,8 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
+import { mcpWriteResponse } from "@/lib/mcp/route-response";
 import { deleteMcpServer, updateMcpServer, userMcpServers } from "@/lib/mcp/store";
-import { toMcpServerView } from "@/lib/mcp/shared";
 
 /**
  * PATCH /api/mcp/servers/:serverId. update a server.
@@ -18,17 +18,10 @@ export async function PATCH(
   if (!authResult.ok) return authResult.response;
 
   const { serverId } = await params;
-  const result = await updateMcpServer(
-    userMcpServers(authResult.user.id),
-    serverId,
-    await request.json(),
+  return mcpWriteResponse(
+    await updateMcpServer(userMcpServers(authResult.user.id), serverId, await request.json()),
+    { withOAuth: true },
   );
-  if (!result) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-
-  return NextResponse.json({
-    server: toMcpServerView(result.server, { hasOAuth: result.hasOAuth }),
-  });
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireMemoryOwner, requireSession } from "@/lib/auth";
+import { requireMemoryOwner } from "@/lib/auth";
 import { deleteMemory, serializeMemory, updateMemory } from "@/lib/memory/store";
 
 /**
@@ -9,10 +9,10 @@ import { deleteMemory, serializeMemory, updateMemory } from "@/lib/memory/store"
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const authResult = await requireMemoryOwner(id);
-  if (!authResult.ok) return authResult.response;
+  const owned = await requireMemoryOwner(id);
+  if (!owned.ok) return owned.response;
 
-  return NextResponse.json({ memory: serializeMemory(authResult.memory) });
+  return NextResponse.json({ memory: serializeMemory(owned.memory) });
 }
 
 /**
@@ -21,12 +21,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+  const owned = await requireMemoryOwner(id);
+  if (!owned.ok) return owned.response;
 
-  const body = await request.json();
-
-  const memory = await updateMemory(authResult.user.id, id, body);
+  const memory = await updateMemory(owned.userId, id, await request.json());
   if (!memory) {
     return NextResponse.json({ error: "Memory not found" }, { status: 404 });
   }
@@ -43,10 +41,10 @@ export async function DELETE(
 ) {
   const { id } = await params;
 
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+  const owned = await requireMemoryOwner(id);
+  if (!owned.ok) return owned.response;
 
-  const deleted = await deleteMemory(authResult.user.id, id);
+  const deleted = await deleteMemory(owned.userId, id);
   if (!deleted) {
     return NextResponse.json({ error: "Memory not found" }, { status: 404 });
   }

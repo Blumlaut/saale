@@ -83,6 +83,11 @@ function statusCodeOf(error: unknown): number | undefined {
   return undefined;
 }
 
+/** A tally before any device has been tried. */
+function emptyDelivery(): PushDelivery {
+  return { sent: 0, deferred: 0, skipped: 0, pruned: 0, failed: 0 };
+}
+
 /** The subscriptions of one wave, with what delivery needs from each. */
 const SUBSCRIBER_FIELDS = { id: true, endpoint: true, p256dh: true, auth: true } as const;
 
@@ -147,7 +152,7 @@ export async function sendPushToUser(
   payload: PushPayload,
   options: SendPushOptions = {},
 ): Promise<PushDelivery> {
-  const delivery: PushDelivery = { sent: 0, deferred: 0, skipped: 0, pruned: 0, failed: 0 };
+  const delivery = emptyDelivery();
 
   const vapid = getVapidConfig();
   if (!vapid) return delivery;
@@ -190,7 +195,7 @@ export async function sendDeferredPush(
   payload: PushPayload,
   queuedAt: number = Date.now() - getMobilePushDelayMs(),
 ): Promise<PushDelivery> {
-  const delivery: PushDelivery = { sent: 0, deferred: 0, skipped: 0, pruned: 0, failed: 0 };
+  const delivery = emptyDelivery();
 
   const vapid = getVapidConfig();
   if (!vapid) return delivery;

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { NextResponse } from "next/server";
+import { requireSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { splitEmailAddresses } from "@/lib/email/utils";
 import { folderTargetFrom, specialFolder } from "@/lib/email/folders";
@@ -83,6 +85,16 @@ export const contactUpdateSchema = z
     message: "Nothing to update",
   });
 
+/** Check a contact payload, or give the message the route's 400 carries. */
+export function parseContactInput<S extends z.ZodType>(
+  schema: S,
+  body: unknown,
+): { ok: true; data: z.infer<S> } | { ok: false; error: string } {
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return { ok: true, data: parsed.data };
+  return { ok: false, error: parsed.error.issues.map((issue) => issue.message).join(", ") };
+}
+
 export type ContactDto = {
   id: string;
   name: string;
@@ -135,6 +147,28 @@ export async function listContacts(
 export async function getContact(userId: string, id: string) {
   const contact = await prisma.contact.findFirst({ where: { id, userId } });
   return contact ? toContactDto(contact) : null;
+}
+
+/**
+ * The signed-in user's contact for an `[id]` route, or the 401/404 it answers
+ * with. The owner is part of the query, so another account's id reads as absent.
+ */
+export async function requireContactOwner(
+  id: string,
+): Promise<
+  { ok: true; contact: ContactDto; userId: string } | { ok: false; response: NextResponse }
+> {
+  const authResult = await requireSession();
+  if (!authResult.ok) return authResult;
+
+  const contact = await getContact(authResult.user.id, id);
+  if (!contact) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Contact not found" }, { status: 404 }),
+    };
+  }
+  return { ok: true, contact, userId: authResult.user.id };
 }
 
 // ─── Mutations ───────────────────────────────────────────────────────────────

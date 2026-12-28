@@ -50,6 +50,18 @@ export class DraftNotFoundError extends Error {
   }
 }
 
+/** The columns a draft's row holds for the composer, shared by its read and its send. */
+const DRAFT_ROW_SELECT = {
+  id: true,
+  accountId: true,
+  to: true,
+  cc: true,
+  subject: true,
+  bodyText: true,
+  bodyPreview: true,
+  draftMeta: true,
+} as const;
+
 /** The rows of one draft, as the composer wants them. */
 function draftFromRow(row: {
   id: string;
@@ -229,16 +241,7 @@ export async function readDraft({
 }): Promise<MailDraft | null> {
   const row = await prisma.emailMessage.findFirst({
     where: { id: draftId, account: { userId } },
-    select: {
-      id: true,
-      accountId: true,
-      to: true,
-      cc: true,
-      subject: true,
-      bodyText: true,
-      bodyPreview: true,
-      draftMeta: true,
-    },
+    select: DRAFT_ROW_SELECT,
   });
   return row ? draftFromRow(row) : null;
 }
@@ -295,14 +298,7 @@ export async function sendDraft({
   const row = await prisma.emailMessage.findFirst({
     where: { id: draftId, account: { userId } },
     select: {
-      id: true,
-      accountId: true,
-      to: true,
-      cc: true,
-      subject: true,
-      bodyText: true,
-      bodyPreview: true,
-      draftMeta: true,
+      ...DRAFT_ROW_SELECT,
       account: {
         select: {
           id: true,

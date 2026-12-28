@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { isPushConfigured } from "@/lib/push/config";
 import { deviceKindFromUserAgent } from "@/lib/push/device";
+import { pushNotConfiguredResponse } from "@/lib/push/route-response";
 import { deletePushSubscription, savePushSubscription } from "@/lib/push/subscriptions";
 
 /**
@@ -41,12 +42,7 @@ export async function POST(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  if (!isPushConfigured()) {
-    return NextResponse.json(
-      { error: "Push notifications are not configured on this instance" },
-      { status: 503 },
-    );
-  }
+  if (!isPushConfigured()) return pushNotConfiguredResponse();
 
   const parsed = subscribeBodySchema.safeParse(await request.json().catch(() => undefined));
   if (!parsed.success) {

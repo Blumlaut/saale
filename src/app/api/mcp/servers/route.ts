@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { loadMcpOAuthCredentialIds } from "@/lib/mcp/oauth";
+import { mcpWriteResponse } from "@/lib/mcp/route-response";
 import {
   createMcpServer,
   INSTANCE_MCP_SERVERS,
@@ -51,8 +52,8 @@ export async function POST(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
-  const result = await createMcpServer(userMcpServers(authResult.user.id), await request.json());
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-
-  return NextResponse.json({ server: toMcpServerView(result.server) }, { status: 201 });
+  return mcpWriteResponse(
+    await createMcpServer(userMcpServers(authResult.user.id), await request.json()),
+    { created: true },
+  );
 }

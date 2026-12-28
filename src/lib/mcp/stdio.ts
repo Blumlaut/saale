@@ -15,7 +15,7 @@ import { exec, kill, writeInput } from "@/lib/sandbox/client";
 import { resolveSandboxEnv } from "@/lib/sandbox/env";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { userWorkspacePath } from "@/lib/sandbox/workspace";
-import type { McpProbeResult } from "./probe";
+import { describeConnectedClient, MCP_CLIENT_INFO, type McpProbeResult } from "./probe";
 
 /** How one configured stdio server is started. */
 export interface WorkspaceCommand {
@@ -203,11 +203,7 @@ export async function probeStdioMcpServer(
   command: WorkspaceCommand,
   options: { timeoutMs: number },
 ): Promise<McpProbeResult> {
-  const client = new McpClient({
-    name: "saale",
-    version: "1",
-    requestTimeoutMs: options.timeoutMs,
-  });
+  const client = new McpClient({ ...MCP_CLIENT_INFO, requestTimeoutMs: options.timeoutMs });
   const transport = createWorkspaceMcpTransport({
     ...command,
     closeTimeoutMs: PROBE_CLOSE_TIMEOUT_MS,
@@ -215,16 +211,7 @@ export async function probeStdioMcpServer(
 
   try {
     await client.connect(transport);
-    const tools = await client.listTools();
-    return {
-      serverName: client.serverInfo?.name ?? null,
-      serverVersion: client.serverInfo?.version ?? null,
-      instructions: client.instructions ?? null,
-      tools: tools.map((tool) => ({
-        name: tool.name,
-        description: tool.description ?? null,
-      })),
-    };
+    return await describeConnectedClient(client);
   } catch (err) {
     throw describeCommandFailure(err, transport.stderr, command.name);
   } finally {

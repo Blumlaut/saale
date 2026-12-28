@@ -23,6 +23,25 @@ import {
 const FLAG_SEEN = "\\Seen";
 const FLAG_FLAGGED = "\\Flagged";
 
+/** An IMAP client for an account row, not yet connected. */
+export function imapClientFor(account: {
+  email: string;
+  imapHost: string;
+  imapPort: number;
+  imapSecure: boolean;
+  encryptedPassword: string;
+}): ImapFlow {
+  return new ImapFlow({
+    host: account.imapHost,
+    port: account.imapPort,
+    secure: account.imapSecure,
+    auth: {
+      user: account.email,
+      pass: decrypt(account.encryptedPassword),
+    },
+  });
+}
+
 /**
  * Connect to an IMAP server for an email account.
  * Returns an ImapFlow instance. caller is responsible for logout().
@@ -41,20 +60,34 @@ export async function connectImap(accountId: string): Promise<{
     throw new Error(`Email account ${accountId} not found`);
   }
 
-  const password = decrypt(account.encryptedPassword);
-
-  const mailbox = new ImapFlow({
-    host: account.imapHost,
-    port: account.imapPort,
-    secure: account.imapSecure,
-    auth: {
-      user: account.email,
-      pass: password,
-    },
-  });
+  const mailbox = imapClientFor(account);
 
   await mailbox.connect();
   return { mailbox, email: account.email, specialFolders: account.specialFolders };
+}
+
+/** Set and remove the flags a message update asks for, on one open mailbox. */
+async function applyMessageFlags(
+  mailbox: ImapFlow,
+  numericUid: number,
+  state: { isRead?: boolean; isStarred?: boolean },
+): Promise<void> {
+  const flagsToSet: string[] = [];
+  const flagsToRemove: string[] = [];
+
+  if (state.isRead !== undefined) {
+    (state.isRead ? flagsToSet : flagsToRemove).push(FLAG_SEEN);
+  }
+  if (state.isStarred !== undefined) {
+    (state.isStarred ? flagsToSet : flagsToRemove).push(FLAG_FLAGGED);
+  }
+
+  if (flagsToSet.length > 0) {
+    await mailbox.messageFlagsAdd([numericUid], flagsToSet, { uid: true });
+  }
+  if (flagsToRemove.length > 0) {
+    await mailbox.messageFlagsRemove([numericUid], flagsToRemove, { uid: true });
+  }
 }
 
 /**
@@ -86,33 +119,7 @@ export async function syncMessageFlags(
 
   try {
     await mailbox.mailboxOpen(folder);
-
-    const flagsToSet: string[] = [];
-    const flagsToRemove: string[] = [];
-
-    if (options.isRead !== undefined) {
-      if (options.isRead) {
-        flagsToSet.push(FLAG_SEEN);
-      } else {
-        flagsToRemove.push(FLAG_SEEN);
-      }
-    }
-
-    if (options.isStarred !== undefined) {
-      if (options.isStarred) {
-        flagsToSet.push(FLAG_FLAGGED);
-      } else {
-        flagsToRemove.push(FLAG_FLAGGED);
-      }
-    }
-
-    if (flagsToSet.length > 0) {
-      await mailbox.messageFlagsAdd([numericUid], flagsToSet, { uid: true });
-    }
-
-    if (flagsToRemove.length > 0) {
-      await mailbox.messageFlagsRemove([numericUid], flagsToRemove, { uid: true });
-    }
+    await applyMessageFlags(mailbox, numericUid, options);
   } catch {
     // Best-effort: log but don't fail the operation
     console.warn(`[imap] Failed to sync flags for UID ${uid} in ${folder} (account ${accountId})`);
@@ -458,27 +465,7 @@ export async function syncMessagesBatch(
 
       // Process each message in the group
       for (const msg of group) {
-        const numericUid = toUid(msg.uid);
-        const flagsToSet: string[] = [];
-        const flagsToRemove: string[] = [];
-
-        if (msg.isRead !== undefined) {
-          if (msg.isRead) flagsToSet.push(FLAG_SEEN);
-          else flagsToRemove.push(FLAG_SEEN);
-        }
-
-        if (msg.isStarred !== undefined) {
-          if (msg.isStarred) flagsToSet.push(FLAG_FLAGGED);
-          else flagsToRemove.push(FLAG_FLAGGED);
-        }
-
-        if (flagsToSet.length > 0) {
-          await mailbox.messageFlagsAdd([numericUid], flagsToSet, { uid: true });
-        }
-
-        if (flagsToRemove.length > 0) {
-          await mailbox.messageFlagsRemove([numericUid], flagsToRemove, { uid: true });
-        }
+        await applyMessageFlags(mailbox, toUid(msg.uid), msg);
       }
 
       await mailbox.mailboxClose();

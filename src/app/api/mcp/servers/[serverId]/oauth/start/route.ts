@@ -1,9 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { startMcpOAuthSignIn } from "@/lib/mcp/oauth";
-import { describeMcpSignInError } from "@/lib/mcp/oauth-errors";
+import { mcpSignInFailureResponse, requireOwnedMcpServer } from "@/lib/mcp/route-response";
 import { getRequestPublicUrl } from "@/lib/public-url";
 import { evictUserSessions } from "@/lib/pi/agent-pool";
 
@@ -17,13 +15,10 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ serverId: string }> },
 ) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-  const userId = authResult.user.id;
-
   const { serverId } = await params;
-  const server = await prisma.mcpServer.findFirst({ where: { id: serverId, userId } });
-  if (!server) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const owned = await requireOwnedMcpServer(serverId);
+  if (!owned.ok) return owned.response;
+  const { server, userId } = owned;
 
   // A command authenticates with the account's own variables; there is no
   // endpoint a browser sign-in could issue a token for.
@@ -50,8 +45,6 @@ export async function POST(
 
     return NextResponse.json(result);
   } catch (err) {
-    console.error(`Failed to start the MCP OAuth sign-in for server ${serverId}:`, err);
-    const problem = describeMcpSignInError(err);
-    return NextResponse.json({ error: problem.message }, { status: problem.status });
+    return mcpSignInFailureResponse(err, `start the MCP OAuth sign-in for server ${serverId}`);
   }
 }

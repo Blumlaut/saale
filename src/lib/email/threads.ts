@@ -3,7 +3,12 @@ import { prisma } from "@/lib/db";
 import { fetchMessageBody } from "@/lib/email/imap";
 import { bodyNeedsRead, resolveInlineImages } from "@/lib/email/sanitize-html";
 import { parseSearchTerms } from "@/lib/search/terms";
-import type { EmailMessageDetail, MailAttachment, MailThread } from "@/types/mail";
+import type {
+  EmailMessageDetail,
+  MailAttachment,
+  MailThread,
+  MailThreadFields,
+} from "@/types/mail";
 
 /** Bodies are stored twice; a list entry never needs more than a preview. */
 const SNIPPET_LENGTH = 500;
@@ -61,17 +66,7 @@ export interface MailThreadQuery {
 }
 
 /** One row of the thread query, as postgres returns it. */
-interface ThreadRow {
-  key: string;
-  accountId: string;
-  folder: string;
-  subject: string;
-  participants: Array<{ name: string | null; email: string }>;
-  messageCount: number;
-  unreadCount: number;
-  hasAttachments: boolean;
-  isStarred: boolean;
-  isDraft: boolean;
+interface ThreadRow extends MailThreadFields {
   /** The newest message carries the server's \Draft flag. */
   lastIsDraft: boolean;
   snippet: string | null;

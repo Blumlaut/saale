@@ -1,7 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
+import { requireOwnedMcpServer } from "@/lib/mcp/route-response";
 import { readCachedMcpTools } from "@/lib/mcp/tool-cache";
 
 /**
@@ -15,13 +14,9 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ serverId: string }> },
 ) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-  const userId = authResult.user.id;
-
   const { serverId } = await params;
-  const server = await prisma.mcpServer.findFirst({ where: { id: serverId, userId } });
-  if (!server) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const owned = await requireOwnedMcpServer(serverId);
+  if (!owned.ok) return owned.response;
 
-  return NextResponse.json({ tools: await readCachedMcpTools(server) });
+  return NextResponse.json({ tools: await readCachedMcpTools(owned.server) });
 }

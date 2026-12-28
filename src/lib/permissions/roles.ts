@@ -17,6 +17,7 @@ import { defaultStatements } from "better-auth/plugins/admin/access";
 import type { Role } from "better-auth/plugins/access";
 import type { Prisma } from "@prisma/client";
 import { ADMIN_ACTIONS, saaleAccessControl, type PermissionResource } from "./statements";
+import { splitCommaList } from "@/lib/utils";
 
 export const USER_ACTIONS = [...defaultStatements.user] as const;
 export const SESSION_ACTIONS = [...defaultStatements.session] as const;
@@ -209,8 +210,5 @@ export function buildAccessRole(permissions: RolePermissions): Role {
 
 /** Role names in a stored role string, trimmed and without blanks. */
 export function splitRoles(role: string): string[] {
-  return role
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean);
+  return splitCommaList(role);
 }

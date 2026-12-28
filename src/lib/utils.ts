@@ -21,6 +21,14 @@ export const OVERLAY_EXIT_MS = 200;
 export const ROW_ACTION =
   "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 any-pointer-coarse:opacity-100 data-popup-open:opacity-100";
 
+/** A comma-separated list as trimmed, non-empty entries. */
+export function splitCommaList(value: string): string[] {
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
 /** Format a byte count for display (e.g. 1536 → "1.5 KB", 20 GB → "20.1 GB"). */
 export function formatFileSize(bytes: number): string {
   if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(1)} TB`;

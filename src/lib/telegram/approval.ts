@@ -7,6 +7,7 @@ import { createBot } from "./client";
 import { getEnabledTelegramBot } from "./bot";
 import { getLinkByTelegramUserId, getLinkByUserId } from "./links";
 import type { ApprovalCardId } from "./approval-cards";
+import { escapeHtml } from "./html";
 
 /** Redis key prefix for short approval tokens. */
 const TOKEN_KEY_PREFIX = "saale:approval-token:";
@@ -215,13 +216,4 @@ function formatArgsPreview(args: Record<string, unknown>): string {
       return `${key}=${str.slice(0, 80)}`;
     })
     .join("\n");
-}
-
-/** Escape HTML special characters for Telegram HTML mode. */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
