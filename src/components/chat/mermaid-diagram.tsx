@@ -1,8 +1,9 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo } from "react";
 import { CodeBlock } from "./code-block";
-import { useRichBlockTheme, type RichBlockTheme } from "./rich-block-theme";
+import { useRichBlock, type RichBlockContext } from "./use-rich-block";
+import type { RichBlockTheme } from "./rich-block-theme";
 
 interface MermaidDiagramProps {
   /** The Mermaid source written in the fence. */
@@ -16,40 +17,9 @@ type MermaidApi = typeof import("mermaid").default;
  * it cannot render, falls back to the code block.
  */
 export const MermaidDiagram = memo(function MermaidDiagram({ code }: MermaidDiagramProps) {
-  const theme = useRichBlockTheme();
-  const containerRef = useRef<HTMLDivElement>(null);
-  /** The source that failed, so the next fence on this instance still draws. */
-  const [failedSource, setFailedSource] = useState<string | null>(null);
+  const { containerRef, failed } = useRichBlock(code, "Mermaid diagram", drawMermaid);
 
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element) return;
-
-    let cancelled = false;
-
-    void (async () => {
-      try {
-        const { default: mermaid } = await import("mermaid");
-        if (cancelled) return;
-        initializeTheme(mermaid, theme);
-        await mermaid.parse(code);
-        const { svg } = await mermaid.render(nextRenderId(), code);
-        if (cancelled) return;
-        element.innerHTML = svg;
-        pinNaturalWidth(element.querySelector("svg"));
-      } catch (err) {
-        console.error("Failed to render a Mermaid diagram:", err);
-        if (!cancelled) setFailedSource(code);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      element.innerHTML = "";
-    };
-  }, [code, theme]);
-
-  if (failedSource === code) return <CodeBlock>{code}</CodeBlock>;
+  if (failed) return <CodeBlock>{code}</CodeBlock>;
 
   return (
     <div data-rich-block="mermaid" className="my-3 overflow-x-auto last:mb-0">
@@ -57,6 +27,23 @@ export const MermaidDiagram = memo(function MermaidDiagram({ code }: MermaidDiag
     </div>
   );
 });
+
+async function drawMermaid(
+  element: HTMLDivElement,
+  { source, theme, isCancelled }: RichBlockContext,
+) {
+  const { default: mermaid } = await import("mermaid");
+  if (isCancelled()) return;
+  initializeTheme(mermaid, theme);
+  await mermaid.parse(source);
+  const { svg } = await mermaid.render(nextRenderId(), source);
+  if (isCancelled()) return;
+  element.innerHTML = svg;
+  pinNaturalWidth(element.querySelector("svg"));
+  return () => {
+    element.innerHTML = "";
+  };
+}
 
 /** Mermaid keys its own DOM by render id, so every render takes a fresh one. */
 let renderCount = 0;

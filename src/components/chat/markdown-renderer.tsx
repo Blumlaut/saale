@@ -319,117 +319,49 @@ function textOf(node: ExtraProps["node"]): string {
     .join("");
 }
 
+/** A markdown element that only adds its classes and passes the rest through. */
+function styledElement<Tag extends keyof React.JSX.IntrinsicElements>(
+  tag: Tag,
+  baseClassName: string,
+  defaults?: Partial<React.JSX.IntrinsicElements[Tag]>,
+): React.ComponentType<React.JSX.IntrinsicElements[Tag] & ExtraProps> {
+  return function Styled({
+    className,
+    children,
+    node: _node,
+    ...props
+  }: React.JSX.IntrinsicElements[Tag] & ExtraProps) {
+    return React.createElement(
+      tag,
+      { ...defaults, className: cn(baseClassName, className), ...props },
+      children,
+    );
+  };
+}
+
 const BASE_COMPONENTS = {
   /* ---- Headings ---- */
-  h1: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
-    <h1
-      className={cn(
-        "mt-6 mb-3 text-lg leading-tight font-semibold tracking-tight first:mt-0",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </h1>
+  h1: styledElement(
+    "h1",
+    "mt-6 mb-3 text-lg leading-tight font-semibold tracking-tight first:mt-0",
   ),
-  h2: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
-    <h2
-      className={cn("mt-5 mb-2 text-base leading-snug font-medium first:mt-0", className)}
-      {...props}
-    >
-      {children}
-    </h2>
-  ),
-  h3: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
-    <h3
-      className={cn("mt-4 mb-2 text-sm leading-snug font-medium first:mt-0", className)}
-      {...props}
-    >
-      {children}
-    </h3>
-  ),
-  h4: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLHeadingElement> & ExtraProps) => (
-    <h4
-      className={cn("mt-4 mb-1 text-sm leading-snug font-medium first:mt-0", className)}
-      {...props}
-    >
-      {children}
-    </h4>
-  ),
+  h2: styledElement("h2", "mt-5 mb-2 text-base leading-snug font-medium first:mt-0"),
+  h3: styledElement("h3", "mt-4 mb-2 text-sm leading-snug font-medium first:mt-0"),
+  h4: styledElement("h4", "mt-4 mb-1 text-sm leading-snug font-medium first:mt-0"),
 
   /* ---- Paragraphs ---- */
-  p: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLParagraphElement> & ExtraProps) => (
-    <p className={cn("mb-3 leading-relaxed last:mb-0", className)} {...props}>
-      {children}
-    </p>
-  ),
+  p: styledElement("p", "mb-3 leading-relaxed last:mb-0"),
 
   /* ---- Links ---- */
-  a: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.AnchorHTMLAttributes<HTMLAnchorElement> & ExtraProps) => (
-    <a
-      className={cn(
-        "text-primary decoration-muted-foreground/30 underline-offset-4 transition-colors hover:decoration-current",
-        className,
-      )}
-      target="_blank"
-      rel="noopener noreferrer"
-      {...props}
-    >
-      {children}
-    </a>
+  a: styledElement(
+    "a",
+    "text-primary decoration-muted-foreground/30 underline-offset-4 transition-colors hover:decoration-current",
+    { target: "_blank", rel: "noopener noreferrer" },
   ),
 
   /* ---- Strong / Emphasis ---- */
-  strong: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLElement> & ExtraProps) => (
-    <strong className={cn("font-semibold", className)} {...props}>
-      {children}
-    </strong>
-  ),
-  em: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLElement> & ExtraProps) => (
-    <em className={cn("italic", className)} {...props}>
-      {children}
-    </em>
-  ),
+  strong: styledElement("strong", "font-semibold"),
+  em: styledElement("em", "italic"),
 
   /* ---- Inline code ---- */
   code: ({ node: _node, ...props }: React.ComponentProps<"code"> & ExtraProps) => {
@@ -449,18 +381,9 @@ const BASE_COMPONENTS = {
   },
 
   /* ---- Blockquote ---- */
-  blockquote: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLQuoteElement> & ExtraProps) => (
-    <blockquote
-      className={cn("border-muted-foreground/40 text-muted-foreground border-l-2 pl-4", className)}
-      {...props}
-    >
-      {children}
-    </blockquote>
+  blockquote: styledElement(
+    "blockquote",
+    "border-muted-foreground/40 text-muted-foreground border-l-2 pl-4",
   ),
 
   /* ---- Horizontal rule ---- */
@@ -496,97 +419,19 @@ const BASE_COMPONENTS = {
       </table>
     </div>
   ),
-  thead: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLTableSectionElement> & ExtraProps) => (
-    <thead className={cn(className)} {...props}>
-      {children}
-    </thead>
+  thead: styledElement("thead", ""),
+  tbody: styledElement("tbody", ""),
+  tr: styledElement("tr", "border-border/20 border-b transition-colors last:border-b-0"),
+  th: styledElement(
+    "th",
+    "border-border/30 text-foreground bg-card border-b px-4 py-2.5 font-medium",
   ),
-  tbody: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLTableSectionElement> & ExtraProps) => (
-    <tbody className={cn(className)} {...props}>
-      {children}
-    </tbody>
-  ),
-  tr: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLTableRowElement> & ExtraProps) => (
-    <tr
-      className={cn("border-border/20 border-b transition-colors last:border-b-0", className)}
-      {...props}
-    >
-      {children}
-    </tr>
-  ),
-  th: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLTableHeaderCellElement> & ExtraProps) => (
-    <th
-      className={cn(
-        "border-border/30 text-foreground bg-card border-b px-4 py-2.5 font-medium",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-    </th>
-  ),
-  td: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLTableDataCellElement> & ExtraProps) => (
-    <td className={cn("text-muted-foreground px-4 py-2.5", className)} {...props}>
-      {children}
-    </td>
-  ),
+  td: styledElement("td", "text-muted-foreground px-4 py-2.5"),
 
   /* ---- Lists ---- */
-  ul: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLUListElement> & ExtraProps) => (
-    <ul className={cn("mb-3 list-disc pl-5 leading-relaxed last:mb-0", className)} {...props}>
-      {children}
-    </ul>
-  ),
-  ol: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLOListElement> & ExtraProps) => (
-    <ol className={cn("mb-3 list-decimal pl-5 leading-relaxed last:mb-0", className)} {...props}>
-      {children}
-    </ol>
-  ),
-  li: ({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.HTMLAttributes<HTMLLIElement> & ExtraProps) => (
-    <li className={cn("mb-1 last:mb-0", className)} {...props}>
-      {children}
-    </li>
-  ),
+  ul: styledElement("ul", "mb-3 list-disc pl-5 leading-relaxed last:mb-0"),
+  ol: styledElement("ol", "mb-3 list-decimal pl-5 leading-relaxed last:mb-0"),
+  li: styledElement("li", "mb-1 last:mb-0"),
 
   /* ---- Task list items ---- */
   input: ({ checked }: React.InputHTMLAttributes<HTMLInputElement>) => (

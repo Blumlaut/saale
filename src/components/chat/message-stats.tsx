@@ -1,13 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useHoverPopover } from "@/hooks/use-hover-popover";
 import { mergeTurnStats, type TurnStats } from "@/lib/pi/turn-stats";
 import { cn } from "@/lib/utils";
 import { TurnStatsCard } from "./turn-stats-card";
-
-/** Hover closes after this, so the pointer can cross the gap into the card. */
-const CLOSE_DELAY_MS = 150;
 
 interface MessageStatsProps {
   /** The group's turns, in order. Empty or all-missing renders the plain time. */
@@ -24,22 +21,7 @@ interface MessageStatsProps {
  * toggled it shut would fight the hover that opened it.
  */
 export function MessageStats({ turns, createdAt }: MessageStatsProps) {
-  const [open, setOpen] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const cancelClose = useCallback(() => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  }, []);
-
-  const scheduleClose = useCallback(() => {
-    cancelClose();
-    closeTimer.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
-  }, [cancelClose]);
-
-  useEffect(() => cancelClose, [cancelClose]);
+  const { open, setOpen, cancelClose, scheduleClose } = useHoverPopover();
 
   const stats = mergeTurnStats(turns);
   const time = new Date(createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

@@ -414,43 +414,29 @@ export function wireStreamListeners(opts: StreamListenerOpts) {
     }
   });
 
-  eventSource.addEventListener("tool_pending", (event: MessageEvent) => {
-    markLoading();
-    const parsed = parseEvent<{
-      turnId: string;
-      toolCallId: string;
-      toolName: string;
-      args: Record<string, unknown>;
-    }>(event.data);
-    if (parsed) {
-      dispatch({
-        type: "tool_pending",
-        turnId: parsed.turnId,
-        toolCallId: parsed.toolCallId,
-        toolName: parsed.toolName,
-        args: parsed.args ?? {},
-      });
-    }
-  });
-
-  eventSource.addEventListener("tool_start", (event: MessageEvent) => {
-    markLoading();
-    const parsed = parseEvent<{
-      turnId: string;
-      toolCallId: string;
-      toolName: string;
-      args: Record<string, unknown>;
-    }>(event.data);
-    if (parsed) {
-      dispatch({
-        type: "tool_start",
-        turnId: parsed.turnId,
-        toolCallId: parsed.toolCallId,
-        toolName: parsed.toolName,
-        args: parsed.args,
-      });
-    }
-  });
+  /** `tool_pending` is a call whose arguments the model is still writing. */
+  const listenToolCall = (type: "tool_pending" | "tool_start") => {
+    eventSource.addEventListener(type, (event: MessageEvent) => {
+      markLoading();
+      const parsed = parseEvent<{
+        turnId: string;
+        toolCallId: string;
+        toolName: string;
+        args: Record<string, unknown>;
+      }>(event.data);
+      if (parsed) {
+        dispatch({
+          type,
+          turnId: parsed.turnId,
+          toolCallId: parsed.toolCallId,
+          toolName: parsed.toolName,
+          args: type === "tool_pending" ? (parsed.args ?? {}) : parsed.args,
+        });
+      }
+    });
+  };
+  listenToolCall("tool_pending");
+  listenToolCall("tool_start");
 
   eventSource.addEventListener("tool_update", (event: MessageEvent) => {
     markLoading();

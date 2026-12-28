@@ -1,11 +1,10 @@
 "use client";
 
 import { type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { GlassPanel, GlassPanelContent } from "@/components/ui/glass-panel";
 import { Button } from "@/components/ui/button";
+import { useNewChat } from "@/hooks/use-new-chat";
 import { MessageSkeleton } from "./message-skeleton";
-import { createChatSession } from "@/lib/chat-session";
 import { MessageSquarePlus, Ghost } from "lucide-react";
 
 /**
@@ -40,15 +39,7 @@ interface ChatEmptyStateProps {
 
 /** The welcome beside the chat list. Phones land on the list itself. */
 export function ChatEmptyState({ temporaryMode, starting = false }: ChatEmptyStateProps) {
-  const router = useRouter();
-
-  const handleNewChat = () => {
-    createChatSession({ temporary: temporaryMode })
-      .then((session) => router.push(`/dashboard/chat/${session.id}`))
-      .catch((err) => {
-        console.error("Failed to create chat session:", err);
-      });
-  };
+  const handleNewChat = useNewChat(temporaryMode);
 
   return (
     <GlassPanel className="flex flex-1 flex-col overflow-hidden rounded-none border-0 md:rounded-2xl">

@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo } from "react";
 import type { Config, VisualizationSpec } from "vega-embed";
 import { CodeBlock } from "./code-block";
-import { useRichBlockTheme, type RichBlockTheme } from "./rich-block-theme";
+import { useRichBlock, type RichBlockContext } from "./use-rich-block";
+import type { RichBlockTheme } from "./rich-block-theme";
 
 interface VegaChartProps {
   /** The Vega-Lite JSON written in the fence. */
@@ -39,53 +40,37 @@ type ChartSpec = Record<string, unknown>;
  */
 export const VegaChart = memo(function VegaChart({ spec }: VegaChartProps) {
   const parsed = useMemo(() => parseSpec(spec), [spec]);
-  const theme = useRichBlockTheme();
-  const containerRef = useRef<HTMLDivElement>(null);
-  /** The source that failed, so the next fence on this instance still draws. */
-  const [failedSource, setFailedSource] = useState<string | null>(null);
 
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!parsed || !element) return;
-
-    let cancelled = false;
-    let finalize: (() => void) | undefined;
-
-    void (async () => {
-      try {
-        const [{ default: embed }, { expressionInterpreter }] = await Promise.all([
-          import("vega-embed"),
-          import("vega-interpreter"),
-        ]);
-        if (cancelled) return;
-        const result = await embed(element, toRenderable(parsed), {
-          mode: "vega-lite",
-          actions: false,
-          renderer: "svg",
-          config: chartConfig(theme),
-          // The app's CSP has no `unsafe-eval`. Vega builds its expressions with
-          // `Function`, so a production build renders nothing without this.
-          ast: true,
-          expr: expressionInterpreter,
-        });
-        if (cancelled) {
-          result.finalize();
-          return;
-        }
-        finalize = result.finalize;
-      } catch (err) {
-        console.error("Failed to render a Vega-Lite chart:", err);
-        if (!cancelled) setFailedSource(spec);
+  const draw = useCallback(
+    async (element: HTMLDivElement, { theme, isCancelled }: RichBlockContext) => {
+      if (!parsed) return;
+      const [{ default: embed }, { expressionInterpreter }] = await Promise.all([
+        import("vega-embed"),
+        import("vega-interpreter"),
+      ]);
+      if (isCancelled()) return;
+      const result = await embed(element, toRenderable(parsed), {
+        mode: "vega-lite",
+        actions: false,
+        renderer: "svg",
+        config: chartConfig(theme),
+        // The app's CSP has no `unsafe-eval`. Vega builds its expressions with
+        // `Function`, so a production build renders nothing without this.
+        ast: true,
+        expr: expressionInterpreter,
+      });
+      if (isCancelled()) {
+        result.finalize();
+        return;
       }
-    })();
+      return result.finalize;
+    },
+    [parsed],
+  );
 
-    return () => {
-      cancelled = true;
-      finalize?.();
-    };
-  }, [parsed, spec, theme]);
+  const { containerRef, failed } = useRichBlock(spec, "Vega-Lite chart", draw);
 
-  if (!parsed || failedSource === spec) return <CodeBlock>{spec}</CodeBlock>;
+  if (!parsed || failed) return <CodeBlock>{spec}</CodeBlock>;
 
   return (
     <div data-rich-block="vega-lite" className="my-3 overflow-hidden last:mb-0">

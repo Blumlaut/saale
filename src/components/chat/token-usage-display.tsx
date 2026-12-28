@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,14 +12,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useHoverPopover } from "@/hooks/use-hover-popover";
 import { formatTokens } from "@/lib/format";
 import type { TurnStats } from "@/lib/pi/turn-stats";
 import { cn } from "@/lib/utils";
 import { TurnStatsCard } from "./turn-stats-card";
 import type { TokenUsage } from "./types";
-
-/** Hover closes after this, so the pointer can cross the gap into the card. */
-const CLOSE_DELAY_MS = 150;
 
 /**
  * Percent of the context window in use.
@@ -49,22 +47,7 @@ interface ContextCircleProps {
 
 export function ContextCircle({ usage, turns = [], isCompacting, onCompact }: ContextCircleProps) {
   const [showConfirm, setShowConfirm] = useState(false);
-  const [open, setOpen] = useState(false);
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const cancelClose = useCallback(() => {
-    if (closeTimer.current) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  }, []);
-
-  const scheduleClose = useCallback(() => {
-    cancelClose();
-    closeTimer.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
-  }, [cancelClose]);
-
-  useEffect(() => cancelClose, [cancelClose]);
+  const { open, setOpen, cancelClose, scheduleClose } = useHoverPopover();
 
   const size = 32; // 8px = h-8 w-8
   const strokeWidth = 3;
@@ -89,7 +72,7 @@ export function ContextCircle({ usage, turns = [], isCompacting, onCompact }: Co
     cancelClose();
     setOpen(false);
     setShowConfirm(true);
-  }, [isCompacting, cancelClose]);
+  }, [isCompacting, cancelClose, setOpen]);
 
   const hasStats = turns.some((turn) => turn !== undefined);
 
