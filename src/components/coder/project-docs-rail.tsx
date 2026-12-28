@@ -38,11 +38,11 @@ import { formatRelativeDate } from "@/lib/format";
 import { broadcastFilesChanged } from "@/lib/files/events";
 import { dirName, relativeToRoot } from "@/lib/files/paths";
 import { DOC_PARAM, docQuery, documentPath } from "@/lib/coder/doc-path";
-import { createChatSession } from "@/lib/chat-session";
 import type { FileEntry, FileListing } from "@/lib/files/types";
 import { cn } from "@/lib/utils";
 import { NewDocumentDialog } from "./new-document-dialog";
 import { GroupHeading, RailRow, RailSkeleton } from "./rail";
+import { useCoderChatStarter } from "./use-coder-data";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
 /** How a folder's contents are grouped, by extension. */
@@ -83,6 +83,7 @@ export function ProjectDocsRail({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const startChat = useCoderChatStarter();
   const [dir, setDir] = useState(() => (activeDoc ? dirName(activeDoc) : project.repoPath));
   const [listing, setListing] = useState<FileListing | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -242,15 +243,6 @@ export function ProjectDocsRail({
       </DropdownMenu>
     ) : null;
 
-  const startChat = async () => {
-    try {
-      const chat = await createChatSession({ projectId: project.id });
-      router.push(chatHref(chat.id));
-    } catch (err) {
-      console.error(`Failed to start a chat in ${project.name}:`, err);
-    }
-  };
-
   return (
     <div
       data-slot="docs-drop-zone"
@@ -377,7 +369,7 @@ export function ProjectDocsRail({
           <GroupHeading
             label="Chats"
             count={chats.sessions.length}
-            action={{ label: "New chat", onClick: () => void startChat() }}
+            action={{ label: "New chat", onClick: () => startChat(project.id, chatHref) }}
           />
           <ChatSessionRows
             list={chats}

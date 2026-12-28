@@ -3,13 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchJson, isNotFound } from "@/lib/http";
+import type { CoderChatMode, CoderSessionStatus } from "@/lib/coder/session-types";
 import type { ProjectKind } from "@/lib/coder/project-kind";
 import { createChatSession } from "@/lib/chat-session";
 import { useRowWorkPoll } from "@/hooks/use-row-work-poll";
 import { useChatsChanged } from "@/hooks/use-chats-changed";
 
-/** How a project hands its chats their checkout. */
-export type CoderChatMode = "worktree" | "repo";
+export type {
+  CoderChange,
+  CoderChatMode,
+  CoderCommit,
+  CoderRemote,
+  CoderScript,
+} from "@/lib/coder/session-types";
 
 /** A project as the list shows it. */
 export interface CoderProjectSummary {
@@ -68,37 +74,6 @@ export interface CoderProjectPullRequest {
   checkedAt: string;
 }
 
-/** One changed path in a chat's worktree. */
-export interface CoderChange {
-  path: string;
-  originalPath: string | null;
-  added: number | null;
-  deleted: number | null;
-  staged: boolean;
-  unstaged: boolean;
-  untracked: boolean;
-  /** git could not merge this path. */
-  conflicted: boolean;
-}
-
-export interface CoderCommit {
-  sha: string;
-  shortSha: string;
-  subject: string;
-  date: string;
-  author: string;
-  /** What points at this commit: branches, remotes, tags. */
-  refs: string[];
-  /** False when only this checkout has the commit, null without an upstream. */
-  pushed: boolean | null;
-}
-
-/** A remote the checkout pushes to and pulls from. */
-export interface CoderRemote {
-  name: string;
-  url: string;
-}
-
 /** One path a commit touched, as the commit-diff endpoint reports it. */
 export interface CommitDiffFile {
   path: string;
@@ -127,34 +102,11 @@ export interface CoderProvisioning {
 }
 
 /** `GET /api/coder/sessions/:id/status`. */
-export interface CoderSessionState {
-  worktree: { path: string; branch: string; baseSha: string; mode: CoderChatMode } | null;
-  project: {
-    id: string;
-    name: string;
-    slug: string;
-    kind: ProjectKind;
-    repoPath: string;
-  } | null;
-  branch: string;
-  head: string;
-  upstream: string;
-  ahead: number;
-  behind: number;
-  changes: CoderChange[];
-  commits: CoderCommit[];
-  /** True when the branch has older history than this read carries. */
-  commitsTruncated: boolean;
-  remotes: CoderRemote[];
-  /** How many stashes the repo holds. */
-  stashes: number;
-  scripts: { name: string; command: string; runCommand: string }[];
+export interface CoderSessionState extends CoderSessionStatus {
   /** Set while the chat is building its workspace (first message). */
   provisioning: CoderProvisioning | null;
   /** Set when a build ran the setup script and it failed. */
   setupFailure: CoderSetupFailure | null;
-  /** The chat is being removed, so there is no checkout to read. */
-  deleting: boolean;
 }
 
 /** A setup script that failed while the chat's worktree was being built. */
@@ -258,15 +210,18 @@ export function useProjects() {
  *
  * The project's own panel and the landing page's project rows both need this,
  * and a chat created here has no message yet: the page claims nothing, the
- * user types the first one.
+ * user types the first one. A rail that carries its own query string passes
+ * `href`, so the chat it opens keeps the query.
  */
 export function useCoderChatStarter() {
   const router = useRouter();
 
   return useCallback(
-    (projectId: string) => {
+    (projectId: string, href?: (chatId: string) => string) => {
       createChatSession({ projectId })
-        .then((session) => router.push(`/dashboard/coder/${projectId}/${session.id}`))
+        .then((session) =>
+          router.push(href ? href(session.id) : `/dashboard/coder/${projectId}/${session.id}`),
+        )
         .catch((err: unknown) => {
           console.error(`Failed to create a coder chat in ${projectId}:`, err);
         });

@@ -1,7 +1,6 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { remoteDefaultBranch } from "@/lib/coder/git";
 
 /**
@@ -20,10 +19,7 @@ const probeSchema = z.object({
     .refine((value) => !/\s/.test(value), "A clone URL cannot contain whitespace"),
 });
 
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await request.json().catch((err: unknown) => {
     console.error("Unreadable default branch request body:", err);
     return null;
@@ -34,10 +30,10 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const branch = await remoteDefaultBranch(authResult.user.id, parsed.data.cloneUrl);
+    const branch = await remoteDefaultBranch(userId, parsed.data.cloneUrl);
     return NextResponse.json({ branch });
   } catch (err) {
     console.error(`Failed to probe ${parsed.data.cloneUrl} for its default branch:`, err);
     return NextResponse.json({ error: "Could not reach the remote" }, { status: 502 });
   }
-}
+});

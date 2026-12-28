@@ -2,16 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ChevronLeft,
-  CircleDot,
-  ExternalLink,
-  GitPullRequest,
-  MessageSquare,
-  Pin,
-  PinOff,
-  RefreshCw,
-} from "lucide-react";
+import { CircleDot, GitPullRequest, MessageSquare, Pin, PinOff } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { GlassPanel } from "@/components/ui/glass-panel";
@@ -26,6 +17,7 @@ import {
 import type { RepoThreadWithTriage } from "@/lib/coder/issue-types";
 import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import { cn } from "@/lib/utils";
+import { ThreadPaneHeader } from "./thread-pane-header";
 import { threadStateChip } from "./thread-state";
 import { setThreadPin, useProjectIssues } from "./use-project-issues";
 import type { ProjectHeaderInfo } from "./use-project-header";
@@ -80,41 +72,16 @@ export function ProjectThreadsPane({
 
   return (
     <GlassPanel className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-      <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="md:hidden"
-          aria-label="Back to the project"
-          onClick={() => router.push(`/dashboard/coder/${project.id}`)}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium">{copy.title}</p>
-          <p className="text-muted-foreground truncate font-mono text-[10px]">
-            {repo.owner}/{repo.name}
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`Refresh ${copy.many}`}
-          onClick={() => void refresh()}
-          disabled={refreshing}
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          nativeButton={false}
-          aria-label={`All ${copy.many} on GitHub`}
-          render={<a href={openUrl} target="_blank" rel="noreferrer" />}
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      <ThreadPaneHeader
+        projectId={project.id}
+        title={copy.title}
+        repo={repo}
+        refreshing={refreshing}
+        onRefresh={() => void refresh()}
+        refreshLabel={`Refresh ${copy.many}`}
+        openUrl={openUrl}
+        openLabel={`All ${copy.many} on GitHub`}
+      />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
         {viewError && <p className="text-destructive px-1 py-2 text-xs break-words">{viewError}</p>}

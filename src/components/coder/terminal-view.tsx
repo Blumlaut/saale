@@ -7,7 +7,13 @@ import "@xterm/xterm/css/xterm.css";
 import { Ban, CornerDownLeft, Trash2, TerminalSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useColorMode } from "@/hooks/use-color-mode";
-import { terminalTheme } from "./terminal-theme";
+import {
+  TERMINAL_FIT_DEBOUNCE_MS,
+  TERMINAL_FONT_SIZE_PX,
+  TERMINAL_LINE_HEIGHT,
+  TERMINAL_SCROLLBACK_LINES,
+  useTerminalTheme,
+} from "./terminal-surface";
 import { useTerminal, type TerminalSink, type TerminalSize } from "./use-terminal";
 
 /**
@@ -18,13 +24,6 @@ import { useTerminal, type TerminalSink, type TerminalSize } from "./use-termina
  * draw on. Nothing here is a login shell: the worktree is the working directory
  * and there is no way to leave it, because the panel never sends a path.
  */
-
-/** How much a command may print before the oldest lines go. */
-const SCROLLBACK_LINES = 5000;
-const FONT_SIZE_PX = 11;
-const LINE_HEIGHT = 1.35;
-/** A panel drag resizes in steps; the run is told once the drag settles. */
-const FIT_DEBOUNCE_MS = 150;
 
 /** Keys that mean something to a full-screen program, as it expects to read them. */
 const KEYS: Record<string, string> = {
@@ -135,10 +134,10 @@ function TerminalPanel({
     const terminal = new Terminal({
       cols: sizeRef.current.cols,
       rows: sizeRef.current.rows,
-      scrollback: SCROLLBACK_LINES,
+      scrollback: TERMINAL_SCROLLBACK_LINES,
       fontFamily: styles.fontFamily,
-      fontSize: FONT_SIZE_PX,
-      lineHeight: LINE_HEIGHT,
+      fontSize: TERMINAL_FONT_SIZE_PX,
+      lineHeight: TERMINAL_LINE_HEIGHT,
       cursorBlink: true,
       // The prompt row under the terminal is where the keystrokes are typed.
       disableStdin: true,
@@ -166,7 +165,7 @@ function TerminalPanel({
         ? null
         : new ResizeObserver(() => {
             if (timer) clearTimeout(timer);
-            timer = setTimeout(measure, FIT_DEBOUNCE_MS);
+            timer = setTimeout(measure, TERMINAL_FIT_DEBOUNCE_MS);
           });
     observer?.observe(surface);
 
@@ -178,13 +177,7 @@ function TerminalPanel({
     };
   }, [resize]);
 
-  // Paints the terminal, including on the mount that follows its creation.
-  useEffect(() => {
-    const surface = surfaceRef.current;
-    const terminal = terminalRef.current;
-    if (!surface || !terminal) return;
-    terminal.options.theme = terminalTheme(getComputedStyle(surface), mode === "dark");
-  }, [mode]);
+  useTerminalTheme(surfaceRef, terminalRef, mode);
 
   // Let the parent launch commands into this terminal (e.g. a script button).
   const runCommand = useCallback(

@@ -11,7 +11,6 @@ import {
   ChatSessionRows,
   useChatSessionList,
 } from "@/components/chat/chat-session-list";
-import { createChatSession } from "@/lib/chat-session";
 import {
   threadListLabels,
   threadListQuery,
@@ -30,6 +29,7 @@ import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import { cn } from "@/lib/utils";
 import { GroupHeading, RailRow } from "./rail";
 import { threadStateChip } from "./thread-state";
+import { useCoderChatStarter } from "./use-coder-data";
 import { setThreadPin, useProjectIssues } from "./use-project-issues";
 import type { ProjectHeaderInfo } from "./use-project-header";
 
@@ -65,6 +65,7 @@ export function ProjectCodeRail({
   className?: string;
 }) {
   const router = useRouter();
+  const startChat = useCoderChatStarter();
   const { data, error, refreshing, refresh } = useProjectIssues(project.id);
   const chats = useChatSessionList({
     projectId: project.id,
@@ -88,17 +89,6 @@ export function ProjectCodeRail({
     activeThread !== null &&
     activeThread.kind === thread.kind &&
     activeThread.number === thread.number;
-
-  const chatHref = (chatId: string) => `/dashboard/coder/${project.id}/${chatId}`;
-
-  const startChat = async () => {
-    try {
-      const chat = await createChatSession({ projectId: project.id });
-      router.push(chatHref(chat.id));
-    } catch (err) {
-      console.error(`Failed to start a chat in ${project.name}:`, err);
-    }
-  };
 
   const unpin = async (pin: PinnedThread) => {
     try {
@@ -227,7 +217,7 @@ export function ProjectCodeRail({
         <GroupHeading
           label="Chats"
           count={chats.sessions.length}
-          action={{ label: "New chat", onClick: () => void startChat() }}
+          action={{ label: "New chat", onClick: () => startChat(project.id) }}
         />
         <ChatSessionRows
           list={chats}

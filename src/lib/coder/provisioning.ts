@@ -11,7 +11,7 @@
  * own instead of outliving the run on a chat row.
  */
 
-import { getRedis } from "@/lib/redis";
+import { clearChatRecord, parseChatRecord, readChatRecord, writeChatRecord } from "./chat-record";
 import { SETUP_TIMEOUT_SECONDS } from "./project-config";
 
 /** One stage of building a chat's workspace. */
@@ -33,7 +33,8 @@ const PROVISIONING_TTL_SECONDS = SETUP_TIMEOUT_SECONDS * 2;
 
 const STEPS: readonly ProvisioningStep[] = ["worktree", "setup"];
 
-const key = (sessionId: string) => `${PROVISIONING_PREFIX}${sessionId}`;
+/** The record's name in a log line. */
+const LABEL = "provisioning step";
 
 function isStep(value: unknown): value is ProvisioningStep {
   return STEPS.includes(value as ProvisioningStep);
@@ -46,22 +47,12 @@ function isStep(value: unknown): value is ProvisioningStep {
  * the callers show a hint, so they must not be handed a step they cannot name.
  */
 export function parseProvisioning(raw: string | null): ProvisioningState | null {
-  if (!raw) return null;
+  return parseChatRecord(raw, "provisioning record", ({ step, startedAt }) => {
+    if (!isStep(step)) return null;
+    if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return null;
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch (err) {
-    console.error("Ignoring an unreadable provisioning record:", err);
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) return null;
-
-  const { step, startedAt } = parsed as { step?: unknown; startedAt?: unknown };
-  if (!isStep(step)) return null;
-  if (typeof startedAt !== "string" || Number.isNaN(Date.parse(startedAt))) return null;
-
-  return { step, startedAt };
+    return { step, startedAt };
+  });
 }
 
 /** Record that this chat is now at `step`. */
@@ -69,31 +60,22 @@ export async function setProvisioningStep(
   sessionId: string,
   step: ProvisioningStep,
 ): Promise<void> {
-  try {
-    const state: ProvisioningState = { step, startedAt: new Date().toISOString() };
-    await getRedis().set(key(sessionId), JSON.stringify(state), "EX", PROVISIONING_TTL_SECONDS);
-  } catch (err) {
-    // The hint is a courtesy. a chat that cannot say what it is doing still
-    // gets its workspace, so this never fails the run.
-    console.error(`Failed to record the provisioning step for ${sessionId}:`, err);
-  }
+  const state: ProvisioningState = { step, startedAt: new Date().toISOString() };
+  await writeChatRecord({
+    prefix: PROVISIONING_PREFIX,
+    sessionId,
+    value: state,
+    ttlSeconds: PROVISIONING_TTL_SECONDS,
+    label: LABEL,
+  });
 }
 
 /** What this chat is building right now, or null when it is not building any. */
 export async function getProvisioning(sessionId: string): Promise<ProvisioningState | null> {
-  try {
-    return parseProvisioning(await getRedis().get(key(sessionId)));
-  } catch (err) {
-    console.error(`Failed to read the provisioning step for ${sessionId}:`, err);
-    return null;
-  }
+  return parseProvisioning(await readChatRecord(PROVISIONING_PREFIX, sessionId, LABEL));
 }
 
 /** Drop the record once the workspace is ready (or the build gave up). */
 export async function clearProvisioning(sessionId: string): Promise<void> {
-  try {
-    await getRedis().del(key(sessionId));
-  } catch (err) {
-    console.error(`Failed to clear the provisioning step for ${sessionId}:`, err);
-  }
+  await clearChatRecord(PROVISIONING_PREFIX, sessionId, LABEL);
 }

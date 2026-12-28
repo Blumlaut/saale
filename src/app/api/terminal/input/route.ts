@@ -1,8 +1,7 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/api-body";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { sendShellInput } from "@/lib/terminal/shell-sessions";
 
 /**
@@ -14,17 +13,14 @@ import { sendShellInput } from "@/lib/terminal/shell-sessions";
 
 const inputSchema = z.object({ data: z.string().max(64 * 1024) });
 
-export async function POST(request: NextRequest) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
+export const POST = withSession(async ({ request, userId }) => {
   const body = await readJsonBody(request, inputSchema);
   if (!body.ok) return body.response;
 
   const target = request.nextUrl.searchParams.get("target") ?? "";
-  const written = sendShellInput(authResult.user.id, target, body.data.data);
+  const written = sendShellInput(userId, target, body.data.data);
   if (!written) {
     return NextResponse.json({ error: "The terminal is not running" }, { status: 409 });
   }
   return NextResponse.json({ written: body.data.data.length });
-}
+});

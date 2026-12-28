@@ -216,6 +216,47 @@ export function mergeGitconfig(existing: string, settings: readonly ManagedSetti
   return out.join("\n");
 }
 
+/** One line of a `.gitconfig`, and where in the file it sits. */
+interface GitconfigLine {
+  line: string;
+  /** The section it is in, lowercased. */
+  section: string | null;
+  /** The section's subsection, when it has one. */
+  subsection: string | null;
+  /** A `[]` header line. */
+  header: boolean;
+  /** The helper a `helper = ...` credential entry names, else null. */
+  helper: string | null;
+}
+
+/** `existing` read as lines that know which section they belong to. */
+function readGitconfigLines(existing: string): GitconfigLine[] {
+  const read: GitconfigLine[] = [];
+  let section: string | null = null;
+  let subsection: string | null = null;
+
+  for (const line of existing.split("\n")) {
+    const header = SECTION_PATTERN.exec(line);
+    if (header) {
+      section = (header[1] ?? "").toLowerCase();
+      subsection = header[2] ?? null;
+      read.push({ line, section, subsection, header: true, helper: null });
+      continue;
+    }
+
+    let helper: string | null = null;
+    if (section === "credential" && !COMMENT_PATTERN.test(line)) {
+      const entry = ENTRY_PATTERN.exec(line);
+      if (entry && (entry[1] ?? "").toLowerCase() === "helper") {
+        helper = (entry[2] ?? "").trim();
+      }
+    }
+    read.push({ line, section, subsection, header: false, helper });
+  }
+
+  return read;
+}
+
 /**
  * `existing` with exactly one credential helper for `subsection`.
  *
@@ -236,33 +277,27 @@ export function withCredentialHelper(
   command: string,
 ): string {
   const out: string[] = [];
-  let section: string | null = null;
-  let current: string | null = null;
   /** Index in `out` of the target subsection's header, once it was seen. */
   let headerIndex: number | null = null;
   /** Index in `out` of its last non-blank line. */
   let contentIndex: number | null = null;
 
-  for (const line of existing.split("\n")) {
-    const header = SECTION_PATTERN.exec(line);
-    if (header) {
-      section = (header[1] ?? "").toLowerCase();
-      current = header[2] ?? null;
-      out.push(line);
-      if (section === "credential" && current === subsection) headerIndex = out.length - 1;
+  for (const entry of readGitconfigLines(existing)) {
+    if (entry.header) {
+      out.push(entry.line);
+      if (entry.section === "credential" && entry.subsection === subsection) {
+        headerIndex = out.length - 1;
+      }
       continue;
     }
 
-    const inTarget = section === "credential" && current === subsection;
-    if (inTarget && !COMMENT_PATTERN.test(line)) {
-      const entry = ENTRY_PATTERN.exec(line);
-      // Every helper in this subsection goes, whoever wrote it: two entries are
-      // two sources, and which one git asks first is not something to rely on.
-      if (entry && (entry[1] ?? "").toLowerCase() === "helper") continue;
-    }
+    const inTarget = entry.section === "credential" && entry.subsection === subsection;
+    // Every helper in this subsection goes, whoever wrote it: two entries are
+    // two sources, and which one git asks first is not something to rely on.
+    if (inTarget && entry.helper !== null) continue;
 
-    out.push(line);
-    if (inTarget && line.trim()) contentIndex = out.length - 1;
+    out.push(entry.line);
+    if (inTarget && entry.line.trim()) contentIndex = out.length - 1;
   }
 
   const wanted = `\thelper = ${command}`;
@@ -291,26 +326,11 @@ export function withoutCredentialHelper(
   shouldRemove: (helper: string) => boolean,
 ): string {
   const out: string[] = [];
-  let section: string | null = null;
-  let current: string | null = null;
 
-  for (const line of existing.split("\n")) {
-    const header = SECTION_PATTERN.exec(line);
-    if (header) {
-      section = (header[1] ?? "").toLowerCase();
-      current = header[2] ?? null;
-      out.push(line);
-      continue;
-    }
-
-    if (section === "credential" && current === subsection && !COMMENT_PATTERN.test(line)) {
-      const entry = ENTRY_PATTERN.exec(line);
-      if (entry && (entry[1] ?? "").toLowerCase() === "helper") {
-        if (shouldRemove((entry[2] ?? "").trim())) continue;
-      }
-    }
-
-    out.push(line);
+  for (const entry of readGitconfigLines(existing)) {
+    const inTarget = entry.section === "credential" && entry.subsection === subsection;
+    if (inTarget && entry.helper !== null && shouldRemove(entry.helper)) continue;
+    out.push(entry.line);
   }
 
   return out.join("\n");

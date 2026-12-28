@@ -1,6 +1,5 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { withSession } from "@/lib/chat/route";
 import { GitError } from "@/lib/coder/git";
 import {
   loadCommitDiff,
@@ -16,50 +15,40 @@ import {
  * sha and the path are both re-checked against the repo, so a crafted one
  * cannot read a blob the commit never touched.
  */
-export async function GET(
-  request: NextRequest,
-  context: { params: Promise<{ sessionId: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
+export const GET = withSession<{ sessionId: string }>(
+  async ({ request, userId, params: { sessionId } }) => {
+    const params = request.nextUrl.searchParams;
+    const sha = params.get("sha");
 
-  const { sessionId } = await context.params;
-  const params = request.nextUrl.searchParams;
-  const sha = params.get("sha");
+    if (!sha) return NextResponse.json({ error: "sha is required" }, { status: 400 });
 
-  if (!sha) return NextResponse.json({ error: "sha is required" }, { status: 400 });
-
-  try {
-    if (params.has("path")) {
-      const result = await loadCommitDiffFile(
-        authResult.user.id,
-        sessionId,
-        sha,
-        params.get("path") ?? "",
-      );
-      if (result === null) {
-        return NextResponse.json({ error: "No worktree for this chat" }, { status: 404 });
+    try {
+      if (params.has("path")) {
+        const result = await loadCommitDiffFile(userId, sessionId, sha, params.get("path") ?? "");
+        if (result === null) {
+          return NextResponse.json({ error: "No worktree for this chat" }, { status: 404 });
+        }
+        if ("error" in result) {
+          return NextResponse.json({ error: result.error }, { status: result.status });
+        }
+        const body: CommitDiffFileContent = result;
+        return NextResponse.json(body);
       }
-      if ("error" in result) {
-        return NextResponse.json({ error: result.error }, { status: result.status });
-      }
-      const body: CommitDiffFileContent = result;
-      return NextResponse.json(body);
-    }
 
-    const files = await loadCommitDiff(authResult.user.id, sessionId, sha);
-    if (files === null) {
-      return NextResponse.json(
-        { error: "No worktree for this chat, or no such commit" },
-        { status: 404 },
-      );
+      const files = await loadCommitDiff(userId, sessionId, sha);
+      if (files === null) {
+        return NextResponse.json(
+          { error: "No worktree for this chat, or no such commit" },
+          { status: 404 },
+        );
+      }
+      return NextResponse.json({ files });
+    } catch (err) {
+      if (err instanceof GitError) {
+        return NextResponse.json({ error: err.message }, { status: 502 });
+      }
+      console.error(`Failed to read commit diff for ${sessionId}:`, err);
+      return NextResponse.json({ error: "Could not read the commit diff" }, { status: 500 });
     }
-    return NextResponse.json({ files });
-  } catch (err) {
-    if (err instanceof GitError) {
-      return NextResponse.json({ error: err.message }, { status: 502 });
-    }
-    console.error(`Failed to read commit diff for ${sessionId}:`, err);
-    return NextResponse.json({ error: "Could not read the commit diff" }, { status: 500 });
-  }
-}
+  },
+);

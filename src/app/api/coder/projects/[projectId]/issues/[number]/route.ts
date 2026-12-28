@@ -1,9 +1,8 @@
-import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
 import { GithubRepoError } from "@/lib/github";
-import { isThreadKind, parseThreadNumber } from "@/lib/coder/issue-path";
+import { isThreadKind } from "@/lib/coder/issue-path";
 import { loadProjectThread } from "@/lib/coder/project-issues";
+import { withThreadRoute } from "@/lib/coder/thread-route";
 
 /**
  * GET /api/coder/projects/:projectId/issues/:number?kind=issue|pr
@@ -11,25 +10,14 @@ import { loadProjectThread } from "@/lib/coder/project-issues";
  * One issue or pull request with its body, its comments and where its triage
  * stands. `?refresh=1` skips the reading cache.
  */
-export async function GET(
-  request: NextRequest,
-  context: { params: Promise<{ projectId: string; number: string }> },
-) {
-  const authResult = await requireSession();
-  if (!authResult.ok) return authResult.response;
-
-  const { projectId, number: rawNumber } = await context.params;
-  const number = parseThreadNumber(rawNumber);
-  if (number === null) {
-    return NextResponse.json({ error: "Not a GitHub issue number" }, { status: 400 });
-  }
+export const GET = withThreadRoute(async ({ request, userId, projectId, number }) => {
   const rawKind = request.nextUrl.searchParams.get("kind") ?? "issue";
   if (!isThreadKind(rawKind)) {
     return NextResponse.json({ error: "kind must be issue or pr" }, { status: 400 });
   }
 
   try {
-    const body = await loadProjectThread(authResult.user.id, projectId, rawKind, number, {
+    const body = await loadProjectThread(userId, projectId, rawKind, number, {
       refresh: request.nextUrl.searchParams.get("refresh") === "1",
     });
     if (!body) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -53,4 +41,4 @@ export async function GET(
     console.error(`Failed to read ${rawKind} #${number} of project ${projectId}:`, err);
     return NextResponse.json({ error: "Could not read this issue" }, { status: 500 });
   }
-}
+});

@@ -2,15 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ChevronLeft,
-  CircleDot,
-  ExternalLink,
-  GitPullRequest,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+import { CircleDot, GitPullRequest, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +21,8 @@ import type { IssueTriageResult, RepoThreadComment } from "@/lib/coder/issue-typ
 import type { GithubRepoRef } from "@/lib/coder/remote-url";
 import { formatModelId } from "@/lib/pi/model-ref";
 import { cn } from "@/lib/utils";
+import { SectionTitle } from "./section-title";
+import { ThreadPaneHeader } from "./thread-pane-header";
 import { useProjectThread } from "./use-project-issues";
 import type { ProjectHeaderInfo } from "./use-project-header";
 import { threadStateChip } from "./thread-state";
@@ -42,15 +36,6 @@ function severityTone(severity: string): string {
     default:
       return "text-muted-foreground";
   }
-}
-
-function SectionTitle({ label, note }: { label: string; note?: string | null }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="console-label text-muted-foreground">{label}</span>
-      {note ? <span className="text-muted-foreground truncate text-[10px]">{note}</span> : null}
-    </div>
-  );
 }
 
 /** The letter an author's avatar shows while its picture is absent. */
@@ -235,43 +220,16 @@ export function ProjectIssuePane({
 
   return (
     <GlassPanel className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-      <div className="border-border/30 flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="md:hidden"
-          aria-label="Back to the project"
-          onClick={() => router.push(`/dashboard/coder/${project.id}`)}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium">
-            {thread.kind === "pr" ? "Pull request" : "Issue"} #{thread.number}
-          </p>
-          <p className="text-muted-foreground truncate font-mono text-[10px]">
-            {repo.owner}/{repo.name}
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Refresh this thread"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-        >
-          <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          nativeButton={false}
-          aria-label="Open on GitHub"
-          render={<a href={openUrl} target="_blank" rel="noreferrer" />}
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      <ThreadPaneHeader
+        projectId={project.id}
+        title={`${thread.kind === "pr" ? "Pull request" : "Issue"} #${thread.number}`}
+        repo={repo}
+        refreshing={refreshing}
+        onRefresh={() => void refresh()}
+        refreshLabel="Refresh this thread"
+        openUrl={openUrl}
+        openLabel="Open on GitHub"
+      />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {viewError && <p className="text-destructive text-xs break-words">{viewError}</p>}
