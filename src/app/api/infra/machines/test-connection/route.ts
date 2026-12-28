@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { testConnection } from "@/lib/infra/client";
-import { machineNotFound, ownsMachine } from "@/lib/infra/queries";
+import { ownsMachine } from "@/lib/infra/queries";
+import { machineNotFound } from "@/lib/infra/route";
 
 /**
  * POST /api/infra/machines/test-connection. Test SSH connectivity

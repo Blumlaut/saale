@@ -2,12 +2,8 @@ import { NextResponse } from "next/server";
 import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { encrypt } from "@/lib/crypto";
-import {
-  findUserMachine,
-  machineNotFound,
-  MACHINE_SUMMARY_SELECT,
-  toInfraMachine,
-} from "@/lib/infra/queries";
+import { findUserMachine, MACHINE_SUMMARY_SELECT, toInfraMachine } from "@/lib/infra/queries";
+import { machineNotFound } from "@/lib/infra/route";
 
 /**
  * GET /api/infra/machines/[id]. Get a single machine

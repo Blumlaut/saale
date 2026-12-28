@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
-import { findOwnedNote, noteNotFound } from "@/lib/infra/queries";
+import { findOwnedNote } from "@/lib/infra/queries";
+import { noteNotFound } from "@/lib/infra/route";
 
 /**
  * PATCH /api/infra/machines/[id]/notes/[noteId]. Update a note

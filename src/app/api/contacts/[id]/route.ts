@@ -5,8 +5,8 @@ import {
   deleteContact,
   contactUpdateSchema,
   parseContactInput,
-  requireContactOwner,
 } from "@/lib/contacts/contacts";
+import { requireContactOwner } from "@/lib/contacts/route";
 
 /**
  * GET /api/contacts/[id]. Get a single contact

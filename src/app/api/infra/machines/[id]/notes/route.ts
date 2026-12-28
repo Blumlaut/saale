@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { withSession } from "@/lib/chat/route";
 import { prisma } from "@/lib/db";
 import { newId } from "@/lib/ids";
-import { machineNotFound, ownsMachine } from "@/lib/infra/queries";
+import { ownsMachine } from "@/lib/infra/queries";
+import { machineNotFound } from "@/lib/infra/route";
 
 /**
  * GET /api/infra/machines/[id]/notes. List notes for a machine

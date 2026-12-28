@@ -36,9 +36,9 @@ import {
   listContacts,
   getRecentRecipients,
   parseContactInput,
-  requireContactOwner,
   contactUpdateSchema,
 } from "@/lib/contacts/contacts";
+import { requireContactOwner } from "@/lib/contacts/route";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mockContact = db.prisma.contact as any;
