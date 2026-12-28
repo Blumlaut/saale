@@ -22,6 +22,14 @@ const setBodySchema = z.object({
   value: z.string().min(1),
 });
 
+/** Turn a refused sandbox variable write into its answer; anything else is unhandled. */
+function sandboxEnvErrorResponse(err: unknown): NextResponse {
+  if (err instanceof SandboxEnvError) {
+    return NextResponse.json({ error: err.message }, { status: 400 });
+  }
+  throw err;
+}
+
 /** GET /api/settings/sandbox-env: the names this user has set. */
 export async function GET() {
   const authResult = await requireSession();
@@ -45,10 +53,7 @@ export async function PUT(request: NextRequest) {
   try {
     await setSandboxEnvVar(authResult.user.id, parsed.data.name, parsed.data.value);
   } catch (err) {
-    if (err instanceof SandboxEnvError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
-    throw err;
+    return sandboxEnvErrorResponse(err);
   }
 
   return NextResponse.json({ names: await listSandboxEnvNames(authResult.user.id) });
@@ -68,10 +73,7 @@ export async function DELETE(request: NextRequest) {
     const removed = await deleteSandboxEnvVar(authResult.user.id, name);
     if (!removed) return NextResponse.json({ error: "Not found" }, { status: 404 });
   } catch (err) {
-    if (err instanceof SandboxEnvError) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
-    throw err;
+    return sandboxEnvErrorResponse(err);
   }
 
   return NextResponse.json({ names: await listSandboxEnvNames(authResult.user.id) });

@@ -1,6 +1,7 @@
 import { Queue, Worker, type JobSchedulerJson, type Processor } from "bullmq";
 import { prisma } from "@/lib/db";
 import { newId } from "@/lib/ids";
+import { pruneHistory } from "@/lib/prune-history";
 
 // ─── Connection ──────────────────────────────────────────────────────────────
 
@@ -71,21 +72,11 @@ export async function updateJobRun(
 export const TASK_RUN_HISTORY_LIMIT = 50;
 
 /** Drop all but the most recent {@link TASK_RUN_HISTORY_LIMIT} runs of a task. */
-export async function pruneTaskRuns(taskId: string): Promise<void> {
-  const keep = await prisma.taskRun.findMany({
+export function pruneTaskRuns(taskId: string): Promise<void> {
+  return pruneHistory({
+    table: prisma.taskRun,
     where: { taskId },
-    orderBy: { createdAt: "desc" },
-    take: TASK_RUN_HISTORY_LIMIT,
-    select: { id: true, createdAt: true },
-  });
-
-  if (keep.length < TASK_RUN_HISTORY_LIMIT) return;
-
-  // Cut by age, not by the ids read: a run started after this read is newer
-  // than the oldest kept one and must survive.
-  const oldestKept = keep[keep.length - 1]!;
-  await prisma.taskRun.deleteMany({
-    where: { taskId, createdAt: { lt: oldestKept.createdAt } },
+    limit: TASK_RUN_HISTORY_LIMIT,
   });
 }
 
@@ -305,27 +296,41 @@ export const ORPHAN_CLEANUP_SCHEDULER_ID = "cleanup-orphaned-images";
 /** Job name the orphaned-image cleanup scheduler enqueues. */
 export const ORPHAN_CLEANUP_JOB_NAME = "cleanup_orphaned_images";
 
+/** Cron pattern for a sweep that runs every `intervalMinutes`. */
+function intervalPattern(intervalMinutes: number): string {
+  return `*/${intervalMinutes} * * * *`;
+}
+
+/**
+ * Register one of the instance-wide sweeps.
+ *
+ * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
+ */
+async function scheduleSweep(
+  jobName: string,
+  schedulerId: string,
+  pattern: string,
+): Promise<string[]> {
+  const queue = getQueue();
+  const removed = await removeLegacyRepeatableJobs(queue, jobName, schedulerId);
+
+  await queue.upsertJobScheduler(schedulerId, { pattern, tz: "UTC" }, { name: jobName, data: {} });
+
+  return removed;
+}
+
 /**
  * Register the orphaned-image cleanup job scheduler.
  *
  * @param intervalMinutes - How often to scan for orphaned image files
  * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
  */
-export async function scheduleOrphanCleanup(intervalMinutes: number): Promise<string[]> {
-  const queue = getQueue();
-  const removed = await removeLegacyRepeatableJobs(
-    queue,
+export function scheduleOrphanCleanup(intervalMinutes: number): Promise<string[]> {
+  return scheduleSweep(
     ORPHAN_CLEANUP_JOB_NAME,
     ORPHAN_CLEANUP_SCHEDULER_ID,
+    intervalPattern(intervalMinutes),
   );
-
-  await queue.upsertJobScheduler(
-    ORPHAN_CLEANUP_SCHEDULER_ID,
-    { pattern: `*/${intervalMinutes} * * * *`, tz: "UTC" },
-    { name: ORPHAN_CLEANUP_JOB_NAME, data: {} },
-  );
-
-  return removed;
 }
 
 // ─── Coder worktree sweep ──────────────────────────────────────────────────
@@ -342,21 +347,8 @@ export const CODER_SWEEP_JOB_NAME = "coder_worktree_sweep";
  * @param pattern - Cron pattern for the pass
  * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
  */
-export async function scheduleCoderSweep(pattern: string): Promise<string[]> {
-  const queue = getQueue();
-  const removed = await removeLegacyRepeatableJobs(
-    queue,
-    CODER_SWEEP_JOB_NAME,
-    CODER_SWEEP_SCHEDULER_ID,
-  );
-
-  await queue.upsertJobScheduler(
-    CODER_SWEEP_SCHEDULER_ID,
-    { pattern, tz: "UTC" },
-    { name: CODER_SWEEP_JOB_NAME, data: {} },
-  );
-
-  return removed;
+export function scheduleCoderSweep(pattern: string): Promise<string[]> {
+  return scheduleSweep(CODER_SWEEP_JOB_NAME, CODER_SWEEP_SCHEDULER_ID, pattern);
 }
 
 // ─── Calendar reminders ────────────────────────────────────────────────────
@@ -376,21 +368,12 @@ export const CALENDAR_REMINDERS_JOB_NAME = "calendar_reminders";
  * @param intervalMinutes - How often to look for events that are due
  * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
  */
-export async function scheduleCalendarReminders(intervalMinutes: number): Promise<string[]> {
-  const queue = getQueue();
-  const removed = await removeLegacyRepeatableJobs(
-    queue,
+export function scheduleCalendarReminders(intervalMinutes: number): Promise<string[]> {
+  return scheduleSweep(
     CALENDAR_REMINDERS_JOB_NAME,
     CALENDAR_REMINDERS_SCHEDULER_ID,
+    intervalPattern(intervalMinutes),
   );
-
-  await queue.upsertJobScheduler(
-    CALENDAR_REMINDERS_SCHEDULER_ID,
-    { pattern: `*/${intervalMinutes} * * * *`, tz: "UTC" },
-    { name: CALENDAR_REMINDERS_JOB_NAME, data: {} },
-  );
-
-  return removed;
 }
 
 // ─── Watcher chat retention ────────────────────────────────────────────────
@@ -410,21 +393,12 @@ export const WATCHER_CHAT_CLEANUP_JOB_NAME = "watcher_chat_cleanup";
  * @param intervalMinutes - How often to look
  * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
  */
-export async function scheduleWatcherChatCleanup(intervalMinutes: number): Promise<string[]> {
-  const queue = getQueue();
-  const removed = await removeLegacyRepeatableJobs(
-    queue,
+export function scheduleWatcherChatCleanup(intervalMinutes: number): Promise<string[]> {
+  return scheduleSweep(
     WATCHER_CHAT_CLEANUP_JOB_NAME,
     WATCHER_CHAT_CLEANUP_SCHEDULER_ID,
+    intervalPattern(intervalMinutes),
   );
-
-  await queue.upsertJobScheduler(
-    WATCHER_CHAT_CLEANUP_SCHEDULER_ID,
-    { pattern: `*/${intervalMinutes} * * * *`, tz: "UTC" },
-    { name: WATCHER_CHAT_CLEANUP_JOB_NAME, data: {} },
-  );
-
-  return removed;
 }
 
 /** Job scheduler id of the chat archive sweep. */
@@ -439,21 +413,8 @@ export const CHAT_ARCHIVE_SWEEP_JOB_NAME = "chat_archive_sweep";
  * @param pattern - Cron pattern for the pass
  * @returns Scheduler ids removed while cleaning up legacy repeatable jobs
  */
-export async function scheduleChatArchiveSweep(pattern: string): Promise<string[]> {
-  const queue = getQueue();
-  const removed = await removeLegacyRepeatableJobs(
-    queue,
-    CHAT_ARCHIVE_SWEEP_JOB_NAME,
-    CHAT_ARCHIVE_SWEEP_SCHEDULER_ID,
-  );
-
-  await queue.upsertJobScheduler(
-    CHAT_ARCHIVE_SWEEP_SCHEDULER_ID,
-    { pattern, tz: "UTC" },
-    { name: CHAT_ARCHIVE_SWEEP_JOB_NAME, data: {} },
-  );
-
-  return removed;
+export function scheduleChatArchiveSweep(pattern: string): Promise<string[]> {
+  return scheduleSweep(CHAT_ARCHIVE_SWEEP_JOB_NAME, CHAT_ARCHIVE_SWEEP_SCHEDULER_ID, pattern);
 }
 
 /**

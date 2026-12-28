@@ -7,15 +7,20 @@ interface AccountModel {
   }): Promise<Array<{ id: string }>>;
 }
 
+/** Which account table a job's account filter reads. */
+export type AccountKind = "email" | "calendar";
+
 /**
- * Resolve this user's enabled account IDs for a given model (user isolation).
+ * Resolve this user's enabled account IDs for a kind (user isolation).
  * Optionally validates that a specific accountId belongs to the user.
  */
-async function resolveUserAccountIds(
-  model: AccountModel,
+export async function resolveUserAccountIds(
+  kind: AccountKind,
   userId: string,
   accountId?: string,
 ): Promise<string[]> {
+  const model: AccountModel = kind === "email" ? prisma.emailAccount : prisma.calendarAccount;
+
   const accounts = await model.findMany({
     where: { userId, enabled: true },
     select: { id: true },
@@ -27,24 +32,4 @@ async function resolveUserAccountIds(
   }
 
   return ids;
-}
-
-/**
- * Resolve this user's enabled email account IDs (user isolation).
- */
-export async function resolveUserEmailAccountIds(
-  userId: string,
-  accountId?: string,
-): Promise<string[]> {
-  return resolveUserAccountIds(prisma.emailAccount, userId, accountId);
-}
-
-/**
- * Resolve this user's enabled calendar account IDs (user isolation).
- */
-export async function resolveUserCalendarAccountIds(
-  userId: string,
-  accountId?: string,
-): Promise<string[]> {
-  return resolveUserAccountIds(prisma.calendarAccount, userId, accountId);
 }

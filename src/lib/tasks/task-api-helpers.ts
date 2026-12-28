@@ -1,32 +1,12 @@
 import { prisma } from "@/lib/db";
 import type { Task } from "@/types/shared";
-
-/**
- * Minimal shape accepted by taskToResponse. works with both
- * full Prisma Task records and raw query results (which may omit
- * userId, notifiedAt, etc.).
- */
-interface TaskLike {
-  id: string;
-  title: string;
-  description: string | null;
-  status: string;
-  priority: string;
-  dueDate: Date | null;
-  tags: string[];
-  order: number;
-  source: string;
-  sourceEmailId: string | null;
-  completedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
+import type { TaskRow } from "./task-row";
 
 /**
  * Serialize a Prisma Task record (with Date fields) to a flat JSON-ready response.
  * Shared by API routes and AI tool responses.
  */
-export function taskToResponse(t: TaskLike): Task {
+export function taskToResponse(t: TaskRow): Task {
   return {
     id: t.id,
     title: t.title,

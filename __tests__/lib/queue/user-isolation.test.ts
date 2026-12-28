@@ -16,10 +16,7 @@ vi.mock("@/lib/db", () => {
 });
 
 import { prisma } from "@/lib/db";
-import {
-  resolveUserEmailAccountIds,
-  resolveUserCalendarAccountIds,
-} from "@/lib/queue/user-isolation";
+import { resolveUserAccountIds } from "@/lib/queue/user-isolation";
 
 // Helper to cast mock return values to satisfy strict typing
 // (mockFn returns `any` internally but TypeScript infers the full Prisma model type)
@@ -35,7 +32,7 @@ function mockCalendarAccounts(ids: string[]) {
   >;
 }
 
-describe("resolveUserEmailAccountIds", () => {
+describe("resolveUserAccountIds for email accounts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -45,7 +42,7 @@ describe("resolveUserEmailAccountIds", () => {
       mockAccounts(["acc-1", "acc-2", "acc-3"]),
     );
 
-    const ids = await resolveUserEmailAccountIds("user-1", undefined);
+    const ids = await resolveUserAccountIds("email", "user-1", undefined);
 
     expect(ids).toEqual(["acc-1", "acc-2", "acc-3"]);
     expect(prisma.emailAccount.findMany).toHaveBeenCalledWith({
@@ -57,7 +54,7 @@ describe("resolveUserEmailAccountIds", () => {
   it("returns all IDs when accountId is empty string", async () => {
     vi.mocked(prisma.emailAccount.findMany).mockResolvedValue(mockAccounts(["acc-1"]));
 
-    const ids = await resolveUserEmailAccountIds("user-1", "");
+    const ids = await resolveUserAccountIds("email", "user-1", "");
 
     expect(ids).toEqual(["acc-1"]);
   });
@@ -65,7 +62,7 @@ describe("resolveUserEmailAccountIds", () => {
   it("returns IDs when specified accountId belongs to user", async () => {
     vi.mocked(prisma.emailAccount.findMany).mockResolvedValue(mockAccounts(["acc-1", "acc-2"]));
 
-    const ids = await resolveUserEmailAccountIds("user-1", "acc-1");
+    const ids = await resolveUserAccountIds("email", "user-1", "acc-1");
 
     expect(ids).toEqual(["acc-1", "acc-2"]);
   });
@@ -73,7 +70,7 @@ describe("resolveUserEmailAccountIds", () => {
   it("throws when specified accountId does not belong to user", async () => {
     vi.mocked(prisma.emailAccount.findMany).mockResolvedValue(mockAccounts(["acc-1"]));
 
-    await expect(resolveUserEmailAccountIds("user-1", "acc-999")).rejects.toThrow(
+    await expect(resolveUserAccountIds("email", "user-1", "acc-999")).rejects.toThrow(
       "Account acc-999 not found",
     );
   });
@@ -81,7 +78,7 @@ describe("resolveUserEmailAccountIds", () => {
   it("returns empty array when user has no enabled accounts", async () => {
     vi.mocked(prisma.emailAccount.findMany).mockResolvedValue(mockAccounts([]));
 
-    const ids = await resolveUserEmailAccountIds("user-1", undefined);
+    const ids = await resolveUserAccountIds("email", "user-1", undefined);
 
     expect(ids).toEqual([]);
   });
@@ -89,7 +86,7 @@ describe("resolveUserEmailAccountIds", () => {
   it("queries with correct userId", async () => {
     vi.mocked(prisma.emailAccount.findMany).mockResolvedValue(mockAccounts([]));
 
-    await resolveUserEmailAccountIds("user-42", undefined);
+    await resolveUserAccountIds("email", "user-42", undefined);
 
     expect(prisma.emailAccount.findMany).toHaveBeenCalledWith({
       where: { userId: "user-42", enabled: true },
@@ -98,7 +95,7 @@ describe("resolveUserEmailAccountIds", () => {
   });
 });
 
-describe("resolveUserCalendarAccountIds", () => {
+describe("resolveUserAccountIds for calendar accounts", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -108,7 +105,7 @@ describe("resolveUserCalendarAccountIds", () => {
       mockCalendarAccounts(["cal-1", "cal-2"]),
     );
 
-    const ids = await resolveUserCalendarAccountIds("user-1", undefined);
+    const ids = await resolveUserAccountIds("calendar", "user-1", undefined);
 
     expect(ids).toEqual(["cal-1", "cal-2"]);
   });
@@ -116,7 +113,7 @@ describe("resolveUserCalendarAccountIds", () => {
   it("throws when specified calendar account does not belong to user", async () => {
     vi.mocked(prisma.calendarAccount.findMany).mockResolvedValue(mockCalendarAccounts(["cal-1"]));
 
-    await expect(resolveUserCalendarAccountIds("user-1", "cal-999")).rejects.toThrow(
+    await expect(resolveUserAccountIds("calendar", "user-1", "cal-999")).rejects.toThrow(
       "Account cal-999 not found",
     );
   });

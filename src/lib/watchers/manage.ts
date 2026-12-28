@@ -123,52 +123,73 @@ function normalizeScript(value: unknown): string | null {
   return value.trim() ? value : null;
 }
 
+/** A whole number's bounds, and how to say a caller went outside them. */
+interface WholeNumberInput {
+  value: unknown;
+  /** What an absent value means: the limit stays where it was. */
+  fallback: number | null;
+  min: number;
+  max: number;
+  notWhole: string;
+  tooLarge: string;
+}
+
+function wholeNumber(input: WholeNumberInput & { fallback: number }): number;
+function wholeNumber(input: WholeNumberInput & { fallback: null }): number | null;
+function wholeNumber(input: WholeNumberInput): number | null {
+  const { value } = input;
+  if (value === undefined || value === null || value === "") return input.fallback;
+
+  const amount = Number(value);
+  if (!Number.isInteger(amount) || amount < input.min) {
+    throw new WatcherInputError(input.notWhole);
+  }
+  if (amount > input.max) {
+    throw new WatcherInputError(input.tooLarge);
+  }
+  return amount;
+}
+
 /** How many fires the automation delivers before it stops itself. */
 function normalizeMaxFires(value: unknown): number | null {
-  if (value === undefined || value === null || value === "") return null;
-  const fires = Number(value);
-  if (!Number.isInteger(fires) || fires < 1) {
-    throw new WatcherInputError("The fire limit must be a whole number of at least 1.");
-  }
-  if (fires > MAX_FIRES_LIMIT) {
-    throw new WatcherInputError(`The fire limit must be at most ${MAX_FIRES_LIMIT}.`);
-  }
-  return fires;
+  return wholeNumber({
+    value,
+    fallback: null,
+    min: 1,
+    max: MAX_FIRES_LIMIT,
+    notWhole: "The fire limit must be a whole number of at least 1.",
+    tooLarge: `The fire limit must be at most ${MAX_FIRES_LIMIT}.`,
+  });
 }
 
 function normalizeCooldown(value: unknown): number {
-  if (value === undefined || value === null || value === "") return 0;
-  const minutes = Number(value);
-  if (!Number.isInteger(minutes) || minutes < 0) {
-    throw new WatcherInputError("Cooldown must be a whole number of minutes.");
-  }
-  if (minutes > MAX_COOLDOWN_MINUTES) {
-    throw new WatcherInputError(
-      `Cooldown must be at most ${MAX_COOLDOWN_MINUTES} minutes (one week).`,
-    );
-  }
-  return minutes;
+  return wholeNumber({
+    value,
+    fallback: 0,
+    min: 0,
+    max: MAX_COOLDOWN_MINUTES,
+    notWhole: "Cooldown must be a whole number of minutes.",
+    tooLarge: `Cooldown must be at most ${MAX_COOLDOWN_MINUTES} minutes (one week).`,
+  });
 }
 
-/** Refuse a target conversation that is not the user's own. */
-async function assertOwnsSession(userId: string, sessionId: string): Promise<void> {
-  const session = await prisma.chatSession.findFirst({
-    where: { id: sessionId, userId },
-    select: { id: true },
-  });
-  if (!session) {
-    throw new WatcherInputError(`Chat not found: ${sessionId}`);
-  }
-}
-
-/** Refuse a project that is not the user's own. */
-async function assertOwnsProject(userId: string, projectId: string): Promise<void> {
-  const project = await prisma.coderProject.findFirst({
-    where: { id: projectId, userId },
-    select: { id: true },
-  });
-  if (!project) {
-    throw new WatcherInputError(`Project not found: ${projectId}`);
+/**
+ * Refuse a row of a user-owned table that this user does not have. `what` names
+ * the row in the message, e.g. "Chat".
+ */
+async function assertOwns(
+  table: {
+    findFirst(args: {
+      where: { id: string; userId: string };
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  },
+  id: string,
+  userId: string,
+  what: string,
+): Promise<void> {
+  if (!(await table.findFirst({ where: { id, userId }, select: { id: true } }))) {
+    throw new WatcherInputError(`${what} not found: ${id}`);
   }
 }
 
@@ -183,17 +204,14 @@ function normalizeDeliver(value: unknown): DeliverTarget {
 
 /** How many minutes a finished bot chat is kept. */
 function normalizeRetention(value: unknown): number {
-  if (value === undefined || value === null || value === "") return DEFAULT_RETENTION_MINUTES;
-  const minutes = Number(value);
-  if (!Number.isInteger(minutes) || minutes < 0) {
-    throw new WatcherInputError("Retention must be a whole number of minutes.");
-  }
-  if (minutes > MAX_RETENTION_MINUTES) {
-    throw new WatcherInputError(
-      `Retention must be at most ${MAX_RETENTION_MINUTES} minutes (30 days).`,
-    );
-  }
-  return minutes;
+  return wholeNumber({
+    value,
+    fallback: DEFAULT_RETENTION_MINUTES,
+    min: 0,
+    max: MAX_RETENTION_MINUTES,
+    notWhole: "Retention must be a whole number of minutes.",
+    tooLarge: `Retention must be at most ${MAX_RETENTION_MINUTES} minutes (30 days).`,
+  });
 }
 
 /** Fields every watcher write may set. */
@@ -240,7 +258,7 @@ export interface WatcherFieldInput {
 async function resolveOriginSession(userId: string, value: unknown): Promise<string | null> {
   if (typeof value !== "string" || !value.trim()) return null;
   const sessionId = value.trim();
-  await assertOwnsSession(userId, sessionId);
+  await assertOwns(prisma.chatSession, sessionId, userId, "Chat");
   return sessionId;
 }
 
@@ -302,7 +320,7 @@ async function validateFields(userId: string, input: WatcherFieldInput): Promise
     deliver === "chat" && typeof input.sessionId === "string" && input.sessionId.trim()
       ? input.sessionId.trim()
       : null;
-  if (sessionId) await assertOwnsSession(userId, sessionId);
+  if (sessionId) await assertOwns(prisma.chatSession, sessionId, userId, "Chat");
 
   if (deliver === "chat" && !sessionId) {
     throw new WatcherInputError(
@@ -320,7 +338,7 @@ async function validateFields(userId: string, input: WatcherFieldInput): Promise
     if (!projectId) {
       throw new WatcherInputError("An automation that dispatches into a project needs one.");
     }
-    await assertOwnsProject(userId, projectId);
+    await assertOwns(prisma.coderProject, projectId, userId, "Project");
   }
 
   const script = normalizeScript(input.script);
@@ -438,6 +456,17 @@ type WatcherRow = ScriptWatcher & {
   session?: { title: string } | null;
   project?: { name: string } | null;
 };
+
+/** The names an automation's view reports beside its ids. */
+export const watcherViewInclude = {
+  session: { select: { title: true } },
+  project: { select: { name: true } },
+} as const;
+
+/** The stored automation, read back with the names its view carries. */
+export function findWatcherView(id: string) {
+  return prisma.scriptWatcher.findUniqueOrThrow({ where: { id }, include: watcherViewInclude });
+}
 
 export function serializeWatcher(watcher: WatcherRow): WatcherView {
   return {

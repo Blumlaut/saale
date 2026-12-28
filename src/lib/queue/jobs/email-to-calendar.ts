@@ -1,5 +1,12 @@
 import { prisma } from "@/lib/db";
-import { batchSizeField, emailAccountField, maxEmailAgeField, modelField } from "./_helpers";
+import {
+  accountField,
+  batchSizeField,
+  emailScanOptions,
+  maxEmailAgeField,
+  modelField,
+  type JobHandlerParams,
+} from "./_helpers";
 import type { FieldDef } from "@/lib/queue/job-schemas";
 import { extractEventsFromEmails } from "@/lib/calendar/email-extraction";
 
@@ -13,7 +20,7 @@ export const metadata = {
 } as const;
 
 export const fields: FieldDef[] = [
-  emailAccountField("Email Account", "Leave empty to scan all enabled email accounts"),
+  accountField("Email Account", "Leave empty to scan all enabled email accounts"),
   {
     key: "targetCalendarId",
     label: "Target Calendar",
@@ -31,11 +38,7 @@ export const fields: FieldDef[] = [
   modelField("Model used for event extraction"),
 ];
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId, modelId } = params;
 
   // Validate target calendar belongs to user (defense in depth)
@@ -52,11 +55,8 @@ export async function handler(params: {
 
   const result = await extractEventsFromEmails({
     userId,
-    ...(config.accountId ? { accountId: config.accountId as string } : {}),
+    ...emailScanOptions(config, modelId),
     ...(effectiveTargetCalendarId ? { targetCalendarId: effectiveTargetCalendarId } : {}),
-    limit: (config.limit as number) ?? 20,
-    maxEmailAge: (config.maxEmailAge as number) ?? 48,
-    ...(modelId ? { modelId } : {}),
   });
   return JSON.stringify(result);
 }

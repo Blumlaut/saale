@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { titleWordOverlap } from "@/lib/queue/jobs/_helpers";
+import { emailScanOptions, titleWordOverlap } from "@/lib/queue/jobs/_helpers";
 
 describe("titleWordOverlap", () => {
   it("returns 1 for identical titles", () => {
@@ -54,5 +54,21 @@ describe("titleWordOverlap", () => {
   it("returns 0 for whitespace-only strings", () => {
     expect(titleWordOverlap("   ", "hello")).toBe(0);
     expect(titleWordOverlap("   ", "   ")).toBe(0);
+  });
+});
+
+describe("emailScanOptions", () => {
+  it("falls back to twenty emails from the last two days", () => {
+    expect(emailScanOptions({}, null)).toEqual({ limit: 20, maxEmailAge: 48 });
+  });
+
+  it("carries the account, batch, age and model the config asks for", () => {
+    expect(
+      emailScanOptions({ accountId: "acc-1", limit: 5, maxEmailAge: 6 }, "openai:gpt"),
+    ).toEqual({ accountId: "acc-1", limit: 5, maxEmailAge: 6, modelId: "openai:gpt" });
+  });
+
+  it("drops an empty account so the job scans every account the user has", () => {
+    expect(emailScanOptions({ accountId: "" }, null)).not.toHaveProperty("accountId");
   });
 });

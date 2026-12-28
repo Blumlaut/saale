@@ -18,6 +18,7 @@ import { announceTickFailure, failureNoticeEarned } from "./failure";
 import { applyStoreWrites, isFiring, runWatcherScript } from "./runner";
 import { deliverWake, WakeDeferredError } from "./wake";
 import { newId } from "@/lib/ids";
+import { pruneHistory } from "@/lib/prune-history";
 
 /** Ticks kept per automation. Older rows are pruned after each tick. */
 export const TICK_HISTORY_LIMIT = 50;
@@ -267,20 +268,11 @@ async function recordTick(options: {
 }
 
 /** Drop all but the most recent {@link TICK_HISTORY_LIMIT} ticks. */
-async function pruneTicks(watcherId: string): Promise<void> {
-  const keep = await prisma.scriptWatcherTick.findMany({
+function pruneTicks(watcherId: string): Promise<void> {
+  return pruneHistory({
+    table: prisma.scriptWatcherTick,
     where: { watcherId },
-    orderBy: { createdAt: "desc" },
-    take: TICK_HISTORY_LIMIT,
-    select: { id: true, createdAt: true },
-  });
-
-  if (keep.length < TICK_HISTORY_LIMIT) return;
-
-  // Cut by age so a tick recorded after this read is not deleted.
-  const oldestKept = keep[keep.length - 1]!;
-  await prisma.scriptWatcherTick.deleteMany({
-    where: { watcherId, createdAt: { lt: oldestKept.createdAt } },
+    limit: TICK_HISTORY_LIMIT,
   });
 }
 

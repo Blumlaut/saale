@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { aiResultList, readAiJson } from "@/lib/pi/ai-json";
 import { dispatchAiJob } from "@/lib/queue/job-handler";
-import { resolveUserEmailAccountIds } from "@/lib/queue/user-isolation";
+import { resolveUserAccountIds } from "@/lib/queue/user-isolation";
 
 /**
  * The shape the email-batch jobs share: classification, summarization and spam
@@ -67,7 +67,8 @@ export async function runEmailAiJob<TRow extends PromptableEmail, TResult>(
   options: EmailAiJobOptions<TRow, TResult>,
 ): Promise<EmailAiJobResult<TRow, TResult>> {
   const { config, userId } = options;
-  const accountIds = await resolveUserEmailAccountIds(
+  const accountIds = await resolveUserAccountIds(
+    "email",
     userId,
     config.accountId as string | undefined,
   );

@@ -1,13 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { readJsonBody } from "@/lib/api-body";
-import { FileConflictError } from "@/lib/files/errors";
-import {
-  childPath,
-  fileErrorResponse,
-  openRequestTarget,
-  resolveRequestPath,
-} from "@/lib/files/request";
+import { fileErrorResponse, newEntryPath, openRequestTarget } from "@/lib/files/request";
 import { createFileSchema } from "@/lib/files/schema";
 
 /**
@@ -25,12 +19,7 @@ export async function POST(request: NextRequest) {
     const body = await readJsonBody(request, createFileSchema);
     if (!body.ok) return body.response;
 
-    const dir = resolveRequestPath(target.opened, body.data.path);
-    const path = childPath(dir, body.data.name);
-
-    // Replacing something an agent may be working in is not this endpoint's
-    // job; a name that is taken is a conflict the user can see.
-    if (await target.opened.provider.stat(path)) throw new FileConflictError([body.data.name]);
+    const path = await newEntryPath(target.opened, body.data.path, body.data.name);
 
     await target.opened.provider.write(path, Buffer.alloc(0));
     return NextResponse.json({ path });

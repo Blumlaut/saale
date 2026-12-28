@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { batchSizeField, emailAccountField, maxEmailAgeField, modelField } from "./_helpers";
+import { emailBatchFields, type JobHandlerParams } from "./_helpers";
 import type { FieldDef } from "@/lib/queue/job-schemas";
 import { runEmailAiJob, type PromptableEmail } from "./email-ai";
 
@@ -12,16 +12,7 @@ export const metadata = {
   usesAi: true,
 } as const;
 
-export const fields: FieldDef[] = [
-  emailAccountField(),
-  batchSizeField({
-    description: "Number of emails to process per run",
-    fallback: 10,
-    max: 100,
-  }),
-  maxEmailAgeField({ verb: "process", fallback: 24 }),
-  modelField(),
-];
+export const fields: FieldDef[] = emailBatchFields();
 
 const TAGS = [
   "finance",
@@ -43,11 +34,7 @@ interface ClassifiableEmail extends PromptableEmail {
   tags: string[];
 }
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { batch, results, applied } = await runEmailAiJob<
     ClassifiableEmail,
     { id: string; tags: string[] }

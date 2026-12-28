@@ -3,17 +3,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/email/sync", () => ({ syncEmailAccount: vi.fn() }));
 vi.mock("@/lib/redis", () => ({ claimEmailSync: vi.fn(), releaseEmailSync: vi.fn() }));
-vi.mock("@/lib/queue/user-isolation", () => ({ resolveUserEmailAccountIds: vi.fn() }));
+vi.mock("@/lib/queue/user-isolation", () => ({ resolveUserAccountIds: vi.fn() }));
 
 import { syncEmailAccount } from "@/lib/email/sync";
 import { claimEmailSync, releaseEmailSync } from "@/lib/redis";
-import { resolveUserEmailAccountIds } from "@/lib/queue/user-isolation";
+import { resolveUserAccountIds } from "@/lib/queue/user-isolation";
 import { handler } from "@/lib/queue/jobs/email-sync";
 
 const mockSync = vi.mocked(syncEmailAccount);
 const mockClaim = vi.mocked(claimEmailSync);
 const mockRelease = vi.mocked(releaseEmailSync);
-const mockResolve = vi.mocked(resolveUserEmailAccountIds);
+const mockResolve = vi.mocked(resolveUserAccountIds);
 
 const synced = { newMessages: 2, updatedMessages: 1, errors: [] };
 
@@ -70,7 +70,7 @@ describe("email_sync job", () => {
 
     const output = await handler({ config: { accountId: "acc-1" }, userId: "user-1" });
 
-    expect(mockResolve).toHaveBeenCalledWith("user-1", "acc-1");
+    expect(mockResolve).toHaveBeenCalledWith("email", "user-1", "acc-1");
     expect(mockSync).toHaveBeenCalledWith("acc-1");
     expect(JSON.parse(output)).toEqual(synced);
   });

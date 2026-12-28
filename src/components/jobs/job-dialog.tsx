@@ -46,6 +46,29 @@ interface JobDialogProps {
   } | null;
 }
 
+/** The form state a job opens with: its stored values, then schema defaults. */
+function jobFormValues(job: NonNullable<JobDialogProps["job"]>, schemas: JobSchema[]) {
+  const config = job.config ?? {};
+  const configValues: Record<string, unknown> = {};
+  const schema = schemas.find((s) => s.type === job.type);
+  if (schema) {
+    for (const field of schema.fields) {
+      if (config[field.key] !== undefined) {
+        configValues[field.key] = config[field.key];
+      } else if (field.default !== undefined) {
+        configValues[field.key] = field.default;
+      }
+    }
+  }
+
+  return {
+    type: job.type,
+    cronExpression: (config.cronExpression as string) ?? "",
+    enabled: job.enabled,
+    configValues,
+  };
+}
+
 export function JobDialog({ open, onOpenChange, onSuccess, job }: JobDialogProps) {
   const [schemas, setSchemas] = useState<JobSchema[]>([]);
   const [loadingSchemas, setLoadingSchemas] = useState(true);
@@ -69,27 +92,23 @@ export function JobDialog({ open, onOpenChange, onSuccess, job }: JobDialogProps
       .finally(() => setLoadingSchemas(false));
   }, [open]);
 
+  const fillFromJob = useCallback(
+    (target: NonNullable<JobDialogProps["job"]>) => {
+      const form = jobFormValues(target, schemas);
+      setSelectedType(form.type);
+      setCronExpression(form.cronExpression);
+      setEnabled(form.enabled);
+      setConfigValues(form.configValues);
+    },
+    [schemas],
+  );
+
   // Pre-populate form when editing
   useEffect(() => {
     if (!open || !job) return;
-    setSelectedType(job.type);
-    setCronExpression((job.config?.cronExpression as string) ?? "");
-    setEnabled(job.enabled);
-
-    const defaults: Record<string, unknown> = {};
-    const schema = schemas.find((s) => s.type === job.type);
-    if (schema) {
-      for (const field of schema.fields) {
-        if (job.config?.[field.key] !== undefined) {
-          defaults[field.key] = job.config[field.key];
-        } else if (field.default !== undefined) {
-          defaults[field.key] = field.default;
-        }
-      }
-    }
-    setConfigValues(defaults);
+    fillFromJob(job);
     setError("");
-  }, [open, job, schemas]);
+  }, [open, job, fillFromJob]);
 
   const selectedSchema = schemas.find((s) => s.type === selectedType);
 
@@ -104,26 +123,12 @@ export function JobDialog({ open, onOpenChange, onSuccess, job }: JobDialogProps
   const handleReset = useCallback(() => {
     if (job) {
       // Re-populate from the original job data
-      setSelectedType(job.type);
-      setCronExpression((job.config?.cronExpression as string) ?? "");
-      setEnabled(job.enabled);
-      const defaults: Record<string, unknown> = {};
-      const schema = schemas.find((s) => s.type === job.type);
-      if (schema) {
-        for (const field of schema.fields) {
-          if (job.config?.[field.key] !== undefined) {
-            defaults[field.key] = job.config[field.key];
-          } else if (field.default !== undefined) {
-            defaults[field.key] = field.default;
-          }
-        }
-      }
-      setConfigValues(defaults);
+      fillFromJob(job);
     } else {
       resetForm();
     }
     setError("");
-  }, [job, schemas, resetForm]);
+  }, [job, resetForm, fillFromJob]);
 
   const handleTypeChange = useCallback(
     (type: string | null) => {

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 import { countRows, searchRows, type SearchSpec } from "@/lib/search/query";
+import type { TaskRow } from "@/lib/tasks/task-row";
 
 /**
  * The searchable tables: which columns match, how much each is worth, and the
@@ -289,22 +290,6 @@ export function countMemories(
   return countRows(query, memorySpec(userId, { ...opts, limit: 1 }));
 }
 
-export interface TaskHit {
-  id: string;
-  title: string;
-  description: string | null;
-  status: string;
-  priority: string;
-  dueDate: Date | null;
-  tags: string[];
-  order: number;
-  source: string;
-  sourceEmailId: string | null;
-  completedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
 export function searchTasks(
   userId: string,
   query: string,
@@ -315,7 +300,7 @@ export function searchTasks(
     dueBefore?: Date | undefined;
     limit: number;
   },
-): Promise<Array<TaskHit & { score: number }>> {
+): Promise<Array<TaskRow & { score: number }>> {
   const filters: Prisma.Sql[] = [Prisma.sql`t."userId" = ${userId}`];
   if (opts.status) filters.push(Prisma.sql`t.status = ${opts.status}`);
   if (opts.priority) filters.push(Prisma.sql`t.priority = ${opts.priority}`);
@@ -324,7 +309,7 @@ export function searchTasks(
     filters.push(Prisma.sql`t."dueDate" IS NOT NULL AND t."dueDate" < ${opts.dueBefore}`);
   }
 
-  return searchRows<TaskHit>(query, {
+  return searchRows<TaskRow>(query, {
     from: Prisma.sql`"Task" t`,
     where: Prisma.join(filters, " AND "),
     fields: [

@@ -1,5 +1,11 @@
 import { prisma } from "@/lib/db";
-import { batchSizeField, emailAccountField, maxEmailAgeField, modelField } from "./_helpers";
+import {
+  accountField,
+  batchSizeField,
+  maxEmailAgeField,
+  modelField,
+  type JobHandlerParams,
+} from "./_helpers";
 import type { FieldDef } from "@/lib/queue/job-schemas";
 import { deleteMessage } from "@/lib/email/imap";
 import { deleteMessagesWithAttachments } from "@/lib/email/attachments";
@@ -17,7 +23,7 @@ export const metadata = {
 } as const;
 
 export const fields: FieldDef[] = [
-  emailAccountField(),
+  accountField(),
   batchSizeField({
     description: "Number of emails to scan per run",
     fallback: 20,
@@ -54,11 +60,7 @@ interface ScannableEmail extends PromptableEmail {
   accountId: string;
 }
 
-export async function handler(params: {
-  config: Record<string, unknown>;
-  userId: string;
-  modelId?: string | null;
-}) {
+export async function handler(params: JobHandlerParams) {
   const { config } = params;
   const spamThreshold = Number(config.spamThreshold ?? 0.85);
   const spamAction = (config.spamAction as string) ?? "move_to_spam";

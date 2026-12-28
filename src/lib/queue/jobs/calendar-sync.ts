@@ -1,5 +1,7 @@
 import { syncCalendarAccount } from "@/lib/calendar/sync";
-import { resolveUserCalendarAccountIds } from "@/lib/queue/user-isolation";
+import type { FieldDef } from "@/lib/queue/job-schemas";
+import { resolveUserAccountIds } from "@/lib/queue/user-isolation";
+import { accountField, type JobHandlerParams } from "./_helpers";
 
 export const metadata = {
   type: "calendar_sync",
@@ -10,20 +12,14 @@ export const metadata = {
   usesAi: false,
 } as const;
 
-export const fields = [
-  {
-    key: "accountId",
-    label: "Account",
-    description: "Leave empty to sync all enabled accounts",
-    type: "select" as const,
-    default: "",
-    options: [] as Array<{ value: string; label: string }>,
-  },
+export const fields: FieldDef[] = [
+  accountField("Account", "Leave empty to sync all enabled accounts"),
 ];
 
-export async function handler(params: { config: Record<string, unknown>; userId: string }) {
+export async function handler(params: JobHandlerParams) {
   const { config, userId } = params;
-  const accountIds = await resolveUserCalendarAccountIds(
+  const accountIds = await resolveUserAccountIds(
+    "calendar",
     userId,
     config.accountId as string | undefined,
   );
