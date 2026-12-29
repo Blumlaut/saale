@@ -1,5 +1,6 @@
 /**
- * The draft model's question and its answer.
+ * The draft model's question and its answer, plus the commit range that the
+ * model and the title suggestion read together.
  *
  * Pure: the runner owns the chat and the model, so this half is testable
  * without either. The shape follows triage: the model reads the checkout
@@ -7,6 +8,11 @@
  */
 
 import { aiJsonObject, readAiJson } from "@/lib/pi/ai-json";
+
+/** The range carrying a checkout's own commits, or its whole history without a base. */
+export function branchCommitRange(baseSha: string): string {
+  return baseSha ? `${baseSha}..HEAD` : "HEAD";
+}
 
 /** A title and description the dialog handed over, before the forge sees them. */
 export interface PullRequestDraft {
@@ -16,7 +22,7 @@ export interface PullRequestDraft {
 
 /** The branch the draft describes, and where it started from. */
 export function pullRequestDraftPrompt(input: { branch: string; baseSha: string }): string {
-  const range = input.baseSha ? `${input.baseSha}..HEAD` : "HEAD";
+  const range = branchCommitRange(input.baseSha);
   return [
     `Write a pull request title and description for branch ${input.branch}.`,
     "",

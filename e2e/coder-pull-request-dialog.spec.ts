@@ -4,9 +4,10 @@ import { gotoAndSettle, sessionContext } from "./utils";
 import { mockCoderChat } from "./modal-scenarios";
 
 /**
- * The create pull request dialog: generate fills the fields, and submit
- * sends what the user left in them. The APIs are stubbed, so the model and
- * gh are out of it; the contract under test is the dialog's.
+ * The create pull request dialog: generate fills the fields, submit sends what
+ * the user left in them, and the pull request opens in a tab of its own. The
+ * APIs are stubbed, so the model and gh are out of it; the contract under test
+ * is the dialog's.
  */
 
 test.describe("create pull request dialog", () => {
@@ -17,6 +18,26 @@ test.describe("create pull request dialog", () => {
     const page = await context.newPage();
     await mockCoderChat(page);
     await gotoAndSettle(page, "/dashboard/coder/e2e-project/e2e-coder-chat");
+
+    // The tab lands on a path of this server, so the assertion never waits on
+    // a network the test does not control.
+    const prUrl = `${new URL(page.url()).origin}/e2e-pull-request-tab`;
+    await page.route(/\/pull-request$/, async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      return route.fulfill({
+        json: {
+          pullRequest: {
+            number: 42,
+            title: "Add the git actions",
+            state: "OPEN",
+            url: prUrl,
+            draft: true,
+            reviewDecision: null,
+            checks: null,
+          },
+        },
+      });
+    });
 
     const visible = (selector: string) => page.locator(selector).filter({ visible: true }).first();
 
@@ -36,6 +57,7 @@ test.describe("create pull request dialog", () => {
 
     await dialog.getByRole("switch", { name: "Create as draft" }).click();
 
+    const popup = context.waitForEvent("page");
     const posted = page.waitForRequest(
       (request) => request.method() === "POST" && request.url().endsWith("/pull-request"),
     );
@@ -47,6 +69,34 @@ test.describe("create pull request dialog", () => {
     });
     await expect(dialog).toBeHidden();
     await expect(page.getByText("Pull request opened")).toBeVisible();
+
+    const tab = await popup;
+    await expect.poll(() => tab.url(), { timeout: 15_000 }).toBe(prUrl);
+    await context.close();
+  });
+
+  test("prefills a one-commit branch's title and lets the draft overwrite it", async ({
+    browser,
+  }) => {
+    const context = await sessionContext(browser, { viewport: { width: 375, height: 667 } });
+    const page = await context.newPage();
+    await mockCoderChat(page);
+    await page.route(new RegExp(`/api/coder/sessions/[^/]+/pull-request/suggestion$`), (route) =>
+      route.fulfill({ json: { title: "The commit's own title" } }),
+    );
+    await gotoAndSettle(page, "/dashboard/coder/e2e-project/e2e-coder-chat");
+
+    const visible = (selector: string) => page.locator(selector).filter({ visible: true }).first();
+
+    await visible('[aria-label="Open worktree panel"]').click();
+    await visible('[aria-label="More git actions"]').click();
+    await visible('[role="menuitem"]:has-text("Create pull request")').click();
+
+    const dialog = page.getByRole("dialog", { name: "Create pull request" });
+    await expect(dialog.getByLabel("Title")).toHaveValue("The commit's own title");
+
+    await dialog.getByRole("button", { name: "Generate with AI" }).click();
+    await expect(dialog.getByLabel("Title")).toHaveValue("Add the git actions");
     await context.close();
   });
 

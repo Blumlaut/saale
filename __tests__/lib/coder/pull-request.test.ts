@@ -4,6 +4,7 @@ import {
   createPullRequest,
   parsePullRequest,
   refreshStalePullRequests,
+  suggestPullRequestTitle,
   syncPullRequest,
 } from "@/lib/coder/pull-request";
 
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   runInWorkspace: vi.fn(),
   runGitAction: vi.fn(),
   loadCoderSession: vi.fn(),
+  readLog: vi.fn(),
   // The real module answers `{}` when nothing is configured; the mock must too,
   // or the code under test trips over an undefined env.
   commandEnv: vi.fn(
@@ -34,6 +36,7 @@ vi.mock("@/lib/db", () => ({ prisma: { chatSession: { updateMany: mocks.updateMa
 vi.mock("@/lib/coder/git", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/coder/git")>()),
   runInWorkspace: mocks.runInWorkspace,
+  readLog: mocks.readLog,
 }));
 vi.mock("@/lib/coder/actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/coder/actions")>()),
@@ -407,5 +410,60 @@ describe("createPullRequest", () => {
     });
 
     await expect(createPullRequest("u1", "c1", { draft: false })).rejects.toThrow("already exists");
+  });
+});
+
+/**
+ * The title a one-commit branch gets without being asked.
+ *
+ * The count is the whole decision: one commit and its subject is the title, any
+ * other count leaves the title to the user or the draft model.
+ */
+describe("suggestPullRequestTitle", () => {
+  const commit = (sha: string, subject: string) => ({
+    sha,
+    shortSha: sha.slice(0, 7),
+    subject,
+    date: "2026-01-01T00:00:00Z",
+    author: "e2e",
+    refs: [],
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.loadCoderSession.mockResolvedValue({
+      id: "c1",
+      coderWorktree: {
+        path: "worktrees/one/c1",
+        branch: "wt/c1",
+        baseSha: "abc",
+        status: "active",
+      },
+      project: null,
+    });
+  });
+
+  it("takes the subject of the branch's only commit", async () => {
+    mocks.readLog.mockResolvedValue([commit("def4567890", "Add the git actions")]);
+
+    expect(await suggestPullRequestTitle("u1", "c1")).toBe("Add the git actions");
+    // The range is the branch's own commits, and two is the most that is read.
+    expect(mocks.readLog).toHaveBeenCalledWith("u1", "worktrees/one/c1", 2, "abc..HEAD");
+  });
+
+  it("has nothing to suggest when the branch carries more than one commit", async () => {
+    mocks.readLog.mockResolvedValue([
+      commit("def4567890", "Add the git actions"),
+      commit("abc1234567", "Wire the badge"),
+    ]);
+
+    expect(await suggestPullRequestTitle("u1", "c1")).toBeNull();
+  });
+
+  it("has nothing to suggest without a checkout", async () => {
+    mocks.loadCoderSession.mockResolvedValue(null);
+
+    expect(await suggestPullRequestTitle("u1", "c1")).toBeNull();
+    expect(mocks.readLog).not.toHaveBeenCalled();
   });
 });

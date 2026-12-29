@@ -15,7 +15,8 @@
 import { GitActionNotReadyError, GitActionRefusedError, runGitAction } from "./actions";
 import { checkoutOf } from "./checkout";
 import { loadCoderSession } from "./changes";
-import { GitError, runInWorkspace, shellQuote } from "./git";
+import { branchCommitRange } from "./pull-request-draft-rules";
+import { GitError, readLog, runInWorkspace, shellQuote } from "./git";
 import { prisma } from "@/lib/db";
 import {
   NO_CREDENTIAL_ENV,
@@ -37,6 +38,9 @@ const MAX_PR_REFRESHES = 3;
 
 /** A pull request in one of these states cannot move again. */
 const TERMINAL_PR_STATES = new Set(["MERGED", "CLOSED"]);
+
+/** The title suggestion reads two commits: one, or enough to know it is more. */
+const TITLE_SUGGESTION_COMMIT_LIMIT = 2;
 
 /** Chats a refresh is already running for, so overlapping reads do not double up. */
 const refreshing = new Set<string>();
@@ -377,4 +381,25 @@ export async function createPullRequest(
       checks: null,
     }
   );
+}
+
+/**
+ * The title a one-commit branch's pull request takes: that commit's subject.
+ *
+ * Null for any other number of commits, so the dialog leaves the title to the
+ * user or to the draft model. The range is the branch's own commits, the same
+ * one the draft model reads.
+ */
+export async function suggestPullRequestTitle(
+  userId: string,
+  sessionId: string,
+): Promise<string | null> {
+  const session = await loadCoderSession(userId, sessionId);
+  const checkout = session ? checkoutOf(session) : null;
+  if (!session || !checkout) return null;
+
+  const range = branchCommitRange(checkout.baseSha);
+  const [only, second] = await readLog(userId, checkout.path, TITLE_SUGGESTION_COMMIT_LIMIT, range);
+  if (!only || second) return null;
+  return only.subject.trim() || null;
 }
