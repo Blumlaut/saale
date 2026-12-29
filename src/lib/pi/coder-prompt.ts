@@ -139,6 +139,8 @@ export function buildCoderSystemPrompt(options: {
   checkout?: "worktree" | "repo" | undefined;
   /** Whether the project holds documents, which its chats write in place. */
   documents?: boolean | undefined;
+  /** Whether the project is shared with other accounts. */
+  sharedProject?: boolean | undefined;
   /** The trailer every commit ends with, or null when the instance has none. */
   attribution?: string | null | undefined;
   /** Whether the workspace's GitHub credential is this instance's app. */
@@ -159,7 +161,7 @@ export function buildCoderSystemPrompt(options: {
         : CODER_IDENTITY_PROMPT,
     documents ? DOCUMENTS_PROMPT : null,
     customInstructions ? `Custom instructions:\n${customInstructions}` : null,
-    THIRD_PARTY_MEMBERS_PROMPT,
+    options.sharedProject ? THIRD_PARTY_MEMBERS_PROMPT : null,
     gitPrompt(scope, options.attribution ?? null),
     documents ? null : devServerPrompt(options.previewDomain),
     // The app's token is Saale's, so it is described by the app block; the

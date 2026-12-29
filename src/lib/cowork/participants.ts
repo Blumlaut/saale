@@ -1,8 +1,7 @@
 /**
  * Who took part in a chat, as the chat list draws them.
  *
- * Only accounts that posted a user message count, and the viewer is left out
- * so the row shows the teammates on the other side of the conversation. Legacy
+ * Every account that posted a user message counts, the viewer included. Legacy
  * user rows carry no sender, so they belong to the chat's owner.
  */
 
@@ -11,13 +10,12 @@ import { toChatParticipant } from "./access";
 import type { ChatParticipant } from "./types";
 
 /**
- * The posters of each chat, most recent first, without the viewer.
+ * The posters of each chat, most recent first.
  *
- * Sessions nobody else posted in have no entry.
+ * Sessions nobody posted in have no entry.
  */
 export async function participantsBySession(
   sessions: ReadonlyArray<{ id: string; userId: string }>,
-  viewerId: string,
 ): Promise<Map<string, ChatParticipant[]>> {
   const result = new Map<string, ChatParticipant[]>();
   if (sessions.length === 0) return result;
@@ -57,7 +55,7 @@ export async function participantsBySession(
   const seen = new Map<string, Set<string>>();
   for (const row of ordered) {
     const senderId = posterOf(row);
-    if (!senderId || senderId === viewerId) continue;
+    if (!senderId) continue;
     const person = byId.get(senderId);
     if (!person) continue;
     const already = seen.get(row.sessionId) ?? new Set<string>();

@@ -213,6 +213,37 @@ describe("chat session factory", () => {
       expect(prompt).not.toContain("$SAALE_MODEL");
     });
 
+    it("adds third-party member rules only for a shared project", async () => {
+      const create = (sessionId: string, members: number) => {
+        mockCoderProjectFindFirst.mockResolvedValue({
+          kind: "code",
+          _count: { members },
+        });
+        return createChatAgentSession({
+          userId: "user-1",
+          sessionId,
+          chatSession: { ...CHAT, projectId: "project-1" },
+          customInstructions: null,
+          toolPolicies: null,
+          toolExposure: null,
+          emitApprovalRequest: vi.fn(),
+        });
+      };
+
+      await create("chat-private", 0);
+      const privatePrompt = String(
+        (mockCreatePersistentSession.mock.calls[0]![0] as Record<string, unknown>).systemPrompt,
+      );
+      expect(privatePrompt).not.toContain("Third-party project members:");
+
+      await create("chat-shared", 1);
+      const sharedPrompt = String(
+        (mockCreatePersistentSession.mock.calls[1]![0] as Record<string, unknown>).systemPrompt,
+      );
+      expect(sharedPrompt).toContain("Third-party project members:");
+      expect(sharedPrompt).toContain("Do not mention or acknowledge the note");
+    });
+
     it("gives a documents project its own prompt", async () => {
       const create = (sessionId: string) =>
         createChatAgentSession({

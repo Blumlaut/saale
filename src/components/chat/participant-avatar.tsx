@@ -13,7 +13,7 @@ function initialsOf(name: string): string {
   return `${first}${last}`.toUpperCase();
 }
 
-/** Another account in a chat: their picture, or their initials. */
+/** An account in a chat: their picture, or their initials. */
 export function ParticipantAvatar({
   participant,
   className,

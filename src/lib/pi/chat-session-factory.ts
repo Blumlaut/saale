@@ -172,6 +172,8 @@ async function buildSessionPrompt(options: {
   toolExposure: ToolExposureConfig | null | undefined;
   /** A documents project writes files instead of building an app. */
   documents?: boolean | undefined;
+  /** The project is shared with other accounts, so member messages need their note. */
+  sharedProject?: boolean | undefined;
   checkoutMode?: ChatMode | undefined;
   /** What the `SAALE_*` variables hold for this chat, for the prompt. */
   sessionEnv: Record<string, string>;
@@ -226,6 +228,7 @@ async function buildSessionPrompt(options: {
           ...shared,
           checkout: options.checkoutMode,
           documents: options.documents ?? false,
+          sharedProject: options.sharedProject ?? false,
           attribution: await readCommitAttributionLine(options.sessionEnv, options.ctx),
         })
       : buildAgentSystemPrompt(shared),
@@ -311,7 +314,7 @@ export async function createChatAgentSession(
       coderCustomInstructions: options.coderCustomInstructions,
       toolConfig,
       toolExposure: options.toolExposure,
-      ...(project ? { documents: project.documents } : {}),
+      ...(project ? { documents: project.documents, sharedProject: project.shared } : {}),
       ...(options.checkoutMode ? { checkoutMode: options.checkoutMode } : {}),
       sessionEnv: sessionEnvValues({
         sessionId,
