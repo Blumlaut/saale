@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { FolderGit2, PanelRight } from "lucide-react";
+import { FolderGit2, PanelRight, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ChatInterface } from "@/components/chat/chat-interface";
 import { MobileNavSheet } from "@/components/layout/mobile-nav-sheet";
 import { SessionSidebar, projectUp } from "@/components/chat/session-sidebar";
 import { ProjectsIndex } from "@/components/coder/projects-index";
 import { ProjectPage } from "@/components/coder/project-page";
+import { ProjectSettingsSheet } from "@/components/coder/project-settings-sheet";
 import { ProjectDocuments } from "@/components/coder/project-documents";
 import { ProvisioningNotice } from "@/components/coder/provisioning-notice";
 import { WorktreePanel } from "@/components/coder/worktree-panel";
@@ -156,6 +157,7 @@ export default function CoderLayout() {
   });
   // The phone's copy of the panel, which is a sheet rather than a column.
   const [panelSheetOpen, setPanelSheetOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Below lg the worktree panel is a sheet, so the list keeps the room it would
   // otherwise hand to a column the window cannot show.
@@ -198,17 +200,42 @@ export default function CoderLayout() {
   const githubProject = !docsProject && githubRepo !== null;
 
   if (!projectId) return <ProjectsIndex />;
+
+  const settingsTrigger = (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label="Project settings"
+      onClick={() => setSettingsOpen(true)}
+    >
+      <Settings className="h-4 w-4" />
+    </Button>
+  );
+
+  const settingsSheet = (
+    <ProjectSettingsSheet
+      projectId={projectId}
+      open={settingsOpen}
+      onOpenChange={setSettingsOpen}
+      onSaved={header.reload}
+    />
+  );
+
   // A code project with no GitHub repo has a page of its own beside its chats.
   // A documents project reads its folder in place, and a GitHub project its
   // issues, so both run through the tree below either way.
   if (!sessionId && !docsProject && !githubProject) {
     return (
-      <ProjectPage
-        projectId={projectId}
-        project={header.project}
-        error={header.error}
-        onNewChat={newChat}
-      />
+      <>
+        <ProjectPage
+          projectId={projectId}
+          project={header.project}
+          error={header.error}
+          onNewChat={newChat}
+          headerAction={settingsTrigger}
+        />
+        {settingsSheet}
+      </>
     );
   }
 
@@ -376,7 +403,7 @@ export default function CoderLayout() {
                 list={activeList}
               />
             ) : (
-              <ProjectStatusPane project={header.project} />
+              <ProjectStatusPane project={header.project} headerAction={settingsTrigger} />
             )
           ) : null}
         </div>
@@ -409,6 +436,7 @@ export default function CoderLayout() {
           </>
         )}
       </div>
+      {settingsSheet}
     </div>
   );
 }
