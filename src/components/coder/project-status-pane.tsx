@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, GitBranch, GitMerge, GitPullRequest, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,14 @@ export function ProjectStatusSkeleton() {
  * chat's branch and its pull request live here because the list has no room for
  * either, and the ports name the chat that serves them.
  */
-export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
+export function ProjectStatusPane({
+  project,
+  headerAction,
+}: {
+  project: ProjectHeaderInfo;
+  /** A control beside the refresh button, like the settings entry. */
+  headerAction?: ReactNode;
+}) {
   const [state, setState] = useState<ProjectState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -97,6 +105,7 @@ export function ProjectStatusPane({ project }: { project: ProjectHeaderInfo }) {
             {project.originUrl ? ` · ${project.originUrl}` : ""}
           </p>
         </div>
+        {headerAction}
         <Button
           variant="ghost"
           size="icon-xs"

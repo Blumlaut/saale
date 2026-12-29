@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { fetchJson } from "@/lib/http";
 import { normalizeProjectKind, type ProjectKind } from "@/lib/coder/project-kind";
 
@@ -41,11 +41,13 @@ interface DetailResponse {
 export function useProjectHeader(projectId: string | null): {
   project: ProjectHeaderInfo | null;
   error: string | null;
+  /** Re-reads the project; the settings sheet calls it after a save. */
+  reload: () => void;
 } {
   const [project, setProject] = useState<ProjectHeaderInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const reload = useCallback(() => {
     if (!projectId) return;
     let cancelled = false;
     setError(null);
@@ -73,5 +75,7 @@ export function useProjectHeader(projectId: string | null): {
     };
   }, [projectId]);
 
-  return { project, error };
+  useEffect(() => reload(), [reload]);
+
+  return { project, error, reload };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { SessionSidebar } from "@/components/chat/session-sidebar";
@@ -18,12 +19,15 @@ export function ProjectPage({
   project,
   error,
   onNewChat,
+  headerAction,
 }: {
   projectId: string;
   /** The project the layout already read, so the page does not ask again. */
   project: ProjectHeaderInfo | null;
   error: string | null;
   onNewChat: () => void;
+  /** A control in the status pane header, like the settings entry. */
+  headerAction?: ReactNode;
 }) {
   if (error) {
     return (
@@ -76,7 +80,7 @@ export function ProjectPage({
         <SessionSidebar projectId={projectId} onNewChat={onNewChat} />
       </div>
       <div className="hidden min-w-0 flex-1 md:block">
-        <ProjectStatusPane project={project} />
+        <ProjectStatusPane project={project} headerAction={headerAction} />
       </div>
     </div>
   );

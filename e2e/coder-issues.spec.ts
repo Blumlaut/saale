@@ -450,4 +450,37 @@ test.describe("code project github rail", () => {
     expect(patched[0]?.triageLabels).toEqual(["bug", "needs triage"]);
     await context.close();
   });
+
+  test("opens the project settings from the overview and renames the project", async ({
+    browser,
+  }) => {
+    const context = await sessionContext(browser);
+    const page = await context.newPage();
+    await mockGithubProject(page);
+
+    // The detail route answers the reload after a save with the new name, so
+    // the headers can be checked against what the sheet wrote.
+    let current = { ...GITHUB_PROJECT };
+    await page.route(new RegExp(`/api/coder/projects/${GITHUB_PROJECT_ID}$`), (route) => {
+      if (route.request().method() === "PATCH") {
+        const body = route.request().postDataJSON() as { name?: string };
+        current = { ...current, ...(body.name ? { name: body.name } : {}) };
+        return route.fulfill({ json: { project: current } });
+      }
+      return route.fulfill({ json: { project: current, chats: [] } });
+    });
+
+    await gotoAndSettle(page, `/dashboard/coder/${GITHUB_PROJECT_ID}`);
+    await page.getByRole("button", { name: "Project settings" }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue(GITHUB_PROJECT.name);
+    await dialog.getByLabel("Name", { exact: true }).fill("saale-github-renamed");
+    await dialog.getByRole("button", { name: "Save" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("saale-github-renamed").first()).toBeVisible();
+    await context.close();
+  });
 });
