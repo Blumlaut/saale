@@ -229,7 +229,7 @@ index 5dde45db7eb0a64785d517ca1c96fee4a83b25a8..fa0e08d0577eebc2eedabaa94b036f54
                  return;
              await context.publish({
 diff --git a/package.json b/package.json
-index 50c58b9debc17198cfd4b492a00c9f3e3620975d..1bc5f92fd896e2b17b04aa224df12e0bde9c0d1e 100644
+index d6f022ffaef53c460175b9453047a1f0f5c764e3..d0567f22e124874b9c015285472bf84efe870fe5 100644
 --- a/package.json
 +++ b/package.json
 @@ -14,10 +14,17 @@
