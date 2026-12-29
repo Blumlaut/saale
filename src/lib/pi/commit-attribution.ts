@@ -22,7 +22,7 @@ export const ATTRIBUTION_VARIABLES = [
 ] as const;
 
 /** The line a chat writes when the admin set none. */
-export const DEFAULT_ATTRIBUTION_LINE = `Co-Authored-By: ${DEFAULT_WORKSPACE_NAME} ($SAALE_MODEL)`;
+export const DEFAULT_ATTRIBUTION_LINE = `Co-Authored-By: ${DEFAULT_WORKSPACE_NAME} ($SAALE_MODEL) <contact@blumlaut.me>`;
 
 export interface CommitAttributionSetting {
   enabled?: boolean | null;
