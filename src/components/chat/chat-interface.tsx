@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { MessageList, type MessageListHandle } from "./message-list";
-import { InputBar, type InputBarHandle } from "./input-bar";
+import { COMPOSER_BOX, COMPOSER_SLOT, InputBar, type InputBarHandle } from "./input-bar";
 import { PluginDialog } from "./plugin-dialog";
 import { withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
 import { PluginInteractionBar, PluginStatusStrip, PluginWidgetPanel } from "./plugin-interactions";
 import { FileDropOverlay } from "./file-drop-overlay";
 import { QueuedMessages } from "./queued-messages";
+import { cn } from "@/lib/utils";
 import { fetchJson, patchJson, deleteJson, isNotFound, postJson } from "@/lib/http";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -1382,12 +1383,14 @@ export function ChatInterface({
           <TypingIndicator users={typingUsers} />
 
           {archivedReadOnly ? (
-            <div className="border-border bg-muted mx-3 mb-3 rounded-xl border px-4 py-3 md:mx-4">
-              <p className="text-sm font-medium">This chat is archived</p>
-              <p className="text-muted-foreground mt-1 text-xs">
-                Archiving removed its checkout, so it cannot answer any more. The conversation stays
-                here and stays searchable.
-              </p>
+            <div className={COMPOSER_SLOT}>
+              <div className={cn(COMPOSER_BOX, "px-4 py-3")}>
+                <p className="text-sm font-medium">This chat is archived</p>
+                <p className="text-muted-foreground mt-1 text-xs">
+                  Archiving removed its checkout, so it cannot answer any more. The conversation
+                  stays here and stays searchable.
+                </p>
+              </div>
             </div>
           ) : (
             <InputBar
