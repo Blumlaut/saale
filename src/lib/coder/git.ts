@@ -358,23 +358,44 @@ export async function readCheckoutBranch(
   };
 }
 
+/** What a checkout holds that git would refuse to throw away. */
+export interface CheckoutDirt {
+  /** Whether git sees nothing beyond the ignored paths. */
+  clean: boolean;
+  /** The changed paths, for a refusal to name. */
+  paths: string[];
+}
+
 /**
- * Whether a checkout holds nothing git would refuse to throw away.
+ * What git sees in a checkout, beyond the ignored paths.
  *
  * Walking the whole tree is the expensive part, so this is asked last, after
  * the cheap questions have said the checkout has nothing else against it.
+ * `ignore` names paths the toolchain rewrites on its own; changes to them are
+ * left out. The changed paths come back with the answer so a refusal can name
+ * them.
  */
-export async function isCheckoutClean(
+export async function readCheckoutDirt(
   userId: string,
   dir: string,
+  ignore: readonly string[],
   timeoutSeconds?: number,
-): Promise<boolean> {
+): Promise<CheckoutDirt> {
   const { stdout } = await runGit(userId, {
     cwd: dir,
-    args: ["status", "--porcelain=v1", "-z", "--untracked-files=all"],
+    args: [
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--",
+      ".",
+      ...ignore.map((path) => `:(exclude)${path}`),
+    ],
     timeoutSeconds,
   });
-  return stdout.trim() === "";
+  const paths = parsePorcelainZ(stdout).map((file) => file.path);
+  return { clean: paths.length === 0, paths };
 }
 
 /** Branch, position and changed files for a checkout. */

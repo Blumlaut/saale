@@ -25,8 +25,8 @@ import {
   deleteWorktreeDirectory,
   GitError,
   isBranchPushed,
-  isCheckoutClean,
   readCheckoutBranch,
+  readCheckoutDirt,
   removeWorktree,
 } from "./git";
 import { loadChatCheckout } from "./checkout";
@@ -35,9 +35,25 @@ import { resolveCoderPath, workspaceDirectoryExists } from "./paths";
 import { stopChatProcesses } from "./processes";
 import type { CleanupBudget } from "./cleanup-budget";
 
+/**
+ * Paths the toolchain rewrites on its own, so changes to them are tool output:
+ * the agent's `.tmp` scratch and the file Next.js regenerates on every run.
+ */
+const REGENERATED_PATHS: readonly string[] = [".tmp", "next-env.d.ts"];
+
+/** How many changed paths a refusal names before it says "and N more". */
+const MAX_LISTED_PATHS = 5;
+
 /** What is left of an archive's budget, as an extra argument when there is one. */
 function timeoutArg(budget: CleanupBudget | undefined): [number?] {
   return budget ? [budget.secondsLeft()] : [];
+}
+
+/** The changed paths a refusal names, capped so the message stays readable. */
+function dirtyPathList(paths: readonly string[]): string {
+  const shown = paths.slice(0, MAX_LISTED_PATHS);
+  const rest = paths.length - shown.length;
+  return `${shown.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
 }
 
 /** A removal git refused, with the reason it gave. */
@@ -199,17 +215,20 @@ async function keptWorkReason(
   // pruned worktree, a re-cloned repo). What is in it is all that is left.
   if (!checkout.readable) return notAWorktree(checkout);
 
-  const clean = await isCheckoutClean(userId, checkout.path, ...timeoutArg(budget)).catch(
-    (err: unknown) => {
-      console.error(`Failed to read the checkout ${checkout.path}:`, err);
-      budget?.secondsLeft();
-      return null;
-    },
-  );
-  if (clean === null) return notAWorktree(checkout);
+  const dirt = await readCheckoutDirt(
+    userId,
+    checkout.path,
+    REGENERATED_PATHS,
+    ...timeoutArg(budget),
+  ).catch((err: unknown) => {
+    console.error(`Failed to read the checkout ${checkout.path}:`, err);
+    budget?.secondsLeft();
+    return null;
+  });
+  if (dirt === null) return notAWorktree(checkout);
 
-  if (!clean) {
-    return `The checkout ${checkout.path} has changes that were never committed. Commit them, or delete the checkout anyway.`;
+  if (!dirt.clean) {
+    return `The checkout ${checkout.path} has changes that were never committed: ${dirtyPathList(dirt.paths)}. Commit them, or delete the checkout anyway.`;
   }
 
   return null;
