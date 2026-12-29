@@ -273,13 +273,15 @@ describe("applyUserSettingsPatch", () => {
     });
   });
 
-  it("normalizes a stored blob, dropping unknown entries", async () => {
+  it("normalizes a stored blob, keeping plugin tools", async () => {
     await applyUserSettingsPatch(USER_ID, {
-      toolPolicies: { bash: "off", "not-a-tool": "allow" },
+      toolPolicies: { bash: "off", read: "allow", vcc_recall: "allow" },
     });
 
+    // `read` ships allowed, so its entry is the default and drops. `vcc_recall`
+    // has no catalog entry, so it is a plugin's tool and its policy is kept.
     expect(lastArgs(mocks.updateUserSettings).data).toEqual({
-      toolPolicies: { bash: "off" },
+      toolPolicies: { bash: "off", vcc_recall: "allow" },
     });
   });
 

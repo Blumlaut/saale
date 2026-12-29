@@ -1,5 +1,7 @@
 /** Shared domain types used across multiple components. */
 
+import type { ToolPolicy } from "@/lib/pi/tool-infos";
+
 // --- Email ---
 
 export interface EmailAccount {
@@ -171,4 +173,27 @@ export interface CalendarAccountSummary {
   username?: string | null;
   lastSyncedAt?: string | null;
   calendars: CalendarAccountCalendar[];
+}
+
+// --- Plugins ---
+
+/** How an approval policy is named in the controls that offer it. */
+export const TOOL_POLICY_LABELS: Record<ToolPolicy, string> = {
+  allow: "Allow",
+  auto: "Auto",
+  ask: "Ask",
+  off: "Block",
+};
+
+/** A tool an installed plugin registers, as the Tools settings lists it. */
+export interface PluginToolInfo {
+  /** The name the model calls it by. */
+  name: string;
+  /** The plugin that registered it. */
+  pluginId: string;
+  pluginName: string;
+  /** The tool's own description, first line. */
+  description: string;
+  /** The approval the gate resolves when the user set no policy of their own. */
+  defaultPolicy: ToolPolicy;
 }

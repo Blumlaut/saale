@@ -35,6 +35,7 @@ import { deleteJson, fetchJson, patchJson, postJson } from "@/lib/http";
 import { cn } from "@/lib/utils";
 import type { PluginInfo, PluginLogEntry, PluginUpdate } from "@/lib/pi/plugins";
 import type { PluginToolPolicy } from "@/lib/pi/tool-infos";
+import { TOOL_POLICY_LABELS } from "@/types/shared";
 import {
   AlertCircle,
   AlertTriangle,
@@ -82,9 +83,7 @@ type Notice = { tone: "success" | "error"; text: string };
 
 const POLICY_LABELS: Record<PluginToolPolicy | "default", string> = {
   default: "Default",
-  allow: "Allow",
-  ask: "Ask",
-  off: "Block",
+  ...TOOL_POLICY_LABELS,
 };
 
 /** The result line a section shows after a save or a failure. */
@@ -525,7 +524,9 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
                                   className="w-28 shrink-0"
                                   aria-label={`Approval for ${plugin.name}`}
                                 >
-                                  <SelectValue />
+                                  <SelectValue>
+                                    {() => POLICY_LABELS[policies[plugin.id] ?? "default"]}
+                                  </SelectValue>
                                 </SelectTrigger>
                                 <SelectContent align="end">
                                   <SelectItem value="default">Default</SelectItem>

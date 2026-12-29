@@ -365,15 +365,17 @@ describe("settings projections", () => {
     expect(reset.toolExposure).toEqual({ infra: "deferred" });
   });
 
-  it("merges tool policies and drops unknown ones", () => {
+  it("merges tool policies, dropping catalog defaults and keeping plugin tools", () => {
     const bash = userProperty("tools.policy.bash");
     const web = userProperty("tools.policy.web_search");
 
-    const row = apply(bash, userRow({ toolPolicies: { "not-a-tool": "allow" } }), "off");
-    expect(row.toolPolicies).toEqual({ bash: "off" });
+    // A name no catalog entry carries is a plugin's tool. Its approval default
+    // lives in the admin's plugin settings, so the stored policy is kept.
+    const row = apply(bash, userRow({ toolPolicies: { vcc_recall: "allow" } }), "off");
+    expect(row.toolPolicies).toEqual({ bash: "off", vcc_recall: "allow" });
 
     const both = apply(web, row, "ask");
-    expect(both.toolPolicies).toEqual({ bash: "off", web_search: "ask" });
+    expect(both.toolPolicies).toEqual({ bash: "off", vcc_recall: "allow", web_search: "ask" });
     // web_search's default is allow, so "ask" is stored.
     expect(web.read(both)).toBe("ask");
   });
@@ -385,7 +387,7 @@ describe("settings projections", () => {
     const row = apply(
       bash,
       userRow({
-        toolPolicies: { mcp__homeassistant__HassTurnOn: "ask", "not-a-tool": "allow" },
+        toolPolicies: { mcp__homeassistant__HassTurnOn: "ask", vcc_recall: "allow" },
       }),
       "off",
     );
@@ -393,6 +395,7 @@ describe("settings projections", () => {
     expect(row.toolPolicies).toEqual({
       bash: "off",
       mcp__homeassistant__HassTurnOn: "ask",
+      vcc_recall: "allow",
     });
   });
 
