@@ -19,6 +19,7 @@ const {
   mockTransaction,
   mockSessionFindMany,
   mockSessionSeenFindMany,
+  mockPinFindMany,
   mockMessageGroupBy,
   mockUserFindMany,
   mockGetActiveSessions,
@@ -61,6 +62,7 @@ const {
     mockTransaction: vi.fn(),
     mockSessionFindMany: vi.fn(),
     mockSessionSeenFindMany: vi.fn(),
+    mockPinFindMany: vi.fn(),
     mockMessageGroupBy: vi.fn(),
     mockUserFindMany: vi.fn(),
     mockGetActiveSessions: vi.fn(),
@@ -88,6 +90,7 @@ vi.mock("@/lib/db", () => ({
     },
     chatSession: { findMany: mockSessionFindMany },
     chatSessionSeen: { findMany: mockSessionSeenFindMany },
+    chatSessionPin: { findMany: mockPinFindMany },
     chatMessage: { groupBy: mockMessageGroupBy },
   },
 }));
@@ -142,6 +145,7 @@ beforeEach(() => {
   mockProjectFindMany.mockResolvedValue([]);
   mockSessionFindMany.mockResolvedValue([]);
   mockSessionSeenFindMany.mockResolvedValue([]);
+  mockPinFindMany.mockResolvedValue([]);
   mockMessageGroupBy.mockResolvedValue([]);
   mockUserFindMany.mockResolvedValue([]);
   mockGetActiveSessions.mockResolvedValue(new Set());
@@ -451,16 +455,21 @@ describe("listProjects", () => {
     ]);
     // Two of the project's chats are unread: the folded one and one the fold
     // does not carry.
-    mockSessionFindMany.mockResolvedValue([
-      {
-        id: "c1",
-        userId: USER,
-        projectId: "p1",
-        lastActivityAt: NOW,
-        lastSeenAt: new Date("2025-12-31T00:00:00.000Z"),
-      },
-      { id: "c2", userId: USER, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
-    ]);
+    mockSessionFindMany.mockImplementation(
+      async (args: { where?: { pins?: unknown } } | undefined) =>
+        args?.where?.pins
+          ? [{ ...CHAT, projectId: "p1" }]
+          : [
+              {
+                id: "c1",
+                userId: USER,
+                projectId: "p1",
+                lastActivityAt: NOW,
+                lastSeenAt: new Date("2025-12-31T00:00:00.000Z"),
+              },
+              { id: "c2", userId: USER, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
+            ],
+    );
     mockMessageGroupBy.mockResolvedValue([
       { sessionId: "c1", senderId: "user-2", _max: { createdAt: NOW } },
     ]);
@@ -486,9 +495,9 @@ describe("listProjects", () => {
     expect(args.where).toEqual({ userId: USER });
     expect(args.orderBy).toEqual([{ order: "asc" }, { updatedAt: "desc" }]);
     expect(args.select.worktrees.where).toEqual({ status: "active" });
-    // The fold: a few, the pinned ones first, newest activity otherwise.
+    // The fold: a few by newest activity; the viewer's pins merge in after.
     expect(args.select.chats.take).toBe(CHATS_PER_PROJECT);
-    expect(args.select.chats.orderBy).toEqual([{ pinned: "desc" }, { lastActivityAt: "desc" }]);
+    expect(args.select.chats.orderBy).toEqual([{ lastActivityAt: "desc" }]);
     // A subchat belongs to the chat that started it, and an archived one sits
     // behind the archive's fold, so neither the fold nor the count carries either.
     expect(args.select.chats.where).toEqual({
@@ -642,9 +651,20 @@ describe("listSharedProjects", () => {
 
   it("lists the projects shared with the viewer, naming the owner", async () => {
     mockProjectFindMany.mockResolvedValue([sharedProject({ chats: [sharedChat()] })]);
-    mockSessionFindMany.mockResolvedValue([
-      { id: "c1", userId: OWNER.id, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
-    ]);
+    mockSessionFindMany.mockImplementation(
+      async (args: { where?: { pins?: unknown } } | undefined) =>
+        args?.where?.pins
+          ? []
+          : [
+              {
+                id: "c1",
+                userId: OWNER.id,
+                projectId: "p1",
+                lastActivityAt: NOW,
+                lastSeenAt: null,
+              },
+            ],
+    );
 
     const projects = await listSharedProjects(USER);
 
@@ -698,10 +718,27 @@ describe("listSharedProjects", () => {
         ],
       }),
     ]);
-    mockSessionFindMany.mockResolvedValue([
-      { id: "mine", userId: OWNER.id, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
-      { id: "theirs", userId: OWNER.id, projectId: "p1", lastActivityAt: NOW, lastSeenAt: null },
-    ]);
+    mockSessionFindMany.mockImplementation(
+      async (args: { where?: { pins?: unknown } } | undefined) =>
+        args?.where?.pins
+          ? []
+          : [
+              {
+                id: "mine",
+                userId: OWNER.id,
+                projectId: "p1",
+                lastActivityAt: NOW,
+                lastSeenAt: null,
+              },
+              {
+                id: "theirs",
+                userId: OWNER.id,
+                projectId: "p1",
+                lastActivityAt: NOW,
+                lastSeenAt: null,
+              },
+            ],
+    );
     // The viewer has the project open, so both chats read.
     mockSessionSeenFindMany.mockResolvedValue([
       { sessionId: "mine", lastSeenAt: NOW },
@@ -721,6 +758,34 @@ describe("listSharedProjects", () => {
     ]);
   });
 
+  it("folds in a chat the viewer pinned even when it is older than the latest chats", async () => {
+    const old = new Date("2025-12-01T00:00:00.000Z");
+    const fresh = sharedChat({ id: "fresh", title: "Fresh chat", lastActivityAt: NOW });
+    const pinned = sharedChat({ id: "old", title: "Old pinned", lastActivityAt: old });
+    mockProjectFindMany.mockResolvedValue([sharedProject({ chats: [fresh] })]);
+    mockSessionFindMany.mockImplementation(
+      async (args: { where?: { pins?: unknown } } | undefined) =>
+        args?.where?.pins
+          ? [{ ...pinned, projectId: "p1" }]
+          : [
+              {
+                id: "fresh",
+                userId: OWNER.id,
+                projectId: "p1",
+                lastActivityAt: NOW,
+                lastSeenAt: null,
+              },
+            ],
+    );
+
+    const projects = await listSharedProjects(USER);
+
+    expect(projects[0]?.chats.map((chat) => [chat.id, chat.pinned])).toEqual([
+      ["old", true],
+      ["fresh", false],
+    ]);
+  });
+
   it("orders the list by where work happened last", async () => {
     const earlier = new Date("2025-12-01T00:00:00.000Z");
     const later = new Date("2025-12-31T00:00:00.000Z");
@@ -737,10 +802,27 @@ describe("listSharedProjects", () => {
         chats: [sharedChat({ id: "b1", lastActivityAt: later })],
       }),
     ]);
-    mockSessionFindMany.mockResolvedValue([
-      { id: "q1", userId: OWNER.id, projectId: "quiet", lastActivityAt: earlier, lastSeenAt: null },
-      { id: "b1", userId: OWNER.id, projectId: "busy", lastActivityAt: later, lastSeenAt: null },
-    ]);
+    mockSessionFindMany.mockImplementation(
+      async (args: { where?: { pins?: unknown } } | undefined) =>
+        args?.where?.pins
+          ? []
+          : [
+              {
+                id: "q1",
+                userId: OWNER.id,
+                projectId: "quiet",
+                lastActivityAt: earlier,
+                lastSeenAt: null,
+              },
+              {
+                id: "b1",
+                userId: OWNER.id,
+                projectId: "busy",
+                lastActivityAt: later,
+                lastSeenAt: null,
+              },
+            ],
+    );
 
     const projects = await listSharedProjects(USER);
 
@@ -964,6 +1046,7 @@ describe("getProject", () => {
         lastActivityAt: NOW,
         // Never seen, so every activity is unread.
         unread: true,
+        pinned: false,
         deleting: false,
         archiving: false,
         deleteError: null,
@@ -982,6 +1065,7 @@ describe("getProject", () => {
         lastActivityAt: NOW,
         // Seen at the same moment as the activity: read.
         unread: false,
+        pinned: false,
         deleting: false,
         archiving: false,
         deleteError: null,

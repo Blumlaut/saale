@@ -243,8 +243,8 @@ export async function unarchiveChats(
 }
 
 /**
- * The chats the archive sweep may take, of one account: idle, not pinned, not
- * on their way out, and not a child (a child goes with its parent).
+ * The chats the archive sweep may take, of one account: idle, not pinned by
+ * anyone, not on their way out, and not a child (a child goes with its parent).
  */
 export function idleChatWhere(userId: string, cutoff: Date) {
   return {
@@ -252,7 +252,7 @@ export function idleChatWhere(userId: string, cutoff: Date) {
     parentSessionId: null,
     archivedAt: null,
     archivingAt: null,
-    pinned: false,
+    pins: { none: {} },
     deletingAt: null,
     lastActivityAt: { lt: cutoff },
   } as const;

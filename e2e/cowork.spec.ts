@@ -638,10 +638,15 @@ test.describe("cowork", () => {
     // The chat list row carries the people who posted in it.
     const row = page.locator('[data-slot="session-row"]').first();
     await expect(row.getByLabel("Posted in this chat: Mara Lind, Theo Park")).toBeVisible();
-    // A member has no row actions on somebody else's chat.
-    await expect(row.getByRole("button", { name: /Actions for Plan the migration/ })).toHaveCount(
-      0,
-    );
+    // A member can pin the chat for their own list, with no owner-only actions.
+    const actions = row.getByRole("button", { name: /Actions for Plan the migration/ });
+    await expect(actions).toBeVisible();
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: "Unpin chat" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Delete chat" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Archive chat" })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: "Select chat" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     // Another account's message reads as theirs: name, avatar, left-aligned.
     await expect(page.getByText("Mara Lind").first()).toBeVisible();

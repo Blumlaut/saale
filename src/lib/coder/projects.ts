@@ -34,6 +34,7 @@ import { resolveProjectAccess, toChatParticipant } from "@/lib/cowork/access";
 import { PARTICIPANT_SELECT } from "@/lib/cowork/participant-select";
 import { participantsBySession } from "@/lib/cowork/participants";
 import { unreadSessionIds } from "@/lib/cowork/seen";
+import { pinnedSessionIds } from "@/lib/chat/pins";
 import type { ChatParticipant } from "@/lib/cowork/types";
 import { CoderProjectError } from "./project-error";
 import {
@@ -95,7 +96,6 @@ const CHAT_ROW_SELECT = {
   title: true,
   lastActivityAt: true,
   lastSeenAt: true,
-  pinned: true,
   origin: true,
   prNumber: true,
   prState: true,
@@ -172,7 +172,7 @@ export interface CoderProjectChat {
   id: string;
   title: string;
   lastActivityAt: Date;
-  /** Sticks the row to the top of the chat list. */
+  /** Sticks the row to the top of this viewer's chat list. */
   pinned: boolean;
   /** Activity since the user last had the chat on screen. */
   unread: boolean;
@@ -188,7 +188,7 @@ export interface CoderProjectChat {
   /** Why the last archive of this chat stopped, and whether a retry can force it. */
   archiveError: string | null;
   archiveErrorCode: string | null;
-  /** Who posted in the chat, other than the viewer, most recent first. */
+  /** Who posted in the chat, most recent first. */
   participants: ChatParticipant[];
   /** Whether the viewer may rename or delete the chat: its owner or the one who opened it. */
   canManage: boolean;
@@ -457,7 +457,6 @@ type ChatRow = {
   title: string;
   lastActivityAt: Date;
   lastSeenAt: Date | null;
-  pinned: boolean;
   origin: string;
   prNumber: number | null;
   prState: string | null;
@@ -488,6 +487,7 @@ function mapPullRequest(row: ChatRow): CoderPullRequestSummary | null {
 /** What the viewer brings to a chat row: their read state and what they may do with it. */
 interface ChatRowView {
   unread: boolean;
+  pinned: boolean;
   canManage: boolean;
   participants: ChatParticipant[];
 }
@@ -499,7 +499,7 @@ function mapChat(row: ChatRow, view: ChatRowView): CoderProjectChat {
     title: row.title,
     lastActivityAt: row.lastActivityAt,
     unread: view.unread,
-    pinned: row.pinned,
+    pinned: view.pinned,
     origin: row.origin,
     deleting: row.deletingAt !== null,
     archiving: row.archivingAt !== null,
@@ -530,7 +530,7 @@ const PROJECT_SUMMARY_SELECT = {
   _count: { select: { chats: { where: LIVE_CHAT_WHERE } } },
   chats: {
     where: LIVE_CHAT_WHERE,
-    orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
+    orderBy: [{ lastActivityAt: "desc" }],
     take: CHATS_PER_PROJECT,
     select: CHAT_ROW_SELECT,
   },
@@ -629,32 +629,82 @@ async function summarizeProjects(
       rows.map((row) => row.id),
     ));
   const folded = rows.flatMap((row) => row.chats);
-  const participants = await participantsBySession(
-    folded.map((chat) => ({ id: chat.id, userId: chat.userId })),
-  );
-
-  return rows.map((project) => ({
-    id: project.id,
-    name: project.name,
-    slug: project.slug,
-    repoPath: project.repoPath,
-    defaultBranch: project.defaultBranch,
-    kind: normalizeProjectKind(project.kind),
-    chatMode: normalizeChatMode(project.chatMode),
-    isOwner,
-    ...(project.user ? ownerFields(project.userId, project.user) : {}),
-    worktreeCount: project.worktrees.length,
-    chatCount: project._count.chats,
-    unreadChatCount: chatState.unreadCountByProject.get(project.id) ?? 0,
-    lastActivityAt: project.chats[0]?.lastActivityAt ?? null,
-    chats: project.chats.map((chat) =>
-      mapChat(chat, {
-        unread: chatState.unread.has(chat.id),
-        canManage: chat.userId === viewerId || chat.createdById === viewerId,
-        participants: participants.get(chat.id) ?? [],
-      }),
+  const [participants, pinned] = await Promise.all([
+    participantsBySession(folded.map((chat) => ({ id: chat.id, userId: chat.userId }))),
+    pinnedChatsByProject(
+      viewerId,
+      rows.map((row) => row.id),
     ),
-  }));
+  ]);
+  const pinnedById = pinned.pinnedIds;
+
+  return rows.map((project) => {
+    const merged = new Map<string, ChatRow>();
+    for (const chat of [...(pinned.byProject.get(project.id) ?? []), ...project.chats]) {
+      merged.set(chat.id, chat);
+    }
+    const chats = [...merged.values()]
+      .sort(
+        (a, b) =>
+          Number(pinnedById.has(b.id)) - Number(pinnedById.has(a.id)) ||
+          b.lastActivityAt.getTime() - a.lastActivityAt.getTime(),
+      )
+      .slice(0, CHATS_PER_PROJECT);
+    return {
+      id: project.id,
+      name: project.name,
+      slug: project.slug,
+      repoPath: project.repoPath,
+      defaultBranch: project.defaultBranch,
+      kind: normalizeProjectKind(project.kind),
+      chatMode: normalizeChatMode(project.chatMode),
+      isOwner,
+      ...(project.user ? ownerFields(project.userId, project.user) : {}),
+      worktreeCount: project.worktrees.length,
+      chatCount: project._count.chats,
+      unreadChatCount: chatState.unreadCountByProject.get(project.id) ?? 0,
+      lastActivityAt: project.chats[0]?.lastActivityAt ?? null,
+      chats: chats.map((chat) =>
+        mapChat(chat, {
+          unread: chatState.unread.has(chat.id),
+          pinned: pinnedById.has(chat.id),
+          canManage: chat.userId === viewerId || chat.createdById === viewerId,
+          participants: participants.get(chat.id) ?? [],
+        }),
+      ),
+    };
+  });
+}
+
+/**
+ * The chats the viewer pinned in these projects, so a pin older than the
+ * project's latest fold still reaches the list.
+ */
+async function pinnedChatsByProject(
+  viewerId: string,
+  projectIds: readonly string[],
+): Promise<{ byProject: Map<string, ChatRow[]>; pinnedIds: Set<string> }> {
+  const byProject = new Map<string, ChatRow[]>();
+  const pinnedIds = new Set<string>();
+  if (projectIds.length === 0) return { byProject, pinnedIds };
+
+  const rows = await prisma.chatSession.findMany({
+    where: {
+      projectId: { in: [...projectIds] },
+      ...LIVE_CHAT_WHERE,
+      pins: { some: { userId: viewerId } },
+    },
+    orderBy: [{ lastActivityAt: "desc" }],
+    select: { ...CHAT_ROW_SELECT, projectId: true },
+  });
+  for (const row of rows) {
+    if (!row.projectId) continue;
+    pinnedIds.add(row.id);
+    const list = byProject.get(row.projectId) ?? [];
+    list.push(row);
+    byProject.set(row.projectId, list);
+  }
+  return { byProject, pinnedIds };
 }
 
 /** The owner columns a shared summary carries. */
@@ -753,17 +803,26 @@ export async function getProject(
       ...SETTINGS_SELECT,
       chats: {
         where: LIVE_CHAT_WHERE,
-        orderBy: [{ pinned: "desc" }, { lastActivityAt: "desc" }],
+        orderBy: [{ lastActivityAt: "desc" }],
         select: CHAT_ROW_SELECT,
       },
     },
   });
   if (!project) return null;
 
-  const [unread, participants] = await Promise.all([
+  const [unread, participants, pinned] = await Promise.all([
     unreadSessionIds(viewerId, project.chats),
     participantsBySession(project.chats.map((chat) => ({ id: chat.id, userId: chat.userId }))),
+    pinnedSessionIds(
+      viewerId,
+      project.chats.map((chat) => chat.id),
+    ),
   ]);
+  const chats = [...project.chats].sort(
+    (a, b) =>
+      Number(pinned.has(b.id)) - Number(pinned.has(a.id)) ||
+      b.lastActivityAt.getTime() - a.lastActivityAt.getTime(),
+  );
 
   return {
     id: project.id,
@@ -785,9 +844,10 @@ export async function getProject(
     triageLabels: access.isOwner ? project.triageLabels : [],
     ownerId: access.ownerId,
     isOwner: access.isOwner,
-    chats: project.chats.map((chat) =>
+    chats: chats.map((chat) =>
       mapChat(chat, {
         unread: unread.has(chat.id),
+        pinned: pinned.has(chat.id),
         canManage: chat.userId === viewerId || chat.createdById === viewerId,
         participants: participants.get(chat.id) ?? [],
       }),

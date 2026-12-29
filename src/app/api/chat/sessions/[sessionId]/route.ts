@@ -8,55 +8,63 @@ import { syncPooledAgentSession } from "@/lib/pi/sync-pooled-session";
 import { loadChatToolConfigState } from "@/lib/chat/tool-config";
 import { sparseToolConfig } from "@/lib/pi/tool-config";
 import { withChatSessionAccess } from "@/lib/chat/route";
+import { isSessionPinned, setSessionPinned } from "@/lib/chat/pins";
 import { projectFileTarget } from "@/lib/cowork/types";
 
 /**
  * GET /api/chat/sessions/:sessionId. Get session details
  */
-export const GET = withChatSessionAccess(async ({ session, userId, isOwner, canManage }) => {
-  const tools = await loadChatToolConfigState(userId, session);
-  const visible = isOwner
-    ? session
-    : {
-        id: session.id,
-        title: session.title,
-        titleSource: session.titleSource,
-        temporary: session.temporary,
-        pinned: session.pinned,
-        modelProvider: session.modelProvider,
-        modelName: session.modelName,
-        thinkingLevel: session.thinkingLevel,
-        messageCount: session.messageCount,
-        projectId: session.projectId,
-        parentSessionId: session.parentSessionId,
-        agentRole: session.agentRole,
-        origin: session.origin,
-        archivedAt: session.archivedAt,
-        createdAt: session.createdAt,
-        updatedAt: session.updatedAt,
-        lastActivityAt: session.lastActivityAt,
-        lastSeenAt: session.lastSeenAt,
-      };
-  return NextResponse.json({
-    session: {
-      ...visible,
-      toolConfig: tools.effective,
-      fileTarget: session.projectId ? projectFileTarget(session.projectId) : "user",
-      isOwner,
-      canManage,
-      createdAt: session.createdAt.toISOString(),
-      updatedAt: session.updatedAt.toISOString(),
-    },
-  });
-});
+export const GET = withChatSessionAccess(
+  async ({ session, userId, viewerId, isOwner, canManage }) => {
+    const [tools, pinned] = await Promise.all([
+      loadChatToolConfigState(userId, session),
+      isSessionPinned(viewerId, session.id),
+    ]);
+    const visible = isOwner
+      ? session
+      : {
+          id: session.id,
+          title: session.title,
+          titleSource: session.titleSource,
+          temporary: session.temporary,
+          modelProvider: session.modelProvider,
+          modelName: session.modelName,
+          thinkingLevel: session.thinkingLevel,
+          messageCount: session.messageCount,
+          projectId: session.projectId,
+          parentSessionId: session.parentSessionId,
+          agentRole: session.agentRole,
+          origin: session.origin,
+          archivedAt: session.archivedAt,
+          createdAt: session.createdAt,
+          updatedAt: session.updatedAt,
+          lastActivityAt: session.lastActivityAt,
+          lastSeenAt: session.lastSeenAt,
+        };
+    return NextResponse.json({
+      session: {
+        ...visible,
+        pinned,
+        toolConfig: tools.effective,
+        fileTarget: session.projectId ? projectFileTarget(session.projectId) : "user",
+        isOwner,
+        canManage,
+        createdAt: session.createdAt.toISOString(),
+        updatedAt: session.updatedAt.toISOString(),
+      },
+    });
+  },
+);
 
 /**
  * PATCH /api/chat/sessions/:sessionId. Update session (title, model, etc.)
  */
 export const PATCH = withChatSessionAccess(
-  async ({ request, sessionId, session, userId, isOwner, canManage }) => {
+  async ({ request, sessionId, session, userId, viewerId, isOwner, canManage }) => {
     const body = await request.json();
     const { title, temporary, pinned, modelProvider, modelName, thinkingLevel, toolConfig } = body;
+    const pinRequested = typeof pinned === "boolean" ? pinned : undefined;
+    const currentPinned = await isSessionPinned(viewerId, sessionId);
 
     // A temporary chat deletes itself on leave, so only its owner picks that.
     if (!isOwner && typeof temporary === "boolean" && temporary !== session.temporary) {
@@ -65,13 +73,9 @@ export const PATCH = withChatSessionAccess(
         { status: 403 },
       );
     }
-    if (
-      !canManage &&
-      ((typeof title === "string" && title && title !== session.title) ||
-        (typeof pinned === "boolean" && pinned !== session.pinned))
-    ) {
+    if (!canManage && typeof title === "string" && title && title !== session.title) {
       return NextResponse.json(
-        { error: "Only the chat owner or creator can rename or pin this chat" },
+        { error: "Only the chat owner or creator can rename this chat" },
         { status: 403 },
       );
     }
@@ -90,7 +94,6 @@ export const PATCH = withChatSessionAccess(
     }
     if (typeof temporary === "boolean" && temporary !== session.temporary)
       data.temporary = temporary;
-    if (typeof pinned === "boolean" && pinned !== session.pinned) data.pinned = pinned;
     // null clears the chat's own pick, so it answers with the model Settings names.
     if (modelProvider === null) {
       if (session.modelProvider !== null) data.modelProvider = null;
@@ -126,8 +129,7 @@ export const PATCH = withChatSessionAccess(
 
     // A user-initiated change (e.g. renaming the chat) is real activity
     // advance lastActivityAt so the session list reflects the modification.
-    // Pinning leaves the chat's place in the list alone.
-    if (Object.keys(data).some((field) => field !== "pinned")) {
+    if (Object.keys(data).length > 0) {
       data.lastActivityAt = new Date();
     }
 
@@ -138,6 +140,10 @@ export const PATCH = withChatSessionAccess(
             data,
           })
         : session;
+
+    if (pinRequested !== undefined && pinRequested !== currentPinned) {
+      await setSessionPinned(viewerId, sessionId, pinRequested);
+    }
 
     await syncPooledAgentSession({
       userId,
@@ -150,7 +156,7 @@ export const PATCH = withChatSessionAccess(
       session: {
         id: updated.id,
         title: updated.title,
-        pinned: updated.pinned,
+        pinned: pinRequested ?? currentPinned,
         modelProvider: updated.modelProvider,
         modelName: updated.modelName,
         thinkingLevel: updated.thinkingLevel,
