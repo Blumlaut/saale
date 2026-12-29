@@ -11,6 +11,8 @@ import { FILE_MODIFIED_HEADER, MAX_PREVIEW_BYTES } from "@/lib/files/config";
 import { looksBinary, mimeTypeForName, previewKindFor } from "@/lib/files/mime";
 import { fetchRawFile, rawFileUrl } from "@/lib/files/urls";
 import { languageFromPath, previewKindFromPath, type PreviewKind } from "@/lib/editor/editor-utils";
+import type { MonacoSelection } from "@/components/editor/monaco-view";
+import { askSelection, useAskAvailable } from "@/lib/chat/ask-selection";
 import { useFileSave } from "./use-file-save";
 import { FilePreview } from "./file-preview";
 import { FileSkeleton } from "./file-skeleton";
@@ -87,6 +89,22 @@ export function FileView({
   // overwrite the parts that have not come in yet.
   const editable = hasCode && entry.writable && !tooLarge && file !== null && !binaryDetected;
   const filePath = entry.path;
+
+  // Ask hands a marked file selection to the mounted chat composer.
+  const askAvailable = useAskAvailable();
+  const askFromText = useCallback(
+    (text: string) => {
+      window.getSelection()?.removeAllRanges();
+      askSelection({ path: filePath, text });
+    },
+    [filePath],
+  );
+  const askFromMonaco = useCallback(
+    (selection: MonacoSelection) => {
+      askSelection({ path: filePath, ...selection });
+    },
+    [filePath],
+  );
 
   const save = useFileSave({
     target,
@@ -265,6 +283,7 @@ export function FileView({
             content={file?.text ?? undefined}
             version={revision}
             docLinks={docLinks}
+            {...(askAvailable ? { onAsk: askFromText } : {})}
           />
         )
       ) : view === "code" && hasCode ? (
@@ -281,6 +300,7 @@ export function FileView({
               readOnly={!editable}
               onContentChange={save.onChange}
               onSave={save.save}
+              {...(askAvailable ? { onAskSelection: askFromMonaco } : {})}
             />
           )}
         </div>

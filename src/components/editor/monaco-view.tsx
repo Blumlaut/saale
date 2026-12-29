@@ -12,7 +12,25 @@ import { useEffect, useRef, useState } from "react";
 import type * as monaco from "monaco-editor";
 import { initMonaco } from "@/lib/editor/monaco";
 import type { ColorMode } from "@/lib/theme";
+import {
+  ASK_SELECTION_CHIP,
+  SelectionChip,
+  type SelectionAnchor,
+} from "@/components/shared/selection-chip";
 import { MONACO_FONT, MonacoSurface, useMonacoTheme } from "./monaco-surface";
+
+/** The trimmed text of a Monaco selection and the lines it spans. */
+export interface MonacoSelection {
+  text: string;
+  /** 1-based. */
+  startLine: number;
+  /** 1-based. */
+  endLine: number;
+}
+
+interface AskState extends MonacoSelection {
+  anchor: SelectionAnchor;
+}
 
 export interface MonacoViewProps {
   content: string;
@@ -24,6 +42,8 @@ export interface MonacoViewProps {
   onContentChange?: (content: string) => void;
   /** Bound to Cmd/Ctrl+S inside the editor. */
   onSave?: () => void;
+  /** When set, a selection offers an Ask pill above it. */
+  onAskSelection?: (selection: MonacoSelection) => void;
 }
 
 export function MonacoView({
@@ -34,11 +54,14 @@ export function MonacoView({
   readOnly = true,
   onContentChange,
   onSave,
+  onAskSelection,
 }: MonacoViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const modelRef = useRef<monaco.editor.ITextModel | null>(null);
   const [ready, setReady] = useState(false);
+  const [ask, setAsk] = useState<AskState | null>(null);
+  const [lastAskAnchor, setLastAskAnchor] = useState<SelectionAnchor | null>(null);
 
   // Latest props — the mount effect closes over the first render's values, so
   // the model starts from whatever the caller has by the time the host boots.
@@ -46,13 +69,15 @@ export function MonacoView({
   const languageRef = useRef(language);
   const onContentChangeRef = useRef(onContentChange);
   const onSaveRef = useRef(onSave);
+  const onAskSelectionRef = useRef(onAskSelection);
 
   useEffect(() => {
     contentRef.current = content;
     languageRef.current = language;
     onContentChangeRef.current = onContentChange;
     onSaveRef.current = onSave;
-  }, [content, language, onContentChange, onSave]);
+    onAskSelectionRef.current = onAskSelection;
+  }, [content, language, onContentChange, onSave, onAskSelection]);
 
   useEffect(() => {
     let disposed = false;
@@ -92,6 +117,51 @@ export function MonacoView({
           // The browser's own Ctrl+S would otherwise offer to save the page.
           editor.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => onSaveRef.current?.());
         }
+        // The pill follows the selection while the editor has focus.
+        const liveEditor = editor;
+        const liveModel = model;
+        const syncAsk = () => {
+          if (disposed || liveModel.isDisposed()) return;
+          const selection = liveEditor.getSelection();
+          const asked =
+            selection && !selection.isEmpty() ? liveModel.getValueInRange(selection).trim() : "";
+          if (!selection || !asked) {
+            setAsk(null);
+            return;
+          }
+          const start = liveEditor.getScrolledVisiblePosition(selection.getStartPosition());
+          const end = liveEditor.getScrolledVisiblePosition(selection.getEndPosition());
+          if (!start || !end) {
+            setAsk(null);
+            return;
+          }
+          const endPosition = selection.getEndPosition();
+          // A selection ending at column 1 stops after the previous line's
+          // newline, so the range ends on the line with selected text.
+          const endLine =
+            endPosition.column === 1 && endPosition.lineNumber > selection.startLineNumber
+              ? endPosition.lineNumber - 1
+              : endPosition.lineNumber;
+          const anchor: SelectionAnchor = {
+            top: start.top,
+            bottom: end.top + end.height,
+            centerX:
+              selection.startLineNumber === endLine ? (start.left + end.left) / 2 : start.left,
+            viewportHeight: liveEditor.getLayoutInfo().height,
+          };
+          setLastAskAnchor(anchor);
+          setAsk({
+            text: asked,
+            startLine: selection.startLineNumber,
+            endLine,
+            anchor,
+          });
+        };
+        liveEditor.onDidChangeCursorSelection(syncAsk);
+        liveEditor.onDidScrollChange(() => setAsk(null));
+        liveEditor.onDidBlurEditorWidget(() => setAsk(null));
+        liveEditor.onDidFocusEditorWidget(syncAsk);
+
         editorRef.current = editor;
         setReady(true);
       } catch (err) {
@@ -134,5 +204,23 @@ export function MonacoView({
 
   useMonacoTheme(mode);
 
-  return <MonacoSurface containerRef={containerRef} ready={ready} label="Opening…" />;
+  const askNow = () => {
+    if (!ask) return;
+    onAskSelectionRef.current?.({ text: ask.text, startLine: ask.startLine, endLine: ask.endLine });
+    setAsk(null);
+  };
+
+  return (
+    <div className="relative h-full w-full">
+      <MonacoSurface containerRef={containerRef} ready={ready} label="Opening…" />
+      {onAskSelection ? (
+        <SelectionChip
+          anchor={ask?.anchor ?? lastAskAnchor}
+          visible={ask !== null}
+          chip={ASK_SELECTION_CHIP}
+          onClick={askNow}
+        />
+      ) : null}
+    </div>
+  );
 }

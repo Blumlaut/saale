@@ -6,6 +6,11 @@ import { toast } from "sonner";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { MessageList, type MessageListHandle } from "./message-list";
 import { COMPOSER_BOX, COMPOSER_SLOT, InputBar, type InputBarHandle } from "./input-bar";
+import {
+  buildAskBlock,
+  subscribeAskSelection,
+  type AskedSelection,
+} from "@/lib/chat/ask-selection";
 import { PluginDialog } from "./plugin-dialog";
 import { withDialogQueue, withoutDialog } from "./plugin-dialog-queue";
 import { PluginInteractionBar, PluginStatusStrip, PluginWidgetPanel } from "./plugin-interactions";
@@ -1054,6 +1059,18 @@ export function ChatInterface({
     // Drop the highlight so the floating Quote button doesn't reappear.
     window.getSelection()?.removeAllRanges();
   }, []);
+
+  // A file selection lands in the composer under its source, focused for the
+  // request.
+  const handleAskSelection = useCallback((selection: AskedSelection) => {
+    inputBarRef.current?.insertBlock(buildAskBlock(selection));
+    window.getSelection()?.removeAllRanges();
+  }, []);
+
+  useEffect(() => {
+    if (archivedReadOnly) return;
+    return subscribeAskSelection(handleAskSelection);
+  }, [archivedReadOnly, handleAskSelection]);
 
   const handleStop = useCallback(() => {
     // Stop means "nothing more until I say so": the server pauses the send

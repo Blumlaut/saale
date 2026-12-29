@@ -9,10 +9,12 @@
  * no-cache, so all of them stay inert and fresh.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
+import { DomSelectionChip } from "@/components/shared/dom-selection-chip";
+import { ASK_SELECTION_CHIP } from "@/components/shared/selection-chip";
 import { docLinkHref } from "@/lib/coder/doc-path";
 import { decodePathSegments } from "@/lib/files/paths";
 import { fetchRawFile, rawFileUrl } from "@/lib/files/urls";
@@ -29,9 +31,19 @@ export interface FilePreviewProps {
   version?: number | undefined;
   /** markdown only: relative links open the linked file in the app. */
   docLinks?: boolean | undefined;
+  /** markdown only: asks about marked text; the pill only shows when given. */
+  onAsk?: ((text: string) => void) | undefined;
 }
 
-export function FilePreview({ target, entry, kind, content, version, docLinks }: FilePreviewProps) {
+export function FilePreview({
+  target,
+  entry,
+  kind,
+  content,
+  version,
+  docLinks,
+  onAsk,
+}: FilePreviewProps) {
   if (kind === "image" || kind === "video") {
     // Its own scroller: a wide media file pans instead of stretching the
     // sheet.
@@ -55,7 +67,15 @@ export function FilePreview({ target, entry, kind, content, version, docLinks }:
     );
   }
   if (kind === "markdown")
-    return <MarkdownPreview target={target} entry={entry} content={content} docLinks={docLinks} />;
+    return (
+      <MarkdownPreview
+        target={target}
+        entry={entry}
+        content={content}
+        docLinks={docLinks}
+        onAsk={onAsk}
+      />
+    );
   if (kind === "pdf") return <PdfPreview target={target} entry={entry} version={version} />;
   // html — sandboxed without scripts, so a page can only show itself
   return (
@@ -147,14 +167,17 @@ function MarkdownPreview({
   entry,
   content,
   docLinks = false,
+  onAsk,
 }: {
   target: string;
   entry: FileEntry;
   content?: string | undefined;
   docLinks?: boolean | undefined;
+  onAsk?: ((text: string) => void) | undefined;
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   // Stable across renders: a new resolver would rebuild every image.
   const resolveImageSrc = useCallback(
@@ -169,13 +192,20 @@ function MarkdownPreview({
   );
   const onNavigateLink = useCallback((route: string) => router.push(route), [router]);
   return (
-    <MarkdownRenderer
-      content={content ?? ""}
-      hardBreaks
-      resolveImageSrc={resolveImageSrc}
-      {...(docLinks ? { resolveLinkHref, onNavigateLink } : {})}
-      className="min-h-0 flex-1 overflow-y-auto rounded-md border p-4"
-    />
+    <div className="relative flex min-h-0 flex-1">
+      <div ref={scrollerRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-md border">
+        <MarkdownRenderer
+          content={content ?? ""}
+          hardBreaks
+          resolveImageSrc={resolveImageSrc}
+          {...(docLinks ? { resolveLinkHref, onNavigateLink } : {})}
+          className="p-4"
+        />
+      </div>
+      {onAsk ? (
+        <DomSelectionChip containerRef={scrollerRef} chip={ASK_SELECTION_CHIP} onSelect={onAsk} />
+      ) : null}
+    </div>
   );
 }
 
