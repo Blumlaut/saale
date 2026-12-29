@@ -19,6 +19,7 @@ const {
   mockResolveProjectAccess,
   mockParticipantsBySession,
   mockUnreadSessionIds,
+  mockPinFindMany,
 } = vi.hoisted(() => ({
   mockRequireSession: vi.fn(),
   mockFindMany: vi.fn(),
@@ -28,6 +29,7 @@ const {
   mockResolveProjectAccess: vi.fn(),
   mockParticipantsBySession: vi.fn(),
   mockUnreadSessionIds: vi.fn(),
+  mockPinFindMany: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
@@ -35,6 +37,7 @@ vi.mock("@/lib/auth", () => ({ requireSession: mockRequireSession }));
 vi.mock("@/lib/db", () => ({
   prisma: {
     chatSession: { findMany: mockFindMany, count: mockCount, create: mockCreate },
+    chatSessionPin: { findMany: mockPinFindMany },
     // A coder chat's tool config comes from the user's coder defaults, with the
     // categories its project chose on top.
     appSettings: { findUnique: vi.fn(async () => ({ coderToolConfig: null })) },
@@ -110,6 +113,7 @@ beforeEach(() => {
   mockGetActiveSessions.mockResolvedValue(new Set<string>());
   mockResolveProjectAccess.mockResolvedValue(null);
   mockParticipantsBySession.mockResolvedValue(new Map());
+  mockPinFindMany.mockResolvedValue([]);
   mockUnreadSessionIds.mockImplementation(
     async (
       _viewerId: string,
@@ -241,12 +245,33 @@ describe("GET /api/chat/sessions", () => {
     expect(body.sessions[0]?.deleting).toBe(true);
   });
 
-  it("returns the pin state and sorts pinned chats first", async () => {
-    mockFindMany.mockResolvedValue([{ ...STORED_ROW, pinned: true }]);
+  it("returns the viewer's pin state and keeps pinned chats in their own query", async () => {
+    mockPinFindMany.mockResolvedValue([{ sessionId: "chat-1" }]);
+    mockFindMany.mockImplementation(async (args: { where: { id?: { notIn?: string[] } } }) =>
+      args.where.id?.notIn ? [] : [STORED_ROW],
+    );
 
     const res = await GET(listRequest());
-    const args = mockFindMany.mock.calls[0]![0] as { orderBy: unknown };
-    expect(args.orderBy).toEqual([{ pinned: "desc" }, { lastActivityAt: "desc" }]);
+
+    expect(mockPinFindMany).toHaveBeenCalledWith({
+      where: {
+        userId: USER,
+        session: {
+          userId: USER,
+          projectId: null,
+          parentSessionId: null,
+          archivedAt: null,
+          origin: { not: "triage" },
+        },
+      },
+      select: { sessionId: true },
+    });
+    const pinnedArgs = mockFindMany.mock.calls[0]![0] as {
+      where: { id?: { in?: string[] } };
+      orderBy: unknown;
+    };
+    expect(pinnedArgs.where.id).toEqual({ in: ["chat-1"] });
+    expect(pinnedArgs.orderBy).toEqual([{ lastActivityAt: "desc" }]);
     const body = (await res.json()) as { sessions: Array<{ pinned: boolean }> };
     expect(body.sessions[0]?.pinned).toBe(true);
   });

@@ -2,11 +2,10 @@ import { patchJson } from "@/lib/http";
 import { broadcastChatsChanged } from "@/lib/chat/session-events";
 
 /**
- * Saves a chat's pin and tells the other chat lists.
+ * Saves the signed-in viewer's pin and tells the other chat lists.
  *
- * Every list pins through this one call: the chat view's sidebar, the phone
- * sheet and the coder panel all read the same column, and one of them moving a
- * row on its own would leave the others stale.
+ * Every list pins through this one call. Pin rows belong to the viewer, so one
+ * account pinning a shared project chat never moves it for another.
  */
 export async function saveChatPin(sessionId: string, pinned: boolean): Promise<void> {
   await patchJson(`/api/chat/sessions/${encodeURIComponent(sessionId)}`, { pinned });

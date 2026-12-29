@@ -71,7 +71,7 @@ describe("archiveIdleChats", () => {
     expect(age).toBeGreaterThanOrEqual(29 * DAY);
     expect(age).toBeLessThanOrEqual(31 * DAY);
     // A pinned chat is the user saying "keep this where I can see it".
-    expect(where).toMatchObject({ pinned: false, archivedAt: null, parentSessionId: null });
+    expect(where).toMatchObject({ pins: { none: {} }, archivedAt: null, parentSessionId: null });
   });
 
   it("gives an account that never opened the settings page the default window", async () => {

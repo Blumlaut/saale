@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   loadToolConfig: vi.fn(),
   update: vi.fn(),
   syncPooled: vi.fn(),
+  pinFindFirst: vi.fn(),
+  pinUpsert: vi.fn(),
+  pinDeleteMany: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -23,7 +26,16 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/cowork/access", () => ({ resolveChatAccess: mocks.resolveChatAccess }));
 vi.mock("@/lib/chat/tool-config", () => ({ loadChatToolConfigState: mocks.loadToolConfig }));
 vi.mock("@/lib/pi/sync-pooled-session", () => ({ syncPooledAgentSession: mocks.syncPooled }));
-vi.mock("@/lib/db", () => ({ prisma: { chatSession: { update: mocks.update } } }));
+vi.mock("@/lib/db", () => ({
+  prisma: {
+    chatSession: { update: mocks.update },
+    chatSessionPin: {
+      findFirst: mocks.pinFindFirst,
+      upsert: mocks.pinUpsert,
+      deleteMany: mocks.pinDeleteMany,
+    },
+  },
+}));
 
 import { GET, PATCH } from "@/app/api/chat/sessions/[sessionId]/route";
 
@@ -88,6 +100,9 @@ beforeEach(() => {
     base: {},
     overrides: {},
   });
+  mocks.pinFindFirst.mockResolvedValue(null);
+  mocks.pinUpsert.mockResolvedValue({});
+  mocks.pinDeleteMany.mockResolvedValue({ count: 1 });
   mocks.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
     ...MEMBER_SESSION,
     ...data,
@@ -118,10 +133,22 @@ describe("GET session as a member", () => {
 });
 
 describe("PATCH session as a member", () => {
-  it("refuses renaming and pinning someone else's chat", async () => {
+  it("refuses renaming someone else's chat", async () => {
     expect((await patch({ title: "Renamed" })).status).toBe(403);
-    expect((await patch({ pinned: !MEMBER_SESSION.pinned })).status).toBe(403);
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("lets a member pin someone else's chat in their own list", async () => {
+    const response = await patch({ pinned: true });
+
+    expect(response.status).toBe(200);
+    expect(mocks.pinUpsert).toHaveBeenCalledWith({
+      where: { sessionId_userId: { sessionId: SESSION, userId: MEMBER } },
+      create: expect.objectContaining({ sessionId: SESSION, userId: MEMBER }),
+      update: {},
+    });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ session: { pinned: true } });
   });
 
   it("refuses changing the owner's tool switches and temporary mode", async () => {

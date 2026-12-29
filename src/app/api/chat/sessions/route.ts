@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { normalizeThinkingLevelSetting } from "@/lib/pi/thinking-levels";
@@ -8,6 +9,7 @@ import { participantsBySession } from "@/lib/cowork/participants";
 import { unreadSessionIds } from "@/lib/cowork/seen";
 import { getActiveSessions } from "@/lib/redis";
 import { LISTED_CHAT_WHERE } from "@/lib/chat/subagents";
+import { pinnedSessionIds, pinnedSessionIdsWhere } from "@/lib/chat/pins";
 
 /**
  * GET /api/chat/sessions. List user's chat sessions
@@ -34,54 +36,87 @@ export const GET = withSession(async ({ request, userId }) => {
 
   // A shared project's chats belong to its owner, so the whole project is
   // listed instead of filtering by the viewer.
-  const scope = {
+  const scope: Prisma.ChatSessionWhereInput = {
     ...(access ? { projectId: access.project.id } : { userId, projectId: null }),
     ...LISTED_CHAT_WHERE,
     archivedAt: archived ? { not: null } : null,
   };
 
+  // Pinned chats of this viewer stay on top, even past the 50-row cut.
+  const pinnedIds = archived ? [] : await pinnedSessionIdsWhere(userId, scope);
+  const sessionSelect = {
+    id: true,
+    userId: true,
+    createdById: true,
+    title: true,
+    temporary: true,
+    messageCount: true,
+    createdAt: true,
+    updatedAt: true,
+    lastActivityAt: true,
+    lastSeenAt: true,
+    origin: true,
+    projectId: true,
+    archivedAt: true,
+    coderWorktree: { select: { branch: true } },
+    // A child the server is already removing is not one the fold offers.
+    _count: { select: { scriptWatchers: true, subagents: { where: { deletingAt: null } } } },
+    deletingAt: true,
+    archivingAt: true,
+    deleteError: true,
+    deleteErrorCode: true,
+    archiveError: true,
+    archiveErrorCode: true,
+  } as const;
+
   const [sessions, archivedCount] = await Promise.all([
-    prisma.chatSession.findMany({
-      where: scope,
-      // Sort by real chat activity (messages sent, title edited). NOT
-      // updatedAt, which is bumped by tool state and background jobs. Pinned
-      // chats come first so the cut never drops one off the list.
-      orderBy: archived
-        ? [{ archivedAt: "desc" }]
-        : [{ pinned: "desc" }, { lastActivityAt: "desc" }],
-      take: 50,
-      select: {
-        id: true,
-        userId: true,
-        createdById: true,
-        title: true,
-        temporary: true,
-        pinned: true,
-        messageCount: true,
-        createdAt: true,
-        updatedAt: true,
-        lastActivityAt: true,
-        lastSeenAt: true,
-        origin: true,
-        projectId: true,
-        archivedAt: true,
-        coderWorktree: { select: { branch: true } },
-        // A child the server is already removing is not one the fold offers.
-        _count: { select: { scriptWatchers: true, subagents: { where: { deletingAt: null } } } },
-        deletingAt: true,
-        archivingAt: true,
-        deleteError: true,
-        deleteErrorCode: true,
-        archiveError: true,
-        archiveErrorCode: true,
-      },
-    }),
+    archived
+      ? prisma.chatSession.findMany({
+          where: scope,
+          // Archived chats read newest archive first.
+          orderBy: [{ archivedAt: "desc" }],
+          take: 50,
+          select: sessionSelect,
+        })
+      : (async () => {
+          if (pinnedIds.length === 0) {
+            return prisma.chatSession.findMany({
+              where: scope,
+              // Sort by real chat activity (messages sent, title edited). NOT
+              // updatedAt, which is bumped by tool state and background jobs.
+              orderBy: [{ lastActivityAt: "desc" }],
+              take: 50,
+              select: sessionSelect,
+            });
+          }
+          const [pinned, rest] = await Promise.all([
+            prisma.chatSession.findMany({
+              where: { ...scope, id: { in: pinnedIds } },
+              orderBy: [{ lastActivityAt: "desc" }],
+              take: 50,
+              select: sessionSelect,
+            }),
+            prisma.chatSession.findMany({
+              where: { ...scope, id: { notIn: pinnedIds } },
+              orderBy: [{ lastActivityAt: "desc" }],
+              take: 50,
+              select: sessionSelect,
+            }),
+          ]);
+          return [...pinned, ...rest].slice(0, 50);
+        })(),
     archived
       ? Promise.resolve(0)
       : prisma.chatSession.count({
           where: { ...scope, archivedAt: { not: null } },
         }),
   ]);
+  const pinned = archived
+    ? await pinnedSessionIds(
+        userId,
+        sessions.map((session) => session.id),
+      )
+    : new Set(pinnedIds);
 
   // Source of truth: Redis tracks active generations (ephemeral. cleared on crash).
   const [activeSessionIds, unreadIds, participants] = await Promise.all([
@@ -112,7 +147,7 @@ export const GET = withSession(async ({ request, userId }) => {
       id: s.id,
       title: s.title,
       temporary: s.temporary,
-      pinned: s.pinned,
+      pinned: pinned.has(s.id),
       messageCount: s.messageCount,
       watcherCount: s._count.scriptWatchers,
       // A chat that started subagents folds them under itself.

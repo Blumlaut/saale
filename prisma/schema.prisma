@@ -50,6 +50,7 @@ model User {
   coderProjects            CoderProject[]
   sharedProjects           CoderProjectMember[]
   seenChatSessions         ChatSessionSeen[]
+  pinnedChatSessions       ChatSessionPin[]
   sentChatMessages         ChatMessage[]              @relation("ChatMessageSender")
   createdChatSessions      ChatSession[]              @relation("ChatSessionCreator")
   prompts                  Prompt[]
@@ -159,8 +160,6 @@ model ChatSession {
   /// creation). The title job only retitles default and auto.
   titleSource         String          @default("default")
   temporary           Boolean         @default(false) // auto-deleted when user navigates away
-  /// Sticks the chat to the top of the chat list, above the recency groups.
-  pinned              Boolean         @default(false)
   modelProvider       String?
   modelName           String?
   thinkingLevel       String          @default("off")
@@ -203,6 +202,7 @@ model ChatSession {
   createdById         String?
   createdBy           User?           @relation("ChatSessionCreator", fields: [createdById], references: [id], onDelete: SetNull)
   seenBy              ChatSessionSeen[]
+  pins                ChatSessionPin[]
   coderWorktree       CoderWorktree?
   project             CoderProject?   @relation(fields: [projectId], references: [id], onDelete: Cascade)
   /// "user" | "watcher". A chat a watcher fire opened is an ordinary coder chat
@@ -462,6 +462,23 @@ model ChatSessionSeen {
   @@unique([sessionId, userId])
   @@index([userId])
   @@map("ChatSessionSeen")
+}
+
+/// A chat pinned in one viewer's list.
+///
+/// Pins are per account, so a member pinning a shared project chat does not
+/// move it for the owner or another member.
+model ChatSessionPin {
+  id        String      @id
+  sessionId String
+  userId    String
+  createdAt DateTime    @default(now())
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([userId])
+  @@map("ChatSessionPin")
 }
 
 /// A prompt that has not settled yet: written when a run claims its chat and

@@ -842,21 +842,24 @@ function ChatSessionRow({ list, session }: { list: ChatSessionList; session: Cha
           </>
         }
         // An archived chat is not a list to pick from or pin in: it has one
-        // row of its own and the way out of the archive.
+        // row of its own and the way out of the archive. Pinning belongs to
+        // the viewer's own list, so even a shared chat offers it.
         {...(inArchive
           ? {}
-          : canManage
-            ? {
-                selection: {
-                  selecting: list.selecting,
-                  selected: list.selectedIds.has(session.id),
-                  toggle: () => list.toggleSelect(session.id),
-                  start: () => list.startSelect(session.id),
-                },
-                onTogglePin: () => list.togglePin(session.id, !session.pinned),
-                onArchive: () => list.archiveChats([session]),
-              }
-            : {})}
+          : {
+              onTogglePin: () => list.togglePin(session.id, !session.pinned),
+              ...(canManage
+                ? {
+                    selection: {
+                      selecting: list.selecting,
+                      selected: list.selectedIds.has(session.id),
+                      toggle: () => list.toggleSelect(session.id),
+                      start: () => list.startSelect(session.id),
+                    },
+                    onArchive: () => list.archiveChats([session]),
+                  }
+                : {}),
+            })}
         {...(inArchive && canManage && session.canUnarchive
           ? { onUnarchive: () => list.unarchiveChat(session) }
           : {})}

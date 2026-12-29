@@ -175,6 +175,40 @@ test("adding by username grants access and notifies the invitee", async ({ reque
   expect(entry?.message).toContain(projectName);
 });
 
+test("pins are per account on a shared chat", async ({ request }) => {
+  const ownerPin = await request.patch(`/api/chat/sessions/${chatId}`, {
+    data: { pinned: true },
+  });
+  expect(ownerPin.ok()).toBeTruthy();
+  const inviteeBeforePin = await inviteeApi!.get(`/api/chat/sessions?projectId=${projectId}`);
+  const inviteeBeforeBody = (await inviteeBeforePin.json()) as {
+    sessions: Array<{ id: string; pinned: boolean }>;
+  };
+  // The owner's pin does not move the chat in the invitee's list.
+  expect(inviteeBeforeBody.sessions.find((row) => row.id === chatId)?.pinned).toBe(false);
+
+  const inviteePin = await inviteeApi!.patch(`/api/chat/sessions/${chatId}`, {
+    data: { pinned: true },
+  });
+  expect(inviteePin.ok()).toBeTruthy();
+  expect(((await inviteePin.json()) as { session: { pinned: boolean } }).session.pinned).toBe(true);
+
+  // The invitee's pin does not move the chat in the owner's list.
+  await request.patch(`/api/chat/sessions/${chatId}`, { data: { pinned: false } });
+  const ownerAfter = await request.get(`/api/chat/sessions?projectId=${projectId}`);
+  const ownerAfterBody = (await ownerAfter.json()) as {
+    sessions: Array<{ id: string; pinned: boolean }>;
+  };
+  expect(ownerAfterBody.sessions.find((row) => row.id === chatId)?.pinned).toBe(false);
+  const inviteeAfter = await inviteeApi!.get(`/api/chat/sessions?projectId=${projectId}`);
+  const inviteeAfterBody = (await inviteeAfter.json()) as {
+    sessions: Array<{ id: string; pinned: boolean }>;
+  };
+  expect(inviteeAfterBody.sessions.find((row) => row.id === chatId)?.pinned).toBe(true);
+
+  await inviteeApi!.patch(`/api/chat/sessions/${chatId}`, { data: { pinned: false } });
+});
+
 test("the invitee sees the project under shared projects, not owned projects", async () => {
   const response = await inviteeApi!.get("/api/coder/projects");
   expect(response.status()).toBe(200);
