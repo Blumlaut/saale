@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { applyAdminSettingsPatch, SettingsError } from "@/lib/settings/update";
 import { invalidatePluginCache, listPlugins, pluginLogEntries } from "@/lib/pi/plugins";
+import { isPluginToolPolicy, type PluginToolPolicy } from "@/lib/pi/tool-infos";
 import { normalizePluginStates } from "@/lib/settings/properties";
 
 /**
@@ -21,13 +22,18 @@ export async function GET() {
   }
 }
 
-/** Read the request body's plugin switches, if it has any. */
+/** Read the request body's plugin switches and approval defaults, if it has any. */
 function pluginStatesPatch(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const states: Record<string, { enabled: boolean }> = {};
-  for (const [id, enabled] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof enabled !== "boolean") continue;
-    states[id] = { enabled };
+  const states: Record<string, { enabled?: boolean; policy?: PluginToolPolicy }> = {};
+  for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const record = entry as Record<string, unknown>;
+    const next: { enabled?: boolean; policy?: PluginToolPolicy } = {};
+    if (typeof record.enabled === "boolean") next.enabled = record.enabled;
+    // A null policy clears it: the entry keeps the switch and nothing else.
+    if (isPluginToolPolicy(record.policy)) next.policy = record.policy;
+    if (next.enabled !== undefined || next.policy !== undefined) states[id] = next;
   }
   return { piPluginStates: normalizePluginStates(states) };
 }

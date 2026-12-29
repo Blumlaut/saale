@@ -53,6 +53,40 @@ describe("resolveToolPolicy", () => {
       }),
     ).toBe("ask");
   });
+
+  it("gives a plugin's tool the approval default its admin set", () => {
+    const context = { toolPolicies: null, pluginPolicies: { "pi-vcc": "allow" as const } };
+
+    expect(resolveToolPolicy("vcc_recall", context, { readOnly: false, pluginId: "pi-vcc" })).toBe(
+      "allow",
+    );
+    expect(resolveToolPolicy("vcc_recall", context, { readOnly: true, pluginId: "pi-vcc" })).toBe(
+      "allow",
+    );
+    // The user's own policy still wins over the plugin's default.
+    expect(
+      resolveToolPolicy(
+        "vcc_recall",
+        { toolPolicies: { vcc_recall: "ask" }, pluginPolicies: { "pi-vcc": "allow" } },
+        { readOnly: false, pluginId: "pi-vcc" },
+      ),
+    ).toBe("ask");
+    // A plugin the admin gave no policy keeps the declaration as its evidence.
+    expect(
+      resolveToolPolicy(
+        "vcc_recall",
+        { toolPolicies: null },
+        { readOnly: true, pluginId: "pi-vcc" },
+      ),
+    ).toBe("allow");
+    expect(
+      resolveToolPolicy(
+        "vcc_recall",
+        { toolPolicies: null },
+        { readOnly: false, pluginId: "pi-vcc" },
+      ),
+    ).toBe("ask");
+  });
 });
 
 describe("resolveMcpToolPolicy", () => {

@@ -17,6 +17,19 @@ export function isToolPolicy(value: unknown): value is ToolPolicy {
 }
 
 /**
+ * The approval policies an admin can give a plugin's tools. "auto" is absent:
+ * it only decides something for a tool with a command of its own to judge, and
+ * no catalog says which plugin tools those are.
+ */
+export const PLUGIN_TOOL_POLICIES = ["allow", "ask", "off"] as const;
+export type PluginToolPolicy = (typeof PLUGIN_TOOL_POLICIES)[number];
+
+/** Whether a stored value is one of {@link PluginToolPolicy}. */
+export function isPluginToolPolicy(value: unknown): value is PluginToolPolicy {
+  return typeof value === "string" && (PLUGIN_TOOL_POLICIES as readonly string[]).includes(value);
+}
+
+/**
  * What "auto" decides from the call itself, rather than from a name-level rule:
  * - infra_exec and bash: the command. safe ones (ls, cat, grep…) run, risky ones
  *   (rm, echo >>, sudo…) ask.

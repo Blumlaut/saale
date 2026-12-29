@@ -97,7 +97,13 @@ import {
   MAX_AUTO_ARCHIVE_DAYS,
   MAX_RETENTION_DAYS,
 } from "@/lib/chat/archive-settings";
-import { ALL_TOOL_INFOS, type ToolPolicy } from "@/lib/pi/tool-infos";
+import {
+  ALL_TOOL_INFOS,
+  PLUGIN_TOOL_POLICIES,
+  isPluginToolPolicy,
+  type PluginToolPolicy,
+  type ToolPolicy,
+} from "@/lib/pi/tool-infos";
 import { getAllPurposes } from "@/lib/pi/purposes";
 import { normalizeToolExposure } from "@/lib/pi/tool-exposure-rules";
 import { FEATURES, normalizeFeatureOverrides } from "@/lib/permissions/features";
@@ -745,7 +751,23 @@ const providerModelsSchema = z.record(
 /** Feature switches keyed by feature name; unknown names are refused. */
 const featureOverridesSchema = z.partialRecord(z.enum(FEATURES), z.boolean());
 
-const pluginStatesSchema = z.record(z.string().min(1), z.object({ enabled: z.boolean() }).strict());
+const pluginStatesSchema = z
+  .record(
+    z.string().min(1),
+    z
+      .object({
+        enabled: z.boolean().optional(),
+        policy: z.enum(PLUGIN_TOOL_POLICIES).optional(),
+      })
+      .strict(),
+  )
+  .refine(
+    (states) =>
+      Object.values(states).every(
+        (entry) => entry.enabled !== undefined || entry.policy !== undefined,
+      ),
+    "Each plugin entry needs an enabled switch or an approval policy.",
+  );
 
 /** One hex colour per brandable token, per mode; an absent token keeps the default. */
 const themeColorsSchema = z.partialRecord(
@@ -762,14 +784,22 @@ const themeColorsSchema = z.partialRecord(
 );
 
 /** `piPluginStates` as a plain map: an enabled plugin is stored as absence. */
-export function normalizePluginStates(value: unknown): Record<string, { enabled: boolean }> {
+export function normalizePluginStates(
+  value: unknown,
+): Record<string, { enabled?: boolean; policy?: PluginToolPolicy }> {
   const source = asRecord(value);
-  const result: Record<string, { enabled: boolean }> = {};
+  const result: Record<string, { enabled?: boolean; policy?: PluginToolPolicy }> = {};
   for (const [id, entry] of Object.entries(source)) {
     if (!id.trim()) continue;
-    const { enabled } = asRecord(entry);
-    if (typeof enabled !== "boolean" || enabled) continue;
-    result[id] = { enabled };
+    const record = asRecord(entry);
+    // Only "off" is worth storing: an on plugin is the default, like a category.
+    const enabled = record.enabled === false;
+    const policy = isPluginToolPolicy(record.policy) ? record.policy : undefined;
+    if (!enabled && !policy) continue;
+    result[id] = {
+      ...(enabled ? { enabled: false } : {}),
+      ...(policy ? { policy } : {}),
+    };
   }
   return result;
 }
@@ -976,7 +1006,7 @@ const ADMIN_PROPERTY_DEFINITIONS: AdminProperty[] = [
     group: GROUP.plugins,
     label: "Plugin switches",
     description:
-      'Per-plugin switches, keyed by plugin folder name: { "my-plugin": { "enabled": false } }. A plugin absent from the map is on while global plugins are on.',
+      'Per-plugin switches and approval defaults, keyed by plugin folder name: { "my-plugin": { "enabled": false, "policy": "allow" } }. A plugin absent from the map is on while global plugins are on, and its tools follow their own declarations when no policy is set.',
     columns: ["piPluginStates"],
     apply: "allSessions",
     scope: "admin",

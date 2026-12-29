@@ -16,6 +16,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -27,6 +34,7 @@ import { Page } from "@/components/layout/page";
 import { deleteJson, fetchJson, patchJson, postJson } from "@/lib/http";
 import { cn } from "@/lib/utils";
 import type { PluginInfo, PluginLogEntry, PluginUpdate } from "@/lib/pi/plugins";
+import type { PluginToolPolicy } from "@/lib/pi/tool-infos";
 import {
   AlertCircle,
   AlertTriangle,
@@ -72,6 +80,13 @@ function formatDate(iso: string | null): string | null {
 
 type Notice = { tone: "success" | "error"; text: string };
 
+const POLICY_LABELS: Record<PluginToolPolicy | "default", string> = {
+  default: "Default",
+  allow: "Allow",
+  ask: "Ask",
+  off: "Block",
+};
+
 /** The result line a section shows after a save or a failure. */
 function NoticeBanner({ notice, className }: { notice: Notice; className: string }) {
   return (
@@ -115,6 +130,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
   const [enabled, setEnabled] = useState(false);
   const [ui, setUi] = useState(false);
   const [switches, setSwitches] = useState<Record<string, boolean>>({});
+  const [policies, setPolicies] = useState<Record<string, PluginToolPolicy | null>>({});
 
   const apply = useCallback((next: PluginResponse) => {
     setData(next);
@@ -123,6 +139,9 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
     setUi(next.config.ui);
     setSwitches(
       Object.fromEntries(next.plugins.map((plugin) => [plugin.id, plugin.override ?? true])),
+    );
+    setPolicies(
+      Object.fromEntries(next.plugins.map((plugin) => [plugin.id, plugin.policy ?? null])),
     );
   }, []);
 
@@ -169,11 +188,36 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
     [apply],
   );
 
+  /** The full per-plugin map the route expects: every plugin, switch and policy. */
+  const pluginEntries = useCallback(
+    (
+      switchMap: Record<string, boolean>,
+      policyMap: Record<string, PluginToolPolicy | null>,
+    ): Record<string, { enabled: boolean; policy: PluginToolPolicy | null }> =>
+      Object.fromEntries(
+        (data?.plugins ?? []).map((plugin) => [
+          plugin.id,
+          { enabled: switchMap[plugin.id] ?? true, policy: policyMap[plugin.id] ?? null },
+        ]),
+      ),
+    [data],
+  );
+
   const togglePlugin = (plugin: PluginInfo, next: boolean) => {
-    setSwitches((current) => ({ ...current, [plugin.id]: next }));
+    const nextSwitches = { ...switches, [plugin.id]: next };
+    setSwitches(nextSwitches);
     void save(
-      { plugins: { ...switches, [plugin.id]: next } },
+      { plugins: pluginEntries(nextSwitches, policies) },
       `${plugin.name} ${next ? "enabled" : "disabled"}`,
+    );
+  };
+
+  const changePolicy = (plugin: PluginInfo, next: PluginToolPolicy | null) => {
+    const nextPolicies = { ...policies, [plugin.id]: next };
+    setPolicies(nextPolicies);
+    void save(
+      { plugins: pluginEntries(switches, nextPolicies) },
+      `${plugin.name} approval: ${POLICY_LABELS[next ?? "default"]}`,
     );
   };
 
@@ -459,6 +503,39 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
 
                         {isOpen && (
                           <div className="space-y-3 px-4 pb-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="console-label">Approval</p>
+                                <p className="text-muted-foreground mt-0.5 text-xs">
+                                  How calls to this plugin&apos;s tools are approved. Default
+                                  follows each tool&apos;s own declaration.
+                                </p>
+                              </div>
+                              <Select
+                                value={policies[plugin.id] ?? "default"}
+                                onValueChange={(value) =>
+                                  changePolicy(
+                                    plugin,
+                                    value === "default" ? null : (value as PluginToolPolicy),
+                                  )
+                                }
+                                disabled={busy !== null || !data?.config.enabled}
+                              >
+                                <SelectTrigger
+                                  className="w-28 shrink-0"
+                                  aria-label={`Approval for ${plugin.name}`}
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent align="end">
+                                  <SelectItem value="default">Default</SelectItem>
+                                  <SelectItem value="allow">Allow</SelectItem>
+                                  <SelectItem value="ask">Ask</SelectItem>
+                                  <SelectItem value="off">Block</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+
                             {plugin.errors.map((error, index) => (
                               <div key={`${index}-${error}`} className="text-destructive text-xs">
                                 <p className="console-label">Error</p>

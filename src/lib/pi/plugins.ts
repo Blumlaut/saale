@@ -35,6 +35,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { normalizePluginStates } from "@/lib/settings/properties";
 import type { SessionBuildContext } from "@/lib/session-context";
+import type { PluginToolPolicy } from "./tool-infos";
 import { getUploadsDir } from "@/lib/uploads";
 import { compareVersions } from "@/lib/version";
 import { createSessionSettings } from "./settings";
@@ -71,8 +72,8 @@ export interface PluginConfig {
   enabled: boolean;
   /** Whether a plugin may open a dialog in a chat (`ctx.ui`). */
   ui: boolean;
-  /** Per-plugin switches, keyed by plugin id. */
-  states: Record<string, { enabled: boolean }>;
+  /** Per-plugin switches and approval defaults, keyed by plugin id. */
+  states: Record<string, { enabled?: boolean; policy?: PluginToolPolicy }>;
 }
 
 /**
@@ -100,6 +101,24 @@ export async function readPluginConfig(ctx?: SessionBuildContext): Promise<Plugi
     ui: row?.piPluginsUi ?? true,
     states: normalizePluginStates(row?.piPluginStates),
   };
+}
+
+/**
+ * The approval defaults an admin gave plugins, keyed by plugin id.
+ *
+ * The gate resolves a plugin tool to its plugin at the call (see
+ * `tool-approval-extension.ts`) and looks the policy up here. Empty when no
+ * admin set one, which leaves every plugin tool on its own declaration.
+ */
+export async function loadPluginApprovalPolicies(
+  ctx?: SessionBuildContext,
+): Promise<Record<string, PluginToolPolicy>> {
+  const config = await readPluginConfig(ctx);
+  const policies: Record<string, PluginToolPolicy> = {};
+  for (const [id, state] of Object.entries(config.states)) {
+    if (state.policy) policies[id] = state.policy;
+  }
+  return policies;
 }
 
 // ─── Discovery ───────────────────────────────────────────────────────────────
@@ -133,6 +152,8 @@ export interface PluginInfo {
   enabled: boolean;
   /** The plugin's own switch, `null` when it was never set (on by default). */
   override: boolean | null;
+  /** The approval default the admin gave the plugin, `null` when it set none. */
+  policy: PluginToolPolicy | null;
   status: PluginStatus;
   errors: string[];
   warnings: string[];
@@ -353,6 +374,7 @@ export async function discoverPlugins(config: PluginConfig): Promise<PluginInfo[
         dependencies: [],
         enabled,
         override,
+        policy: config.states[entry.name]?.policy ?? null,
         status: enabled ? "unknown" : "disabled",
         errors: [],
         warnings: [],
@@ -382,6 +404,7 @@ export async function discoverPlugins(config: PluginConfig): Promise<PluginInfo[
       dependencies: manifest.dependencies,
       enabled,
       override,
+      policy: config.states[entry.name]?.policy ?? null,
       status: enabled ? "unknown" : "disabled",
       errors: [],
       warnings: [],
@@ -494,6 +517,7 @@ async function packagePlugin(
       dependencies: manifest.dependencies,
       enabled: config.enabled && override !== false,
       override,
+      policy: config.states[id]?.policy ?? null,
       status: config.enabled && override !== false ? "unknown" : "disabled",
       errors: [],
       warnings: [],
