@@ -63,7 +63,7 @@ function initializeTheme(mermaid: MermaidApi, theme: RichBlockTheme) {
     startOnLoad: false,
     securityLevel: "strict",
     theme: "base",
-    look: "classic",
+    darkMode: theme.mode === "dark",
     fontFamily: theme.fontFamily,
     themeVariables: themeVariables(theme),
   });
@@ -72,7 +72,6 @@ function initializeTheme(mermaid: MermaidApi, theme: RichBlockTheme) {
 
 function themeVariables(theme: RichBlockTheme) {
   return {
-    darkMode: theme.mode === "dark",
     background: "transparent",
     fontFamily: theme.fontFamily,
     primaryColor: theme.surface,

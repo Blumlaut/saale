@@ -194,6 +194,8 @@ describe("mermaid fences", () => {
     expect(mermaid.initialize).toHaveBeenCalledWith(
       expect.objectContaining({ startOnLoad: false, securityLevel: "strict", theme: "base" }),
     );
+    // Mermaid 13 ignores `look` and warns on every render when it is set.
+    expect(mermaid.initialize.mock.calls[0]?.[0]).not.toHaveProperty("look");
     expect(String(mermaid.parse.mock.calls[0]?.[0])).toContain("a-->b;");
     expect(mermaid.render).toHaveBeenCalledTimes(1);
   });
