@@ -10,6 +10,7 @@ import { useAppUpdate } from "@/hooks/use-app-update";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useCommandPalette } from "@/components/providers/command-palette-provider";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { LaserStrobeButton } from "@/components/layout/laser-strobe";
 import { ChangelogSheet } from "@/components/layout/changelog-sheet";
 import { MobileNavSheet, MobileNavTrigger } from "@/components/layout/mobile-nav-sheet";
 import { hasOwnHeader } from "@/lib/navigation/full-bleed-views";
@@ -344,6 +345,7 @@ export function TopBarActions({ children }: { children?: React.ReactNode }) {
         <Sun className="h-3.5 w-3.5 dark:hidden" />
         <Moon className="hidden h-3.5 w-3.5 dark:block" />
       </Button>
+      <LaserStrobeButton />
       {children}
     </div>
   );

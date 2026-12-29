@@ -438,6 +438,131 @@ These live in the `components` layer so Tailwind utilities (e.g. `hidden`,
   animation: image-shimmer 2.4s ease-in-out infinite;
 }
 
+/* ===== Laser strobe easter egg ===== */
+
+@keyframes laser-beam {
+  0% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0;
+  }
+  48% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes laser-backdrop {
+  0% {
+    background-color: rgb(0 0 0 / 0.88);
+  }
+  12% {
+    background-color: rgb(255 45 45 / 0.55);
+  }
+  25% {
+    background-color: rgb(0 0 0 / 0.88);
+  }
+  38% {
+    background-color: rgb(61 255 76 / 0.45);
+  }
+  50% {
+    background-color: rgb(0 0 0 / 0.88);
+  }
+  63% {
+    background-color: rgb(53 200 255 / 0.5);
+  }
+  75% {
+    background-color: rgb(0 0 0 / 0.88);
+  }
+  88% {
+    background-color: rgb(192 76 255 / 0.5);
+  }
+  100% {
+    background-color: rgb(0 0 0 / 0.88);
+  }
+}
+
+@keyframes laser-text {
+  0% {
+    transform: scale(1) skewX(0deg);
+    color: #fff;
+  }
+  25% {
+    transform: scale(1.04) skewX(-3deg);
+    color: #ffe600;
+  }
+  50% {
+    transform: scale(0.97) skewX(3deg);
+    color: #fff;
+  }
+  75% {
+    transform: scale(1.02) skewX(0deg);
+    color: #35c8ff;
+  }
+  100% {
+    transform: scale(1) skewX(0deg);
+    color: #fff;
+  }
+}
+
+.laser-beam {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 160vmax;
+  height: 0.35rem;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--laser-color) 22%,
+    #fff 50%,
+    var(--laser-color) 78%,
+    transparent
+  );
+  opacity: 0;
+  transform: translate(-50%, -50%) rotate(var(--laser-angle));
+  animation: laser-beam 0.32s steps(1, end) infinite;
+  animation-delay: var(--laser-delay);
+}
+
+.laser-backdrop {
+  background-color: rgb(0 0 0 / 0.88);
+  animation: laser-backdrop 0.36s steps(1, end) infinite;
+}
+
+.laser-still-backdrop {
+  background-color: rgb(0 0 0 / 0.85);
+}
+
+.laser-text {
+  font-size: clamp(2.5rem, 23vw, 22rem);
+  font-weight: 900;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  color: #fff;
+  text-shadow:
+    0 0 0.12em rgb(255 45 45 / 0.95),
+    0 0 0.35em rgb(255 45 45 / 0.6),
+    0.05em 0.05em 0 #000;
+  animation: laser-text 0.14s steps(1, end) infinite;
+}
+
+.laser-still {
+  animation: none;
+}
+
 /* ===== Reduced motion ===== */
 
 @media (prefers-reduced-motion: reduce) {
