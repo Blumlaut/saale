@@ -630,7 +630,10 @@ async function summarizeProjects(
     ));
   const folded = rows.flatMap((row) => row.chats);
   const [participants, pinned] = await Promise.all([
-    participantsBySession(folded.map((chat) => ({ id: chat.id, userId: chat.userId }))),
+    participantsBySession(
+      folded.map((chat) => ({ id: chat.id, userId: chat.userId })),
+      viewerId,
+    ),
     pinnedChatsByProject(
       viewerId,
       rows.map((row) => row.id),
@@ -812,7 +815,10 @@ export async function getProject(
 
   const [unread, participants, pinned] = await Promise.all([
     unreadSessionIds(viewerId, project.chats),
-    participantsBySession(project.chats.map((chat) => ({ id: chat.id, userId: chat.userId }))),
+    participantsBySession(
+      project.chats.map((chat) => ({ id: chat.id, userId: chat.userId })),
+      viewerId,
+    ),
     pinnedSessionIds(
       viewerId,
       project.chats.map((chat) => chat.id),

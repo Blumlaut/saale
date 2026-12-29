@@ -355,6 +355,10 @@ describe("plain JSON messages (no attachments)", () => {
     expect(res.status).toBe(200);
     expect(createData().content).toBe("hello world");
     expect(createData().attachments).toBeUndefined();
+    // A plain chat carries no participant attribution.
+    expect(
+      ((await res.json()) as { message: { sender?: unknown } }).message.sender,
+    ).toBeUndefined();
     await expect(fs.access(path.join(userRoot, "uploads"))).rejects.toThrow();
   });
 
