@@ -28,7 +28,8 @@
  * 6. `ask`. the user decides.
  * 7. `allow`. runs.
  *
- * A tool nobody configured (a plugin's, say) has no catalog entry, so its own
+ * A plugin's tool follows the approval default its admin gave the plugin. One
+ * nobody configured has no catalog entry and no plugin default, so its own
  * declaration decides: read-only is harmless and runs, and anything that can
  * write or reach outside the workspace asks. Unknown stays `ask` — fail closed.
  */
@@ -44,6 +45,7 @@ import type { McpToolPolicy } from "@/lib/mcp/shared";
 import { grantApprovalScope, isApprovalScopeGranted, releaseApprovalScope } from "./approval-scope";
 import { isAutoApproveActive } from "./auto-approve";
 import { classifyCommand, escapesWorkspace, type WorkspaceScope } from "./command-classifier";
+import { pluginIdForPath } from "./plugins";
 import { readScriptToolReferences, resolveReferencedTools } from "./codemode-script";
 import { judgeToolCall, type DecisionModelRef } from "./decision-model";
 import {
@@ -51,8 +53,8 @@ import {
   requestToolApproval,
   type ApprovalRequest,
 } from "./tool-approval-gate";
-import { CODEMODE_TOOL_NAME, type ToolPolicy } from "./tool-infos";
-import { resolveToolPolicy, type ToolPolicyContext } from "./tool-policy";
+import { CODEMODE_TOOL_NAME, type PluginToolPolicy, type ToolPolicy } from "./tool-infos";
+import { resolveToolPolicy, type ToolIntrinsicAccess, type ToolPolicyContext } from "./tool-policy";
 
 /** Tools whose "auto" policy is decided from the command they run. */
 const COMMAND_AWARE_TOOLS = new Set(["infra_exec", "bash"]);
@@ -68,6 +70,8 @@ export interface ToolApprovalOptions {
   toolPolicies: Record<string, string> | null | undefined;
   /** Policy per MCP server, keyed by `mcpNameKey(name)`. */
   mcpServerPolicies?: Record<string, McpToolPolicy>;
+  /** Approval default per plugin, keyed by plugin id. */
+  pluginPolicies?: Record<string, PluginToolPolicy>;
   /**
    * The workspace a coder chat works in. Given, a shell command is judged by
    * whether it stays inside it instead of by the safety classifier.
@@ -97,6 +101,7 @@ export function createToolApprovalExtension(options: ToolApprovalOptions): Exten
   const policies: ToolPolicyContext = {
     toolPolicies: options.toolPolicies,
     ...(options.mcpServerPolicies ? { mcpServerPolicies: options.mcpServerPolicies } : {}),
+    ...(options.pluginPolicies ? { pluginPolicies: options.pluginPolicies } : {}),
   };
 
   return (pi) => {
@@ -138,12 +143,10 @@ async function decideCall(
 ): Promise<ToolCallEventResult | undefined> {
   const toolName = event.toolName;
   const input = event.input as Record<string, unknown>;
-  const policy = resolveToolPolicy(toolName, policies, {
-    readOnly: isReadOnlyTool(pi, toolName),
-  });
+  const policy = resolveToolPolicy(toolName, policies, toolAccess(pi, toolName));
 
   if (policy === "off") {
-    return { block: true, reason: `Tool "${toolName}" is disabled in the user's settings.` };
+    return { block: true, reason: `Tool "${toolName}" is disabled in the settings.` };
   }
 
   // Accepting everything that would ask; `off` never comes back this way. A
@@ -437,10 +440,16 @@ function toolsNamedBy(words: readonly string[], pi: ExtensionAPI): string[] {
   return named;
 }
 
-/** Whether the tool declares itself safe to run without asking. */
-function isReadOnlyTool(pi: ExtensionAPI, toolName: string): boolean {
+/**
+ * What a tool's registration says about it: its own declaration, and the plugin
+ * that registered it when it came from one.
+ */
+function toolAccess(pi: ExtensionAPI, toolName: string): ToolIntrinsicAccess {
   const tool = pi.getAllTools().find((candidate) => candidate.name === toolName);
-  return tool?.annotations?.readOnlyHint === true;
+  return {
+    readOnly: tool?.annotations?.readOnlyHint === true,
+    pluginId: pluginIdForPath(tool?.sourceInfo?.path),
+  };
 }
 
 /**
@@ -455,8 +464,7 @@ function callsNeedingApproval(
   context: ToolPolicyContext,
 ): string[] {
   return toolNames.filter(
-    (toolName) =>
-      resolveToolPolicy(toolName, context, { readOnly: isReadOnlyTool(pi, toolName) }) === "ask",
+    (toolName) => resolveToolPolicy(toolName, context, toolAccess(pi, toolName)) === "ask",
   );
 }
 

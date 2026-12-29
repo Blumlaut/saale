@@ -185,8 +185,11 @@ describe("settings validation", () => {
     expect(accepts("admin.piPluginsEnabled", true)).toBe(true);
     expect(accepts("admin.piPluginsEnabled", "yes")).toBe(false);
     expect(accepts("admin.piPluginStates", { alpha: { enabled: false } })).toBe(true);
+    expect(accepts("admin.piPluginStates", { alpha: { policy: "allow" } })).toBe(true);
     expect(accepts("admin.piPluginStates", {})).toBe(true);
     expect(accepts("admin.piPluginStates", { alpha: { enabled: "no" } })).toBe(false);
+    expect(accepts("admin.piPluginStates", { alpha: { policy: "auto" } })).toBe(false);
+    expect(accepts("admin.piPluginStates", { alpha: {} })).toBe(false);
     expect(accepts("admin.piPluginStates", { alpha: { enabled: false, extra: 1 } })).toBe(false);
   });
 
@@ -322,7 +325,7 @@ describe("settings projections", () => {
     expect(property.write(row, {})).toEqual({ featureDefaults: Prisma.DbNull });
   });
 
-  it("stores plugin switches sparsely, keeping only the ones that are off", () => {
+  it("stores plugin switches and approval defaults sparsely", () => {
     const property = findProperty("admin.piPluginStates")!;
     if (property.scope !== "admin") throw new Error("expected an admin property");
     const row = adminRow({
@@ -331,8 +334,19 @@ describe("settings projections", () => {
 
     // An enabled plugin is the default, so it is stored as its absence.
     expect(property.read(row)).toEqual({ off: { enabled: false } });
-    expect(property.write(row, { on: { enabled: true }, off: { enabled: false } })).toEqual({
-      piPluginStates: { off: { enabled: false } },
+    expect(
+      property.write(row, {
+        on: { enabled: true },
+        off: { enabled: false },
+        allowed: { policy: "allow" },
+        onWithPolicy: { enabled: true, policy: "ask" },
+      }),
+    ).toEqual({
+      piPluginStates: {
+        off: { enabled: false },
+        allowed: { policy: "allow" },
+        onWithPolicy: { policy: "ask" },
+      },
     });
     expect(property.write(row, {})).toEqual({ piPluginStates: Prisma.DbNull });
   });

@@ -17,6 +17,7 @@ import { createRequestHeadersExtension } from "./request-headers-extension";
 import { createToolApprovalExtension } from "./tool-approval-extension";
 import {
   globalPluginPaths,
+  loadPluginApprovalPolicies,
   pluginIdForPath,
   recordExtensionDiagnostics,
   recordPluginLog,
@@ -387,12 +388,14 @@ export async function createAgentResourceLoader(
     // One gate for every tool call the session can make, whichever way the
     // tool was registered: Saale's own, a plugin's, an MCP server's, or a
     // codemode script's nested call.
+    const pluginPolicies = await loadPluginApprovalPolicies(options.sessionContext);
     extensionFactories.push(
       createToolApprovalExtension({
         userId: interactive.userId,
         sessionId: interactive.sessionId,
         toolPolicies: interactive.toolPolicies,
         mcpServerPolicies: mcp?.policies ?? {},
+        pluginPolicies,
         ...(interactive.commandScope === "workspace" && options.workspace
           ? { commandScope: { root: options.workspace.root, cwd: options.workspace.cwd } }
           : {}),

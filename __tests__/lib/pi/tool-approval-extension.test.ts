@@ -8,6 +8,11 @@ vi.mock("@/lib/pi/auto-approve", () => ({
   isAutoApproveActive: (...args: unknown[]) => mockIsAutoApproveActive(...args),
 }));
 
+const mockPluginIdForPath = vi.fn();
+vi.mock("@/lib/pi/plugins", () => ({
+  pluginIdForPath: (filePath: string | null | undefined) => mockPluginIdForPath(filePath),
+}));
+
 const mockRequestToolApproval = vi.fn();
 vi.mock("@/lib/pi/tool-approval-gate", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/pi/tool-approval-gate")>();
@@ -29,6 +34,8 @@ interface RegistryTool {
   readOnly?: boolean;
   namespace?: { name: string; aliases?: string[] };
   reachesTools?: (input: Record<string, unknown>) => "all" | readonly string[];
+  /** The file that registered the tool, which is what attributes it to a plugin. */
+  sourceInfo?: { path: string };
 }
 
 interface ToolCallEvent {
@@ -76,6 +83,7 @@ function setup(
         ...(tool.readOnly ? { annotations: { readOnlyHint: true } } : {}),
         ...(tool.namespace ? { namespace: tool.namespace } : {}),
         ...(tool.reachesTools ? { reachesTools: tool.reachesTools } : {}),
+        ...(tool.sourceInfo ? { sourceInfo: tool.sourceInfo } : {}),
       })),
     getActiveTools: () => options.active ?? tools.map((tool) => tool.name),
   };
@@ -120,6 +128,9 @@ describe("tool approval gate", () => {
     resetMockRedis();
     mockIsAutoApproveActive.mockResolvedValue(false);
     mockRequestToolApproval.mockResolvedValue("approved");
+    mockPluginIdForPath.mockImplementation((filePath: string | null | undefined) =>
+      typeof filePath === "string" && filePath.startsWith("/plugins/pi-vcc/") ? "pi-vcc" : null,
+    );
   });
 
   describe("policy", () => {
@@ -756,6 +767,57 @@ describe("tool approval gate", () => {
       const { call } = setup({ gate: { mcpServerPolicies: SERVERS } });
       await call({ toolName: "mcp__unknown__run", input: {} });
       expect(mockRequestToolApproval).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("plugin tools", () => {
+    const pluginTool: RegistryTool = {
+      name: "vcc_recall",
+      sourceInfo: { path: "/plugins/pi-vcc/src/tools/recall.ts" },
+    };
+
+    it("runs a plugin tool the admin allowed without asking", async () => {
+      const { call } = setup({
+        tools: [pluginTool],
+        gate: { pluginPolicies: { "pi-vcc": "allow" } },
+      });
+      expect(await call({ toolName: "vcc_recall", input: { query: "x" } })).toBeUndefined();
+      expect(mockRequestToolApproval).not.toHaveBeenCalled();
+    });
+
+    it("asks for a plugin tool with no policy and nothing declared", async () => {
+      const { call } = setup({ tools: [pluginTool] });
+      await call({ toolName: "vcc_recall", input: {} });
+      expect(mockRequestToolApproval).toHaveBeenCalledWith(
+        expect.objectContaining({ toolName: "vcc_recall" }),
+      );
+    });
+
+    it("runs a plugin tool that declares itself read-only", async () => {
+      const { call } = setup({
+        tools: [{ ...pluginTool, readOnly: true }],
+      });
+      expect(await call({ toolName: "vcc_recall", input: {} })).toBeUndefined();
+      expect(mockRequestToolApproval).not.toHaveBeenCalled();
+    });
+
+    it("prefers the user's policy over the plugin default", async () => {
+      const { call } = setup({
+        tools: [pluginTool],
+        gate: { toolPolicies: { vcc_recall: "ask" }, pluginPolicies: { "pi-vcc": "allow" } },
+      });
+      await call({ toolName: "vcc_recall", input: {} });
+      expect(mockRequestToolApproval).toHaveBeenCalledTimes(1);
+    });
+
+    it("blocks a plugin tool the admin set to off", async () => {
+      const { call } = setup({
+        tools: [pluginTool],
+        gate: { pluginPolicies: { "pi-vcc": "off" } },
+      });
+      const result = await call({ toolName: "vcc_recall", input: {} });
+      expect(result).toEqual({ block: true, reason: expect.stringContaining("disabled") });
+      expect(mockRequestToolApproval).not.toHaveBeenCalled();
     });
   });
 

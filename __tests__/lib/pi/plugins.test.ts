@@ -120,16 +120,22 @@ describe("resolvePluginsDir", () => {
 });
 
 describe("normalizePluginStates", () => {
-  it("keeps only the plugins switched off", () => {
+  it("keeps the plugins switched off and the approval defaults", () => {
     expect(
       normalizePluginStates({
         off: { enabled: false },
         on: { enabled: true },
-        broken: { enabled: "yes" },
+        allowed: { policy: "allow" },
+        both: { enabled: false, policy: "ask" },
+        broken: { enabled: "yes", policy: "maybe" },
         empty: null,
         "": { enabled: false },
       }),
-    ).toEqual({ off: { enabled: false } });
+    ).toEqual({
+      off: { enabled: false },
+      allowed: { policy: "allow" },
+      both: { enabled: false, policy: "ask" },
+    });
   });
 
   it("reads anything that is not an object as no overrides", () => {
