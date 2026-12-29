@@ -17,6 +17,7 @@
  */
 
 import { loadCoderSession } from "@/lib/coder/changes";
+import { runGit } from "@/lib/coder/git";
 import { githubRepoFromRemote } from "@/lib/coder/remote-url";
 import { readGithubUserAccess } from "./app";
 import { readOwnGithubToken, resolveGithubAccess } from "./access";
@@ -70,7 +71,27 @@ async function chatRepository(
     console.error(`Failed to load the coder session ${sessionId} for its GitHub token:`, err);
     return null;
   });
-  return repositoryFromRemote(session?.project?.originUrl ?? null);
+  if (!session) return null;
+
+  // The checkout's remote is where pushes land, the project row is what it was
+  // linked with. They diverge when a repository moves owner or org, and the
+  // credential has to follow the push, so the worktree wins when it answers.
+  const path = session.coderWorktree?.path;
+  if (path) {
+    const remote = await runGit(userId, {
+      cwd: path,
+      args: ["remote", "get-url", "origin"],
+      allowFailure: true,
+    }).catch((err: unknown) => {
+      console.error(`Failed to read the origin of the checkout at ${path}:`, err);
+      return null;
+    });
+    const fromCheckout =
+      remote && remote.exitCode === 0 ? repositoryFromRemote(remote.stdout) : null;
+    if (fromCheckout) return fromCheckout;
+  }
+
+  return repositoryFromRemote(session.project?.originUrl ?? null);
 }
 
 /**
