@@ -33,7 +33,7 @@ import { cn } from "@/lib/utils";
 import { remoteHostName, repoWebUrl } from "@/lib/coder/remote-url";
 import { CreatePullRequestDialog } from "./create-pull-request-dialog";
 import { NewBranchDialog } from "./branch-dialog";
-import { PullRequestBadge } from "./pull-request-badge";
+import { PullRequestBadge, PullRequestChecksBadge } from "./pull-request-badge";
 import { useBranches, type CoderPullRequest, type CoderSessionState } from "./use-coder-data";
 import type { useGitActions } from "./use-git-actions";
 
@@ -289,7 +289,12 @@ export function SyncRow({
           >
             {hasUpstream ? state.upstream : "no upstream"}
           </span>
-          {pullRequest && <PullRequestBadge pullRequest={pullRequest} />}
+          {pullRequest && (
+            <>
+              <PullRequestBadge pullRequest={pullRequest} />
+              <PullRequestChecksBadge pullRequest={pullRequest} />
+            </>
+          )}
         </div>
       )}
 

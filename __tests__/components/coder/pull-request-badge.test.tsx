@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import "@testing-library/jest-dom/vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import {
   PullRequestBadge,
+  PullRequestChecksBadge,
   pullRequestStateLabel,
   pullRequestStateTone,
 } from "@/components/coder/pull-request-badge";
@@ -47,32 +48,64 @@ describe("pullRequestStateLabel", () => {
 
 describe("PullRequestBadge", () => {
   it("links to the request and says where it stands", () => {
-    render(
-      <PullRequestBadge
-        pullRequest={{ ...BASE, state: "OPEN", draft: false }}
-        tone="state"
-        showState
-      />,
-    );
+    render(<PullRequestBadge pullRequest={{ ...BASE, state: "OPEN", draft: false }} showState />);
 
     const badge = screen.getByRole("link", { name: /128.*open/i });
     expect(badge).toHaveAttribute("href", BASE.url);
     expect(badge).toHaveAttribute("title", "Add the git actions · open");
   });
 
-  it("colours the checks instead of the state when the panel asks it to", () => {
+  it("keeps the state colour when the checks fail", () => {
     render(
       <PullRequestBadge
         pullRequest={{
           ...BASE,
           state: "OPEN",
-          draft: false,
-          checks: { passed: 1, failed: 1, pending: 0 },
+          draft: true,
+          checks: { passed: 1, failed: 1, pending: 0, runs: [] },
         }}
       />,
     );
 
-    expect(screen.getByRole("link", { name: /#128/ }).className).toContain("red");
+    expect(screen.getByRole("link", { name: /#128/ }).className).toContain("muted-foreground");
+  });
+
+  it("names the failed checks when the dot is focused", () => {
+    render(
+      <PullRequestChecksBadge
+        pullRequest={{
+          state: "OPEN",
+          checks: {
+            passed: 1,
+            failed: 1,
+            pending: 1,
+            runs: [
+              { name: "lint", outcome: "passed" },
+              { name: "test", outcome: "failed" },
+              { name: "build", outcome: "pending" },
+            ],
+          },
+        }}
+      />,
+    );
+
+    fireEvent.focus(screen.getByLabelText("Checks: 1 failed"));
+    expect(screen.getByText("test")).toBeInTheDocument();
+    expect(screen.getByText("build")).toBeInTheDocument();
+    expect(screen.queryByText("lint")).not.toBeInTheDocument();
+  });
+
+  it("has no dot when the request is closed", () => {
+    render(
+      <PullRequestChecksBadge
+        pullRequest={{
+          state: "CLOSED",
+          checks: { passed: 0, failed: 1, pending: 0, runs: [{ name: "test", outcome: "failed" }] },
+        }}
+      />,
+    );
+
+    expect(screen.queryByLabelText(/Checks/)).not.toBeInTheDocument();
   });
 
   it("is text, not a link, when the forge gave it no URL", () => {

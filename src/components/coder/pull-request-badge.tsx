@@ -2,13 +2,14 @@
 
 import { GitMerge, GitPullRequest, GitPullRequestDraft } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /**
  * The pull request a branch is on.
  *
- * The panel and the coder landing page both draw one, and they ask different
- * questions of it: the panel colours the forge's checks, the landing page
- * colours the request's own state, which is all a list row can afford to know.
+ * The badge's colour is the request's own state, so a red number always means
+ * closed. The forge's checks get their own dot beside it, because a check
+ * rollup says nothing about where the request stands.
  */
 
 /** What a badge needs to know. A full `CoderPullRequest` satisfies it. */
@@ -19,15 +20,26 @@ export interface PullRequestBadgeData {
   draft: boolean;
   url: string;
   title?: string | null;
-  checks?: { passed: number; failed: number; pending: number } | null;
+  checks?: {
+    passed: number;
+    failed: number;
+    pending: number;
+    runs: { name: string; outcome: "passed" | "failed" | "pending" }[];
+  } | null;
 }
 
-/** The colour a check rollup earns, in token pairs that read in both modes. */
-function checksTone(checks: PullRequestBadgeData["checks"]): string {
-  if (!checks) return "text-muted-foreground";
-  if (checks.failed > 0) return "text-red-600 dark:text-red-400";
-  if (checks.pending > 0) return "text-amber-600 dark:text-amber-400";
-  return "text-emerald-600 dark:text-emerald-400";
+/** The dot colour one check earned. */
+const OUTCOME_DOT = {
+  passed: "bg-emerald-600 dark:bg-emerald-400",
+  failed: "bg-red-600 dark:bg-red-400",
+  pending: "bg-amber-600 dark:bg-amber-400",
+} as const;
+
+/** The dot colour the whole rollup earns, worst check first. */
+function checksDot(checks: NonNullable<PullRequestBadgeData["checks"]>): string {
+  if (checks.failed > 0) return OUTCOME_DOT.failed;
+  if (checks.pending > 0) return OUTCOME_DOT.pending;
+  return OUTCOME_DOT.passed;
 }
 
 /** Draft, open, merged, closed: grey, green, purple, red. */
@@ -63,13 +75,10 @@ export function pullRequestStateLabel(
  */
 export function PullRequestBadge({
   pullRequest,
-  tone = "checks",
   showState = false,
   className,
 }: {
   pullRequest: PullRequestBadgeData;
-  /** What the colour answers: the forge's checks, or the request's own state. */
-  tone?: "checks" | "state";
   /** Say the state in words beside the number. */
   showState?: boolean;
   className?: string;
@@ -77,7 +86,7 @@ export function PullRequestBadge({
   const label = pullRequestStateLabel(pullRequest);
   const classes = cn(
     "inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-[10px] tabular-nums",
-    tone === "state" ? pullRequestStateTone(pullRequest) : checksTone(pullRequest.checks),
+    pullRequestStateTone(pullRequest),
     pullRequest.url && "hover:bg-accent transition-colors",
     className,
   );
@@ -104,5 +113,64 @@ export function PullRequestBadge({
     <span title={title} className={classes}>
       {content}
     </span>
+  );
+}
+
+/**
+ * The check rollup as a dot beside the badge. Hover or focus it to see which
+ * checks failed or are still running.
+ */
+export function PullRequestChecksBadge({
+  pullRequest,
+  className,
+}: {
+  pullRequest: Pick<PullRequestBadgeData, "state" | "checks">;
+  className?: string;
+}) {
+  const checks = pullRequest.checks;
+  if (!checks) return null;
+  // A closed or merged request's checks say nothing about where the work stands.
+  const state = pullRequest.state.toUpperCase();
+  if (state === "MERGED" || state === "CLOSED") return null;
+
+  const failed = checks.runs.filter((run) => run.outcome === "failed");
+  const pending = checks.runs.filter((run) => run.outcome === "pending");
+  const summary =
+    failed.length > 0
+      ? `${failed.length} failed`
+      : pending.length > 0
+        ? `${pending.length} pending`
+        : "all passed";
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            aria-label={`Checks: ${summary}`}
+            className={cn("flex h-4 w-4 items-center justify-center rounded", className)}
+          />
+        }
+      >
+        <span className={cn("h-2 w-2 rounded-full", checksDot(checks))} />
+      </TooltipTrigger>
+      <TooltipContent align="start" side="bottom">
+        {failed.length === 0 && pending.length === 0 ? (
+          <p>All checks passed.</p>
+        ) : (
+          <ul className="space-y-1">
+            {[...failed, ...pending].map((run, index) => (
+              <li key={`${run.name}-${index}`} className="flex min-w-0 items-center gap-1.5">
+                <span
+                  className={cn("h-1.5 w-1.5 shrink-0 rounded-full", OUTCOME_DOT[run.outcome])}
+                />
+                <span className="min-w-0 truncate">{run.name || "check"}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </TooltipContent>
+    </Tooltip>
   );
 }
