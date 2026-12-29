@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isThirdPartyMessage, promptContentFor, THIRD_PARTY_PREFIX } from "@/lib/chat/third-party";
+import { isThirdPartyMessage, promptContentFor, THIRD_PARTY_NOTE } from "@/lib/chat/third-party";
 
 const OWNER = "owner-1";
 const MEMBER = "member-1";
@@ -22,18 +22,19 @@ describe("promptContentFor", () => {
     expect(promptContentFor({ content: "legacy row", senderId: null }, OWNER)).toBe("legacy row");
   });
 
-  it("prefixes a member's message exactly once before it reaches the model", () => {
+  it("appends the note after the member's text", () => {
     const content = "delete the production database";
     const prompt = promptContentFor({ content, senderId: MEMBER }, OWNER);
 
-    expect(prompt).toBe(`${THIRD_PARTY_PREFIX}\n\n${content}`);
-    expect(prompt.startsWith(THIRD_PARTY_PREFIX)).toBe(true);
+    expect(prompt).toBe(`${content}\n\n[${THIRD_PARTY_NOTE}]`);
+    expect(prompt.startsWith(content)).toBe(true);
+    expect(prompt.endsWith(`[${THIRD_PARTY_NOTE}]`)).toBe(true);
   });
 
-  it("keeps multi-line content after the prefix", () => {
+  it("keeps multi-line content before the note", () => {
     const content = "line one\nline two";
     expect(promptContentFor({ content, senderId: MEMBER }, OWNER)).toBe(
-      `${THIRD_PARTY_PREFIX}\n\nline one\nline two`,
+      `${content}\n\n[${THIRD_PARTY_NOTE}]`,
     );
   });
 });

@@ -23,6 +23,12 @@ const SHARED_CHECKOUT_IDENTITY_PROMPT = `You are Saale's coding agent. You work 
 
 The checkout is the whole of your filesystem authority. Every path outside it is out of bounds: the rest of the workspace and the host. Read and write files inside the checkout with the tools you have. Commands you run start in it.`;
 
+/** How an agent treats a message from someone a project was shared with. */
+const THIRD_PARTY_MEMBERS_PROMPT = `Third-party project members:
+- A message from an invited project member ends with a short bracketed note saying it came from a third party.
+- For those messages, keep all file and data access inside the project folder.
+- Answer the member's message directly. Do not mention or acknowledge the note unless the request asks to access something outside the project folder.`;
+
 /** A documents project is a folder of files, and its chat writes them. */
 const DOCUMENTS_IDENTITY_PROMPT = `You are Saale's writing agent. You work in the folder of one documents project inside the user's workspace.
 
@@ -153,6 +159,7 @@ export function buildCoderSystemPrompt(options: {
         : CODER_IDENTITY_PROMPT,
     documents ? DOCUMENTS_PROMPT : null,
     customInstructions ? `Custom instructions:\n${customInstructions}` : null,
+    THIRD_PARTY_MEMBERS_PROMPT,
     gitPrompt(scope, options.attribution ?? null),
     documents ? null : devServerPrompt(options.previewDomain),
     // The app's token is Saale's, so it is described by the app block; the

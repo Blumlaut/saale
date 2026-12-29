@@ -873,7 +873,7 @@ function UserMessageItem({
   // bubble, aligned with the agent's answers.
   if (sender) {
     return (
-      <div className="group/message flex min-w-0 flex-col items-start gap-1">
+      <div className="group/message flex min-w-0 flex-col items-start gap-2">
         {!canFollowSender && (
           <div className="flex max-w-full min-w-0 items-center gap-1.5">
             <ParticipantAvatar participant={sender} className="size-4 shrink-0" />
