@@ -104,4 +104,22 @@ describe("/compact", () => {
     });
     expect(outcome.message).toBe("Conversation compacted.");
   });
+
+  it("lets a project member compact a shared chat on the web", async () => {
+    mockCompactChatSession.mockResolvedValue({ ok: true });
+
+    const outcome = await compactHandler.run({
+      surface: "web",
+      userId,
+      sessionId: "sess-web",
+      args: "",
+      files: [],
+      arguments: {},
+      isChatOwner: false,
+      canManageChat: false,
+    });
+
+    expect(mockCompactChatSession).toHaveBeenCalledWith({ userId, sessionId: "sess-web" });
+    expect(outcome.tone).toBe("success");
+  });
 });
