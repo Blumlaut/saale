@@ -14,6 +14,7 @@ import {
   type StoredChatFile,
 } from "@/lib/file-attachment";
 import { FileNotFoundError, FileUploadError } from "@/lib/files/errors";
+import { chatStagingRoot } from "@/lib/files/targets";
 
 /** A staged upload that became a chat attachment, with the name the user gave it. */
 export interface AdoptedChatAttachment {
@@ -27,6 +28,16 @@ export interface AdoptedChatAttachment {
 
 export type AdoptChatAttachmentsResult =
   { ok: true; attachments: AdoptedChatAttachment[] } | { ok: false; error: string };
+
+/** Adopt a request's staged uploads under the staging root of the chat's project. */
+export async function adoptRequestAttachments(
+  userId: string,
+  projectId: string | null,
+  refs: readonly ChatAttachmentRef[],
+): Promise<AdoptChatAttachmentsResult> {
+  const stagingRoot = refs.length > 0 ? await chatStagingRoot(userId, projectId) : undefined;
+  return adoptChatAttachments(userId, refs, stagingRoot ? { stagingRoot } : {});
+}
 
 /** Adopt every staged upload a request names, or name the first one refused. */
 export async function adoptChatAttachments(

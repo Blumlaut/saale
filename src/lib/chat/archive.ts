@@ -16,18 +16,13 @@
 import { prisma } from "@/lib/db";
 import { resolveChatAccess } from "@/lib/cowork/access";
 import { releaseChatCheckout } from "@/lib/coder/worktree-removal";
-import { cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
+import { CleanupError, cleanupFailure, type CleanupCode } from "@/lib/coder/force-delete";
 import { startCleanupBudget } from "@/lib/coder/cleanup-budget";
 
 /** A chat that cannot be moved to or out of the archive. */
-export class ArchiveError extends Error {
-  constructor(
-    message: string,
-    readonly status: number = 409,
-    readonly code?: CleanupCode,
-  ) {
-    super(message);
-    this.name = "ArchiveError";
+export class ArchiveError extends CleanupError {
+  constructor(message: string, status = 409, code?: CleanupCode) {
+    super("ArchiveError", message, status, code);
   }
 }
 

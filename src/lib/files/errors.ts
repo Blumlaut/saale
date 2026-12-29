@@ -1,3 +1,5 @@
+import { StatusError } from "@/lib/status-error";
+
 /**
  * Errors the file API raises on purpose.
  *
@@ -68,13 +70,9 @@ export class FileLimitError extends Error {
  * A target this user cannot open: a machine that is not theirs, or one that is
  * not answering.
  */
-export class FileTargetError extends Error {
-  readonly status: number;
-
+export class FileTargetError extends StatusError {
   constructor(message: string, status = 502) {
-    super(message);
-    this.name = "FileTargetError";
-    this.status = status;
+    super("FileTargetError", message, status);
   }
 }
 

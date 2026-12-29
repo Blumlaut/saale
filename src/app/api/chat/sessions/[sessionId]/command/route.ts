@@ -5,8 +5,7 @@ import { executeCommand } from "@/lib/commands/execute";
 import { getCommandMeta } from "@/lib/commands/catalog";
 import { takesFiles } from "@/lib/commands/arguments";
 import { chatCommandSchema } from "@/lib/chat/schema";
-import { adoptChatAttachments } from "@/lib/chat/attachments";
-import { chatStagingRoot } from "@/lib/files/targets";
+import { adoptRequestAttachments } from "@/lib/chat/attachments";
 import type { CommandFile } from "@/lib/commands/types";
 
 /**
@@ -41,10 +40,11 @@ export const POST = withChatSessionAccess(
       return NextResponse.json({ error: `/${meta.name} does not take files` }, { status: 400 });
     }
 
-    const refs = body.data.attachments ?? [];
-    const stagingRoot =
-      refs.length > 0 ? await chatStagingRoot(userId, session.projectId) : undefined;
-    const adopted = await adoptChatAttachments(userId, refs, stagingRoot ? { stagingRoot } : {});
+    const adopted = await adoptRequestAttachments(
+      userId,
+      session.projectId,
+      body.data.attachments ?? [],
+    );
     if (!adopted.ok) return NextResponse.json({ error: adopted.error }, { status: 400 });
     const files: CommandFile[] = adopted.attachments.map((att) => ({
       path: att.agentPath,

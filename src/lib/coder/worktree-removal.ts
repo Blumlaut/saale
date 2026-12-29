@@ -19,7 +19,7 @@
 
 import { prisma } from "@/lib/db";
 import { get as getPooledEntry, getPoolKey, remove as removePooled } from "@/lib/pi/agent-pool";
-import { WORKTREE_KEPT_CODE, type CleanupCode } from "./force-delete";
+import { CleanupError, WORKTREE_KEPT_CODE, type CleanupCode } from "./force-delete";
 import {
   deleteBranch,
   deleteWorktreeDirectory,
@@ -57,14 +57,9 @@ function dirtyPathList(paths: readonly string[]): string {
 }
 
 /** A removal git refused, with the reason it gave. */
-export class CoderCleanupError extends Error {
-  constructor(
-    message: string,
-    readonly status: number = 409,
-    readonly code?: CleanupCode,
-  ) {
-    super(message);
-    this.name = "CoderCleanupError";
+export class CoderCleanupError extends CleanupError {
+  constructor(message: string, status = 409, code?: CleanupCode) {
+    super("CoderCleanupError", message, status, code);
   }
 }
 
