@@ -631,7 +631,6 @@ async function summarizeProjects(
   const folded = rows.flatMap((row) => row.chats);
   const participants = await participantsBySession(
     folded.map((chat) => ({ id: chat.id, userId: chat.userId })),
-    viewerId,
   );
 
   return rows.map((project) => ({
@@ -686,8 +685,8 @@ export async function listProjects(userId: string): Promise<CoderProjectSummary[
  * The projects other accounts have added the viewer to, latest activity first.
  *
  * A shared project's chats belong to its owner, so the viewer's read state is
- * their own, each chat names the teammates who posted in it, and the summary
- * names the account whose workspace the project lives in.
+ * their own, each chat names everyone who posted in it, and the summary names
+ * the account whose workspace the project lives in.
  */
 export async function listSharedProjects(viewerId: string): Promise<CoderProjectSummary[]> {
   const projects = await prisma.coderProject.findMany({
@@ -763,10 +762,7 @@ export async function getProject(
 
   const [unread, participants] = await Promise.all([
     unreadSessionIds(viewerId, project.chats),
-    participantsBySession(
-      project.chats.map((chat) => ({ id: chat.id, userId: chat.userId })),
-      viewerId,
-    ),
+    participantsBySession(project.chats.map((chat) => ({ id: chat.id, userId: chat.userId }))),
   ]);
 
   return {

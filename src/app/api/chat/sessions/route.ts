@@ -87,10 +87,7 @@ export const GET = withSession(async ({ request, userId }) => {
   const [activeSessionIds, unreadIds, participants] = await Promise.all([
     getActiveSessions(ownerId),
     unreadSessionIds(userId, sessions),
-    participantsBySession(
-      sessions.map((s) => ({ id: s.id, userId: s.userId })),
-      userId,
-    ),
+    participantsBySession(sessions.map((s) => ({ id: s.id, userId: s.userId }))),
   ]);
 
   return NextResponse.json({
@@ -108,7 +105,7 @@ export const GET = withSession(async ({ request, userId }) => {
     // there is something behind it.
     archivedCount,
     sessions: sessions.map((s) => ({
-      // The teammates who posted in the chat, besides the viewer.
+      // Everyone who posted in the chat, the viewer included.
       participants: participants.get(s.id) ?? [],
       // Owner, or the member who opened the chat.
       canManage: s.userId === userId || s.createdById === userId,
