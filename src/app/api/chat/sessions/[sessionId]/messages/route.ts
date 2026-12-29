@@ -389,10 +389,12 @@ export const POST = withChatSessionAccess(
         where: { id: userMessage.id },
         include: { attachments: true },
       });
-      const sender = await chatParticipantById(viewerId).catch((err: unknown) => {
-        console.error(`Failed to load sender ${viewerId} for message ${userMessage.id}:`, err);
-        return null;
-      });
+      const sender = chatSession.projectId
+        ? await chatParticipantById(viewerId).catch((err: unknown) => {
+            console.error(`Failed to load sender ${viewerId} for message ${userMessage.id}:`, err);
+            return null;
+          })
+        : undefined;
 
       // Update session metadata. sending a message is real chat activity, so
       // also advance lastActivityAt (the UI's sort/display timestamp). The chat is

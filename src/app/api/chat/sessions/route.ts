@@ -122,7 +122,10 @@ export const GET = withSession(async ({ request, userId }) => {
   const [activeSessionIds, unreadIds, participants] = await Promise.all([
     getActiveSessions(ownerId),
     unreadSessionIds(userId, sessions),
-    participantsBySession(sessions.map((s) => ({ id: s.id, userId: s.userId }))),
+    participantsBySession(
+      sessions.map((s) => ({ id: s.id, userId: s.userId })),
+      userId,
+    ),
   ]);
 
   return NextResponse.json({

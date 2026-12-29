@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Who the chat list draws under a chat, including the signed-in viewer. */
+/** Who the chat list draws under a chat, once a chat has someone else in it. */
 
 const { mockGroupBy, mockUserFindMany } = vi.hoisted(() => ({
   mockGroupBy: vi.fn(),
@@ -35,7 +35,7 @@ describe("participantsBySession", () => {
       { sessionId: "s1", senderId: "member", _max: { createdAt: at(20) } },
     ]);
 
-    const result = await participantsBySession([{ id: "s1", userId: "owner" }]);
+    const result = await participantsBySession([{ id: "s1", userId: "owner" }], "owner");
 
     expect(result.get("s1")).toEqual([
       { id: "member", name: "Grace Hopper", image: "/grace.png" },
@@ -49,7 +49,7 @@ describe("participantsBySession", () => {
       { sessionId: "s1", senderId: "owner", _max: { createdAt: at(15) } },
     ]);
 
-    const result = await participantsBySession([{ id: "s1", userId: "owner" }]);
+    const result = await participantsBySession([{ id: "s1", userId: "owner" }], "member");
 
     expect(result.get("s1")).toEqual([{ id: "owner", name: "Ada Lovelace", image: null }]);
     expect(mockUserFindMany).toHaveBeenCalledWith(
@@ -57,10 +57,20 @@ describe("participantsBySession", () => {
     );
   });
 
+  it("leaves a private chat where only the viewer posted empty", async () => {
+    mockGroupBy.mockResolvedValue([
+      { sessionId: "s1", senderId: "owner", _max: { createdAt: at(10) } },
+    ]);
+
+    const result = await participantsBySession([{ id: "s1", userId: "owner" }], "owner");
+
+    expect(result.size).toBe(0);
+  });
+
   it("leaves a chat with no user messages out of the map", async () => {
     mockGroupBy.mockResolvedValue([]);
 
-    const result = await participantsBySession([{ id: "s1", userId: "owner" }]);
+    const result = await participantsBySession([{ id: "s1", userId: "owner" }], "owner");
 
     expect(result.size).toBe(0);
     expect(mockUserFindMany).not.toHaveBeenCalled();

@@ -1,8 +1,10 @@
 /**
  * Who took part in a chat, as the chat list draws them.
  *
- * Every account that posted a user message counts, the viewer included. Legacy
- * user rows carry no sender, so they belong to the chat's owner.
+ * Every account that posted a user message counts, the viewer included, once
+ * someone else posted too. A chat only the viewer posted in carries no entry,
+ * so private chats stay clean. Legacy user rows carry no sender, so they belong
+ * to the chat's owner.
  */
 
 import { prisma } from "@/lib/db";
@@ -12,10 +14,11 @@ import type { ChatParticipant } from "./types";
 /**
  * The posters of each chat, most recent first.
  *
- * Sessions nobody posted in have no entry.
+ * Sessions only the viewer posted in have no entry.
  */
 export async function participantsBySession(
   sessions: ReadonlyArray<{ id: string; userId: string }>,
+  viewerId: string,
 ): Promise<Map<string, ChatParticipant[]>> {
   const result = new Map<string, ChatParticipant[]>();
   if (sessions.length === 0) return result;
@@ -65,6 +68,9 @@ export async function participantsBySession(
     const list = result.get(row.sessionId) ?? [];
     list.push(person);
     result.set(row.sessionId, list);
+  }
+  for (const [sessionId, list] of result) {
+    if (list.every((person) => person.id === viewerId)) result.delete(sessionId);
   }
   return result;
 }
