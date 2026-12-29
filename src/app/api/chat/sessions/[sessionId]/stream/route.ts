@@ -379,7 +379,7 @@ export async function GET(
       : lastMessage && lastMessage.role === "user"
         ? lastMessage
         : null;
-    // The prompt carries the third-party prefix a member's message needs.
+    // The prompt carries the third-party note a member's message needs.
     const target = resumeTarget
       ? { ...resumeTarget, content: promptContentFor(resumeTarget, ownerId) }
       : null;

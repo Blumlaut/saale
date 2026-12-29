@@ -68,6 +68,12 @@ describe("buildCoderSystemPrompt git rules", () => {
     expect(prompt).toContain("what you committed");
     expect(prompt).toContain("what is still uncommitted");
   });
+
+  it("keeps third-party messages inside the project folder without acknowledging the note", () => {
+    expect(prompt).toContain("Third-party project members:");
+    expect(prompt).toContain("keep all file and data access inside the project folder");
+    expect(prompt).toContain("Do not mention or acknowledge the note");
+  });
 });
 
 describe("buildCoderSystemPrompt for a shared checkout", () => {
