@@ -50,6 +50,10 @@ export interface InputBarHandle {
   addFiles: (files: File[]) => void;
 }
 
+/** The composer's box, so the archived notice below the transcript sits in the same place. */
+export const COMPOSER_SLOT = "border-border/30 relative border-t pt-2";
+export const COMPOSER_BOX = "border-input bg-card relative rounded-none border md:rounded-2xl";
+
 interface InputBarProps {
   /** React 19 ref-as-prop for the imperative API above. */
   ref?: React.Ref<InputBarHandle>;
@@ -495,7 +499,7 @@ export function InputBar({
   }, [value, autoResize]);
 
   return (
-    <div className="border-border/30 relative border-t pt-2">
+    <div className={COMPOSER_SLOT}>
       {commandMenuOpen && (
         <SlashCommandMenu
           items={menuItems}
@@ -568,7 +572,7 @@ export function InputBar({
         </div>
       )}
 
-      <div className="border-input bg-card relative flex items-center gap-2 rounded-none border px-3 py-2 md:rounded-2xl">
+      <div className={cn(COMPOSER_BOX, "flex items-center gap-2 px-3 py-2")}>
         {/* File upload button. any file type */}
         <Button
           variant="ghost"
