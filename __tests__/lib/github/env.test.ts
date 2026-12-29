@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const coder = vi.hoisted(() => ({ loadCoderSession: vi.fn() }));
 vi.mock("@/lib/coder/changes", () => coder);
 
+const git = vi.hoisted(() => ({ runGit: vi.fn() }));
+vi.mock("@/lib/coder/git", () => git);
+
 const settings = vi.hoisted(() => ({
   ensureUserSettings: vi.fn(),
   ensureAdminSettings: vi.fn(),
@@ -93,6 +96,7 @@ async function withSources<T>(
 beforeEach(() => {
   for (const fn of [
     coder.loadCoderSession,
+    git.runGit,
     app.githubInstallationForOwner,
     app.mintGithubInstallationToken,
     app.readGithubAppSummary,
@@ -108,6 +112,9 @@ beforeEach(() => {
   settings.ensureAdminSettings.mockResolvedValue({ githubTokenPrecedence: "app" });
   reconcile.ensureGithubSource.mockResolvedValue(undefined);
   coder.loadCoderSession.mockResolvedValue(coderSession("https://github.com/acme/saale.git"));
+  // No origin by default, so the project row answers and existing tests keep
+  // their meaning.
+  git.runGit.mockResolvedValue({ exitCode: 1, stdout: "", stderr: "" });
   app.githubInstallationForOwner.mockResolvedValue(installation());
   app.readGithubAppSummaryFresh.mockResolvedValue(null);
   app.readGithubAppSummary.mockResolvedValue({
@@ -175,6 +182,37 @@ describe("resolveGithubChatEnv", () => {
       env: { GH_TOKEN: "ghs_one_repo", SAALE_GITHUB_SCOPED_TOKEN: "1" },
       stripOwnToken: true,
     });
+  });
+
+  it("follows the checkout's remote when the project row is stale", async () => {
+    // A repository that moved owner or org keeps its old project row; the push
+    // goes to the checkout's remote, so the credential has to as well.
+    coder.loadCoderSession.mockResolvedValue(coderSession("https://github.com/oldorg/saale.git"));
+    git.runGit.mockResolvedValue({
+      exitCode: 0,
+      stdout: "https://github.com/saale-app/saale.git\n",
+      stderr: "",
+    });
+
+    await resolveGithubChatEnv(USER, SESSION);
+
+    expect(git.runGit).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ cwd: "worktrees/saale/chat", allowFailure: true }),
+    );
+    expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "saale-app");
+  });
+
+  it("falls back to the project row when the checkout has no GitHub remote", async () => {
+    git.runGit.mockResolvedValue({
+      exitCode: 0,
+      stdout: "https://gitlab.com/acme/saale.git\n",
+      stderr: "",
+    });
+
+    await resolveGithubChatEnv(USER, SESSION);
+
+    expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "acme");
   });
 
   it("matches the account name case-insensitively", async () => {
