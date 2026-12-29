@@ -51,10 +51,10 @@ const OPEN_PR = {
   isDraft: false,
   reviewDecision: "APPROVED",
   statusCheckRollup: [
-    { __typename: "CheckRun", conclusion: "SUCCESS", status: "COMPLETED" },
-    { __typename: "CheckRun", conclusion: "FAILURE", status: "COMPLETED" },
-    { __typename: "CheckRun", conclusion: null, status: "IN_PROGRESS" },
-    { __typename: "StatusContext", state: "SUCCESS" },
+    { __typename: "CheckRun", name: "lint", conclusion: "SUCCESS", status: "COMPLETED" },
+    { __typename: "CheckRun", name: "test", conclusion: "FAILURE", status: "COMPLETED" },
+    { __typename: "CheckRun", name: "build", conclusion: null, status: "IN_PROGRESS" },
+    { __typename: "StatusContext", context: "deploy", state: "SUCCESS" },
   ],
 };
 
@@ -69,7 +69,17 @@ describe("parsePullRequest", () => {
       reviewDecision: "APPROVED",
       url: "https://github.com/acme/saale/pull/42",
     });
-    expect(parsed?.checks).toEqual({ passed: 2, failed: 1, pending: 1 });
+    expect(parsed?.checks).toEqual({
+      passed: 2,
+      failed: 1,
+      pending: 1,
+      runs: [
+        { name: "lint", outcome: "passed" },
+        { name: "test", outcome: "failed" },
+        { name: "build", outcome: "pending" },
+        { name: "deploy", outcome: "passed" },
+      ],
+    });
   });
 
   it("has no check counts when the pull request ran none", () => {

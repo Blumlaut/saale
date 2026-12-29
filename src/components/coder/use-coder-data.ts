@@ -404,7 +404,12 @@ export interface CoderPullRequest {
   url: string;
   draft: boolean;
   reviewDecision: string | null;
-  checks: { passed: number; failed: number; pending: number } | null;
+  checks: {
+    passed: number;
+    failed: number;
+    pending: number;
+    runs: { name: string; outcome: "passed" | "failed" | "pending" }[];
+  } | null;
 }
 
 /**

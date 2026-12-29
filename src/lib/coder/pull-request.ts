@@ -34,11 +34,18 @@ const TERMINAL_PR_STATES = new Set(["MERGED", "CLOSED"]);
 /** Chats a refresh is already running for, so overlapping reads do not double up. */
 const refreshing = new Set<string>();
 
+/** One entry of the rollup, with the name the forge gave it. */
+export interface PullRequestCheckRun {
+  name: string;
+  outcome: "passed" | "failed" | "pending";
+}
+
 /** The check counts a badge shows, whatever kind of check they came from. */
 export interface PullRequestChecks {
   passed: number;
   failed: number;
   pending: number;
+  runs: PullRequestCheckRun[];
 }
 
 /** One pull request, as the panel needs it. */
@@ -97,15 +104,19 @@ function checkOutcome(entry: Record<string, unknown>): "passed" | "failed" | "pe
   return "pending";
 }
 
-/** The rollup as three counts, or null when the pull request ran no checks. */
+/** The rollup as three counts and the named runs behind them, or null when the pull request ran no checks. */
 function countChecks(rollup: unknown): PullRequestChecks | null {
   if (!Array.isArray(rollup) || rollup.length === 0) return null;
-  const counts: PullRequestChecks = { passed: 0, failed: 0, pending: 0 };
+  const counts = { passed: 0, failed: 0, pending: 0 };
+  const runs: PullRequestCheckRun[] = [];
   for (const entry of rollup) {
     if (!entry || typeof entry !== "object") continue;
-    counts[checkOutcome(entry as Record<string, unknown>)] += 1;
+    const value = entry as Record<string, unknown>;
+    const outcome = checkOutcome(value);
+    counts[outcome] += 1;
+    runs.push({ name: String(value.name ?? value.context ?? ""), outcome });
   }
-  return counts;
+  return { ...counts, runs };
 }
 
 /**
