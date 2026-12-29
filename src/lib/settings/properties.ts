@@ -100,6 +100,7 @@ import {
 import {
   ALL_TOOL_INFOS,
   PLUGIN_TOOL_POLICIES,
+  findToolInfo,
   isPluginToolPolicy,
   type PluginToolPolicy,
   type ToolPolicy,
@@ -236,11 +237,14 @@ function normalizeToolConfig(
 }
 
 /**
- * Canonical `toolPolicies`: known tools only, valid policies, defaults dropped.
+ * Canonical `toolPolicies`: valid policies, catalog defaults dropped.
  *
  * An MCP tool is kept as it is. It has no catalog default, it follows its
  * server's policy when it has none of its own, and an explicit `ask` is how a
- * user takes one tool back off a server set to allow.
+ * user takes one tool back off a server set to allow. A name no catalog entry
+ * and no MCP server carries is a plugin's tool: its approval default lives in
+ * the admin's plugin settings, so whatever is stored is its whole
+ * policy and is kept.
  */
 function normalizeToolPolicies(value: unknown): Record<string, string> {
   const stored = asRecord(value);
@@ -253,9 +257,10 @@ function normalizeToolPolicies(value: unknown): Record<string, string> {
     result[tool.name] = entry;
   }
   for (const [name, entry] of Object.entries(stored)) {
-    if (mcpServerFromToolName(name) === null) continue;
     if (typeof entry !== "string") continue;
     if (!(POLICY_VALUES as readonly string[]).includes(entry)) continue;
+    // Catalog tools were kept above, changed from their default or dropped.
+    if (mcpServerFromToolName(name) === null && findToolInfo(name)) continue;
     result[name] = entry;
   }
   return result;

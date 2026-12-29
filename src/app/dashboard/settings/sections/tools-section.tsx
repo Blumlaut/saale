@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Wrench, Info, ChevronDown, ChevronRight, Code2 } from "lucide-react";
+import { Wrench, Info, ChevronDown, ChevronRight, Code2, Plug } from "lucide-react";
 import { AutosavedPage } from "../components/save-state";
 import { useUserSettings } from "../components/user-settings-provider";
 import type { ToolExposureConfig } from "../types";
@@ -33,8 +33,10 @@ import { availableToolCategories } from "@/lib/permissions/tool-gating";
 import { getToolsByCategory, getUncategorizedTools, getDefaultPolicy } from "@/lib/pi/tool-infos";
 import { resolveChatToolConfig, resolveProjectToolConfig } from "@/lib/pi/tool-config";
 import { useMcpServers, type McpServer } from "@/hooks/use-mcp-servers";
+import { usePluginTools } from "@/hooks/use-plugin-tools";
 import { McpApprovalRows } from "@/components/mcp/mcp-approval-rows";
 import { withToolPolicy } from "@/components/mcp/mcp-policy";
+import { TOOL_POLICY_LABELS } from "@/types/shared";
 import { toast } from "sonner";
 import type { McpToolPolicy } from "@/lib/mcp/shared";
 import { SETTINGS_ROOT } from "@/lib/navigation/settings-nav";
@@ -54,6 +56,7 @@ export function ToolsSection() {
   const toolExposure = (settings?.toolExposure ?? {}) as ToolExposureConfig;
   const uncategorizedTools = getUncategorizedTools();
   const mcp = useMcpServers();
+  const { tools: pluginTools } = usePluginTools();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   const toggleExpanded = useCallback((key: string) => {
@@ -117,6 +120,19 @@ export function ToolsSection() {
   const handlePolicyChange = (toolName: string, policy: ToolPolicy) => {
     if (!settings) return;
     update({ toolPolicies: { ...toolPolicies, [toolName]: policy } });
+  };
+
+  /** A plugin tool's own policy. Choosing its default clears the stored one. */
+  const handlePluginPolicyChange = (toolName: string, policy: ToolPolicy) => {
+    if (!settings) return;
+    const view = pluginTools?.find((tool) => tool.name === toolName);
+    const next: Record<string, ToolPolicy> = { ...toolPolicies };
+    if (view && policy === view.defaultPolicy) {
+      delete next[toolName];
+    } else {
+      next[toolName] = policy;
+    }
+    update({ toolPolicies: Object.keys(next).length > 0 ? next : null });
   };
 
   const handleExposureChange = (categoryKey: string, level: ToolExposure) => {
@@ -328,6 +344,41 @@ export function ToolsSection() {
                 </div>
               </div>
             )}
+
+            {/* Tools the installed plugins register. Their approval default comes
+                from the plugin settings; each tool can be changed here. */}
+            {pluginTools && pluginTools.length > 0 && (
+              <div className="px-4 pb-4 md:px-6">
+                <Separator className="mx-2" />
+                <div className="flex items-center gap-3 py-3">
+                  <Plug className="text-muted-foreground h-4 w-4 shrink-0" />
+                  <div className="space-y-0.5">
+                    <Label className="text-sm font-medium">Plugins</Label>
+                    <p className="text-muted-foreground text-xs">
+                      Tools registered by the installed plugins. Each follows the approval setting
+                      of its plugin unless you pick one here.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pl-7">
+                  {pluginTools.map((tool) => (
+                    <PolicyRow
+                      key={tool.name}
+                      tool={{
+                        name: tool.name,
+                        label: tool.name,
+                        description: tool.description,
+                        defaultPolicy: tool.defaultPolicy,
+                      }}
+                      policy={toolPolicies[tool.name] ?? tool.defaultPolicy}
+                      onChange={handlePluginPolicyChange}
+                      origin={tool.pluginName}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </GlassPanelContent>
         </GlassPanel>
       </AutosavedPage>
@@ -348,16 +399,20 @@ function PolicyRow({
   tool,
   policy,
   onChange,
+  origin,
 }: {
   tool: ToolInfo;
   policy: ToolPolicy;
   onChange: (toolName: string, policy: ToolPolicy) => void;
+  /** Where the tool comes from, when it is not one Saale ships. */
+  origin?: string;
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 space-y-0">
         <span className="text-sm">{tool.label}</span>
         <span className="text-muted-foreground text-xs"> - {tool.description}</span>
+        {origin && <p className="text-muted-foreground text-xs">from {origin}</p>}
       </div>
       <Select
         value={policy}
@@ -365,8 +420,8 @@ function PolicyRow({
           if (value) onChange(tool.name, value as ToolPolicy);
         }}
       >
-        <SelectTrigger className="w-24 shrink-0">
-          <SelectValue />
+        <SelectTrigger className="w-24 shrink-0" aria-label={`Approval for ${tool.label}`}>
+          <SelectValue>{() => TOOL_POLICY_LABELS[policy]}</SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
           <SelectItem value="allow">Allow</SelectItem>

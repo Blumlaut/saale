@@ -27,6 +27,7 @@ import {
   globalPluginPaths,
   installNpmPlugin,
   invalidatePluginCache,
+  listPluginTools,
   listPlugins,
   normalizeNpmSource,
   npmInstallRoot,
@@ -53,6 +54,17 @@ async function writeFile(relative: string, content: string): Promise<void> {
 const GOOD_PLUGIN = `export default function () {}\n`;
 /** A plugin whose module throws while it is being imported. */
 const BROKEN_PLUGIN = `throw new Error("boom from the plugin");\nexport default function () {}\n`;
+
+/** A plugin whose factory registers one tool. */
+const TOOL_PLUGIN = `export default function (pi) {
+  pi.registerTool({
+    name: "demo_tool",
+    description: "Does a thing.\\nSecond line is dropped.",
+    parameters: { type: "object", properties: {} },
+    execute: async () => ({ content: [{ type: "text", text: "ok" }] }),
+  });
+}
+`;
 
 /** alpha/ (package.json + ext.ts), beta/ (index.ts), gamma.ts, plus noise. */
 async function seedDirectory(): Promise<void> {
@@ -226,6 +238,53 @@ describe("pluginIdForPath", () => {
     expect(pluginIdForPath(path.join(root, "beta", "index.ts"))).toBe("beta");
     expect(pluginIdForPath("/elsewhere/index.ts")).toBeNull();
     expect(pluginIdForPath(null)).toBeNull();
+  });
+});
+
+describe("listPluginTools", () => {
+  it("lists the tools enabled plugins register, with the admin's policy", async () => {
+    await writeFile("beta/index.ts", TOOL_PLUGIN);
+    mocks.findAdminSettings.mockResolvedValue({
+      piPluginsDir: root,
+      piPluginsEnabled: true,
+      piPluginStates: { beta: { policy: "allow" } },
+      piPluginsUi: false,
+    });
+
+    expect(await listPluginTools()).toEqual([
+      {
+        name: "demo_tool",
+        pluginId: "beta",
+        pluginName: "beta",
+        description: "Does a thing.",
+        defaultPolicy: "allow",
+      },
+    ]);
+  });
+
+  it("falls back to the tool's declaration when the plugin has no policy", async () => {
+    await writeFile("beta/index.ts", TOOL_PLUGIN);
+    mocks.findAdminSettings.mockResolvedValue({
+      piPluginsDir: root,
+      piPluginsEnabled: true,
+      piPluginStates: {},
+      piPluginsUi: false,
+    });
+
+    const [tool] = await listPluginTools();
+    expect(tool?.defaultPolicy).toBe("ask");
+  });
+
+  it("lists nothing when plugins are off", async () => {
+    await writeFile("beta/index.ts", TOOL_PLUGIN);
+    mocks.findAdminSettings.mockResolvedValue({
+      piPluginsDir: root,
+      piPluginsEnabled: false,
+      piPluginStates: {},
+      piPluginsUi: false,
+    });
+
+    expect(await listPluginTools()).toEqual([]);
   });
 });
 

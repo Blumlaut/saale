@@ -48,6 +48,24 @@ vi.mock("@/hooks/use-mcp-servers", () => ({
   }),
 }));
 
+// The plugin tools live in the admin's plugin directory; the page only reads
+// the list and writes a tool's own policy to the user settings.
+const { pluginToolsState } = vi.hoisted(() => ({
+  pluginToolsState: {
+    current: null as Array<{
+      name: string;
+      pluginId: string;
+      pluginName: string;
+      description: string;
+      defaultPolicy: "allow" | "auto" | "ask" | "off";
+    }> | null,
+  },
+}));
+
+vi.mock("@/hooks/use-plugin-tools", () => ({
+  usePluginTools: () => ({ tools: pluginToolsState.current, error: null }),
+}));
+
 vi.mock("@/app/dashboard/settings/components/user-settings-provider", () => ({
   useUserSettings: () => ({
     settings: settingsState.current,
@@ -162,6 +180,69 @@ describe("Tools category toggles", () => {
 });
 
 /**
+ * Plugin tools have no catalog entry: their default is the approval the admin
+ * gave the plugin, and a stored policy of the user's wins over it. Picking the
+ * default back clears the stored entry, so a later plugin-default change still
+ * reaches the tool.
+ */
+describe("Tools plugin policies", () => {
+  const vccTool = {
+    name: "vcc_recall",
+    pluginId: "pi-vcc",
+    pluginName: "pi-vcc",
+    description: "Recall earlier parts of this session.",
+    defaultPolicy: "ask" as const,
+  };
+
+  function pickPolicy(selectName: string, optionName: string) {
+    const select = screen.getByRole("combobox", { name: selectName });
+    fireEvent.click(select);
+    const option = screen.getByRole("option", { name: optionName });
+    // A base-ui item commits on the pointer sequence.
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+  }
+
+  it("lists a plugin's tools with the default the gate resolves", () => {
+    pluginToolsState.current = [vccTool];
+    renderTab({ ...baseSettings });
+
+    expect(screen.getByText("Plugins")).toBeInTheDocument();
+    expect(screen.getByText("vcc_recall")).toBeInTheDocument();
+    expect(screen.getByText("from pi-vcc")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Approval for vcc_recall" })).toHaveTextContent(
+      "Ask",
+    );
+  });
+
+  it("stores a policy for a plugin tool", () => {
+    pluginToolsState.current = [vccTool];
+    const { update } = renderTab({ ...baseSettings });
+
+    pickPolicy("Approval for vcc_recall", "Allow");
+
+    expect(update).toHaveBeenCalledWith({ toolPolicies: { vcc_recall: "allow" } });
+  });
+
+  it("clears the stored policy when the default is picked back", () => {
+    pluginToolsState.current = [vccTool];
+    const { update } = renderTab({ ...baseSettings, toolPolicies: { vcc_recall: "allow" } });
+
+    pickPolicy("Approval for vcc_recall", "Ask");
+
+    expect(update).toHaveBeenCalledWith({ toolPolicies: null });
+  });
+
+  it("hides the group when no plugin registers tools", () => {
+    pluginToolsState.current = null;
+    renderTab({ ...baseSettings });
+
+    expect(screen.queryByText("Plugins")).not.toBeInTheDocument();
+  });
+});
+
+/**
  * A coder chat starts from the coder defaults rather than the chat ones, so the
  * section reads a missing `coderToolConfig` against `CODER_TOOL_DEFAULTS` and
  * writes the whole map back to the `coderToolConfig` column.
@@ -259,7 +340,7 @@ describe("Tools MCP category", () => {
     const availability = screen.getAllByRole("combobox");
     fireEvent.click(availability[0]!);
     const option = screen.getByRole("option", { name: "Always available" });
-    // A base-ui item commits on the pointer sequence, not a bare click.
+    // A base-ui item commits on the pointer sequence.
     fireEvent.pointerDown(option);
     fireEvent.pointerUp(option);
     fireEvent.click(option);

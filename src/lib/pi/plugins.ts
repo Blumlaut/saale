@@ -33,6 +33,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import type { PluginToolInfo } from "@/types/shared";
 import { normalizePluginStates } from "@/lib/settings/properties";
 import type { SessionBuildContext } from "@/lib/session-context";
 import type { PluginToolPolicy } from "./tool-infos";
@@ -625,23 +626,28 @@ export interface PluginDiagnostic {
  * This runs each plugin's factory, exactly as a session would, so a plugin that
  * cannot load shows up as an error here instead of in a chat.
  */
+/** A throwaway loader that runs the given plugin paths and keeps nothing. */
+function pluginLoader(paths: readonly string[]): DefaultResourceLoader {
+  return new DefaultResourceLoader({
+    cwd: process.cwd(),
+    agentDir: getAgentDir(),
+    settingsManager: createSessionSettings(),
+    additionalExtensionPaths: [...paths],
+    noExtensions: true,
+    noSkills: true,
+    noPromptTemplates: true,
+    noThemes: true,
+    noContextFiles: true,
+    appendSystemPrompt: [],
+  });
+}
+
 export async function loadPluginDiagnostics(
   paths: readonly string[],
 ): Promise<{ errors: PluginDiagnostic[]; warnings: PluginDiagnostic[] }> {
   if (paths.length === 0) return { errors: [], warnings: [] };
   try {
-    const loader = new DefaultResourceLoader({
-      cwd: process.cwd(),
-      agentDir: getAgentDir(),
-      settingsManager: createSessionSettings(),
-      additionalExtensionPaths: [...paths],
-      noExtensions: true,
-      noSkills: true,
-      noPromptTemplates: true,
-      noThemes: true,
-      noContextFiles: true,
-      appendSystemPrompt: [],
-    });
+    const loader = pluginLoader(paths);
     await loader.reload();
     const result = loader.getExtensions();
     return {
@@ -718,6 +724,68 @@ let cachedPaths: { at: number; paths: string[] } | null = null;
 /** Drop the cached path list, so the next session picks a change up at once. */
 export function invalidatePluginCache(): void {
   cachedPaths = null;
+  cachedTools = null;
+}
+
+/** How long a listing of plugin tools is reused. */
+const TOOLS_TTL_MS = 60_000;
+let cachedTools: { at: number; tools: PluginToolInfo[] } | null = null;
+
+/** The first line of a tool's description, for a settings row. */
+function firstLineOf(description: string): string {
+  return description.split("\n", 1)[0]?.trim() ?? "";
+}
+
+/**
+ * The tools the enabled plugins register, for the Tools settings surface.
+ *
+ * Runs the plugins in a throwaway loader, the way the admin page's diagnostics
+ * do, and reads each registration: the tool's name, the plugin behind it, and
+ * the policy the gate resolves when the user set none of their own. Cached
+ * briefly, so a settings page view does not run every plugin factory.
+ */
+export async function listPluginTools(): Promise<PluginToolInfo[]> {
+  if (cachedTools && Date.now() - cachedTools.at < TOOLS_TTL_MS) return cachedTools.tools;
+
+  const config = await readPluginConfig();
+  const plugins = await discoverPlugins(config);
+  const enabled = plugins.filter((plugin) => plugin.enabled);
+  const tools: PluginToolInfo[] = [];
+
+  if (enabled.length > 0) {
+    try {
+      const loader = pluginLoader(enabled.map((plugin) => plugin.path));
+      await loader.reload();
+      const result = loader.getExtensions();
+      recordExtensionDiagnostics({ errors: result.errors, warnings: result.warnings ?? [] });
+      const byId = new Map(enabled.map((plugin) => [plugin.id, plugin]));
+      const seen = new Set<string>();
+      for (const extension of result.extensions) {
+        for (const [name, tool] of extension.tools) {
+          if (seen.has(name)) continue;
+          const pluginId = pluginIdForPath(tool.sourceInfo?.path ?? extension.path);
+          const plugin = pluginId ? byId.get(pluginId) : undefined;
+          if (!plugin) continue;
+          seen.add(name);
+          tools.push({
+            name,
+            pluginId: plugin.id,
+            pluginName: plugin.name,
+            description: firstLineOf(tool.definition.description),
+            defaultPolicy:
+              plugin.policy ??
+              (tool.definition.annotations?.readOnlyHint === true ? "allow" : "ask"),
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Failed to load the global Pi plugins:", err);
+    }
+  }
+
+  tools.sort((a, b) => a.name.localeCompare(b.name));
+  cachedTools = { at: Date.now(), tools };
+  return tools;
 }
 
 /**
