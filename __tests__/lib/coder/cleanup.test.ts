@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
   isBranchPushed: vi.fn(),
   deleteBranch: vi.fn(),
   readCheckoutBranch: vi.fn(),
-  isCheckoutClean: vi.fn(),
+  readCheckoutDirt: vi.fn(),
   runInWorkspace: vi.fn(),
   pooledEntry: vi.fn(),
   removePooled: vi.fn(),
@@ -75,7 +75,7 @@ vi.mock("@/lib/coder/git", () => ({
   isBranchPushed: mocks.isBranchPushed,
   deleteBranch: mocks.deleteBranch,
   readCheckoutBranch: mocks.readCheckoutBranch,
-  isCheckoutClean: mocks.isCheckoutClean,
+  readCheckoutDirt: mocks.readCheckoutDirt,
   runInWorkspace: mocks.runInWorkspace,
   shellQuote: (value: string) => `'${value}'`,
 }));
@@ -105,7 +105,7 @@ beforeEach(async () => {
   mocks.isBranchPushed.mockResolvedValue(true);
   mocks.deleteBranch.mockResolvedValue(undefined);
   mocks.readCheckoutBranch.mockResolvedValue({ readable: true, branch: "wt/c-1a2b3c4d" });
-  mocks.isCheckoutClean.mockResolvedValue(true);
+  mocks.readCheckoutDirt.mockResolvedValue({ clean: true, paths: [] });
   mocks.findProject.mockResolvedValue({ repoPath: "projects/saale", name: "saale" });
   mocks.findWorktree.mockResolvedValue({
     sessionId: SESSION,

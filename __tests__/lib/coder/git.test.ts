@@ -44,6 +44,7 @@ import {
   refSha,
   remoteDefaultBranch,
   removeWorktree,
+  readCheckoutDirt,
   resolveCommit,
   runGit,
   shellQuote,
@@ -533,6 +534,28 @@ describe("isRepoFullyPushed", () => {
     await expect(isRepoFullyPushed(USER, "projects/local-only")).resolves.toBe(false);
     const commands = execOptions.map((options) => (options as { command: string }).command);
     expect(commands).not.toContain("git --no-pager remote");
+  });
+});
+
+describe("readCheckoutDirt", () => {
+  it("returns the changed paths and leaves the ignored ones out of the question", async () => {
+    execResult = { stdout: " M src/a.ts\0?? src/b.ts\0", stderr: "", exitCode: 0 };
+
+    const dirt = await readCheckoutDirt(USER, "worktrees/saale/c-1", [".tmp", "next-env.d.ts"]);
+
+    expect(dirt).toEqual({ clean: false, paths: ["src/a.ts", "src/b.ts"] });
+    const command = (execOptions.at(-1) as { command: string }).command;
+    expect(command).toContain("':(exclude).tmp'");
+    expect(command).toContain("':(exclude)next-env.d.ts'");
+  });
+
+  it("is clean when git sees nothing", async () => {
+    execResult = { stdout: "", stderr: "", exitCode: 0 };
+
+    expect(await readCheckoutDirt(USER, "worktrees/saale/c-1", [])).toEqual({
+      clean: true,
+      paths: [],
+    });
   });
 });
 
