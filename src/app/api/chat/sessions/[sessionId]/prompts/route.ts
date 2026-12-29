@@ -7,7 +7,7 @@ import { withChatSessionAccess } from "@/lib/chat/route";
  * user's own plus the ones in its checkout's `.pi/prompts`, which the composer
  * lists under its `/` menu.
  */
-export const GET = withChatSessionAccess(async ({ userId, session }) => {
-  const prompts = await promptPickerItemsForChat(userId, session);
+export const GET = withChatSessionAccess(async ({ userId, session, isOwner }) => {
+  const prompts = await promptPickerItemsForChat(userId, session, { includePersonal: isOwner });
   return NextResponse.json({ prompts });
 });

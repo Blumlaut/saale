@@ -7,17 +7,24 @@ import { NextRequest } from "next/server";
  * compaction behaviour itself is covered by `__tests__/lib/chat/compact-chat`.
  */
 
-const { mockRequireChatSessionOwner, mockCompactChatSession } = vi.hoisted(() => ({
+const {
+  mockRequireChatSessionOwner,
+  mockGetSession,
+  mockResolveChatAccess,
+  mockCompactChatSession,
+} = vi.hoisted(() => ({
   mockRequireChatSessionOwner: vi.fn(),
+  mockGetSession: vi.fn(),
+  mockResolveChatAccess: vi.fn(),
   mockCompactChatSession: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
   requireChatSessionOwner: mockRequireChatSessionOwner,
-  getSession: vi.fn(async () => ({ user: { id: "fallback-user" } })),
+  getSession: mockGetSession,
 }));
 vi.mock("@/lib/cowork/access", () => ({
-  resolveChatAccess: vi.fn(async () => null),
+  resolveChatAccess: mockResolveChatAccess,
 }));
 vi.mock("@/lib/chat/compact-chat", () => ({ compactChatSession: mockCompactChatSession }));
 
@@ -36,6 +43,8 @@ describe("POST /api/chat/sessions/[sessionId]/compact", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockRequireChatSessionOwner.mockResolvedValue({ ok: true, userId: USER_ID });
+    mockGetSession.mockResolvedValue({ user: { id: "fallback-user" } });
+    mockResolveChatAccess.mockResolvedValue(null);
   });
 
   it("returns the token count on success", async () => {
@@ -113,5 +122,30 @@ describe("POST /api/chat/sessions/[sessionId]/compact", () => {
 
     expect(res.status).toBe(404);
     expect(mockCompactChatSession).not.toHaveBeenCalled();
+  });
+
+  it("lets a project member compact a shared chat", async () => {
+    mockRequireChatSessionOwner.mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Not found" }), { status: 404 }),
+    });
+    mockGetSession.mockResolvedValue({ user: { id: "member-1" } });
+    mockResolveChatAccess.mockResolvedValue({
+      session: { id: SESSION_ID, userId: "owner-1", projectId: "project-1" },
+      ownerId: "owner-1",
+      viewerId: "member-1",
+      projectId: "project-1",
+      isOwner: false,
+      canManage: false,
+    });
+    mockCompactChatSession.mockResolvedValue({ ok: true, tokensBefore: 1200 });
+
+    const res = await compactRequest();
+
+    expect(res.status).toBe(200);
+    expect(mockCompactChatSession).toHaveBeenCalledWith({
+      userId: "owner-1",
+      sessionId: SESSION_ID,
+    });
   });
 });

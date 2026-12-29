@@ -7,13 +7,6 @@ export const compactHandler: CommandHandler = {
     if (!ctx.sessionId) {
       return { message: "This message doesn't belong to a chat yet.", tone: "info" };
     }
-    if (ctx.surface === "web" && ctx.canManageChat === false) {
-      return {
-        message: "Only the chat's owner or creator can compact this chat.",
-        tone: "error",
-      };
-    }
-
     return compactionOutcome(
       await compactChatSession({ userId: ctx.userId, sessionId: ctx.sessionId }),
     );
