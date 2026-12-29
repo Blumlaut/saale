@@ -209,7 +209,9 @@ describe("chat session factory", () => {
       );
       // The agent copies this line as plain text, so the variables have to be
       // resolved before they reach it: a heredoc does not expand them.
-      expect(prompt).toContain("after a blank line: `Co-Authored-By: Saale (gpt-6)`");
+      expect(prompt).toContain(
+        "after a blank line: `Co-Authored-By: Saale (gpt-6) <noreply@saale.app>`",
+      );
       expect(prompt).not.toContain("$SAALE_MODEL");
     });
 
