@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026.12.21 - 2026-12-29
+
+- update ssh2 to 2.0.0 (441ce834)
+- update vega, vega-interpreter and jscpd (cebde900)
+- bump mermaid, nodemailer, node-ssh and vega-embed (3b7f9eb9)
+- refresh github app identity on panel read (b196d442)
+- mint github tokens for the checkout's remote (8dd75d9b)
+- use noreply@saale.app in default trailer (e282a68c)
+- add email to default commit trailer (2fefc85e)
+- update pnpm to 12.31.0 (1fbdec67)
+- update minor and patch dependencies (0fba9499)
+- add per-project MCP servers (969d5d7f)
+- rework the session panel's tab strip (783244f5)
+
 ## 2026.12.20 - 2026-12-28
 
 - check bundle imports resolve under node (b147cc04)
