@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { GitPullRequestCreate, Loader2, Sparkles } from "lucide-react";
+import { ExternalLink, GitPullRequestCreate, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,15 +16,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { postJson } from "@/lib/http";
+import { fetchJson, postJson } from "@/lib/http";
 import type { CoderPullRequest } from "./use-coder-data";
 
 /**
  * The pull request to open, in a dialog.
  *
  * A title and description are written by hand or generated from the branch's
- * commits, then edited either way. The branch is pushed when the pull request
- * is created, so a dialog that closes early pushes nothing.
+ * commits, then edited either way. A branch carrying one commit opens with its
+ * commit's subject already in the title. The branch is pushed when the pull
+ * request is created, so a dialog that closes early pushes nothing.
  */
 export function CreatePullRequestDialog({
   open,
@@ -51,7 +52,26 @@ export function CreatePullRequestDialog({
     setTitle("");
     setBody("");
     setDraft(false);
-  }, [open]);
+
+    // A branch that carries one commit already knows its title.
+    let cancelled = false;
+    fetchJson<{ title: string | null }>(
+      `/api/coder/sessions/${encodeURIComponent(sessionId)}/pull-request/suggestion`,
+    )
+      .then((result) => {
+        const suggested = result?.title;
+        if (cancelled || !suggested) return;
+        // What the user typed or the draft model wrote wins.
+        setTitle((current) => (current === "" ? suggested : current));
+      })
+      .catch((err) => {
+        console.error(`Failed to read a pull request title suggestion for ${sessionId}:`, err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, sessionId]);
 
   const generate = async () => {
     setGenerating(true);
@@ -75,14 +95,27 @@ export function CreatePullRequestDialog({
   const create = async () => {
     if (!ready) return;
     setCreating(true);
+    // Opened up front: creating a pull request takes long enough that the
+    // browser stops honouring the click by the time the forge answers.
+    const tab = window.open("about:blank", "_blank");
     try {
       const result = await postJson<{ pullRequest: CoderPullRequest }>(
         `/api/coder/sessions/${encodeURIComponent(sessionId)}/pull-request`,
         { title: title.trim(), body: body.trim(), draft },
       );
-      toast.success("Pull request opened", { description: result.pullRequest.url || undefined });
+      const url = result.pullRequest.url;
+      toast.success("Pull request opened", { description: url || undefined });
+      if (!url) {
+        tab?.close();
+      } else if (tab && !tab.closed) {
+        tab.opener = null;
+        tab.location.replace(url);
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
       onOpenChange(false);
     } catch (err) {
+      tab?.close();
       console.error(`Failed to open a pull request for ${sessionId}:`, err);
       toast.error("Could not open a pull request", {
         description: err instanceof Error ? err.message.slice(0, 300) : undefined,
@@ -157,7 +190,10 @@ export function CreatePullRequestDialog({
             ) : (
               <GitPullRequestCreate className="h-3.5 w-3.5" />
             )}
-            Create pull request
+            <span className="inline-flex items-center gap-1">
+              Create pull request
+              <ExternalLink className="h-3 w-3 opacity-60" aria-hidden="true" />
+            </span>
           </Button>
         </DialogFooter>
       </DialogContent>

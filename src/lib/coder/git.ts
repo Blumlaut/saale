@@ -703,12 +703,17 @@ export async function blobSizeAt(
   return Number(result.stdout.trim());
 }
 
-/** Recent commits on the current branch. */
-export async function readLog(userId: string, dir: string, limit = 20): Promise<GitCommit[]> {
+/** Recent commits on the current branch, or the ones a range carries. */
+export async function readLog(
+  userId: string,
+  dir: string,
+  limit = 20,
+  range?: string,
+): Promise<GitCommit[]> {
   const format = ["%H", "%h", "%aI", "%an", "%s", "%D"].join("%x1f") + "%x1e";
   const { stdout } = await runGit(userId, {
     cwd: dir,
-    args: ["log", `-n${limit}`, `--format=${format}`],
+    args: ["log", ...(range ? [range] : []), `-n${limit}`, `--format=${format}`],
     allowFailure: true,
   });
   return parseLog(stdout);

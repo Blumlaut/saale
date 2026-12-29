@@ -1514,6 +1514,9 @@ export async function mockCoderChat(page: Page) {
       },
     }),
   );
+  await page.route(new RegExp(`/api/coder/sessions/[^/]+/pull-request/suggestion$`), (route) =>
+    route.fulfill({ json: { title: null } }),
+  );
   await page.route(new RegExp(`/api/coder/sessions/[^/]+/pull-request$`), async (route) => {
     if (route.request().method() === "POST") {
       const posted = route.request().postDataJSON() as {
