@@ -254,24 +254,17 @@ export async function readGithubAppSummary(): Promise<GithubAppSummary | null> {
 }
 
 /**
- * The app as the admin panel should show it, with the permissions GitHub has now.
+ * The app as the admin panel should show it, as GitHub reports it now.
  *
- * The stored set is only as fresh as the last save, and a permission is added on
- * GitHub's side rather than in Saale: without this read the panel would keep
- * reporting what the app was registered with, and an admin who just granted the
- * missing one would see the old verdict. One `GET /app` when the panel opens.
+ * The stored row is only as fresh as the last save, and both the identity and
+ * the permissions move on GitHub's side: a rename would leave the panel linking
+ * to the old slug, and a granted permission would keep the old verdict. One
+ * `GET /app` when the panel opens.
  */
 export async function readGithubAppSummaryFresh(): Promise<GithubAppSummary | null> {
   const summary = await readGithubAppSummary();
   if (!summary) return null;
-  // A `GET /app` without a permission set leaves the row alone, so the summary
-  // reports what the row holds instead of claiming the app has none at all.
-  const permissions = (await refreshGithubAppPermissions(summary)) ?? summary.permissions;
-  return {
-    ...summary,
-    permissions,
-    missingPermissions: missingGithubAppPermissions(permissions),
-  };
+  return (await refreshGithubAppIdentity(summary)) ?? summary;
 }
 
 /**
@@ -968,25 +961,23 @@ async function requireInstallationAccess(userId: string, installationId: string)
 }
 
 /**
- * The app's permissions as GitHub has them now, written back when they moved.
+ * The app's identity and permissions as GitHub has them now, written back when
+ * they moved.
  *
- * The stored copy is only as fresh as the last save in the admin panel, and a
- * permission added on GitHub is exactly the change that happens without Saale
- * knowing: the panel would keep reporting what the app was registered with, and
- * an admin who just granted the missing one would see the old verdict. One
- * `GET /app` when the panel opens is cheaper than being wrong, and a read GitHub
- * refuses leaves the stored set alone.
+ * A rename or a new permission happens on GitHub's side, without Saale
+ * knowing: without this read the panel would keep showing what the app was
+ * registered with. `GET /app` when the panel opens is cheaper than being wrong,
+ * and a read GitHub refuses leaves the row alone.
  *
- * `stored` is the row the caller already read. The comparison is entry by entry
- * rather than over serialised text: the column is `jsonb`, which hands its keys
- * back in its own order, so two equal sets would differ on every read and write
- * on every panel open.
+ * The permission comparison is entry by entry rather than over serialised text:
+ * the column is `jsonb`, which hands its keys back in its own order, so two
+ * equal sets would differ on every read and write on every panel open.
  */
-async function refreshGithubAppPermissions(
+async function refreshGithubAppIdentity(
   stored: GithubAppSummary,
-): Promise<Record<string, string> | null> {
+): Promise<GithubAppSummary | null> {
   const credentials = await readGithubAppCredentials();
-  if (!credentials) return stored.permissions;
+  if (!credentials) return null;
 
   try {
     const jwt = await createAppJwt({
@@ -994,19 +985,36 @@ async function refreshGithubAppPermissions(
       privateKey: credentials.privateKey,
     });
     const identity = await readAppIdentity(jwt);
-    const fresh = identity.permissions ?? null;
-    // No set to store: an update with empty data would still bump `updatedAt`.
-    if (!fresh) return null;
-    if (!sameGithubAppPermissions(fresh, stored.permissions)) {
-      await prisma.githubApp.update({
-        where: { id: GITHUB_APP_ID },
-        data: { permissions: fresh as Prisma.InputJsonValue },
-      });
+
+    const data: Prisma.GithubAppUpdateInput = {};
+    if (identity.slug !== stored.slug) data.slug = identity.slug;
+    if (identity.name !== stored.name) data.name = identity.name;
+    if (identity.ownerLogin && identity.ownerLogin !== stored.ownerLogin) {
+      data.ownerLogin = identity.ownerLogin;
     }
-    return fresh;
+    // GitHub sending no permission set is not a set of none: the row keeps what
+    // an earlier save stored.
+    const freshPermissions = identity.permissions ?? null;
+    if (freshPermissions && !sameGithubAppPermissions(freshPermissions, stored.permissions)) {
+      data.permissions = freshPermissions as Prisma.InputJsonValue;
+    }
+    // An update with empty data would still bump `updatedAt`.
+    if (Object.keys(data).length > 0) {
+      await prisma.githubApp.update({ where: { id: GITHUB_APP_ID }, data });
+    }
+
+    const permissions = freshPermissions ?? stored.permissions;
+    return {
+      ...stored,
+      slug: identity.slug,
+      name: identity.name,
+      ownerLogin: identity.ownerLogin || stored.ownerLogin,
+      permissions,
+      missingPermissions: missingGithubAppPermissions(permissions),
+    };
   } catch (err) {
-    console.error("Failed to re-read the GitHub App's permissions:", err);
-    return stored.permissions;
+    console.error("Failed to re-read the GitHub App's identity:", err);
+    return null;
   }
 }
 
