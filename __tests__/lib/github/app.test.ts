@@ -805,6 +805,34 @@ describe("the app's permissions against Saale's needs", () => {
     );
   });
 
+  it("follows a rename GitHub made on its side", async () => {
+    // The admin renamed the app on GitHub; the panel and the install link must
+    // show the new slug without a re-save.
+    db.githubApp.findUnique.mockResolvedValue({ ...APP_ROW });
+    client.readAppIdentity.mockResolvedValue({
+      slug: "saale-app",
+      name: "Saale App",
+      ownerLogin: "saale-org",
+      permissions: { contents: "write" },
+    });
+
+    const summary = await readGithubAppSummaryFresh();
+
+    expect(summary?.slug).toBe("saale-app");
+    expect(summary?.name).toBe("Saale App");
+    expect(summary?.ownerLogin).toBe("saale-org");
+    expect(db.githubApp.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "global" },
+        data: expect.objectContaining({
+          slug: "saale-app",
+          name: "Saale App",
+          ownerLogin: "saale-org",
+        }),
+      }),
+    );
+  });
+
   it("writes nothing when GitHub says what was already stored", async () => {
     // The column is `jsonb`, so the row hands its keys back in Postgres' own
     // order rather than GitHub's. Equal sets must therefore not reach the table:
