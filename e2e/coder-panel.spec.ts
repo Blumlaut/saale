@@ -661,6 +661,59 @@ test.describe("coder panel", () => {
     await context.close();
   });
 
+  test("asks about a selection in the editor", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
+    await page.locator('button:has-text("README.md")').first().click();
+
+    const editor = shown(page, ".monaco-editor");
+    await expect(editor).toBeVisible({ timeout: 30_000 });
+    await editor.locator(".view-lines").click();
+    await page.keyboard.press("ControlOrMeta+A");
+
+    const chip = page.locator('[data-slot="selection-ask-chip"]:visible');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveCSS("opacity", "1");
+    await chip.getByRole("button", { name: "Ask about this selection" }).click();
+
+    const composer = page.locator('textarea[placeholder="Message Saale..."]:visible').first();
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(new RegExp(`In \`[^\`]*README\\.md:1\`:\\n> # e2e readme`));
+    await context.close();
+  });
+
+  test("asks about a selection in the markdown preview", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+    await shown(page, '[role="tab"][aria-label="Files"]').click();
+    await page.locator('button:has-text("README.md")').first().click();
+    await page.locator('[data-slot="tabs-trigger"]:visible', { hasText: "Preview" }).click();
+
+    await expect(page.locator(".markdown-body:visible").first()).toBeVisible();
+    await page.evaluate(() => {
+      const body = [...document.querySelectorAll<HTMLElement>(".markdown-body")].find(
+        (el) => el.getBoundingClientRect().width > 0,
+      );
+      const target = body?.querySelector("h1") ?? body;
+      if (!target) throw new Error("no markdown preview to select");
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+
+    const chip = page.locator('[data-slot="selection-ask-chip"]:visible');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveCSS("opacity", "1");
+    await chip.getByRole("button", { name: "Ask about this selection" }).click();
+
+    const composer = page.locator('textarea[placeholder="Message Saale..."]:visible').first();
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(new RegExp(`In \`[^\`]*README\\.md\`:\\n> e2e readme`));
+    await context.close();
+  });
+
   test("keeps the panel tabs on one row when a file is open", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
     await shown(page, '[role="tab"][aria-label="Files"]').click();
