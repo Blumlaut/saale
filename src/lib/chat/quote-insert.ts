@@ -28,9 +28,14 @@ export function buildQuoteBlock(text: string): string {
  * content whenever there is any (unless one is already there).
  */
 export function insertQuote(draft: string, quote: string, cursor: number): QuoteInsertion {
+  return insertBlock(draft, buildQuoteBlock(quote), cursor);
+}
+
+/** Insert a block that is already built, e.g. a quote under its source. */
+export function insertBlock(draft: string, block: string, cursor: number): QuoteInsertion {
   const pos = Math.max(0, Math.min(cursor, draft.length));
-  const block = buildQuoteBlock(quote);
-  if (!block) return { value: draft, cursor: pos };
+  const content = block.trim();
+  if (!content) return { value: draft, cursor: pos };
 
   const before = draft.slice(0, pos);
   const after = draft.slice(pos);
@@ -46,6 +51,6 @@ export function insertQuote(draft: string, quote: string, cursor: number): Quote
           ? "\n"
           : "\n\n";
 
-  const value = `${before}${prefix}${block}${suffix}${after}`;
+  const value = `${before}${prefix}${content}${suffix}${after}`;
   return { value, cursor: value.length - after.length };
 }

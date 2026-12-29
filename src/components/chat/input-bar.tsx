@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect, useImperativeHandle, useMemo } from "react";
-import { insertQuote as insertQuoteAtCaret } from "@/lib/chat/quote-insert";
+import { buildQuoteBlock, insertBlock as insertBlockAtCaret } from "@/lib/chat/quote-insert";
 import { insertAtCaret } from "@/lib/chat/caret-insert";
 import { useVoiceAvailability } from "@/hooks/use-voice-availability";
 import { VoiceInputButton } from "./voice-input-button";
@@ -46,6 +46,8 @@ interface PendingFile {
 /** Imperative API. the message list quotes a selection into the caret. */
 export interface InputBarHandle {
   insertQuote: (quote: string) => void;
+  /** Insert a prepared block, e.g. a file selection under its source line. */
+  insertBlock: (block: string) => void;
   /** Queue files for the next send. how the chat surface hands over a drop. */
   addFiles: (files: File[]) => void;
 }
@@ -216,16 +218,16 @@ export function InputBar({
     }
   }, []);
 
-  // Insert a quoted selection at the caret (or at the end when the composer
-  // was never focused), then focus it so the user keeps typing.
-  const insertQuote = useCallback(
-    (quote: string) => {
+  // Insert a block at the caret (or at the end when the composer was never
+  // focused), then focus it so the user keeps typing.
+  const insertBlock = useCallback(
+    (block: string) => {
       const el = textareaRef.current;
       // selectionStart is only meaningful while the composer holds focus;
-      // otherwise the quote lands at the end of the draft.
+      // otherwise the block lands at the end of the draft.
       const caret =
         el && document.activeElement === el ? (el.selectionStart ?? value.length) : value.length;
-      const next = insertQuoteAtCaret(value, quote, caret);
+      const next = insertBlockAtCaret(value, block, caret);
       if (next.value === value) return; // whitespace-only selection. nothing to insert
       if (el) {
         // Set the DOM value synchronously (before the state round-trip) so
@@ -238,6 +240,11 @@ export function InputBar({
       onValueChange(next.value);
     },
     [value, onValueChange, autoResize],
+  );
+
+  const insertQuote = useCallback(
+    (quote: string) => insertBlock(buildQuoteBlock(quote)),
+    [insertBlock],
   );
 
   const insertSpokenText = useCallback(
@@ -436,7 +443,11 @@ export function InputBar({
     textareaRef.current?.focus();
   }, []);
 
-  useImperativeHandle(ref, () => ({ insertQuote, addFiles }), [insertQuote, addFiles]);
+  useImperativeHandle(ref, () => ({ insertQuote, insertBlock, addFiles }), [
+    insertQuote,
+    insertBlock,
+    addFiles,
+  ]);
 
   const removeFile = useCallback((index: number) => {
     setPendingFiles((prev) => {

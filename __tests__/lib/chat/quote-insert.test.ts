@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildQuoteBlock, insertQuote } from "@/lib/chat/quote-insert";
+import { buildQuoteBlock, insertBlock, insertQuote } from "@/lib/chat/quote-insert";
 
 describe("buildQuoteBlock", () => {
   it("wraps a single line in a blockquote (happy path)", () => {
@@ -71,5 +71,19 @@ describe("insertQuote", () => {
   it("clamps out-of-range cursorts to the draft bounds", () => {
     expect(insertQuote("ab", "q", 999).value).toBe("ab\n\n> q\n");
     expect(insertQuote("ab", "q", -10).value).toBe("> q\n\nab");
+  });
+});
+
+describe("insertBlock", () => {
+  it("inserts a prepared block and leaves the caret ready on the next line", () => {
+    const result = insertBlock("", "In `a.ts:2`:\n> q", 0);
+    expect(result.value).toBe("In `a.ts:2`:\n> q\n");
+    expect(result.cursor).toBe(result.value.length);
+  });
+
+  it("leaves the draft untouched for a blank block", () => {
+    const result = insertBlock("draft", "   ", 2);
+    expect(result.value).toBe("draft");
+    expect(result.cursor).toBe(2);
   });
 });
