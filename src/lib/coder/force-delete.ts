@@ -11,6 +11,19 @@ export const WORKTREE_KEPT_CODE = "worktree-kept";
 
 export type CleanupCode = typeof WORKTREE_KEPT_CODE;
 
+/** An error carrying the cleanup retry code and HTTP status a refusal answers with. */
+export class CleanupError extends Error {
+  constructor(
+    name: string,
+    message: string,
+    readonly status: number = 409,
+    readonly code?: CleanupCode,
+  ) {
+    super(message);
+    this.name = name;
+  }
+}
+
 /** Whether a DELETE request asked to discard what git would keep. */
 export function forceRequested(url: string): boolean {
   return new URL(url).searchParams.get("force") === "1";

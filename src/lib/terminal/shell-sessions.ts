@@ -26,6 +26,7 @@ import {
 } from "@/lib/sandbox/client";
 import { userIdentity } from "@/lib/sandbox/identity";
 import { ensureWorkspace } from "@/lib/sandbox/workspace";
+import { StatusError } from "@/lib/status-error";
 import type { ShellState, ShellStatus } from "./protocol";
 
 export type { ShellState, ShellStatus } from "./protocol";
@@ -62,13 +63,9 @@ export interface ShellAttachment {
 }
 
 /** A target that cannot have a shell: unknown, not the caller's, or unavailable. */
-export class ShellUnavailableError extends Error {
-  readonly status: number;
-
+export class ShellUnavailableError extends StatusError {
   constructor(message: string, status = 409) {
-    super(message);
-    this.name = "ShellUnavailableError";
-    this.status = status;
+    super("ShellUnavailableError", message, status);
   }
 }
 

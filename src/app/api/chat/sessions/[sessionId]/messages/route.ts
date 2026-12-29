@@ -32,13 +32,12 @@ import {
 import { promptTitleFields } from "@/lib/chat/derive-title";
 import { sendMessageSchema } from "@/lib/chat/schema";
 import { expandPromptInChat } from "@/lib/prompts/chat";
-import { chatStagingRoot } from "@/lib/files/targets";
 import {
   serializeChatMessage,
   type ChatMessageWithAttachments,
 } from "@/lib/chat/serialize-message";
 import { buildAttachmentPromptText } from "@/lib/file-attachment";
-import { adoptChatAttachments } from "@/lib/chat/attachments";
+import { adoptRequestAttachments } from "@/lib/chat/attachments";
 import { sanitizeMessageText } from "@/lib/chat/message-content";
 import { canRemoveMessage } from "@/lib/chat/message-auth";
 import { withChatSessionAccess } from "@/lib/chat/route";
@@ -295,10 +294,11 @@ export const POST = withChatSessionAccess(
 
       // Adopt every staged upload before the message exists: a file the agent
       // cannot reach is worse than a send that failed and can be retried.
-      const refs = body.data.attachments ?? [];
-      const stagingRoot =
-        refs.length > 0 ? await chatStagingRoot(userId, session.projectId) : undefined;
-      const adopted = await adoptChatAttachments(userId, refs, stagingRoot ? { stagingRoot } : {});
+      const adopted = await adoptRequestAttachments(
+        userId,
+        session.projectId,
+        body.data.attachments ?? [],
+      );
       if (!adopted.ok) return NextResponse.json({ error: adopted.error }, { status: 400 });
       const attachments = adopted.attachments;
 
