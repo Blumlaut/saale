@@ -399,6 +399,11 @@ export function ProjectSettingsSheet({
                           <Label>Triage model</Label>
                           <div className="flex min-w-0 items-center gap-2">
                             <ModelPicker
+                              endpoint={
+                                projectId
+                                  ? `/api/providers/models?projectId=${encodeURIComponent(projectId)}`
+                                  : "/api/providers/models"
+                              }
                               value={triageModel ? toPickerModelId(triageModel) : ""}
                               onChange={(next) =>
                                 setTriageModel(next ? toStoredModelId(next) : null)

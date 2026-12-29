@@ -249,6 +249,18 @@ async function mockCowork(page: Page): Promise<CoworkMockState> {
     route.fulfill({ json: { settings: { coderToolConfig: null } } }),
   );
 
+  // A chat's model picker lists the project owner's models.
+  await page.route(/\/api\/providers\/models\?/, (route) =>
+    route.fulfill({
+      json: {
+        providers: [{ id: "anthropic", name: "Anthropic" }],
+        models: {
+          anthropic: [{ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }],
+        },
+      },
+    }),
+  );
+
   // The owner's project settings sheet, and its Members tab.
   await page.route(new RegExp(`/api/coder/projects/${OWNED_ID}$`), (route) =>
     route.fulfill({
@@ -629,7 +641,7 @@ test.describe("cowork", () => {
   test("a shared chat attributes senders, shows teammate avatars and typing", async ({
     browser,
   }) => {
-    const { context, page } = await open(
+    const { context, page, state } = await open(
       browser,
       `/dashboard/coder/${SHARED_ID}/${SHARED_CHAT_ID}`,
       { width: 1440, height: 900 },
@@ -656,6 +668,11 @@ test.describe("cowork", () => {
 
     // The open chat is where a teammate's typing shows, over its live stream.
     await expect(page.getByText("Theo Park is typing...")).toBeVisible();
+
+    // The model picker asks for the models of the account the chat runs on.
+    await expect
+      .poll(() => state.requests.find((url) => url.includes("/api/providers/models")) ?? "")
+      .toContain(`sessionId=${SHARED_CHAT_ID}`);
 
     // A member has no owner-only share control.
     await expect(page.getByRole("button", { name: "Share this chat" })).toHaveCount(0);

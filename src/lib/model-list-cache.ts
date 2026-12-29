@@ -44,7 +44,13 @@ export function fetchModelList<T>(url: string): Promise<T> {
       if (inflight.get(url) === request) inflight.delete(url);
       // A request that started before an invalidate answers its caller, but
       // never fills the cache: the list may have changed while it was out.
-      if (startedAt === generation) cache.set(url, { fetchedAt: Date.now(), value });
+      if (startedAt === generation) {
+        const now = Date.now();
+        for (const [key, entry] of cache) {
+          if (now - entry.fetchedAt >= CACHE_TTL_MS) cache.delete(key);
+        }
+        cache.set(url, { fetchedAt: now, value });
+      }
       return value;
     },
     (err: unknown) => {

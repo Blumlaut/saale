@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
+import { resolveChatAccess, resolveProjectAccess } from "@/lib/cowork/access";
 import { prisma } from "@/lib/db";
 import { buildModelRuntime } from "@/lib/pi/models";
 import { listSlotModels, MODEL_SLOTS } from "@/lib/pi/model-slots";
@@ -19,15 +20,29 @@ import {
 /**
  * GET /api/providers/models. Returns available models based on user's configured providers.
  * ?includeDisabled=true. include disabled models (for settings page)
+ * ?sessionId= / ?projectId=. list the project owner's models for a shared chat or project.
  */
 export async function GET(request: NextRequest) {
   const authResult = await requireSession();
   if (!authResult.ok) return authResult.response;
 
   const searchParams = request.nextUrl.searchParams;
+  let userId = authResult.user.id;
+  const sessionId = searchParams.get("sessionId");
+  const projectId = searchParams.get("projectId");
+  if (sessionId) {
+    const access = await resolveChatAccess(userId, sessionId);
+    if (!access) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    userId = access.ownerId;
+  } else if (projectId) {
+    const access = await resolveProjectAccess(userId, projectId);
+    if (!access) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    userId = access.ownerId;
+  }
+
   const [{ models, modelRuntime }, endpoints] = await Promise.all([
-    buildModelRuntime(authResult.user.id),
-    readEndpointRows({ kind: "user", userId: authResult.user.id }),
+    buildModelRuntime(userId),
+    readEndpointRows({ kind: "user", userId }),
   ]);
   const [classifiers, imageModels] = await Promise.all([
     listSlotModels(modelRuntime, MODEL_SLOTS.decision),
@@ -38,9 +53,9 @@ export async function GET(request: NextRequest) {
   // override from an inherited value.
   const storedByProvider = storedCapabilitiesByProvider(endpoints);
 
-  // Load disabled models for this user
+  // Load disabled models for the account the list runs on
   const settings = await prisma.appSettings.findUnique({
-    where: { userId: authResult.user.id },
+    where: { userId },
     select: { disabledModels: true },
   });
   const disabledSet = new Set((settings?.disabledModels as string[] | null) ?? []);

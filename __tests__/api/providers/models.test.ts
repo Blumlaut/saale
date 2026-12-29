@@ -34,11 +34,17 @@ vi.mock("@/lib/providers/endpoint", async (importOriginal) => ({
   readEndpointRows: vi.fn(),
 }));
 
+vi.mock("@/lib/cowork/access", () => ({
+  resolveChatAccess: vi.fn(),
+  resolveProjectAccess: vi.fn(),
+}));
+
 import * as auth from "@/lib/auth";
 import * as db from "@/lib/db";
 import * as models from "@/lib/pi/models";
 import * as slots from "@/lib/pi/model-slots";
 import * as endpoint from "@/lib/providers/endpoint";
+import * as cowork from "@/lib/cowork/access";
 import { GET } from "@/app/api/providers/models/route";
 
 describe("GET /api/providers/models", () => {
@@ -436,5 +442,95 @@ describe("GET /api/providers/models", () => {
     await GET(request);
 
     expect(models.buildModelRuntime).toHaveBeenCalledWith("user-specific-789");
+  });
+
+  /* ── Shared project scopes ── */
+
+  it("lists the project owner's models for a shared chat", async () => {
+    vi.mocked(auth.requireSession).mockResolvedValue({
+      ok: true,
+      user: { id: "member-1" },
+    });
+    vi.mocked(cowork.resolveChatAccess).mockResolvedValue({
+      session: { id: "chat-1", userId: "owner-1", projectId: "project-1" },
+      ownerId: "owner-1",
+      viewerId: "member-1",
+      projectId: "project-1",
+      isOwner: false,
+      canManage: false,
+    } as never);
+    vi.mocked(models.buildModelRuntime).mockResolvedValue({
+      modelRuntime: {
+        getProvider: vi.fn().mockReturnValue({ id: "anthropic", name: "Anthropic" }),
+      } as never,
+      models: [
+        {
+          provider: "anthropic",
+          id: "owner-model",
+          name: "Owner model",
+          reasoning: false,
+          contextWindow: 200_000,
+          vision: false,
+        },
+      ],
+    });
+    vi.mocked(db.prisma.appSettings.findUnique).mockResolvedValue(null);
+
+    const response = await GET(
+      new NextRequest("http://localhost/api/providers/models?sessionId=chat-1"),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(cowork.resolveChatAccess).toHaveBeenCalledWith("member-1", "chat-1");
+    expect(models.buildModelRuntime).toHaveBeenCalledWith("owner-1");
+    expect(endpoint.readEndpointRows).toHaveBeenCalledWith({ kind: "user", userId: "owner-1" });
+    expect(db.prisma.appSettings.findUnique).toHaveBeenCalledWith({
+      where: { userId: "owner-1" },
+      select: { disabledModels: true },
+    });
+    expect(body.models.anthropic).toEqual([
+      expect.objectContaining({ id: "owner-model", name: "Owner model" }),
+    ]);
+  });
+
+  it("answers 404 for a chat the viewer cannot open", async () => {
+    vi.mocked(auth.requireSession).mockResolvedValue({
+      ok: true,
+      user: { id: "member-1" },
+    });
+    vi.mocked(cowork.resolveChatAccess).mockResolvedValue(null);
+
+    const response = await GET(
+      new NextRequest("http://localhost/api/providers/models?sessionId=someone-elses"),
+    );
+
+    expect(response.status).toBe(404);
+    expect(models.buildModelRuntime).not.toHaveBeenCalled();
+  });
+
+  it("lists the project owner's models for a shared project", async () => {
+    vi.mocked(auth.requireSession).mockResolvedValue({
+      ok: true,
+      user: { id: "member-1" },
+    });
+    vi.mocked(cowork.resolveProjectAccess).mockResolvedValue({
+      project: { id: "project-1", userId: "owner-1" },
+      ownerId: "owner-1",
+      isOwner: false,
+    } as never);
+    vi.mocked(models.buildModelRuntime).mockResolvedValue({
+      modelRuntime: { getProvider: vi.fn().mockReturnValue(undefined) } as never,
+      models: [],
+    });
+    vi.mocked(db.prisma.appSettings.findUnique).mockResolvedValue(null);
+
+    const response = await GET(
+      new NextRequest("http://localhost/api/providers/models?projectId=project-1"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(cowork.resolveProjectAccess).toHaveBeenCalledWith("member-1", "project-1");
+    expect(models.buildModelRuntime).toHaveBeenCalledWith("owner-1");
   });
 });

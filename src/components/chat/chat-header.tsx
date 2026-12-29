@@ -189,6 +189,7 @@ export function ChatHeader({
         )}
         {/* The model is the one setting worth reading without opening anything. */}
         <ModelPicker
+          endpoint={`/api/providers/models?sessionId=${encodeURIComponent(sessionId)}`}
           value={modelId}
           onChange={onModelChange}
           fallback={defaultModelId}
