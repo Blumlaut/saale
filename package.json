@@ -132,7 +132,7 @@
     "unified": "^11.0.5",
     "vaul": "^1.1.2",
     "vega": "^6.4.5",
-    "vega-embed": "^7.5.0",
+    "vega-embed": "^8.0.1",
     "vega-interpreter": "^2.3.5",
     "vega-lite": "^6.5.0",
     "web-push": "^4.0.0",
