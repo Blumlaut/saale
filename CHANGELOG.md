@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026.12.22 - 2026-12-30
+
+- give a worktree removal a lease others wait on (e46209dc)
+- stop two drains from sharing one chat archive (02852e26)
+- finish a worktree removal that was cut short (2eefac5b)
+- pick a GitHub repository when creating a project (83692e92)
+- share the listener subscription helper (548af0cc)
+- cover asking from the editor and preview (1116ecaf)
+- ask a chat about a selected file passage (97d0401d)
+- override domutils to 4.1.2 for two GHSAs (954e5f0e)
+- align the archived notice with the composer slot (84b9dc43)
+- open pull requests in a new tab, prefill titles (82d10fce)
+- let users set an approval policy per plugin tool (18c30e17)
+- let admins set an approval default per plugin (c0fb938e)
+- scope model pickers to the project owner (902d95bb)
+- update commit trailer test for email (dd776486)
+- keep avatars and sender info out of solo chats (a1ea226e)
+- pin chats per viewer including shared projects (43325eae)
+- allow members to compact and scope prompts (d968d0a3)
+- show all chat posters and gate shared prompt (05f0101f)
+- quiet third-party note and sender spacing (f1528aae)
+- share attachment staging and error helpers (fed16958)
+- fix stale model picker option count (5d2fe6d2)
+- add cowork shared project and chat UI (d7e7fefa)
+- add cowork project sharing backend (6db0799f)
+- color the PR badge by state, checks by a dot (19d68b00)
+- open project settings from the project overview (df23551c)
+- keep tool output from blocking chat archives (7c3b022e)
+
 ## 2026.12.21 - 2026-12-29
 
 - update ssh2 to 2.0.0 (441ce834)
