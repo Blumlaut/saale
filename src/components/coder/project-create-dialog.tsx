@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
@@ -79,6 +81,21 @@ const KINDS: { value: ProjectKind; label: string; description: string }[] = [
   },
 ];
 
+function UrlToggle({
+  checked,
+  onCheckedChange,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Checkbox id="project-use-url" checked={checked} onCheckedChange={onCheckedChange} />
+      <Label htmlFor="project-use-url">Use a URL instead</Label>
+    </div>
+  );
+}
+
 /**
  * Set a project up: what it is, what the repo is, where its chats run, and what
  * the first chat should do.
@@ -104,8 +121,9 @@ export function ProjectCreateDialog({
   const [cloneUrl, setCloneUrl] = useState("");
   /** The picked repository, when the source is the picker instead of a pasted URL. */
   const [pickedRepo, setPickedRepo] = useState<GithubUserRepository | null>(null);
-  const [repoSource, setRepoSource] = useState<"pick" | "url">("pick");
+  const [useUrl, setUseUrl] = useState(false);
   const [repositories, setRepositories] = useState<GithubUserRepository[]>([]);
+  const [reposLoading, setReposLoading] = useState(true);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [ownWorktree, setOwnWorktree] = useState(true);
   const [branch, setBranch] = useState("");
@@ -132,8 +150,9 @@ export function ProjectCreateDialog({
     setName("");
     setCloneUrl("");
     setPickedRepo(null);
-    setRepoSource("pick");
+    setUseUrl(false);
     setRepositories([]);
+    setReposLoading(true);
     setRepoError(null);
     setOwnWorktree(true);
     setBranch("");
@@ -154,6 +173,7 @@ export function ProjectCreateDialog({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setReposLoading(true);
     fetchJson<{ repositories?: GithubUserRepository[] }>("/api/coder/projects/repositories")
       .then((body) => {
         if (!cancelled && Array.isArray(body.repositories)) setRepositories(body.repositories);
@@ -162,6 +182,9 @@ export function ProjectCreateDialog({
         console.error("Failed to list GitHub repositories:", err);
         if (!cancelled)
           setRepoError(err instanceof Error ? err.message : "Failed to list repositories");
+      })
+      .finally(() => {
+        if (!cancelled) setReposLoading(false);
       });
     return () => {
       cancelled = true;
@@ -341,7 +364,19 @@ export function ProjectCreateDialog({
                 />
               </div>
 
-              {code && repoSource === "pick" && repositories.length > 0 ? (
+              {code && !useUrl && reposLoading ? (
+                <div className="grid grid-cols-1 gap-2">
+                  <Label>GitHub repository</Label>
+                  <SkeletonRegion
+                    label="Loading GitHub repositories"
+                    className="grid grid-cols-1 gap-2"
+                  >
+                    <Skeleton className="h-8 w-full rounded-lg" />
+                    <p className="text-muted-foreground text-xs">Loading repositories…</p>
+                  </SkeletonRegion>
+                  <UrlToggle checked={useUrl} onCheckedChange={setUseUrl} />
+                </div>
+              ) : code && !useUrl && repositories.length > 0 ? (
                 <div className="grid grid-cols-1 gap-2">
                   <Label htmlFor="project-repo">GitHub repository</Label>
                   <SearchSelect
@@ -371,15 +406,7 @@ export function ProjectCreateDialog({
                   <p className="text-muted-foreground text-xs">
                     Optional. Leave it empty to start fresh.
                   </p>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="justify-self-start"
-                    onClick={() => setRepoSource("url")}
-                  >
-                    Use a URL instead
-                  </Button>
+                  <UrlToggle checked={useUrl} onCheckedChange={setUseUrl} />
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-2">
@@ -400,17 +427,7 @@ export function ProjectCreateDialog({
                     GitHub token in Settings, under Integrations.
                     {repoError ? ` GitHub repositories could not be listed: ${repoError}` : ""}
                   </p>
-                  {code && repositories.length > 0 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="justify-self-start"
-                      onClick={() => setRepoSource("pick")}
-                    >
-                      Pick from GitHub
-                    </Button>
-                  )}
+                  {code && useUrl && <UrlToggle checked={useUrl} onCheckedChange={setUseUrl} />}
                 </div>
               )}
             </>

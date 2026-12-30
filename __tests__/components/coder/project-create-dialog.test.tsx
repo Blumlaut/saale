@@ -35,7 +35,7 @@ describe("ProjectCreateDialog", () => {
     const onCreated = setup();
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Saale Web" } });
-    fireEvent.change(screen.getByLabelText("Clone URL"), {
+    fireEvent.change(await screen.findByLabelText("Clone URL"), {
       target: { value: "https://github.com/owner/repo.git" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -93,6 +93,101 @@ describe("ProjectCreateDialog", () => {
         name: "2026 quarterly reviews",
         kind: "docs",
       }),
+    );
+  });
+
+  it("shows a skeleton while the repositories load", async () => {
+    let resolveRepos: (value: unknown) => void = () => {};
+    mocks.fetchJson.mockImplementation((url: string) =>
+      url.includes("/repositories")
+        ? new Promise((resolve) => {
+            resolveRepos = resolve;
+          })
+        : Promise.resolve({ settings: { coderToolConfig: null } }),
+    );
+    setup();
+
+    expect(
+      await screen.findByRole("status", { name: "Loading GitHub repositories" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Clone URL")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pick a repository" })).not.toBeInTheDocument();
+
+    // The URL field stays reachable while the list is still loading.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    expect(await screen.findByLabelText("Clone URL")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    expect(
+      await screen.findByRole("status", { name: "Loading GitHub repositories" }),
+    ).toBeInTheDocument();
+
+    resolveRepos({
+      repositories: [
+        {
+          id: "10",
+          name: "saale",
+          fullName: "acme/saale",
+          cloneUrl: "https://github.com/acme/saale.git",
+          htmlUrl: "https://github.com/acme/saale",
+          isPrivate: false,
+          defaultBranch: "main",
+        },
+      ],
+    });
+
+    expect(await screen.findByRole("button", { name: "Pick a repository" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "Loading GitHub repositories" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the URL field when the load finishes after opting in", async () => {
+    let resolveRepos: (value: unknown) => void = () => {};
+    mocks.fetchJson.mockImplementation((url: string) =>
+      url.includes("/repositories")
+        ? new Promise((resolve) => {
+            resolveRepos = resolve;
+          })
+        : Promise.resolve({ settings: { coderToolConfig: null } }),
+    );
+    setup();
+
+    await screen.findByRole("status", { name: "Loading GitHub repositories" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    const url = await screen.findByLabelText("Clone URL");
+    fireEvent.change(url, { target: { value: "https://github.com/acme/other.git" } });
+
+    resolveRepos({
+      repositories: [
+        {
+          id: "10",
+          name: "saale",
+          fullName: "acme/saale",
+          cloneUrl: "https://github.com/acme/saale.git",
+          htmlUrl: "https://github.com/acme/saale",
+          isPrivate: false,
+          defaultBranch: "main",
+        },
+      ],
+    });
+
+    // The load landing must not swap the field back to the picker.
+    expect(await screen.findByLabelText("Clone URL")).toHaveValue(
+      "https://github.com/acme/other.git",
+    );
+    expect(screen.getByRole("checkbox", { name: "Use a URL instead" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Pick a repository" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "Loading GitHub repositories" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    expect(await screen.findByRole("button", { name: "Pick a repository" })).toHaveTextContent(
+      "No repository",
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    expect(await screen.findByLabelText("Clone URL")).toHaveValue(
+      "https://github.com/acme/other.git",
     );
   });
 
@@ -160,18 +255,20 @@ describe("ProjectCreateDialog", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Pick a repository" }));
     fireEvent.click(await screen.findByRole("option", { name: /acme\/saale/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Use a URL instead" }));
-    fireEvent.change(screen.getByLabelText("Clone URL"), {
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    fireEvent.change(await screen.findByLabelText("Clone URL"), {
       target: { value: "https://github.com/acme/other.git" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Pick from GitHub" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
 
     // The typed URL stays, and the trigger no longer claims the picked repo.
     expect(screen.getByRole("button", { name: "Pick a repository" })).toHaveTextContent(
       "No repository",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Use a URL instead" }));
-    expect(screen.getByLabelText("Clone URL")).toHaveValue("https://github.com/acme/other.git");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use a URL instead" }));
+    expect(await screen.findByLabelText("Clone URL")).toHaveValue(
+      "https://github.com/acme/other.git",
+    );
   });
 
   it("names the remote's default branch before the project exists", async () => {
@@ -183,7 +280,7 @@ describe("ProjectCreateDialog", () => {
     setup();
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Saale Web" } });
-    fireEvent.change(screen.getByLabelText("Clone URL"), {
+    fireEvent.change(await screen.findByLabelText("Clone URL"), {
       target: { value: "https://github.com/owner/repo.git" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -204,7 +301,7 @@ describe("ProjectCreateDialog", () => {
     setup();
 
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Saale Web" } });
-    fireEvent.change(screen.getByLabelText("Clone URL"), {
+    fireEvent.change(await screen.findByLabelText("Clone URL"), {
       target: { value: "https://github.com/owner/private.git" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
@@ -255,7 +352,7 @@ describe("ProjectCreateDialog", () => {
   it("stays on the first step until the project has a name", async () => {
     setup();
 
-    fireEvent.change(screen.getByLabelText("Clone URL"), { target: { value: "   " } });
+    fireEvent.change(await screen.findByLabelText("Clone URL"), { target: { value: "   " } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     expect(await screen.findByText("Give the project a name.")).toBeInTheDocument();
@@ -265,7 +362,7 @@ describe("ProjectCreateDialog", () => {
   it("names the project after the clone URL when the name is left empty", async () => {
     const onCreated = setup();
 
-    fireEvent.change(screen.getByLabelText("Clone URL"), {
+    fireEvent.change(await screen.findByLabelText("Clone URL"), {
       target: { value: "https://github.com/owner/saale-web.git" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));

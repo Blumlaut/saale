@@ -90,10 +90,34 @@ test.describe("picking a GitHub repository when creating a project", () => {
       await page.getByRole("button", { name: "New project" }).click();
 
       await expect(page.getByRole("button", { name: "Pick a repository" })).toBeVisible();
-      await page.getByRole("button", { name: "Use a URL instead" }).click();
+      await page.getByRole("checkbox", { name: "Use a URL instead" }).check();
       await expect(page.getByLabel("Clone URL")).toBeVisible();
-      await page.getByRole("button", { name: "Pick from GitHub" }).click();
+      await page.getByRole("checkbox", { name: "Use a URL instead" }).uncheck();
       await expect(page.getByRole("button", { name: "Pick a repository" })).toBeVisible();
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  test("shows a skeleton while the repositories load", async ({ browser }) => {
+    const ctx = await sessionContext(browser, { viewport: { width: 1280, height: 800 } });
+    const page = await ctx.newPage();
+    try {
+      await page.route("**/api/coder/projects/repositories", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await route.fulfill({ json: { repositories: REPOSITORIES } });
+      });
+      await gotoAndSettle(page, "/dashboard/coder");
+      await page.getByRole("button", { name: "New project" }).click();
+
+      await expect(page.getByRole("status", { name: "Loading GitHub repositories" })).toBeVisible();
+      await expect(page.getByLabel("Clone URL")).toBeHidden();
+      await page.getByRole("checkbox", { name: "Use a URL instead" }).check();
+      await page.getByLabel("Clone URL").fill("https://github.com/acme/other.git");
+      await expect(page.getByRole("status", { name: "Loading GitHub repositories" })).toBeHidden();
+      await expect(page.getByRole("button", { name: "Pick a repository" })).toBeHidden();
+      await expect(page.getByLabel("Clone URL")).toHaveValue("https://github.com/acme/other.git");
+      await expect(page.getByRole("checkbox", { name: "Use a URL instead" })).toBeChecked();
     } finally {
       await ctx.close();
     }
