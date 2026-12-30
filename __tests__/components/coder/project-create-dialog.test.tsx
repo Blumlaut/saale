@@ -94,6 +94,84 @@ describe("ProjectCreateDialog", () => {
     );
   });
 
+  it("picks a GitHub repository instead of pasting a URL", async () => {
+    mocks.fetchJson.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes("/repositories")
+          ? {
+              repositories: [
+                {
+                  id: "10",
+                  name: "saale",
+                  fullName: "acme/saale",
+                  cloneUrl: "https://github.com/acme/saale.git",
+                  htmlUrl: "https://github.com/acme/saale",
+                  isPrivate: false,
+                  defaultBranch: "main",
+                },
+              ],
+            }
+          : { settings: { coderToolConfig: null } },
+      ),
+    );
+    const onCreated = setup();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pick a repository" }));
+    fireEvent.click(await screen.findByRole("option", { name: /acme\/saale/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+
+    await waitFor(() =>
+      expect(mocks.postJson).toHaveBeenCalledWith("/api/coder/projects", {
+        name: "saale",
+        kind: "code",
+        cloneUrl: "https://github.com/acme/saale.git",
+        chatMode: "worktree",
+      }),
+    );
+    expect(onCreated).toHaveBeenCalledWith({ project: PROJECT, prompt: null });
+  });
+
+  it("clears a pick when the URL is typed by hand", async () => {
+    mocks.fetchJson.mockImplementation((url: string) =>
+      Promise.resolve(
+        url.includes("/repositories")
+          ? {
+              repositories: [
+                {
+                  id: "10",
+                  name: "saale",
+                  fullName: "acme/saale",
+                  cloneUrl: "https://github.com/acme/saale.git",
+                  htmlUrl: "https://github.com/acme/saale",
+                  isPrivate: false,
+                  defaultBranch: "main",
+                },
+              ],
+            }
+          : { settings: { coderToolConfig: null } },
+      ),
+    );
+    setup();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pick a repository" }));
+    fireEvent.click(await screen.findByRole("option", { name: /acme\/saale/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Use a URL instead" }));
+    fireEvent.change(screen.getByLabelText("Clone URL"), {
+      target: { value: "https://github.com/acme/other.git" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Pick from GitHub" }));
+
+    // The typed URL stays, and the trigger no longer claims the picked repo.
+    expect(screen.getByRole("button", { name: "Pick a repository" })).toHaveTextContent(
+      "No repository",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use a URL instead" }));
+    expect(screen.getByLabelText("Clone URL")).toHaveValue("https://github.com/acme/other.git");
+  });
+
   it("names the remote's default branch before the project exists", async () => {
     mocks.postJson.mockImplementation((url: string) =>
       Promise.resolve(
