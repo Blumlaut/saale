@@ -5,6 +5,10 @@
  * project id, so a `push` from a button and a `worktree add` for another chat
  * never overlap on the same objects. The agent's own git still runs beside
  * these, which is why every command also runs with `GIT_OPTIONAL_LOCKS=0`.
+ *
+ * The queue lives on `globalThis` because Next builds a server module into a
+ * bundle per route: a lock that one copy holds does not hold the other, and a
+ * removal and a refusal check would run beside each other on one checkout.
  */
 
 import { GitError } from "./git";
@@ -12,7 +16,8 @@ import { GitError } from "./git";
 /** A concurrent git process holds the index or a ref. */
 const LOCK_ERROR_PATTERN = /index\.lock|cannot lock ref/i;
 
-const repoLocks = new Map<string, Promise<unknown>>();
+const registry = globalThis as unknown as { saaleRepoLocks?: Map<string, Promise<unknown>> };
+const repoLocks = (registry.saaleRepoLocks ??= new Map<string, Promise<unknown>>());
 
 /** Serialize work on one repo. The row is the shared thing, so the key is its id. */
 export async function withRepoLock<T>(projectId: string, task: () => Promise<T>): Promise<T> {

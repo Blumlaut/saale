@@ -122,7 +122,7 @@ export async function queueChatArchives(
   return { queued, failed };
 }
 
-const archives = createChatQueueRunner(drain);
+const archives = createChatQueueRunner("archive", drain);
 
 /** Archive the chats an archive request has marked. */
 export const runArchives = archives.run;
