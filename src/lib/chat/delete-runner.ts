@@ -102,7 +102,7 @@ export async function queueChatDeletes(
   return { queued, failed };
 }
 
-const deletes = createChatQueueRunner(drain);
+const deletes = createChatQueueRunner("delete", drain);
 
 /** Remove the chats a delete has marked. */
 export const runDeletes = deletes.run;

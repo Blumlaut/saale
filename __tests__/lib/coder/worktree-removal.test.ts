@@ -19,6 +19,12 @@ const state = {
   } | null,
   repoExists: true,
   checkoutExists: true,
+  /** Answers the next reads of the worktree row, for a row that changes under us. */
+  worktreeQueue: [] as Array<{
+    path: string;
+    branch: string;
+    status: string;
+  }>,
   /** Every write to the worktree row, in order. */
   worktreeWrites: [] as Array<{ op: string; args: unknown }>,
 };
@@ -28,7 +34,7 @@ vi.mock("@/lib/db", () => ({
     chatSession: { findFirst: async () => state.session },
     coderProject: { findFirst: async () => state.project },
     coderWorktree: {
-      findUnique: async () => state.worktree,
+      findUnique: async () => state.worktreeQueue.shift() ?? state.worktree,
       update: async (args: unknown) => {
         state.worktreeWrites.push({ op: "update", args });
         return {};
@@ -117,6 +123,7 @@ beforeEach(() => {
   state.worktree = { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" };
   state.repoExists = true;
   state.checkoutExists = true;
+  state.worktreeQueue = [];
   state.worktreeWrites = [];
   mockBranch.mockResolvedValue({ readable: true, branch: "wt/c-1" });
   mockDirt.mockResolvedValue({ clean: true, paths: [] });
@@ -396,6 +403,34 @@ describe("removeChatWorktree", () => {
 
     await expect(removeChatWorktree(USER, CHAT)).rejects.toThrow(/sandbox went away/);
     expect(state.worktreeWrites.map((write) => write.op)).toEqual(["updateMany"]);
+  });
+
+  it("books a checkout another pass finished while this one waited its turn", async () => {
+    state.worktreeQueue = [
+      { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" },
+      { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "removed" },
+    ];
+
+    const result = await removeChatWorktree(USER, CHAT);
+
+    expect(result).toEqual({ path: "worktrees/saale/c-1", removed: true });
+    // The directory is already gone, so nothing is asked or deleted again.
+    expect(mockDirt).not.toHaveBeenCalled();
+    expect(mockStopChatProcesses).not.toHaveBeenCalled();
+    expect(mockRemoveWorktree).not.toHaveBeenCalled();
+  });
+
+  it("finishes a removal another pass started while this one waited its turn", async () => {
+    state.worktreeQueue = [
+      { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" },
+      { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "removing" },
+    ];
+
+    const result = await removeChatWorktree(USER, CHAT);
+
+    expect(result.removed).toBe(true);
+    expect(mockDirt).not.toHaveBeenCalled();
+    expect(mockRemoveWorktree).toHaveBeenCalledWith(USER, expect.objectContaining({ force: true }));
   });
 });
 

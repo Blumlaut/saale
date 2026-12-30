@@ -286,7 +286,17 @@ export async function removeChatWorktree(
   // so a delete cannot prune a worktree another command is just adding.
   return withRepoLock(checkout.projectId, async () => {
     const { path, branch, repoPath, repoExists, checkoutExists } = checkout;
-    if (!force) {
+
+    // Another pass may have started or finished this removal while this one
+    // waited its turn, and the checkout this pass read is then already stale.
+    const row = await prisma.coderWorktree.findUnique({
+      where: { sessionId },
+      select: { status: true },
+    });
+    if (!row || row.status === WORKTREE_REMOVED) return { path, removed: true };
+    const removalStarted = checkout.removalStarted || row.status === WORKTREE_REMOVING;
+
+    if (!force && !removalStarted) {
       const reason = await keptWorkReason(userId, checkout, budget);
       if (reason) throw keptWork(reason);
     }
@@ -300,7 +310,7 @@ export async function removeChatWorktree(
     });
     // A resumed removal has to get past git's own dirty check: the files it
     // reports missing are the ones the first attempt deleted.
-    const discard = force || checkout.removalStarted;
+    const discard = force || removalStarted;
 
     // Everything the chat left running goes first, whether or not the directory
     // is still there: a dev server started before it went keeps its deleted cwd.
