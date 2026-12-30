@@ -165,15 +165,23 @@ export default function FilesPage() {
 
   return (
     <Page className="gap-0">
-      <div ref={measureRow} className="flex min-h-0 flex-1 overflow-hidden md:gap-4">
+      <div ref={measureRow} className="flex min-h-0 flex-1 gap-3 overflow-hidden">
         <div
           className={cn(
-            "min-h-0",
+            "relative min-h-0",
             editorVisible ? "flex-1 md:flex-none" : "flex-1",
             editorVisible && editorOpen && "hidden md:block",
           )}
           style={editorVisible ? { width: panel.width } : undefined}
         >
+          {/* Drag to widen the browser; arrow keys do the same from the keyboard. */}
+          {editorVisible ? (
+            <PanelResizeHandle
+              handle={panel.handleProps}
+              placement="edge"
+              className="hidden md:block"
+            />
+          ) : null}
           <FileBrowser
             key={target}
             target={target}
@@ -206,15 +214,6 @@ export default function FilesPage() {
             }
           />
         </div>
-
-        {/* Drag to widen the browser; arrow keys do the same from the keyboard. */}
-        {editorVisible ? (
-          <PanelResizeHandle
-            handle={panel.handleProps}
-            dragging={panel.dragging}
-            className="hidden md:flex"
-          />
-        ) : null}
 
         {editorVisible ? (
           <div className={cn("min-h-0 min-w-0 flex-1", !editorOpen && "hidden md:flex")}>
