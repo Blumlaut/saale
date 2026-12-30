@@ -19,7 +19,7 @@ function setup(onDelete: (force: boolean) => Promise<void>, onOpenChange = vi.fn
       onOpenChange={onOpenChange}
       title="Delete this chat?"
       description="It takes the worktree with it."
-      discard="this chat's uncommitted changes"
+      discard="this chat's unsaved changes"
       onDelete={onDelete}
     />,
   );
@@ -51,7 +51,7 @@ describe("ForceDeleteDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 
     const again = await screen.findByRole("button", { name: "Delete anyway" });
-    expect(screen.getByText(/discarding this chat's uncommitted changes/)).toBeInTheDocument();
+    expect(screen.getByText(/and lose this chat's unsaved changes/)).toBeInTheDocument();
     expect(screen.getByText(/contains modified or untracked files/)).toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
 

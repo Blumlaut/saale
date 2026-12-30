@@ -325,19 +325,19 @@ async function refusalReason(
     );
     const loose = branches[pushed.indexOf(false)];
     if (loose) {
-      return `The branch ${loose} has commits that exist nowhere else. Push them, or delete the checkout anyway.`;
+      return `The branch ${loose} has work that has not been pushed yet. Push it first, or delete the chat anyway.`;
     }
   }
 
   if (checkout.checkoutExists && (!checkout.repoExists || repoPath === null)) {
-    return `The repo for ${checkout.path} is gone, so its files may be the only copy. Delete them by hand if you are sure.`;
+    return `The project folder for this chat is gone. The files in this chat may be the only copy. Delete them anyway if you are sure.`;
   }
 
   if (!checkout.checkoutExists) return null;
 
   // A directory git does not know is a checkout whose registration went (a
   // pruned worktree, a re-cloned repo). What is in it is all that is left.
-  if (!checkout.readable) return notAWorktree(checkout);
+  if (!checkout.readable) return notAWorktree();
 
   const dirt = await readCheckoutDirt(
     userId,
@@ -349,18 +349,18 @@ async function refusalReason(
     budget?.secondsLeft();
     return null;
   });
-  if (dirt === null) return notAWorktree(checkout);
+  if (dirt === null) return notAWorktree();
 
   if (!dirt.clean) {
-    return `The checkout ${checkout.path} has changes that were never committed: ${dirtyPathList(dirt.paths)}. Commit them, or delete the checkout anyway.`;
+    return `This chat has changes that have not been saved yet: ${dirtyPathList(dirt.paths)}. Save them first, or delete the chat anyway.`;
   }
 
   return null;
 }
 
 /** The refusal for a directory whose files are the only copy. */
-function notAWorktree(checkout: ChatCheckout): string {
-  return `The checkout ${checkout.path} is not a git worktree any more, so its files may be the only copy. Delete the checkout anyway.`;
+function notAWorktree(): string {
+  return `This chat's files are no longer connected to the project. They may be the only copy. Delete them anyway if you are sure.`;
 }
 
 /**

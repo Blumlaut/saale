@@ -77,7 +77,7 @@ async function seedFailedArchiveChat(userId: string): Promise<string> {
         title: FAILED_CHAT,
         titleSource: "user",
         archiveError:
-          "The branch wt/c-e2e has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+          "The branch wt/c-e2e has work that has not been pushed yet. Push it first, or delete the chat anyway.",
         archiveErrorCode: WORKTREE_KEPT_CODE,
         lastActivityAt: new Date(),
       },
@@ -204,7 +204,7 @@ test.describe("chat archive", () => {
       await mark.click();
       const dialog = page.getByRole("alertdialog");
       await expect(dialog.getByText("This chat was not archived")).toBeVisible();
-      await expect(dialog.getByText(/commits that exist nowhere else/)).toBeVisible();
+      await expect(dialog.getByText(/work that has not been pushed yet/)).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Archive anyway" })).toBeVisible();
 
       // The confirmed retry discards the checkout and puts the chat away.

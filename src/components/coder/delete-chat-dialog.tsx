@@ -23,8 +23,8 @@ export function DeleteCoderChatDialog({
       open={chat !== null}
       onOpenChange={(open) => !open && onCancel()}
       title="Delete this chat?"
-      description="This will delete all data in this worktree."
-      discard="this chat's uncommitted changes"
+      description="This deletes the chat, its messages, and its project files."
+      discard="this chat's unsaved changes"
       onDelete={(force) => (chat ? onDelete(chat, force) : Promise.resolve())}
     />
   );

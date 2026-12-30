@@ -58,8 +58,8 @@ function ClosingChat({ gone }: { gone: boolean }) {
       <p className="text-xs font-medium">{gone ? "This chat was deleted" : "Deleting this chat"}</p>
       <p className="text-muted-foreground text-xs">
         {gone
-          ? "Its worktree and branch are gone with it."
-          : "Its worktree and branch are being removed."}
+          ? "Its messages and project files are gone."
+          : "Removing its messages and project files."}
       </p>
     </div>
   );

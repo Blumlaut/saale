@@ -21,7 +21,7 @@ export function ChatsSection() {
         <NumberRow
           id="archived-retention-days"
           label="Longest an archived chat is kept"
-          description="The longest an archived chat is kept before it is deleted for good. An account may pick a shorter window. 0 leaves the window to each account, and an account with no window of its own keeps its archived chats forever."
+          description="Archived chats are deleted after this many days. Each account can pick a shorter time. Set it to 0 to let each account choose. Accounts without a choice keep their archived chats."
           value={retentionValue}
           onChange={setRetention}
           min={0}
