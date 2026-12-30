@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ChangeList, StashHint } from "./change-list";
 import { CollapsibleSection } from "./collapsible-section";
+import { HeightReveal } from "./height-reveal";
 import { CommitDialog } from "./commit-dialog";
 import { CommitList, localCommitCount } from "./commit-list";
 import { SyncRow } from "./sync-row";
@@ -25,17 +26,19 @@ function CommitTrigger({ state, onClick }: { state: CoderSessionState; onClick: 
   const staged = state.changes.filter((change) => change.staged).length;
   const changed = state.changes.length;
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-      <p className="text-muted-foreground min-w-0 flex-1 truncate text-[11px]">
-        {staged > 0
-          ? `${staged} staged${changed > staged ? ` · ${changed - staged} more` : ""}`
-          : `${changed} file${changed === 1 ? "" : "s"} to commit`}
-      </p>
-      <Button size="xs" className="h-7 gap-1.5" onClick={onClick}>
-        <GitCommitHorizontal className="h-3.5 w-3.5" />
-        Commit…
-      </Button>
-    </div>
+    <HeightReveal>
+      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+        <p className="text-muted-foreground min-w-0 flex-1 truncate text-[11px]">
+          {staged > 0
+            ? `${staged} staged${changed > staged ? ` · ${changed - staged} more` : ""}`
+            : `${changed} file${changed === 1 ? "" : "s"} to commit`}
+        </p>
+        <Button size="xs" className="h-7 gap-1.5" onClick={onClick}>
+          <GitCommitHorizontal className="h-3.5 w-3.5" />
+          Commit…
+        </Button>
+      </div>
+    </HeightReveal>
   );
 }
 
@@ -111,36 +114,42 @@ export function ChangesView({
 
         <ChangeList sessionId={sessionId} changes={state.changes} actions={actions} />
 
-        {state.stashes > 0 && <StashHint count={state.stashes} />}
+        {state.stashes > 0 && (
+          <HeightReveal>
+            <StashHint count={state.stashes} />
+          </HeightReveal>
+        )}
 
         {state.scripts.length > 0 && (
-          <CollapsibleSection
-            label="Scripts"
-            defaultOpen={false}
-            right={
-              <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
-                {state.scripts.length}
-              </span>
-            }
-          >
-            <div className="flex flex-col gap-1 px-3 py-1.5">
-              {state.scripts.map((script) => (
-                <button
-                  key={script.name}
-                  type="button"
-                  onClick={() => onRunScript?.(script.runCommand)}
-                  className="hover:bg-accent/60 flex items-center gap-2 rounded px-2 py-1 text-left transition-colors"
-                  title={script.command}
-                >
-                  <ScrollText className="text-muted-foreground h-3 w-3 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate text-xs">{script.name}</span>
-                  <span className="text-muted-foreground min-w-0 truncate font-mono text-[10px]">
-                    {script.runCommand}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </CollapsibleSection>
+          <HeightReveal>
+            <CollapsibleSection
+              label="Scripts"
+              defaultOpen={false}
+              right={
+                <span className="text-muted-foreground shrink-0 text-[11px] tabular-nums">
+                  {state.scripts.length}
+                </span>
+              }
+            >
+              <div className="flex flex-col gap-1 px-3 py-1.5">
+                {state.scripts.map((script) => (
+                  <button
+                    key={script.name}
+                    type="button"
+                    onClick={() => onRunScript?.(script.runCommand)}
+                    className="hover:bg-accent/60 flex items-center gap-2 rounded px-2 py-1 text-left transition-colors"
+                    title={script.command}
+                  >
+                    <ScrollText className="text-muted-foreground h-3 w-3 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-xs">{script.name}</span>
+                    <span className="text-muted-foreground min-w-0 truncate font-mono text-[10px]">
+                      {script.runCommand}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </CollapsibleSection>
+          </HeightReveal>
         )}
 
         <CollapsibleSection
