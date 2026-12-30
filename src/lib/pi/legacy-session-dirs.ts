@@ -247,9 +247,12 @@ export async function migrateLegacyPiSessionDirs(
     if (!allowed) continue;
     let entries;
     try {
-      entries = await fs.readdir(/*turbopackIgnore: true*/ path.join(root, userId), {
-        withFileTypes: true,
-      });
+      entries = await fs.readdir(
+        /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ root, userId),
+        {
+          withFileTypes: true,
+        },
+      );
     } catch (err) {
       if (isNotFoundError(err)) continue;
       throw err;
@@ -257,7 +260,7 @@ export async function migrateLegacyPiSessionDirs(
 
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory() || currentIds.has(entry.name)) continue;
-      const dir = path.join(root, userId, entry.name);
+      const dir = path.join(/*turbopackIgnore: true*/ root, userId, entry.name);
       const slug = coderChatSlug(entry.name);
       const worktreeMatches = worktreeChats.get(`${userId}:${slug}`) ?? new Set<string>();
       let sessionId: string | null = null;
@@ -297,8 +300,8 @@ export async function migrateLegacyPiSessionDirs(
 
   for (const candidate of candidates) {
     if (ambiguousIds.has(`${candidate.userId}/${candidate.oldId}`)) continue;
-    const from = path.join(root, candidate.userId, candidate.oldId);
-    const to = path.join(root, candidate.userId, candidate.sessionId);
+    const from = path.join(/*turbopackIgnore: true*/ root, candidate.userId, candidate.oldId);
+    const to = path.join(/*turbopackIgnore: true*/ root, candidate.userId, candidate.sessionId);
     try {
       await moveSessionDir(from, to);
     } catch (err) {
@@ -329,7 +332,10 @@ async function moveSessionDir(from: string, to: string): Promise<void> {
   const names = await listFiles(from);
   for (const name of names) {
     const dest = await freeName(to, name);
-    await fs.rename(/*turbopackIgnore: true*/ path.join(from, name), dest);
+    await fs.rename(
+      /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ from, name),
+      dest,
+    );
   }
   const left = await listFiles(from);
   if (left.length === 0) {
@@ -347,12 +353,12 @@ async function listFiles(dir: string): Promise<string[]> {
 
 async function freeName(dir: string, name: string): Promise<string> {
   const taken = new Set(await listFiles(dir));
-  if (!taken.has(name)) return path.join(dir, name);
+  if (!taken.has(name)) return path.join(/*turbopackIgnore: true*/ dir, name);
   const ext = path.extname(name);
   const stem = name.slice(0, name.length - ext.length);
   for (let n = 2; ; n += 1) {
     const candidate = `${stem}-${n}${ext}`;
-    if (!taken.has(candidate)) return path.join(dir, candidate);
+    if (!taken.has(candidate)) return path.join(/*turbopackIgnore: true*/ dir, candidate);
   }
 }
 
@@ -362,7 +368,9 @@ async function readDirUserTexts(dir: string): Promise<SessionText[]> {
   for (const name of await transcriptFiles(dir)) {
     const remaining = MAX_MATCH_TEXTS - texts.length;
     if (remaining <= 0) break;
-    texts.push(...(await readSessionTexts(path.join(dir, name), remaining)));
+    texts.push(
+      ...(await readSessionTexts(path.join(/*turbopackIgnore: true*/ dir, name), remaining)),
+    );
   }
   return texts;
 }
