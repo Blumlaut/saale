@@ -22,6 +22,7 @@ import {
   WORKTREES_DIR,
   workspaceDirectoryExists,
 } from "./paths";
+import { WORKTREE_ACTIVE, WORKTREE_REMOVED, WORKTREE_REMOVING } from "./worktree-status";
 
 /** What one pass changed. */
 export interface SweepResult {
@@ -109,12 +110,13 @@ export async function sweepUserWorktrees(
   });
 
   for (const row of rows) {
-    if (row.status !== "active") continue;
+    // A removal that never finished is booked here too: its directory is gone.
+    if (row.status !== WORKTREE_ACTIVE && row.status !== WORKTREE_REMOVING) continue;
     if (row.sessionId === options.exceptSessionId) continue;
     if (await directoryExists(resolveCoderPath(userId, row.path))) continue;
     await prisma.coderWorktree.update({
       where: { sessionId: row.sessionId },
-      data: { status: "removed", removedAt: new Date() },
+      data: { status: WORKTREE_REMOVED, removedAt: new Date() },
     });
     forgotten += 1;
   }

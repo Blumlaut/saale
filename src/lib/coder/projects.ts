@@ -37,6 +37,7 @@ import { unreadSessionIds } from "@/lib/cowork/seen";
 import { pinnedSessionIds } from "@/lib/chat/pins";
 import type { ChatParticipant } from "@/lib/cowork/types";
 import { CoderProjectError } from "./project-error";
+import { WORKTREE_ACTIVE } from "./worktree-status";
 import {
   excludeEnvFiles,
   parseEnvFiles,
@@ -110,9 +111,6 @@ const CHAT_ROW_SELECT = {
   archiveErrorCode: true,
   coderWorktree: { select: { path: true, branch: true, status: true } },
 } as const;
-
-/** Worktree rows in this state count towards a project's worktrees. */
-const WORKTREE_STATUS_ACTIVE = "active";
 
 /** Chats the project list shows under a project before it sends you to the project. */
 export const CHATS_PER_PROJECT = 3;
@@ -526,7 +524,7 @@ const PROJECT_SUMMARY_SELECT = {
   chatMode: true,
   kind: true,
   updatedAt: true,
-  worktrees: { where: { status: WORKTREE_STATUS_ACTIVE }, select: { id: true } },
+  worktrees: { where: { status: WORKTREE_ACTIVE }, select: { id: true } },
   _count: { select: { chats: { where: LIVE_CHAT_WHERE } } },
   chats: {
     where: LIVE_CHAT_WHERE,
@@ -1000,7 +998,7 @@ async function applyEnvToWorktrees(
   const worktrees = await prisma.coderWorktree.findMany({
     where: {
       projectId: project.id,
-      status: WORKTREE_STATUS_ACTIVE,
+      status: WORKTREE_ACTIVE,
       project: { userId },
     },
     select: { path: true },

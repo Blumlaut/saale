@@ -14,7 +14,9 @@
  *
  * A confirmed delete never gets stuck: git's own removal is tried with both
  * force flags, and the directory is deleted outright when git still refuses.
- * The row goes last, so a failure leaves something to retry.
+ * The row goes last, so a failure leaves something to retry, and it is marked
+ * as removing before the first file goes, so a removal cut short by a restart
+ * or a recreated container is finished by the next attempt.
  */
 
 import { prisma } from "@/lib/db";
@@ -34,6 +36,7 @@ import { withRepoLock } from "./lock";
 import { resolveCoderPath, workspaceDirectoryExists } from "./paths";
 import { stopChatProcesses } from "./processes";
 import type { CleanupBudget } from "./cleanup-budget";
+import { WORKTREE_ACTIVE, WORKTREE_REMOVED, WORKTREE_REMOVING } from "./worktree-status";
 
 /**
  * Paths the toolchain rewrites on its own, so changes to them are tool output:
@@ -90,6 +93,8 @@ interface ChatCheckout {
   currentBranch: string;
   /** Whether git could read the checkout at all. */
   readable: boolean;
+  /** A removal already started on this checkout, so it is finished, not judged. */
+  removalStarted: boolean;
 }
 
 /**
@@ -114,23 +119,28 @@ async function readChatCheckout(
     select: { repoPath: true },
   });
   const worktree = await prisma.coderWorktree.findUnique({ where: { sessionId } });
-  if (!worktree || worktree.status !== "active") return null;
+  if (!worktree) return null;
+  // A removal cut short is finished, not refused: what git reports missing from
+  // this checkout is what that removal deleted.
+  const removalStarted = worktree.status === WORKTREE_REMOVING;
+  if (worktree.status !== WORKTREE_ACTIVE && !removalStarted) return null;
 
   const repoPath = project?.repoPath ?? null;
   const repoExists = repoPath !== null && (await workspaceDirectoryExists(userId, repoPath));
   const checkoutExists = await workspaceDirectoryExists(userId, worktree.path);
   // One cheap question here. Whether the files are dirty walks the whole tree,
   // which only the refusal needs, so it waits until then.
-  const probe = checkoutExists
-    ? await readCheckoutBranch(userId, worktree.path, ...timeoutArg(budget)).catch(
-        (err: unknown) => {
-          console.error(`Failed to read the checkout ${worktree.path}:`, err);
-          // A step that ran out of time is the archive timing out, never a refusal.
-          budget?.secondsLeft();
-          return null;
-        },
-      )
-    : null;
+  const probe =
+    checkoutExists && !removalStarted
+      ? await readCheckoutBranch(userId, worktree.path, ...timeoutArg(budget)).catch(
+          (err: unknown) => {
+            console.error(`Failed to read the checkout ${worktree.path}:`, err);
+            // A step that ran out of time is the archive timing out, never a refusal.
+            budget?.secondsLeft();
+            return null;
+          },
+        )
+      : null;
 
   return {
     projectId: chat.projectId,
@@ -141,6 +151,7 @@ async function readChatCheckout(
     checkoutExists,
     currentBranch: probe?.branch ?? "",
     readable: probe?.readable ?? false,
+    removalStarted,
   };
 }
 
@@ -182,6 +193,9 @@ async function keptWorkReason(
   checkout: ChatCheckout,
   budget?: CleanupBudget,
 ): Promise<string | null> {
+  // The removal that left this checkout half gone was already cleared to go.
+  if (checkout.removalStarted) return null;
+
   const repoPath = checkout.repoPath;
   if (checkout.repoExists && repoPath !== null) {
     const branches = [...new Set([checkout.branch, checkout.currentBranch])].filter(Boolean);
@@ -277,6 +291,17 @@ export async function removeChatWorktree(
       if (reason) throw keptWork(reason);
     }
 
+    // The row says the removal started before the first file goes, so an
+    // attempt cut short is finished by the next one instead of looking like a
+    // checkout full of changes nobody committed.
+    await prisma.coderWorktree.updateMany({
+      where: { sessionId, status: WORKTREE_ACTIVE },
+      data: { status: WORKTREE_REMOVING },
+    });
+    // A resumed removal has to get past git's own dirty check: the files it
+    // reports missing are the ones the first attempt deleted.
+    const discard = force || checkout.removalStarted;
+
     // Everything the chat left running goes first, whether or not the directory
     // is still there: a dev server started before it went keeps its deleted cwd.
     await stopChatProcesses(userId, sessionId, {
@@ -294,11 +319,11 @@ export async function removeChatWorktree(
           await removeWorktree(userId, {
             repoDir: repoPath,
             dir: path,
-            force,
+            force: discard,
             ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
           });
         } catch (err) {
-          if (err instanceof GitError && !force) {
+          if (err instanceof GitError && !discard) {
             console.error(`git refused to remove ${path} for ${sessionId}:`, err);
             // Out of time is the archive timing out, not a checkout to discard.
             budget?.secondsLeft();
@@ -311,7 +336,7 @@ export async function removeChatWorktree(
 
     await prisma.coderWorktree.update({
       where: { sessionId },
-      data: { status: "removed", removedAt: new Date() },
+      data: { status: WORKTREE_REMOVED, removedAt: new Date() },
     });
 
     if (repoExists && repoPath !== null) {

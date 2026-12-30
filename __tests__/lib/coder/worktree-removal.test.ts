@@ -19,6 +19,8 @@ const state = {
   } | null,
   repoExists: true,
   checkoutExists: true,
+  /** Every write to the worktree row, in order. */
+  worktreeWrites: [] as Array<{ op: string; args: unknown }>,
 };
 
 vi.mock("@/lib/db", () => ({
@@ -27,7 +29,14 @@ vi.mock("@/lib/db", () => ({
     coderProject: { findFirst: async () => state.project },
     coderWorktree: {
       findUnique: async () => state.worktree,
-      update: async () => ({}),
+      update: async (args: unknown) => {
+        state.worktreeWrites.push({ op: "update", args });
+        return {};
+      },
+      updateMany: async (args: unknown) => {
+        state.worktreeWrites.push({ op: "updateMany", args });
+        return { count: 1 };
+      },
     },
   },
 }));
@@ -108,6 +117,7 @@ beforeEach(() => {
   state.worktree = { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" };
   state.repoExists = true;
   state.checkoutExists = true;
+  state.worktreeWrites = [];
   mockBranch.mockResolvedValue({ readable: true, branch: "wt/c-1" });
   mockDirt.mockResolvedValue({ clean: true, paths: [] });
   mockPushed.mockResolvedValue(true);
@@ -361,5 +371,71 @@ describe("removeChatWorktree", () => {
 
     expect(mockDeleteDirectory).toHaveBeenCalledWith(USER, "worktrees/saale/c-1");
     expect(mockRemoveWorktree).not.toHaveBeenCalled();
+  });
+
+  it("books the removal before a single file goes", async () => {
+    await removeChatWorktree(USER, CHAT);
+
+    expect(state.worktreeWrites).toEqual([
+      {
+        op: "updateMany",
+        args: { where: { sessionId: CHAT, status: "active" }, data: { status: "removing" } },
+      },
+      {
+        op: "update",
+        args: {
+          where: { sessionId: CHAT },
+          data: { status: "removed", removedAt: expect.any(Date) },
+        },
+      },
+    ]);
+  });
+
+  it("leaves the row marked as removing while the checkout is still there", async () => {
+    mockRemoveWorktree.mockRejectedValueOnce(new Error("the sandbox went away"));
+
+    await expect(removeChatWorktree(USER, CHAT)).rejects.toThrow(/sandbox went away/);
+    expect(state.worktreeWrites.map((write) => write.op)).toEqual(["updateMany"]);
+  });
+});
+
+describe("a removal that was cut short", () => {
+  beforeEach(() => {
+    state.worktree = { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "removing" };
+    mockDirt.mockResolvedValue({ clean: false, paths: ["src/a.ts", "src/b.ts"] });
+    mockPushed.mockResolvedValue(false);
+  });
+
+  it("asks nothing before finishing it", async () => {
+    expect(await refusal()).toBeNull();
+
+    expect(mockBranch).not.toHaveBeenCalled();
+    expect(mockPushed).not.toHaveBeenCalled();
+    expect(mockDirt).not.toHaveBeenCalled();
+  });
+
+  it("finishes the checkout instead of refusing the files it is missing", async () => {
+    const result = await removeChatWorktree(USER, CHAT);
+
+    expect(result).toEqual({ path: "worktrees/saale/c-1", removed: true });
+    // git's own dirty check is skipped: the missing files are the first
+    // attempt's deletion.
+    expect(mockRemoveWorktree).toHaveBeenCalledWith(USER, {
+      repoDir: "projects/saale",
+      dir: "worktrees/saale/c-1",
+      force: true,
+    });
+  });
+
+  it("marks the row removed once the half-there checkout is gone", async () => {
+    await removeChatWorktree(USER, CHAT);
+
+    expect(state.worktreeWrites).toContainEqual({
+      op: "update",
+      args: {
+        where: { sessionId: CHAT },
+        data: { status: "removed", removedAt: expect.any(Date) },
+      },
+    });
   });
 });

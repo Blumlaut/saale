@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   findProject: vi.fn(),
   findWorktree: vi.fn(),
   updateWorktree: vi.fn(),
+  markWorktree: vi.fn(),
   findManyProject: vi.fn(),
   deleteManyProject: vi.fn(),
   deleteChat: vi.fn(),
@@ -43,7 +44,11 @@ vi.mock("@/lib/db", () => ({
       findMany: mocks.findManyProject,
       deleteMany: mocks.deleteManyProject,
     },
-    coderWorktree: { findUnique: mocks.findWorktree, update: mocks.updateWorktree },
+    coderWorktree: {
+      findUnique: mocks.findWorktree,
+      update: mocks.updateWorktree,
+      updateMany: mocks.markWorktree,
+    },
   },
 }));
 

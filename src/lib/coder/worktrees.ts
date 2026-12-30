@@ -17,6 +17,7 @@ import { get as getPooledEntry, getPoolKey, remove as removePooled } from "@/lib
 import {
   addWorktree,
   addWorktreeOnBranch,
+  deleteWorktreeDirectory,
   fetchOrigin,
   GitError,
   headSha,
@@ -46,6 +47,7 @@ import { sweepUserWorktreesOnUse } from "./sweep";
 import { clearSetupFailure, recordSetupFailure } from "./setup-failure";
 import { coderBranchName, coderChatSlug, isWorktreeBranch } from "./slug";
 import { normalizeChatMode, type ChatMode } from "./checkout";
+import { WORKTREE_ACTIVE, WORKTREE_REMOVING } from "./worktree-status";
 import { newId } from "@/lib/ids";
 
 /** The branch and directory a chat runs in. */
@@ -324,12 +326,16 @@ async function resolveWorktree(
     if (row.projectId !== project.id) {
       throw new Error(`Worktree ${row.path} belongs to another project`);
     }
-    if (await workspaceDirectoryExists(userId, row.path)) {
+    // A removal that was cut short left the checkout half gone. The chat is
+    // being used again, so it gets a whole one from its branch.
+    const cutShort = row.status === WORKTREE_REMOVING;
+    if (!cutShort && (await workspaceDirectoryExists(userId, row.path))) {
       return { path: row.path, branch: row.branch, changed: false, created: false };
     }
     // The row is what the panel shows; prune drops git's half of a checkout
     // that was deleted by hand, so the branch can be checked out again.
     await setProvisioningStep(sessionId, "worktree");
+    if (cutShort) await deleteWorktreeDirectory(userId, row.path);
     await pruneWorktrees(userId, project.repoPath);
     await addWorktreeForBranch(userId, {
       repoDir: project.repoPath,
@@ -338,6 +344,12 @@ async function resolveWorktree(
       base: row.baseSha,
       envFiles,
     });
+    if (cutShort) {
+      await prisma.coderWorktree.update({
+        where: { sessionId },
+        data: { status: WORKTREE_ACTIVE, removedAt: null },
+      });
+    }
     return { path: row.path, branch: row.branch, changed: true, created: true };
   }
 

@@ -17,6 +17,7 @@ import { isWithinRoot } from "@/lib/files/paths";
 import { readLog, readStatus } from "./git";
 import { previewUrlOrNull } from "./ports";
 import { resolveCoderPath, workspaceDirectoryExists } from "./paths";
+import { WORKTREE_ACTIVE } from "./worktree-status";
 
 /** How much history the page shows before it sends the user to a chat. */
 export const PROJECT_COMMIT_LIMIT = 5;
@@ -138,7 +139,7 @@ export async function loadProjectState(
     : [null, []];
 
   const checkouts = project.chats.flatMap((chat) =>
-    chat.coderWorktree?.status === "active"
+    chat.coderWorktree?.status === WORKTREE_ACTIVE
       ? [
           {
             chatId: chat.id,

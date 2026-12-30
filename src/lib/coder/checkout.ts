@@ -7,6 +7,7 @@
  */
 
 import { prisma } from "@/lib/db";
+import { WORKTREE_ACTIVE } from "./worktree-status";
 
 /** How a project hands chats their checkout. */
 export const CHAT_MODES = ["worktree", "repo"] as const;
@@ -43,7 +44,7 @@ export interface CheckoutSource {
  */
 export function checkoutOf(source: CheckoutSource): ChatCheckout | null {
   const worktree = source.coderWorktree;
-  if (worktree && worktree.status === "active") {
+  if (worktree && worktree.status === WORKTREE_ACTIVE) {
     return {
       path: worktree.path,
       branch: worktree.branch,
