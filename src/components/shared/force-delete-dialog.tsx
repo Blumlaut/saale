@@ -94,7 +94,7 @@ export function ForceDeleteDialog({
         )}
         {forcePending && (
           <p className="text-sm break-words">
-            {actionLabel} anyway, discarding {discard}?
+            {actionLabel} anyway, and lose {discard}?
           </p>
         )}
         <AlertDialogFooter>

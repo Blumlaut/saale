@@ -142,7 +142,7 @@ describe("queueChatDeletes", () => {
     chats.set("chat-1", { userId: USER_ID, projectId: "project-1" });
     mockRefuse.mockRejectedValue(
       new CoderCleanupError(
-        "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+        "The branch wt/chat-1 has work that has not been pushed yet. Push it first, or delete the chat anyway.",
         409,
         WORKTREE_KEPT_CODE,
       ),
@@ -155,7 +155,7 @@ describe("queueChatDeletes", () => {
       {
         sessionId: "chat-1",
         error:
-          "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+          "The branch wt/chat-1 has work that has not been pushed yet. Push it first, or delete the chat anyway.",
         code: WORKTREE_KEPT_CODE,
       },
     ]);

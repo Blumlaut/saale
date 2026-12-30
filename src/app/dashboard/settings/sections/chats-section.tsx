@@ -73,8 +73,8 @@ export function ChatsSection() {
                 Archived chats
               </h3>
               <p className="text-muted-foreground mt-1 text-sm">
-                An archived chat leaves the lists and stays searchable. Archiving a project chat
-                takes its checkout with it.
+                Archiving moves a chat out of your lists. You can still read it and search for it.
+                Project chats cannot be brought back after archiving.
               </p>
             </div>
 
@@ -83,9 +83,8 @@ export function ChatsSection() {
                 <div className="min-w-0">
                   <Label htmlFor="auto-archive">Archive idle chats</Label>
                   <p className="text-muted-foreground mt-1 text-sm">
-                    Archives a chat nobody wrote in for the number of days below. Pinned chats stay
-                    where they are, and so does one whose checkout holds work that exists nowhere
-                    else.
+                    Moves a chat out of your lists after it has been quiet for the number of days
+                    below. Pinned chats stay. Chats with unsaved changes stay, too.
                   </p>
                 </div>
                 <span className="flex shrink-0 items-center gap-2 pt-1">
@@ -129,8 +128,8 @@ export function ChatsSection() {
                   <Label htmlFor="retention-days">Delete archived chats after</Label>
                   <p className="text-muted-foreground mt-1 text-sm">
                     {instanceCeiling > 0
-                      ? `0 follows this instance's ${instanceCeiling} days, and nothing here goes past that.`
-                      : "0 keeps archived chats forever."}{" "}
+                      ? `Leave it at 0 to use the site owner's limit of ${instanceCeiling} days.`
+                      : "0 keeps archived chats until you delete them."}{" "}
                     Deleting removes the chat, its messages and its attachments.
                   </p>
                 </div>

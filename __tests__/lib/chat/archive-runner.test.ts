@@ -202,7 +202,7 @@ describe("queueChatArchives", () => {
     });
     mockRefuse.mockRejectedValue(
       new CoderCleanupError(
-        "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+        "The branch wt/chat-1 has work that has not been pushed yet. Push it first, or delete the chat anyway.",
         409,
         WORKTREE_KEPT_CODE,
       ),
@@ -215,7 +215,7 @@ describe("queueChatArchives", () => {
       {
         sessionId: "chat-1",
         error:
-          "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+          "The branch wt/chat-1 has work that has not been pushed yet. Push it first, or delete the chat anyway.",
         code: WORKTREE_KEPT_CODE,
       },
     ]);
@@ -225,7 +225,7 @@ describe("queueChatArchives", () => {
     expect(mockArchiveChat).not.toHaveBeenCalled();
     // The refusal stays on the row, so a refused archive is never silent.
     expect(chats.get("chat-1")?.archiveError).toBe(
-      "The branch wt/chat-1 has commits that exist nowhere else. Push them, or delete the checkout anyway.",
+      "The branch wt/chat-1 has work that has not been pushed yet. Push it first, or delete the chat anyway.",
     );
     expect(chats.get("chat-1")?.archiveErrorCode).toBe(WORKTREE_KEPT_CODE);
   });

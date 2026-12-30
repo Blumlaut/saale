@@ -48,7 +48,7 @@ export async function refuseArchivedRun(userId: string, sessionId: string): Prom
   });
   if ((chat?.archivedAt || chat?.archivingAt) && chat.projectId) {
     throw new ArchiveError(
-      "This chat is archived and its checkout is gone, so it cannot answer. Start a new chat in the project.",
+      "This chat is archived, so you cannot send new messages. Start a new chat in the project.",
     );
   }
 }
@@ -187,7 +187,7 @@ export async function unarchiveChat(userId: string, sessionId: string): Promise<
   });
   if (!session) throw new ArchiveError("Chat not found", 404);
   if (!canUnarchive(session)) {
-    throw new ArchiveError("A project chat cannot be unarchived: its checkout is gone");
+    throw new ArchiveError("Project chats cannot be brought back after archiving.");
   }
   if (!session.archivedAt && !session.archivingAt) return;
 

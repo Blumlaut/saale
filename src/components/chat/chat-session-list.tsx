@@ -89,6 +89,13 @@ export interface ChatProjectHeader {
 export type PendingDelete =
   { kind: "chats"; ids: string[] } | { kind: "subagents"; sessionId: string; count: number };
 
+/** What an archive of a project chat confirms. Its files are gone, so it cannot be brought back. */
+function archivedProjectChats(count: number): string {
+  return count > 1
+    ? `${count} chats archived. You can still read them, but you cannot send new messages.`
+    : "Chat archived. You can still read it, but you cannot send new messages.";
+}
+
 /** An archive stopped by a checkout holding work nobody else has. */
 export interface PendingArchive {
   ids: string[];
@@ -434,7 +441,7 @@ export function useChatSessionList({
     const reason = result.failed[0]?.error ?? "Could not delete the chat";
     if (result.queued.length > 0) {
       toast.error(
-        `Deleting ${result.queued.length} of ${ids.length} chats. the rest are still selected: ${reason}`,
+        `Deleted ${result.queued.length} of ${ids.length} chats. The rest are still selected: ${reason}`,
       );
     }
     // The box shows the reason, and asks again when a confirmation overrides it.
@@ -611,11 +618,7 @@ export function useChatSessionList({
             },
           });
         } else {
-          toast(
-            single
-              ? "Chat archived. Its checkout is being removed, so it stays in the archive."
-              : `${label} archived. Their checkouts are being removed, so they stay in the archive.`,
-          );
+          toast(archivedProjectChats(accepted.length));
         }
       }
 
@@ -627,7 +630,7 @@ export function useChatSessionList({
       const forceable = isForcedRetryRefusal(refusal) && !force;
       if (accepted.length > 0) {
         toast.error(
-          `Archiving ${accepted.length} of ${ids.length} chats. the rest are still selected: ${refusal.message}`,
+          `Archived ${accepted.length} of ${ids.length} chats. The rest did not move: ${refusal.message}`,
         );
       } else if (!forceable) {
         toast.error(refusal.message);
@@ -646,7 +649,7 @@ export function useChatSessionList({
     async (session: ChatSession) => {
       try {
         await setArchivedRows([session.id], false);
-        toast("Chat unarchived");
+        toast("Chat restored");
       } catch (err) {
         console.error(`Failed to unarchive chat ${session.id}:`, err);
         toast.error(err instanceof Error ? err.message : "Could not unarchive the chat");
@@ -716,11 +719,7 @@ export function useChatSessionList({
     setPendingArchive(null);
     setSelectedIds(new Set());
     for (const id of pending.ids) leaveArchivedChat(id);
-    toast(
-      pending.ids.length > 1
-        ? `${pending.ids.length} chats archived. Their checkouts are being removed, so they stay in the archive.`
-        : "Chat archived. Its checkout is being removed, so it stays in the archive.",
-    );
+    toast(archivedProjectChats(pending.ids.length));
   };
 
   return {
@@ -1029,9 +1028,7 @@ export function ChatSessionDialogs({ list }: { list: ChatSessionList }) {
           </>
         }
         discard={
-          pendingCount === 1
-            ? "this chat's uncommitted changes"
-            : "these chats' uncommitted changes"
+          pendingCount === 1 ? "this chat's unsaved changes" : "these chats' unsaved changes"
         }
         onDelete={(force) => list.confirmDeleteChats(force)}
       />
@@ -1048,8 +1045,8 @@ export function ChatSessionDialogs({ list }: { list: ChatSessionList }) {
         description={list.pendingArchive?.reason}
         discard={
           list.pendingArchive && list.pendingArchive.ids.length > 1
-            ? "their uncommitted changes"
-            : "this chat's uncommitted changes"
+            ? "their unsaved changes"
+            : "this chat's unsaved changes"
         }
         onDelete={(force) => list.confirmArchive(force)}
       />

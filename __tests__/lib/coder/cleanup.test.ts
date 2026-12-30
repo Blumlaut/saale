@@ -230,13 +230,13 @@ describe("removeChatWorktree", () => {
     });
   });
 
-  it("refuses a branch whose commits exist nowhere else", async () => {
+  it("refuses a branch whose commits has not been pushed yet", async () => {
     mocks.isBranchPushed.mockResolvedValue(false);
 
     const error = await removeChatWorktree(USER, SESSION).catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(CoderCleanupError);
-    expect((error as CoderCleanupError).message).toContain("nowhere else");
+    expect((error as CoderCleanupError).message).toContain("has not been pushed yet");
     // The same confirmation the dirty-tree refusal asks for.
     expect((error as CoderCleanupError).code).toBe(WORKTREE_KEPT_CODE);
     expect(mocks.removeWorktree).not.toHaveBeenCalled();
@@ -384,7 +384,7 @@ describe("removeProject", () => {
     const error = await removeProject(USER, "project-1").catch((err: unknown) => err);
 
     expect(error).toBeInstanceOf(CoderCleanupError);
-    expect((error as CoderCleanupError).message).toMatch(/not pushed|uncommitted/i);
+    expect((error as CoderCleanupError).message).toMatch(/not been pushed|not been saved/);
     // The code is what lets the dialog ask "delete anyway".
     expect((error as CoderCleanupError).code).toBe(WORKTREE_KEPT_CODE);
     // Nothing was removed on the way to the refusal, not even the worktrees.

@@ -234,7 +234,7 @@ describe("refuseChatWorktreeDelete", () => {
 
     expect(err?.code).toBe(WORKTREE_KEPT_CODE);
     expect(err?.message).toContain("wt/c-1");
-    expect(err?.message).toContain("exist nowhere else");
+    expect(err?.message).toContain("has not been pushed yet");
     // Reading every file of the checkout is the slow question, and the branch
     // already answered.
     expect(mockDirt).not.toHaveBeenCalled();
@@ -258,7 +258,7 @@ describe("refuseChatWorktreeDelete", () => {
     const err = await refusal();
 
     expect(err?.code).toBe(WORKTREE_KEPT_CODE);
-    expect(err?.message).toContain("never committed");
+    expect(err?.message).toContain("not been saved yet");
     expect(err?.message).toContain("src/a.ts, src/b.ts, docs/c.md");
   });
 
@@ -284,7 +284,7 @@ describe("refuseChatWorktreeDelete", () => {
     const err = await refusal();
 
     expect(err?.code).toBe(WORKTREE_KEPT_CODE);
-    expect(err?.message).toContain("not a git worktree any more");
+    expect(err?.message).toContain("no longer connected to the project");
   });
 
   it("keeps the checkout when its repo is gone", async () => {
@@ -293,7 +293,7 @@ describe("refuseChatWorktreeDelete", () => {
     const err = await refusal();
 
     expect(err?.code).toBe(WORKTREE_KEPT_CODE);
-    expect(err?.message).toContain("its files may be the only copy");
+    expect(err?.message).toContain("The files in this chat may be the only copy");
   });
 
   it("has nothing to ask about a normal chat", async () => {
@@ -314,7 +314,7 @@ describe("removeChatWorktree", () => {
   it("refuses before stopping anything the chat left running", async () => {
     mockDirt.mockResolvedValue({ clean: false, paths: ["src/a.ts"] });
 
-    await expect(removeChatWorktree(USER, CHAT)).rejects.toThrow(/never committed/);
+    await expect(removeChatWorktree(USER, CHAT)).rejects.toThrow(/not been saved yet/);
     // Nothing was killed for a delete that did not happen.
     expect(mockStopChatProcesses).not.toHaveBeenCalled();
     expect(mockRemoveWorktree).not.toHaveBeenCalled();

@@ -1404,8 +1404,8 @@ export function ChatInterface({
               <div className={cn(COMPOSER_BOX, "px-4 py-3")}>
                 <p className="text-sm font-medium">This chat is archived</p>
                 <p className="text-muted-foreground mt-1 text-xs">
-                  Archiving removed its checkout, so it cannot answer any more. The conversation
-                  stays here and stays searchable.
+                  You can still read this chat. You cannot send new messages. Start a new chat in
+                  the project.
                 </p>
               </div>
             </div>

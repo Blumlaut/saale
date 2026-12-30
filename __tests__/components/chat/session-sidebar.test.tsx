@@ -450,7 +450,7 @@ describe("SessionSidebar archive", () => {
                   failed: [
                     {
                       sessionId: "s-fresh",
-                      error: "The branch has commits that exist nowhere else.",
+                      error: "The branch has work that has not been pushed yet.",
                       code: WORKTREE_KEPT_CODE,
                     },
                   ],
@@ -471,9 +471,9 @@ describe("SessionSidebar archive", () => {
 
     // The box names the reason and what the click throws away, in one go.
     expect(
-      await screen.findByText(/The branch has commits that exist nowhere else/),
+      await screen.findByText(/The branch has work that has not been pushed yet/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/discarding this chat's uncommitted changes/)).toBeInTheDocument();
+    expect(screen.getByText(/and lose this chat's unsaved changes/)).toBeInTheDocument();
     expect(screen.getByText("Fresh chat")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
@@ -492,7 +492,7 @@ describe("SessionSidebar archive", () => {
     mockSessions([
       {
         ...session("s-stuck", "Stuck chat", 0.2),
-        archiveError: "The branch wt/s-stuck has commits that exist nowhere else.",
+        archiveError: "The branch wt/s-stuck has work that has not been pushed yet.",
         archiveErrorCode: WORKTREE_KEPT_CODE,
       },
     ]);
@@ -501,7 +501,7 @@ describe("SessionSidebar archive", () => {
     fireEvent.click(screen.getByRole("button", { name: "Archive failed for Stuck chat" }));
 
     expect(await screen.findByText("This chat was not archived")).toBeInTheDocument();
-    expect(screen.getByText(/commits that exist nowhere else/)).toBeInTheDocument();
+    expect(screen.getByText(/work that has not been pushed yet/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
 
@@ -647,7 +647,7 @@ describe("SessionSidebar deletes", () => {
         failed: [
           {
             sessionId: "s-fresh",
-            error: "The checkout has changes that were never committed.",
+            error: "This chat has changes that have not been saved yet.",
             code: WORKTREE_KEPT_CODE,
           },
         ],
@@ -662,7 +662,7 @@ describe("SessionSidebar deletes", () => {
 
     // git refused, so the box stays open and names what is at stake.
     const again = await screen.findByRole("button", { name: "Delete anyway" });
-    expect(screen.getByText(/discarding this chat's uncommitted changes/)).toBeInTheDocument();
+    expect(screen.getByText(/and lose this chat's unsaved changes/)).toBeInTheDocument();
     expect(screen.getByText("Fresh chat")).toBeInTheDocument();
     // The row came back out of the grey: nothing is deleting it.
     expect(rowOf("Fresh chat")).not.toHaveAttribute("aria-busy");
@@ -697,8 +697,7 @@ describe("SessionSidebar deletes", () => {
     mockSessions([
       {
         ...session("s-failed", "Stuck chat", 0.2),
-        deleteError:
-          "The checkout is not a git worktree any more, so its files may be the only copy.",
+        deleteError: "This chat's files are no longer connected to the project.",
         deleteErrorCode: WORKTREE_KEPT_CODE,
       },
     ]);
@@ -707,7 +706,7 @@ describe("SessionSidebar deletes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete failed for Stuck chat" }));
 
     expect(await screen.findByText("This chat was not deleted")).toBeInTheDocument();
-    expect(screen.getByText(/not a git worktree any more/)).toBeInTheDocument();
+    expect(screen.getByText(/no longer connected to the project/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Delete anyway" }));
 
@@ -1005,12 +1004,12 @@ describe("SessionSidebar multi-select", () => {
                   failed: [
                     {
                       sessionId: "s-one",
-                      error: "The branch has commits that exist nowhere else.",
+                      error: "The branch has work that has not been pushed yet.",
                       code: WORKTREE_KEPT_CODE,
                     },
                     {
                       sessionId: "s-two",
-                      error: "The branch has commits that exist nowhere else.",
+                      error: "The branch has work that has not been pushed yet.",
                       code: WORKTREE_KEPT_CODE,
                     },
                   ],
@@ -1032,7 +1031,7 @@ describe("SessionSidebar multi-select", () => {
 
     // One box for the batch, not one per chat.
     expect(await screen.findByText("Archive 2 chats?")).toBeInTheDocument();
-    expect(screen.getByText(/discarding their uncommitted changes/)).toBeInTheDocument();
+    expect(screen.getByText(/and lose their unsaved changes/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Archive anyway" }));
 

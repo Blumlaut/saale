@@ -49,7 +49,7 @@ export async function removeProject(
     });
     if (!pushed) {
       throw new CoderCleanupError(
-        "The project has uncommitted changes or commits that are not pushed. Commit and push them first.",
+        "This project has changes that have not been saved yet, or work that has not been pushed. Save and push it first.",
         409,
         WORKTREE_KEPT_CODE,
       );

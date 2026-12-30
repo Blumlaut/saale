@@ -1032,7 +1032,7 @@ async function mockChatArchiveError(page: Page): Promise<void> {
             deleting: false,
             archiving: false,
             archiveError:
-              "The branch wt/c-3f2a91c0-remove-the-old-token-refresh-path has commits that exist nowhere else, so the archive stopped.",
+              "The branch wt/c-3f2a91c0-remove-the-old-token-refresh-path has work that has not been pushed yet, so the archive stopped.",
             archiveErrorCode: WORKTREE_KEPT_CODE,
             origin: "user",
             worktree: { branch: "wt/c-3f2a91c0-remove-the-old-token-refresh-path" },
@@ -1301,7 +1301,7 @@ async function mockCoderArchiveRefusal(page: Page) {
           {
             sessionId: "e2e-coder-chat",
             error:
-              "The branch wt/c-1a2b3c4d-with-an-unusually-long-branch-name has commits that exist nowhere else.",
+              "The branch wt/c-1a2b3c4d-with-an-unusually-long-branch-name has work that has not been pushed yet.",
             code: "worktree-kept",
           },
         ],

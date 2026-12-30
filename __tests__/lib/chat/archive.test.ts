@@ -263,14 +263,14 @@ describe("archiveChat", () => {
     });
     mockReleaseCheckout.mockRejectedValueOnce(
       new CoderCleanupError(
-        "The branch has commits that exist nowhere else.",
+        "The branch has work that has not been pushed yet.",
         409,
         WORKTREE_KEPT_CODE,
       ),
     );
 
     await expect(archiveChat("user-1", "chat-1", false, { claim: mark })).rejects.toThrow(
-      "commits that exist nowhere else",
+      "work that has not been pushed yet",
     );
 
     expect(mockUpdateMany).toHaveBeenCalledWith(
@@ -279,7 +279,7 @@ describe("archiveChat", () => {
         data: {
           archivingAt: null,
           archivingForce: false,
-          archiveError: "The branch has commits that exist nowhere else.",
+          archiveError: "The branch has work that has not been pushed yet.",
           archiveErrorCode: WORKTREE_KEPT_CODE,
         },
       }),
@@ -352,7 +352,7 @@ describe("unarchiveChat", () => {
       archivingAt: null,
     });
 
-    await expect(unarchiveChat("user-1", "chat-1")).rejects.toThrow(/cannot be unarchived/);
+    await expect(unarchiveChat("user-1", "chat-1")).rejects.toThrow(/cannot be brought back/);
     expect(mockUpdateMany).not.toHaveBeenCalled();
   });
 
@@ -425,7 +425,7 @@ describe("unarchiveChats", () => {
     expect(result.failed).toEqual([
       {
         sessionId: "chat-1",
-        error: "A project chat cannot be unarchived: its checkout is gone",
+        error: "Project chats cannot be brought back after archiving.",
       },
     ]);
   });
