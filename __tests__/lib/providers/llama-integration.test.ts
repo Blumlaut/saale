@@ -56,6 +56,7 @@ vi.mock("@/lib/db", () => ({
         },
       ),
     },
+    adminSettings: { findUnique: vi.fn(async () => null) },
   },
 }));
 
@@ -81,7 +82,15 @@ vi.mock("@/lib/redis", () => ({
   }),
 }));
 
+// Stub out the detached catalog refresh so it does not race the fake server.
+vi.mock("@/lib/providers/models-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/providers/models-store")>();
+  return { ...actual, refreshModelCatalogInBackground: vi.fn() };
+});
+
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { encrypt } from "@/lib/crypto";
+import { buildAdminModelList, buildModelRuntime } from "@/lib/pi/models";
 import { providerCatalog } from "@/lib/providers/catalog";
 import { createProviderCredentialStore } from "@/lib/providers/credential-store";
 import {
@@ -94,6 +103,9 @@ import { createModelsStore } from "@/lib/providers/models-store";
 const scope = { kind: "user" as const, userId: "user-1" };
 const SERVER_URL = "http://llama.local:1234";
 
+/** What the fake llama-swap serves right now. */
+const servedModels = ["Qwen3-32B"];
+
 const fetchCalls: string[] = [];
 const fetchMock = vi.fn(async (url: string) => {
   fetchCalls.push(String(url));
@@ -102,14 +114,12 @@ const fetchMock = vi.fn(async (url: string) => {
     return {
       ok: true,
       json: async () => ({
-        data: [
-          {
-            id: "Qwen3-32B",
-            status: { value: "loaded" },
-            meta: { n_ctx: 32768 },
-            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
-          },
-        ],
+        data: servedModels.map((id) => ({
+          id,
+          status: { value: "loaded" },
+          meta: { n_ctx: 32768 },
+          architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+        })),
       }),
     };
   }
@@ -127,6 +137,7 @@ const fetchMock = vi.fn(async (url: string) => {
 beforeEach(() => {
   rows.clear();
   redisValues.clear();
+  servedModels.splice(0, servedModels.length, "Qwen3-32B");
   fetchCalls.length = 0;
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
@@ -181,5 +192,46 @@ describe("llama.cpp sign-in through Saale's stores", () => {
     await fresh.refresh({ providers: [LLAMA_CPP_PROVIDER_ID], allowNetwork: true, force: true });
     expect(fetchCalls.every((url) => url.startsWith(SERVER_URL))).toBe(true);
     await fresh.dispose();
+  });
+});
+
+describe("the admin's llama.cpp catalog", () => {
+  /** The admin's llama.cpp sign-in: the router's URL lives in the credential. */
+  function seedAdminCredential() {
+    rows.set(keyOf(null, LLAMA_CPP_PROVIDER_ID), {
+      id: "row-admin",
+      userId: null,
+      provider: LLAMA_CPP_PROVIDER_ID,
+      encryptedKey: encrypt(""),
+      encryptedCredential: encrypt(
+        JSON.stringify({ type: "api_key", env: { LLAMA_BASE_URL: SERVER_URL } }),
+      ),
+    });
+  }
+
+  // Pi orders a provider's models by its own rules, so compare the set.
+  const modelIds = (models: Array<{ provider: string; id: string }>) =>
+    models.map((model) => `${model.provider}:${model.id}`).sort();
+
+  it("lists a model the router added on the admin's next visit, and shares it with a user", async () => {
+    seedAdminCredential();
+
+    const admin = await buildAdminModelList();
+    expect(modelIds(admin.models)).toEqual([`llama.cpp:Qwen3-32B`]);
+    const user = await buildModelRuntime("user-1");
+    expect(modelIds(user.models)).toEqual([`llama.cpp:Qwen3-32B`]);
+
+    // The admin adds a model to the router and reloads the model page.
+    servedModels.push("Muse-Glimmer-30B");
+    const reloaded = await buildAdminModelList();
+    expect(modelIds(reloaded.models)).toEqual([
+      `llama.cpp:Muse-Glimmer-30B`,
+      `llama.cpp:Qwen3-32B`,
+    ]);
+
+    // The same user has no credential of their own: they read the catalog the
+    // admin's refresh just wrote.
+    const later = await buildModelRuntime("user-1");
+    expect(modelIds(later.models)).toEqual([`llama.cpp:Muse-Glimmer-30B`, `llama.cpp:Qwen3-32B`]);
   });
 });

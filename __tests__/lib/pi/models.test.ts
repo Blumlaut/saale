@@ -129,6 +129,7 @@ describe("buildModelRuntime", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
 
     vi.mocked(db.prisma.providerApiKey.findMany).mockResolvedValue([] as never);
     vi.mocked(db.prisma.providerApiKey.findFirst).mockResolvedValue(null as never);
@@ -315,6 +316,29 @@ describe("buildModelRuntime", () => {
       "openai:gpt-5",
       "openai:gpt-4",
     ]);
+  });
+
+  // The admin switches on what the page shows, so a model the router added has
+  // to be listed before the page answers.
+  it("asks llama.cpp live for the admin's list and reads the cache for a user's", async () => {
+    const runtime = stubRuntime();
+
+    await buildModelRuntime("user-1");
+    expect(llama.refreshLlamaProvider).not.toHaveBeenCalled();
+
+    await buildAdminModelList();
+    expect(llama.refreshLlamaProvider).toHaveBeenCalledWith(
+      runtime,
+      expect.objectContaining({ timeoutMs: expect.any(Number) }),
+    );
+  });
+
+  it("skips the live llama.cpp refresh under PI_OFFLINE", async () => {
+    vi.stubEnv("PI_OFFLINE", "1");
+
+    await buildAdminModelList();
+
+    expect(llama.refreshLlamaProvider).not.toHaveBeenCalled();
   });
 
   it("registers a model the endpoint says generates images as an image model", async () => {
