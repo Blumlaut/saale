@@ -11,9 +11,9 @@
  * levels and decision models read from `/models` and `/props`.
  *
  * The provider's catalog is restored from the models store without network
- * access, so a runtime build never waits on a local server that is down.
- * Live refreshes go through the background catalog refresh, which covers it
- * like every other provider.
+ * access, so a runtime build only waits on the local server when the admin's
+ * model list asks for a live refresh. Otherwise the background catalog refresh
+ * covers it like every other provider.
  */
 
 import {
@@ -24,6 +24,9 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
 /** The provider id a llama.cpp server's models are listed under. */
 export const LLAMA_CPP_PROVIDER_ID = LLAMA_PROVIDER_ID;
+
+/** How long a catalog refresh waits for the server to list its models. */
+const REFRESH_TIMEOUT_MS = 20_000;
 
 /**
  * How often a model's capabilities are re-read after a turn saw it text-only.
@@ -55,20 +58,27 @@ export async function registerLlamaProvider(modelRuntime: ModelRuntime): Promise
 }
 
 /**
- * Ask the configured llama.cpp server what it serves, right after sign-in.
+ * Ask the configured llama.cpp server what it serves.
  *
- * The background refresh throttles, so without this the new models wait for
- * the next pass. A dead server keeps the restored catalog; the failure is
- * reported, not raised, because sign-in itself already succeeded.
+ * The background refresh throttles and answers from the cache it is replacing,
+ * so sign-in and the admin's model list ask the server directly. A dead server
+ * keeps the restored catalog and logs the failure. The caller has nothing to
+ * undo.
  */
-export async function refreshLlamaProvider(modelRuntime: ModelRuntime): Promise<void> {
+export async function refreshLlamaProvider(
+  modelRuntime: ModelRuntime,
+  options: { timeoutMs?: number } = {},
+): Promise<void> {
   try {
     const result = await modelRuntime.refresh({
       providers: [LLAMA_CPP_PROVIDER_ID],
       allowNetwork: true,
       force: true,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? REFRESH_TIMEOUT_MS),
     });
+    if (result.aborted) {
+      console.error("The llama.cpp catalog refresh was aborted before it finished.");
+    }
     for (const [providerId, error] of result.errors) {
       console.error(`Failed to refresh the llama.cpp catalog for ${providerId}:`, error);
     }

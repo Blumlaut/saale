@@ -23,7 +23,7 @@ import {
   generateImages as generateOpenAIImages,
   OPENAI_IMAGES_API,
 } from "@/lib/providers/images/openai-images";
-import { registerLlamaProvider } from "@/lib/providers/llama";
+import { refreshLlamaProvider, registerLlamaProvider } from "@/lib/providers/llama";
 import { isModelAllowed, readGlobalModelConfig } from "@/lib/providers/model-availability";
 import { createModelsStore, refreshModelCatalogInBackground } from "@/lib/providers/models-store";
 import type { SessionBuildContext } from "@/lib/session-context";
@@ -301,6 +301,9 @@ async function registerCustomEndpoints(
   return perEndpoint.flat();
 }
 
+/** How long the admin's model list waits for llama-swap before listing the cache. */
+const ADMIN_LLAMA_REFRESH_TIMEOUT_MS = 8_000;
+
 /** How a runtime's model list is derived. */
 interface BuildRuntimeOptions {
   /**
@@ -309,6 +312,12 @@ interface BuildRuntimeOptions {
    * back on.
    */
   applyModelFilter?: boolean;
+  /**
+   * Ask llama.cpp what it serves before listing. The admin's model page turns
+   * this on: a model the router added has to be there to be switched on. Like
+   * the background refresh, PI_OFFLINE skips it.
+   */
+  refreshLlamaCatalog?: boolean;
 }
 
 /**
@@ -349,6 +358,10 @@ async function buildRuntime(
   await registerLlamaProvider(modelRuntime);
 
   const discovered = await registerCustomEndpoints(modelRuntime, scope, ctx);
+
+  if (options.refreshLlamaCatalog && process.env.PI_OFFLINE === undefined) {
+    await refreshLlamaProvider(modelRuntime, { timeoutMs: ADMIN_LLAMA_REFRESH_TIMEOUT_MS });
+  }
 
   // Detached, throttled, and skipped entirely under PI_OFFLINE: Pi publishes a
   // per-provider catalog so a model that shipped after the installed package is
@@ -431,7 +444,7 @@ async function listImageModels(runtime: ModelRuntime): Promise<AvailableModel[]>
 export async function buildAdminModelList() {
   const { modelRuntime, models } = await buildRuntime(
     { kind: "global" },
-    { applyModelFilter: false },
+    { applyModelFilter: false, refreshLlamaCatalog: true },
   );
 
   // The switches cover every model a user can pick, image models included.
