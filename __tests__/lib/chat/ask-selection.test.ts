@@ -30,6 +30,18 @@ describe("buildAskBlock", () => {
     );
   });
 
+  it("names the diff side when the selection came from one", () => {
+    expect(
+      buildAskBlock({
+        path: "src/app.ts",
+        startLine: 12,
+        endLine: 14,
+        side: "original",
+        text: "const a = 1;",
+      }),
+    ).toBe("In `src/app.ts:12-14 (original)`:\n> const a = 1;");
+  });
+
   it("returns nothing for an empty selection", () => {
     expect(buildAskBlock({ path: "a.ts", startLine: 1, endLine: 1, text: "  \n " })).toBe("");
   });
