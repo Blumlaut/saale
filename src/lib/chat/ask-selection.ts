@@ -5,6 +5,7 @@
  */
 
 import { useSyncExternalStore } from "react";
+import { addListener } from "../listener-set";
 import { buildQuoteBlock } from "./quote-insert";
 
 export interface AskedSelection {
@@ -28,10 +29,10 @@ function notifyAvailability() {
 
 /** Listen for a selection a viewer wants the chat to answer. */
 export function subscribeAskSelection(listener: AskListener): () => void {
-  listeners.add(listener);
+  const unsubscribe = addListener(listeners, listener);
   notifyAvailability();
   return () => {
-    listeners.delete(listener);
+    unsubscribe();
     notifyAvailability();
   };
 }
@@ -44,10 +45,7 @@ export function askSelection(selection: AskedSelection): boolean {
 }
 
 function subscribeAvailability(onChange: () => void): () => void {
-  availabilityListeners.add(onChange);
-  return () => {
-    availabilityListeners.delete(onChange);
-  };
+  return addListener(availabilityListeners, onChange);
 }
 
 /** Whether a composer is mounted to receive the selection. */

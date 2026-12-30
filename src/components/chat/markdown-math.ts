@@ -4,6 +4,8 @@ import "katex/dist/katex.min.css";
 import { useEffect, useSyncExternalStore } from "react";
 import type { PluggableList } from "unified";
 
+import { addListener } from "@/lib/listener-set";
+
 /**
  * KaTeX typesets formulas in the browser, so a message pays for it only when it
  * holds one: the plugins arrive on the first `$`, and every message after that
@@ -48,12 +50,7 @@ export function hasMath(content: string): boolean {
   return content.includes("$");
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+const subscribe = (listener: () => void): (() => void) => addListener(listeners, listener);
 
 const currentPlugins = (): MathPlugins | null => loaded;
 
