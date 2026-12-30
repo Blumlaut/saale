@@ -116,7 +116,7 @@ export async function sweepUserWorktrees(
     if (await directoryExists(resolveCoderPath(userId, row.path))) continue;
     await prisma.coderWorktree.update({
       where: { sessionId: row.sessionId },
-      data: { status: WORKTREE_REMOVED, removedAt: new Date() },
+      data: { status: WORKTREE_REMOVED, removedAt: new Date(), removingAt: null },
     });
     forgotten += 1;
   }

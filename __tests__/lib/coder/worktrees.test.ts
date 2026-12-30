@@ -357,7 +357,7 @@ describe("ensureWorktree", () => {
     );
     expect(mocks.updateWorktree).toHaveBeenCalledWith({
       where: { sessionId: "chat-1" },
-      data: { status: "active", removedAt: null },
+      data: { status: "active", removedAt: null, removingAt: null },
     });
     expect(mocks.createWorktree).not.toHaveBeenCalled();
   });

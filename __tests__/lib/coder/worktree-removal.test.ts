@@ -24,7 +24,10 @@ const state = {
     path: string;
     branch: string;
     status: string;
+    removingAt?: Date | null;
   }>,
+  /** Answers the next claims of the removal lease; 0 means another pass holds it. */
+  claimResults: [] as number[],
   /** Every write to the worktree row, in order. */
   worktreeWrites: [] as Array<{ op: string; args: unknown }>,
 };
@@ -34,14 +37,17 @@ vi.mock("@/lib/db", () => ({
     chatSession: { findFirst: async () => state.session },
     coderProject: { findFirst: async () => state.project },
     coderWorktree: {
-      findUnique: async () => state.worktreeQueue.shift() ?? state.worktree,
+      findUnique: async () => {
+        const row = state.worktreeQueue.shift() ?? state.worktree;
+        return row ? { removingAt: null, ...row } : null;
+      },
       update: async (args: unknown) => {
         state.worktreeWrites.push({ op: "update", args });
         return {};
       },
       updateMany: async (args: unknown) => {
         state.worktreeWrites.push({ op: "updateMany", args });
-        return { count: 1 };
+        return { count: state.claimResults.shift() ?? 1 };
       },
     },
   },
@@ -124,6 +130,7 @@ beforeEach(() => {
   state.repoExists = true;
   state.checkoutExists = true;
   state.worktreeQueue = [];
+  state.claimResults = [];
   state.worktreeWrites = [];
   mockBranch.mockResolvedValue({ readable: true, branch: "wt/c-1" });
   mockDirt.mockResolvedValue({ clean: true, paths: [] });
@@ -381,21 +388,35 @@ describe("removeChatWorktree", () => {
   });
 
   it("books the removal before a single file goes", async () => {
+    const before = Date.now();
+
     await removeChatWorktree(USER, CHAT);
 
     expect(state.worktreeWrites).toEqual([
       {
         op: "updateMany",
-        args: { where: { sessionId: CHAT, status: "active" }, data: { status: "removing" } },
+        args: {
+          where: {
+            sessionId: CHAT,
+            OR: [
+              { status: "active" },
+              { status: "removing", removingAt: null },
+              { status: "removing", removingAt: { lt: expect.any(Date) } },
+            ],
+          },
+          data: { status: "removing", removingAt: expect.any(Date) },
+        },
       },
       {
         op: "update",
         args: {
           where: { sessionId: CHAT },
-          data: { status: "removed", removedAt: expect.any(Date) },
+          data: { status: "removed", removedAt: expect.any(Date), removingAt: null },
         },
       },
     ]);
+    const write = state.worktreeWrites[0]?.args as { data: { removingAt: Date } };
+    expect(write.data.removingAt.getTime()).toBeGreaterThanOrEqual(before);
   });
 
   it("leaves the row marked as removing while the checkout is still there", async () => {
@@ -469,8 +490,57 @@ describe("a removal that was cut short", () => {
       op: "update",
       args: {
         where: { sessionId: CHAT },
-        data: { status: "removed", removedAt: expect.any(Date) },
+        data: { status: "removed", removedAt: expect.any(Date), removingAt: null },
       },
     });
+  });
+});
+
+describe("a removal another pass holds", () => {
+  const ACTIVE = { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" };
+
+  it("waits for it and books the chat removed when that pass finishes", async () => {
+    state.worktreeQueue = [
+      ACTIVE,
+      { ...ACTIVE, status: "removing", removingAt: new Date() },
+      { ...ACTIVE, status: "removed" },
+    ];
+    // The claim is held by the other pass.
+    state.claimResults = [0];
+
+    const result = await removeChatWorktree(USER, CHAT);
+
+    expect(result).toEqual({ path: "worktrees/saale/c-1", removed: true });
+    expect(mockDirt).not.toHaveBeenCalled();
+    expect(mockRemoveWorktree).not.toHaveBeenCalled();
+    expect(mockStopChatProcesses).not.toHaveBeenCalled();
+  });
+
+  it("takes over a removal whose lease ran out", async () => {
+    const stale = new Date(Date.now() - 5 * 60_000);
+    state.worktreeQueue = [
+      ACTIVE,
+      { ...ACTIVE, status: "removing", removingAt: stale },
+      { ...ACTIVE, status: "removing", removingAt: stale },
+    ];
+    state.claimResults = [0, 1];
+
+    const result = await removeChatWorktree(USER, CHAT);
+
+    expect(result.removed).toBe(true);
+    // The checkout is half gone, so git's own dirty check is skipped.
+    expect(mockRemoveWorktree).toHaveBeenCalledWith(USER, expect.objectContaining({ force: true }));
+  });
+});
+
+describe("a removal that took the checkout over", () => {
+  it("answers no refusal for the files it is deleting", async () => {
+    const active = { path: "worktrees/saale/c-1", branch: "wt/c-1", status: "active" };
+    mockDirt.mockResolvedValue({ clean: false, paths: ["src/a.ts"] });
+    // The row turns over between reading the checkout and asking git about it.
+    state.worktreeQueue = [active, { ...active, status: "removing" }];
+
+    expect(await refusal()).toBeNull();
+    expect(mockDirt).toHaveBeenCalled();
   });
 });

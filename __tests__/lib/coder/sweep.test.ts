@@ -79,7 +79,7 @@ describe("sweepUserWorktrees", () => {
     expect(mocks.updateWorktree).toHaveBeenCalledTimes(1);
     expect(mocks.updateWorktree).toHaveBeenCalledWith({
       where: { sessionId: "chat-dead" },
-      data: { status: "removed", removedAt: expect.any(Date) },
+      data: { status: "removed", removedAt: expect.any(Date), removingAt: null },
     });
   });
 
@@ -146,7 +146,7 @@ describe("sweepUserWorktrees", () => {
 
     expect(mocks.updateWorktree).toHaveBeenCalledWith({
       where: { sessionId: "chat-half" },
-      data: { status: "removed", removedAt: expect.any(Date) },
+      data: { status: "removed", removedAt: expect.any(Date), removingAt: null },
     });
   });
 });
