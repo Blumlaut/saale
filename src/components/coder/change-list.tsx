@@ -26,6 +26,7 @@ import { splitPath, statusStyle } from "./commit-files";
 import { DiscardChangesDialog } from "./discard-dialog";
 import { DiffImage } from "./diff-image";
 import { CollapsibleSection } from "./collapsible-section";
+import { HeightReveal } from "./height-reveal";
 import type { useGitActions } from "./use-git-actions";
 import type { CoderChange } from "./use-coder-data";
 
@@ -171,116 +172,118 @@ function ChangeRow({
   };
 
   return (
-    <div className="group">
-      <div className="hover:bg-accent/60 flex items-center gap-1 pr-1 transition-colors">
-        <button
-          type="button"
-          onClick={() => void loadDiff()}
-          className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-left"
-          title={change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
-        >
-          <span
-            className={cn("w-3 shrink-0 text-center text-[11px] font-semibold", status.className)}
+    <HeightReveal>
+      <div className="group">
+        <div className="hover:bg-accent/60 flex items-center gap-1 pr-1 transition-colors">
+          <button
+            type="button"
+            onClick={() => void loadDiff()}
+            className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-3 text-left"
+            title={change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
           >
-            {status.letter}
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-xs">{name}</span>
-            <span className="text-muted-foreground block truncate font-mono text-[10px]">
-              {dir}
-              {change.conflicted ? " · conflict" : ""}
+            <span
+              className={cn("w-3 shrink-0 text-center text-[11px] font-semibold", status.className)}
+            >
+              {status.letter}
             </span>
-          </span>
-          <Counts change={change} />
-        </button>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs">{name}</span>
+              <span className="text-muted-foreground block truncate font-mono text-[10px]">
+                {dir}
+                {change.conflicted ? " · conflict" : ""}
+              </span>
+            </span>
+            <Counts change={change} />
+          </button>
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            className="h-6 w-6"
-            disabled={actions.busy}
-            aria-label={group === "staged" ? `Unstage ${name}` : `Stage ${name}`}
-            title={group === "staged" ? "Unstage" : "Stage"}
-            onClick={() =>
-              void actions.run(
-                group === "staged"
-                  ? { action: "unstage", paths: [change.path] }
-                  : { action: "stage", paths: [change.path] },
-              )
-            }
-          >
-            {busy ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : group === "staged" ? (
-              <Minus className="h-3 w-3" />
-            ) : (
-              <Plus className="h-3 w-3" />
-            )}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="h-6 w-6"
-                  aria-label={`Actions for ${name}`}
-                  disabled={actions.busy}
-                />
+          <div className="flex shrink-0 items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="h-6 w-6"
+              disabled={actions.busy}
+              aria-label={group === "staged" ? `Unstage ${name}` : `Stage ${name}`}
+              title={group === "staged" ? "Unstage" : "Stage"}
+              onClick={() =>
+                void actions.run(
+                  group === "staged"
+                    ? { action: "unstage", paths: [change.path] }
+                    : { action: "stage", paths: [change.path] },
+                )
               }
             >
-              <MoreVertical className="h-3 w-3" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              {group === "staged" ? (
-                <DropdownMenuItem
-                  onClick={() => void actions.run({ action: "unstage", paths: [change.path] })}
-                >
-                  <Minus className="h-3.5 w-3.5" />
-                  Unstage
-                </DropdownMenuItem>
+              {busy ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : group === "staged" ? (
+                <Minus className="h-3 w-3" />
               ) : (
-                <DropdownMenuItem
-                  onClick={() => void actions.run({ action: "stage", paths: [change.path] })}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Stage
-                </DropdownMenuItem>
+                <Plus className="h-3 w-3" />
               )}
-              <DropdownMenuItem onClick={() => onDiscard(change)}>
-                <Trash2 className="h-3.5 w-3.5" />
-                {change.untracked ? "Delete file" : "Discard changes"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="h-6 w-6"
+                    aria-label={`Actions for ${name}`}
+                    disabled={actions.busy}
+                  />
+                }
+              >
+                <MoreVertical className="h-3 w-3" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                {group === "staged" ? (
+                  <DropdownMenuItem
+                    onClick={() => void actions.run({ action: "unstage", paths: [change.path] })}
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                    Unstage
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem
+                    onClick={() => void actions.run({ action: "stage", paths: [change.path] })}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Stage
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={() => onDiscard(change)}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  {change.untracked ? "Delete file" : "Discard changes"}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
-      </div>
 
-      {open && (
-        <div className="border-b">
-          {loadingDiff && <DiffLoadingSkeleton />}
-          {diffError && (
-            <p className="text-destructive px-3 py-2 text-xs break-words">{diffError}</p>
-          )}
-          {diff !== null && <DiffView diff={diff} />}
-          {binary &&
-            (image ? (
-              <DiffImage sessionId={sessionId} path={change.path} />
-            ) : (
+        {open && (
+          <div className="border-b">
+            {loadingDiff && <DiffLoadingSkeleton />}
+            {diffError && (
+              <p className="text-destructive px-3 py-2 text-xs break-words">{diffError}</p>
+            )}
+            {diff !== null && <DiffView diff={diff} />}
+            {binary &&
+              (image ? (
+                <DiffImage sessionId={sessionId} path={change.path} />
+              ) : (
+                <p className="text-muted-foreground px-3 py-2 text-xs">
+                  A binary file has no text to show.
+                </p>
+              ))}
+            {change.conflicted && (
               <p className="text-muted-foreground px-3 py-2 text-xs">
-                A binary file has no text to show.
+                git could not merge this file. Ask the agent to resolve it, or discard it to start
+                over.
               </p>
-            ))}
-          {change.conflicted && (
-            <p className="text-muted-foreground px-3 py-2 text-xs">
-              git could not merge this file. Ask the agent to resolve it, or discard it to start
-              over.
-            </p>
-          )}
-        </div>
-      )}
-    </div>
+            )}
+          </div>
+        )}
+      </div>
+    </HeightReveal>
   );
 }
 

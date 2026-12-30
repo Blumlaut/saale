@@ -76,6 +76,31 @@ beforeEach(() => {
   http.fetchJson.mockResolvedValue({ diff: "--- a\n+++ b\n@@ -1 +1 @@\n-old\n+new\n" });
 });
 
+describe("ChangesView: a refresh", () => {
+  it("grows the commit row and the change in instead of snapping them in", () => {
+    const { rerender } = renderChanges([]);
+    expect(screen.getByText("No changes to save. Everything is saved.")).toBeTruthy();
+    expect(screen.queryByText("Commit…")).toBeNull();
+
+    rerender(
+      <ChangesView
+        sessionId="s-1"
+        state={{ ...STATE, changes: [change("src/app.ts")] }}
+        onRefresh={() => {}}
+        refreshing={false}
+        activeCommitSha={null}
+        onOpenCommitFile={() => {}}
+        pullRequest={null}
+        onLoadMoreCommits={() => {}}
+        loadingMoreCommits={false}
+      />,
+    );
+
+    expect(screen.getByTitle("src/app.ts")).toBeTruthy();
+    expect(screen.getByText("Commit…")).toBeTruthy();
+  });
+});
+
 describe("ChangesView: a file's diff", () => {
   it("shows an image instead of asking git for lines", async () => {
     renderChanges([change(".tmp/shots/probe.png")]);

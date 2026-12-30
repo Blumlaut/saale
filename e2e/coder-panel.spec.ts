@@ -8,6 +8,7 @@ import {
   DIFF,
   PREVIEW_URL,
   NOW,
+  STATUS,
   PROJECT,
   PROJECT_ID,
   WORKTREE,
@@ -557,6 +558,65 @@ test.describe("coder panel", () => {
 
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toEqual({ action: "stash" });
+
+    await context.close();
+  });
+
+  test("glides the history down when a refresh brings a change above it", async ({ browser }) => {
+    const { context, page } = await openCoder(
+      browser,
+      `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`,
+      { status: { changes: [] } },
+    );
+    const history = page.getByText("History", { exact: true }).first();
+    await expect(history).toBeVisible();
+    const beforeTop = (await history.boundingBox())!.y;
+
+    // The next read carries a changed file, so the commit row and the
+    // change list appear above History in one commit.
+    await page.route(new RegExp(`/api/coder/sessions/[^/]+/status(\\?|$)`), (route) =>
+      route.fulfill({
+        json: {
+          ...STATUS,
+          changes: [
+            {
+              path: "src/new-file.ts",
+              originalPath: null,
+              added: 1,
+              deleted: 0,
+              staged: false,
+              unstaged: true,
+              untracked: false,
+              conflicted: false,
+            },
+          ],
+        },
+      }),
+    );
+
+    // Sample from inside the page, so a slow run cannot miss the glide.
+    await page.evaluate(() => {
+      const target = [...document.querySelectorAll("span")].find(
+        (element) => element.textContent === "History" && element.getBoundingClientRect().width > 0,
+      );
+      if (!target) throw new Error("no History label on screen");
+      const samples: number[] = [];
+      (window as unknown as { __historyTops: number[] }).__historyTops = samples;
+      const timer = window.setInterval(() => {
+        samples.push(target.getBoundingClientRect().top);
+        if (samples.length > 60) window.clearInterval(timer);
+      }, 16);
+    });
+    await page.locator('[aria-label="Refresh the worktree"]:visible').first().click();
+    await expect
+      .poll(async () => history.evaluate((element) => element.getBoundingClientRect().top))
+      .toBeGreaterThan(beforeTop + 20);
+    const samples = await page.evaluate(
+      () => (window as unknown as { __historyTops: number[] }).__historyTops,
+    );
+    // History passed through places between its old and new ones: it
+    // glided down with the insertion instead of snapping.
+    expect(samples.some((top) => top > beforeTop && top < samples[samples.length - 1]!)).toBe(true);
 
     await context.close();
   });
