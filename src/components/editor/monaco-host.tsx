@@ -20,7 +20,12 @@ import {
   type SelectionAnchor,
 } from "@/components/shared/selection-chip";
 import { MONACO_FONT, MonacoSurface, useMonacoTheme } from "./monaco-surface";
-import { askStateFromEditor, type MonacoAskState, type MonacoSelection } from "./monaco-ask";
+import {
+  askStateFromEditor,
+  isAskableSelection,
+  type MonacoAskState,
+  type MonacoSelection,
+} from "./monaco-ask";
 
 export type MonacoSide = "original" | "modified";
 
@@ -65,7 +70,7 @@ interface TrackedEditor {
   side?: MonacoSide;
 }
 
-type AskState = MonacoAskState & { side?: MonacoSide };
+type AskState = MonacoAskState & { key: string; side?: MonacoSide };
 
 export function MonacoHost({
   spec,
@@ -77,6 +82,7 @@ export function MonacoHost({
 }: MonacoHostProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const entriesRef = useRef<TrackedEditor[]>([]);
+  const userInteractedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [ask, setAsk] = useState<AskState | null>(null);
   const [lastAskAnchor, setLastAskAnchor] = useState<SelectionAnchor | null>(null);
@@ -193,30 +199,45 @@ export function MonacoHost({
         }
         entriesRef.current = entries;
 
-        // The pill follows the selection while an editor has focus.
+        // The pill follows the selection while an editor has focus. Each
+        // side owns its own ask state, so one side clearing its selection
+        // never hides a pill the other side raised.
         for (const entry of entries) {
           const syncAsk = () => {
             if (disposed || entry.model.isDisposed()) return;
             const state = askStateFromEditor(entry.editor, entry.model);
             if (!state) {
-              setAsk(null);
+              // A live selection whose anchor is not computable yet (a
+              // layout pass mid-scroll) keeps its pill; only a cleared
+              // selection hides it.
+              if (isAskableSelection(entry.editor, entry.model)) return;
+              setAsk((prev) => (prev?.key === entry.key ? null : prev));
               return;
             }
             setLastAskAnchor(state.anchor);
-            setAsk(entry.side ? { ...state, side: entry.side } : state);
+            setAsk({ ...state, key: entry.key, ...(entry.side ? { side: entry.side } : {}) });
           };
-          entry.editor.onDidChangeCursorSelection(syncAsk);
-          entry.editor.onDidScrollChange(() => setAsk(null));
-          entry.editor.onDidBlurEditorWidget(() => setAsk(null));
+          entry.editor.onDidChangeCursorSelection(() => {
+            userInteractedRef.current = true;
+            syncAsk();
+          });
+          // A scroll moves the anchor, so re-derive it instead of hiding.
+          entry.editor.onDidScrollChange(syncAsk);
+          entry.editor.onDidBlurEditorWidget(() =>
+            setAsk((prev) => (prev?.key === entry.key ? null : prev)),
+          );
           entry.editor.onDidFocusEditorWidget(syncAsk);
         }
         setReady(true);
 
         // A file that changed at line 900 should not open at line 1. The call
         // waits for the diff, and the frame lets the editor lay out first.
+        // Skip it once the user has moved: it resets the cursor, which
+        // would undo a selection made while the host was still booting.
         if (diff) {
           requestAnimationFrame(() => {
-            if (!disposed) void diff?.revealFirstDiff();
+            const selected = entries.some((entry) => !entry.editor.getSelection()?.isEmpty());
+            if (!disposed && !userInteractedRef.current && !selected) void diff?.revealFirstDiff();
           });
         }
       } catch (err) {

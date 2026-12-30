@@ -20,6 +20,15 @@ export interface MonacoAskState extends MonacoSelection {
   anchor: SelectionAnchor;
 }
 
+/** Whether the editor holds a non-blank selection worth asking about. */
+export function isAskableSelection(
+  editor: monaco.editor.ICodeEditor,
+  model: monaco.editor.ITextModel,
+): boolean {
+  const selection = editor.getSelection();
+  return !!selection && !selection.isEmpty() && model.getValueInRange(selection).trim() !== "";
+}
+
 export function askStateFromEditor(
   editor: monaco.editor.ICodeEditor,
   model: monaco.editor.ITextModel,
