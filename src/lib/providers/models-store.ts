@@ -10,7 +10,9 @@
  * Saale keeps that store in Redis rather than in Pi's own directory
  * (`~/.pi/agent/models-store.json` belongs to whoever installed Pi on the
  * host), which also shares one catalog across every Saale process. OpenRouter's
- * catalog is personalised per credential, so its entries stay per owner.
+ * catalog is personalised per credential and llama.cpp's is whatever one router
+ * serves, so both are keyed by the credential's owner: a user who inherits the
+ * admin's credential reads the admin's catalog.
  *
  * Refreshes run detached: a request is answered from the cached overlay, and a
  * failed fetch only costs the next request its freshness.
@@ -23,6 +25,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 
+import { prisma } from "@/lib/db";
 import type { ProviderScope } from "@/lib/providers/credential-store";
 import { getRedis } from "@/lib/redis";
 
@@ -38,9 +41,28 @@ const STORE_PREFIX = "pi-models-store:";
  */
 const SCOPED_PROVIDERS = new Set(["openrouter", "llama.cpp"]);
 
+/**
+ * Which scope's credential answers for a provider. A user without a row of
+ * their own inherits the admin's, and with it the admin's catalog: one refresh
+ * of the server then serves every reader of it.
+ */
+async function credentialOwner(scope: ProviderScope, providerId: string): Promise<string> {
+  if (scope.kind === "global") return "global";
+  const own = await prisma.providerApiKey.findFirst({
+    where: { userId: scope.userId, provider: providerId },
+    select: { id: true },
+  });
+  return own ? `user:${scope.userId}` : "global";
+}
+
 /** Cache key for one provider; personalised catalogs are kept per owner. */
-function storeKey(scope: ProviderScope, providerId: string): string {
+async function storeKey(scope: ProviderScope, providerId: string): Promise<string> {
   if (!SCOPED_PROVIDERS.has(providerId)) return `${STORE_PREFIX}${providerId}`;
+  return `${STORE_PREFIX}${providerId}:${await credentialOwner(scope, providerId)}`;
+}
+
+/** The key a scope writes as its own, whether or not it holds a credential. */
+function ownStoreKey(scope: ProviderScope, providerId: string): string {
   const owner = scope.kind === "global" ? "global" : `user:${scope.userId}`;
   return `${STORE_PREFIX}${providerId}:${owner}`;
 }
@@ -104,13 +126,31 @@ function cached<T>(operation: Promise<T>, context: string): Promise<T | undefine
   });
 }
 
+/** Delete one catalog key and log a cache failure. */
+async function dropCatalogKey(key: Promise<string> | string, providerId: string): Promise<void> {
+  await cached(
+    Promise.resolve(key).then((resolved) => getRedis().del(resolved)),
+    `Failed to drop the cached model catalog for ${providerId}`,
+  );
+}
+
+/**
+ * Drop the catalog this scope wrote as its own credential's.
+ *
+ * Called when a credential is disconnected: the scope may still inherit the
+ * admin's catalog for the same provider, which stays in place.
+ */
+export async function deleteOwnCatalog(scope: ProviderScope, providerId: string): Promise<void> {
+  await dropCatalogKey(ownStoreKey(scope, providerId), providerId);
+}
+
 /** Redis-backed catalog store for one credential scope. */
 export function createModelsStore(scope: ProviderScope): ModelsStore {
   return {
     async read(providerId: string, options?: ModelsStoreOperationOptions) {
       options?.signal?.throwIfAborted();
       const raw = await cached(
-        getRedis().get(storeKey(scope, providerId)),
+        storeKey(scope, providerId).then((key) => getRedis().get(key)),
         `Failed to read the cached model catalog for ${providerId}`,
       );
       if (!raw) return undefined;
@@ -131,17 +171,16 @@ export function createModelsStore(scope: ProviderScope): ModelsStore {
     ) {
       options?.signal?.throwIfAborted();
       await cached(
-        getRedis().set(storeKey(scope, providerId), JSON.stringify(entry), "EX", STORE_TTL_SECONDS),
+        storeKey(scope, providerId).then((key) =>
+          getRedis().set(key, JSON.stringify(entry), "EX", STORE_TTL_SECONDS),
+        ),
         `Failed to cache the model catalog for ${providerId}`,
       );
     },
 
     async delete(providerId: string, options?: ModelsStoreOperationOptions) {
       options?.signal?.throwIfAborted();
-      await cached(
-        getRedis().del(storeKey(scope, providerId)),
-        `Failed to drop the cached model catalog for ${providerId}`,
-      );
+      await dropCatalogKey(storeKey(scope, providerId), providerId);
     },
   };
 }

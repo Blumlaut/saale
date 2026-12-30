@@ -24,8 +24,8 @@ vi.mock("@/lib/db", () => ({
         [...rows.values()].filter((row) => row.userId === where.userId),
       ),
       findFirst: vi.fn(
-        async ({ where }: { where: { userId: null; provider: string } }) =>
-          rows.get(keyOf(null, where.provider)) ?? null,
+        async ({ where }: { where: { userId: string | null; provider: string } }) =>
+          rows.get(keyOf(where.userId, where.provider)) ?? null,
       ),
       upsert: vi.fn(
         async (args: {
