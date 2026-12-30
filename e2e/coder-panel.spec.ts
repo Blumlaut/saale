@@ -570,7 +570,7 @@ test.describe("coder panel", () => {
       },
     );
 
-    await expect(shownText(page, "Worktree clean. All changes are committed.")).toBeVisible();
+    await expect(shownText(page, "No changes to save. Everything is saved.")).toBeVisible();
     await expect(page.locator('button:has-text("Commit…")')).toHaveCount(0);
 
     await context.close();

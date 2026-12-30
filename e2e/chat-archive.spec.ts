@@ -181,7 +181,7 @@ test.describe("chat archive", () => {
       await row(page, PROJECT_CHAT).locator("a").first().click();
       await page.waitForURL(`**/dashboard/coder/${projectId}/${chatId}`);
       await expect(page.getByText("This chat is archived")).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByPlaceholder("Message Saale...")).toHaveCount(0);
+      await expect(page.getByPlaceholder("Message Saale")).toHaveCount(0);
     } finally {
       await ctx.close();
     }

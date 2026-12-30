@@ -16,7 +16,7 @@ import { VIEWPORTS, createChatSession, sessionContext, settle } from "./utils";
 let sessionId = "";
 
 const DROP_HINT = "Drop files to attach";
-const COMPOSER = 'textarea[placeholder="Message Saale..."]';
+const COMPOSER = 'textarea[placeholder="Message Saale"]';
 const DROP_ZONE = '[data-slot="chat-drop-zone"]';
 
 /** The app renders a desktop and a mobile shell  only one is ever visible. */

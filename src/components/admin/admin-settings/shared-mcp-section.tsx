@@ -114,7 +114,7 @@ export function SharedMcpServersSection() {
       <ConfirmDialog
         open={pendingDelete !== null}
         title={`Delete ${pendingDelete?.name ?? "this server"}?`}
-        description="Every account loses this server's tools in its next message. A user's own server of the same name keeps working."
+        description="Every account will lose this server's tools. A personal server with the same name will keep working."
         onOpenChange={(open) => !open && setPendingDelete(null)}
         onConfirm={async () => {
           if (pendingDelete) await remove(pendingDelete.id);

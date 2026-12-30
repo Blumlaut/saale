@@ -57,7 +57,7 @@ export function ProvisioningNotice({
         <Loader2 className="text-muted-foreground mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="console-label">Setting up the workspace</span>
+            <span className="console-label">Getting this chat ready</span>
             <span className="console-label ml-auto shrink-0 tabular-nums">{elapsed}</span>
           </div>
           <p className="mt-1 text-xs font-medium break-words md:text-sm">{copy.label}</p>

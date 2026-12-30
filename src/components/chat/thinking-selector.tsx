@@ -61,8 +61,8 @@ export function ThinkingSelector({
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-yellow-500" />
             <p className="text-xs text-yellow-500/90">
               {clampedLevel
-                ? `"${value}" is not supported by this model and will be clamped to "${clampedLevel}".`
-                : `"${value}" is not supported by this model and will be clamped.`}
+                ? `This model does not offer ${value}. We will use ${clampedLevel} instead.`
+                : `This model does not offer ${value}.`}
             </p>
           </div>
         )}

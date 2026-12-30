@@ -118,7 +118,7 @@ describe("ThinkingSelector", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText(/"medium" is not supported by this model and will be clamped to "high"/),
+        screen.getByText(/This model does not offer medium\. We will use high instead\./),
       ).toBeInTheDocument(),
     );
   });

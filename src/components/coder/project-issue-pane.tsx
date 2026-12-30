@@ -299,7 +299,7 @@ export function ProjectIssuePane({
                   settings?.triageEnabled &&
                   matchesTriageLabels(item.labels, settings.triageLabels) && (
                     <p className="text-muted-foreground text-xs">
-                      Saale has not read this issue yet.
+                      Saale has not reviewed this issue yet.
                     </p>
                   )}
               </section>
@@ -315,7 +315,7 @@ export function ProjectIssuePane({
                   className="max-w-full md:max-w-[85%]"
                 />
               ) : (
-                <p className="text-muted-foreground text-xs">No description.</p>
+                <p className="text-muted-foreground text-xs">No description added.</p>
               )}
             </section>
 

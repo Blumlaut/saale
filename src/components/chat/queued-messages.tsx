@@ -53,19 +53,19 @@ export function QueuedMessages({
   return (
     <div
       role="group"
-      aria-label="Queued messages"
+      aria-label="Waiting messages"
       className="border-border/30 bg-muted/30 mb-2 rounded-none border px-2 py-1.5 md:rounded-2xl"
     >
       <div className="text-muted-foreground flex items-center gap-1.5 px-1.5 py-1">
         <Clock className="h-3 w-3" />
         <span className="console-label">
-          Queued · {messages.length}
+          Waiting · {messages.length}
           {paused ? " · paused" : ""}
         </span>
         <span className="ml-auto hidden text-[11px] sm:inline">
           {paused
             ? "Paused. send now, or send a new message"
-            : "Sent when the current response finishes"}
+            : "These send when Saale finishes answering"}
         </span>
       </div>
 

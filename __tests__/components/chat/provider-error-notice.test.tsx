@@ -10,7 +10,7 @@ describe("ProviderErrorNotice", () => {
       <ProviderErrorNotice error={'400: {"message":"Invalid max_tokens value","type":"x"}'} />,
     );
 
-    expect(screen.getByText("Provider error")).toBeInTheDocument();
+    expect(screen.getByText("Something went wrong with the AI service")).toBeInTheDocument();
     expect(screen.getByText("Invalid max_tokens value")).toBeInTheDocument();
     expect(screen.getByText("400")).toBeInTheDocument();
   });
@@ -28,7 +28,7 @@ describe("ProviderErrorNotice", () => {
     render(<ProviderErrorNotice error="fetch failed" />);
 
     expect(screen.getByText("fetch failed")).toBeInTheDocument();
-    expect(screen.queryByText("Provider error")).toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong with the AI service")).toBeInTheDocument();
   });
 
   it("does not duplicate the text when it cannot be shortened", () => {

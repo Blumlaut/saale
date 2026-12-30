@@ -584,7 +584,7 @@ export function CalendarSection() {
             ? `Delete the ${deleteTarget.name} account?`
             : `Remove ${deleteTarget?.name ?? "this subscription"}?`
         }
-        description="Its synced events go with it. This cannot be undone."
+        description="The events from this account will be removed. This cannot be undone."
         confirmLabel={deleteTarget?.type === "account" ? "Delete" : "Remove"}
         busyLabel={deleteTarget?.type === "account" ? "Deleting…" : "Removing…"}
         onOpenChange={(open) => !open && setDeleteTarget(null)}

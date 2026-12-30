@@ -265,8 +265,7 @@ export function ProjectSettingsSheet({
                         maxLength={100}
                       />
                       <p className="text-muted-foreground text-xs">
-                        The directory and the branches keep their slug, so renaming moves nothing on
-                        disk.
+                        Renaming does not move any files or branches.
                       </p>
                     </div>
                   </TabsContent>
@@ -274,11 +273,10 @@ export function ProjectSettingsSheet({
                   <TabsContent value="chats" className="flex flex-col gap-4">
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0">
-                        <Label htmlFor="project-worktree">Own worktree per chat</Label>
+                        <Label htmlFor="project-worktree">Separate files for each chat</Label>
                         <p className="text-muted-foreground mt-1 text-xs">
-                          Every chat gets a branch and a directory of its own. With it off, chats
-                          run in the project&apos;s checkout on its branch. A chat that already has
-                          a worktree keeps it.
+                          Each chat gets its own copy of the files. Turn this off and all chats use
+                          the same files. A chat that already has its own copy keeps it.
                         </p>
                       </div>
                       <Switch
@@ -299,8 +297,7 @@ export function ProjectSettingsSheet({
                         maxLength={200}
                       />
                       <p className="text-muted-foreground text-xs">
-                        What a new chat&apos;s branch starts from. Chats that already have a
-                        checkout keep theirs.
+                        Where new chats start. Chats that already started keep their place.
                       </p>
                     </div>
                   </TabsContent>
@@ -328,8 +325,8 @@ export function ProjectSettingsSheet({
 
                   <TabsContent value="environment" className="flex flex-col gap-3">
                     <p className="text-muted-foreground text-xs">
-                      Written into a chat&apos;s checkout before it starts, so every chat has the
-                      same keys. A checkout that already holds a file keeps its version.
+                      Added to each chat before it starts, so every chat has the same settings. A
+                      chat with its own copy keeps that copy.
                     </p>
 
                     {files.length === 0 && (
@@ -426,8 +423,8 @@ export function ProjectSettingsSheet({
                             </Button>
                           </div>
                           <p className="text-muted-foreground text-xs">
-                            Reads the issues. Empty follows the issue triage model in Settings →
-                            Models.
+                            Reviews new issues and suggests a fix. Leave this empty to use the
+                            default model in Settings.
                           </p>
                         </div>
 
@@ -441,8 +438,8 @@ export function ProjectSettingsSheet({
                             className="h-8 text-sm"
                           />
                           <p className="text-muted-foreground text-xs">
-                            Reads an issue when it carries one of these labels. Empty reads every
-                            open issue.
+                            Reviews an issue with one of these labels. Leave this empty to review
+                            every open issue.
                           </p>
                         </div>
 
@@ -462,8 +459,7 @@ export function ProjectSettingsSheet({
                             <span className="text-muted-foreground text-xs">minutes</span>
                           </div>
                           <p className="text-muted-foreground text-xs">
-                            Stops a triage that reads for longer than this. The reading ends as an
-                            error.
+                            Stops a review that takes longer than this.
                           </p>
                         </div>
                       </>
@@ -476,7 +472,7 @@ export function ProjectSettingsSheet({
                   </TabsContent>
 
                   <TabsContent value="setup" className="flex flex-col gap-2">
-                    <Label htmlFor="project-setup">Run after a checkout is made</Label>
+                    <Label htmlFor="project-setup">Run when a chat starts</Label>
                     <Textarea
                       id="project-setup"
                       value={script}
@@ -487,8 +483,8 @@ export function ProjectSettingsSheet({
                       placeholder={"npm install\nnpm run db:generate"}
                     />
                     <p className="text-muted-foreground text-xs">
-                      Runs in each new chat&apos;s checkout, with the env files already in place. A
-                      failure is logged and the chat starts anyway.
+                      Runs in each new chat, after the setup files are added. If it fails, the chat
+                      still starts.
                     </p>
                   </TabsContent>
 

@@ -134,9 +134,9 @@ export function ContextDonut({ turns }: { turns: ReadonlyArray<TurnStats | undef
           </p>
           <p className="text-muted-foreground mt-1 text-xs">
             {context.tokens === null
-              ? "Context not reported yet."
+              ? "Cost not shown yet."
               : context.window > 0
-                ? `of the ${formatTokens(context.window)} token window`
+                ? `of ${formatTokens(context.window)} tokens`
                 : `${formatTokens(context.tokens)} tokens used`}
           </p>
         </div>

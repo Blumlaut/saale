@@ -82,10 +82,8 @@ function NoWorktree({ provisioning }: { provisioning: CoderProvisioning | null }
   return (
     <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
       <GitBranch className="text-muted-foreground/50 h-5 w-5" />
-      <p className="text-xs font-medium">No worktree yet</p>
-      <p className="text-muted-foreground text-xs">
-        It appears after this chat&apos;s first message.
-      </p>
+      <p className="text-xs font-medium">Nothing to show yet</p>
+      <p className="text-muted-foreground text-xs">Send your first message to start.</p>
     </div>
   );
 }

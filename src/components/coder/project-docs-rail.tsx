@@ -197,7 +197,7 @@ export function ProjectDocsRail({
       return true;
     } catch (err) {
       console.error(`Failed to rename ${entry.path}:`, err);
-      toast.error(err instanceof Error ? err.message : "Could not rename that.");
+      toast.error(err instanceof Error ? err.message : "Could not rename that file.");
       return false;
     }
   };
@@ -214,7 +214,7 @@ export function ProjectDocsRail({
       return true;
     } catch (err) {
       console.error(`Failed to delete ${rows.map((row) => row.path).join(", ")}:`, err);
-      toast.error(err instanceof Error ? err.message : "Could not delete that.");
+      toast.error(err instanceof Error ? err.message : "Could not delete that file.");
       return false;
     }
   };

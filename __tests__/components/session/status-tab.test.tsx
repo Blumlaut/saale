@@ -35,7 +35,7 @@ describe("SessionStatusTab: the quiet line", () => {
     );
 
     expect(screen.getByText(/3 messages · Last active/)).toBeTruthy();
-    expect(screen.getByText(/Compacted 1 time/)).toBeTruthy();
+    expect(screen.getByText(/Shortened 1 time/)).toBeTruthy();
   });
 
   it("shows nothing extra when no transcript is passed", () => {

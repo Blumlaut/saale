@@ -1924,7 +1924,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     sources: ["src/components/chat/command-sheet.tsx"],
     open: async (page) => {
       await gotoChatSession(page, await ensureChatSession(page));
-      const composer = visible(page, 'textarea[placeholder="Message Saale..."]');
+      const composer = visible(page, 'textarea[placeholder="Message Saale"]');
       // A command that takes arguments lands in the composer as `/model ` so
       // they can be filled in; Enter on that line runs it and opens its sheet.
       await composer.fill("/model ");
@@ -1970,7 +1970,7 @@ export const MODAL_SCENARIOS: ModalScenario[] = [
     sources: ["src/components/session/session-panel.tsx"],
     open: async (page) => {
       await gotoChatSession(page, await ensureChatSession(page));
-      await click(page, 'button[aria-label="Session panel"]');
+      await click(page, 'button[aria-label="Files and automations"]');
       await page.locator('[data-slot="sheet-content"]:visible').waitFor();
     },
   },

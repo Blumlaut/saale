@@ -70,8 +70,7 @@ export function SkillAddDialog({
         <DialogHeader>
           <DialogTitle>Add a skill</DialogTitle>
           <DialogDescription>
-            Skills follow the Agent Skills format: a short frontmatter with a name and a
-            description, then the instructions.
+            A skill is a short name, a description, and instructions Saale can follow.
           </DialogDescription>
         </DialogHeader>
 

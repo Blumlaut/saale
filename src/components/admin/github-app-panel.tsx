@@ -207,7 +207,11 @@ export function GithubAppPanel() {
         tokenPrecedence: value,
       });
       if (data.tokenPrecedence) setPrecedence(data.tokenPrecedence);
-      toast.success(value === "app" ? "The GitHub App wins" : "The account's own token wins");
+      toast.success(
+        value === "app"
+          ? "GitHub App will be used first."
+          : "Your personal token will be used first.",
+      );
     } catch (err) {
       console.error("Failed to change the GitHub token precedence:", err);
       setError(err instanceof Error ? err.message : "Failed to change the token precedence");
@@ -414,7 +418,7 @@ export function GithubAppPanel() {
                   never ends up with both.
                 </p>
                 <RadioGroup
-                  aria-label="Which GitHub credential wins"
+                  aria-label="Which credential to use first"
                   value={precedence}
                   disabled={savingPrecedence}
                   onValueChange={(value) => {
@@ -770,7 +774,7 @@ export function GithubAppPanel() {
         <ConfirmDialog
           open={confirmDelete}
           title="Remove the GitHub App?"
-          description="Its installations and every token an account authorized with it are deleted. The authorization itself stays at GitHub. Remove it there under “Authorized GitHub Apps”."
+          description="This removes the app and all linked accounts. You can remove it on GitHub under Authorized GitHub Apps."
           confirmLabel="Remove"
           busyLabel="Removing…"
           onOpenChange={setConfirmDelete}

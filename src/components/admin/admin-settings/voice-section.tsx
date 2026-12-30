@@ -69,7 +69,7 @@ export function VoiceSection() {
       {
         value: MODEL_FROM_ENVIRONMENT,
         label: "Environment default",
-        hint: "Uses VOICE_MODEL, then the small model",
+        hint: "Uses the voice model, then the small model",
       },
       ...ids.map((id) => ({ value: id, label: id })),
     ];
@@ -108,8 +108,7 @@ export function VoiceSection() {
               Offer speech input
             </Label>
             <p className="text-muted-foreground text-xs">
-              Adds a microphone to the message box. VOICE_URL names the server that turns a
-              recording into text.
+              Adds a microphone to the message box. Speech is turned into text on the server.
             </p>
           </div>
           <Switch
@@ -124,7 +123,7 @@ export function VoiceSection() {
         <SettingsRow
           htmlFor="voice-model"
           label="Model"
-          description="The model the server decodes with."
+          description="The model used to turn speech into text."
         >
           <SearchSelect
             id="voice-model"
@@ -140,7 +139,7 @@ export function VoiceSection() {
         <SettingsRow
           htmlFor="voice-language"
           label="Language"
-          description="The language recordings are decoded as."
+          description="The language spoken in recordings."
         >
           <SearchSelect
             id="voice-language"

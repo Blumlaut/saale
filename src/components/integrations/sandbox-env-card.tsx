@@ -161,7 +161,7 @@ export function SandboxEnvCard() {
       <ConfirmDialog
         open={pendingRemove !== null}
         title={`Remove ${pendingRemove ?? "this variable"}?`}
-        description="Its value leaves the encrypted store, so the next command an agent runs does not see it."
+        description="Saale will no longer send this value with commands."
         confirmLabel="Remove"
         busyLabel="Removing…"
         onOpenChange={(open) => !open && setPendingRemove(null)}

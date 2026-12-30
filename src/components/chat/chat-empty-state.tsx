@@ -56,7 +56,7 @@ export function ChatEmptyState({ temporaryMode, starting = false }: ChatEmptySta
                 {temporaryMode && (
                   <span className="text-muted-foreground mt-3 flex items-center gap-1.5 text-xs">
                     <Ghost className="h-3 w-3" />
-                    Temporary mode. chat will be deleted on close
+                    Temporary chat. It will be deleted when you close it.
                   </span>
                 )}
                 <Button className="mt-6" onClick={handleNewChat}>

@@ -197,12 +197,12 @@ function startGeneration(stream: MockEventSource) {
 
 /** Type into the composer and submit it. */
 function sendFromComposer(text: string) {
-  const composer = screen.getByPlaceholderText("Message Saale...");
+  const composer = screen.getByPlaceholderText("Message Saale");
   fireEvent.change(composer, { target: { value: text } });
   fireEvent.keyDown(composer, { key: "Enter" });
 }
 
-const queueStrip = () => screen.getByRole("group", { name: "Queued messages" });
+const queueStrip = () => screen.getByRole("group", { name: "Waiting messages" });
 
 /**
  * Stubbed once for the file: async effects started by one test can settle
@@ -256,7 +256,9 @@ describe("sending while Pi is generating", () => {
     await act(async () => {
       releaseSend?.();
     });
-    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Queued", expect.anything()));
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith("Waiting to send", expect.anything()),
+    );
 
     // Settled: still one copy in the strip, and the live turn is untouched.
     expect(within(queueStrip()).getByText("just asking")).toBeInTheDocument();
@@ -281,7 +283,7 @@ describe("sending while Pi is generating", () => {
     sendFromComposer("just asking");
 
     await waitFor(() => expect(screen.getByText("just asking")).toBeInTheDocument());
-    expect(screen.queryByRole("group", { name: "Queued messages" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Waiting messages" })).toBeNull();
     expect(toast.info).not.toHaveBeenCalled();
   });
 
@@ -299,7 +301,7 @@ describe("sending while Pi is generating", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send this message now" }));
 
     await waitFor(() =>
-      expect(screen.queryByRole("group", { name: "Queued messages" })).toBeNull(),
+      expect(screen.queryByRole("group", { name: "Waiting messages" })).toBeNull(),
     );
     const liveTurn = await screen.findByText("Working on it");
     const pushed = screen.getByText("just asking");
@@ -313,8 +315,8 @@ describe("sending while a manual compaction holds the session", () => {
   /** Start a manual compaction whose summarization stays in flight. */
   async function startHeldCompaction() {
     holdCompact = true;
-    fireEvent.click(screen.getByRole("button", { name: /Click to compact/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    fireEvent.click(screen.getByRole("button", { name: /Click to shorten this chat/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Shorten" }));
     await waitFor(() => expect(releaseCompact).not.toBeNull());
   }
 
@@ -325,7 +327,7 @@ describe("sending while a manual compaction holds the session", () => {
     // The composer offers to queue: what it sends now cannot be prompted until
     // the summarization ends.
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Queue message" })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: "Wait to send" })).toBeInTheDocument(),
     );
 
     holdSend = true;
@@ -338,7 +340,9 @@ describe("sending while a manual compaction holds the session", () => {
     await act(async () => {
       releaseSend?.();
     });
-    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Queued", expect.anything()));
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith("Waiting to send", expect.anything()),
+    );
 
     await act(async () => {
       releaseCompact?.();

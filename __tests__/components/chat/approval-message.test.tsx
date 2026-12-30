@@ -79,7 +79,7 @@ describe("ApprovalMessage", () => {
     expect(screen.getByText("Send Email")).toBeInTheDocument();
     expect(screen.getByText("Delete Task")).toBeInTheDocument();
     // Nothing says the script can reach further than the list.
-    expect(screen.queryByText(/reach tools it does not name/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/may also use other tools/)).not.toBeInTheDocument();
   });
 
   it("says when the covered list may not be the whole plan", () => {
@@ -96,7 +96,7 @@ describe("ApprovalMessage", () => {
     );
 
     expect(screen.getByText("One approval covers this call:")).toBeInTheDocument();
-    expect(screen.getByText(/reach tools it does not name/)).toBeInTheDocument();
+    expect(screen.getByText(/may also use other tools/)).toBeInTheDocument();
   });
 
   it("shows labeled fields and hides the raw-arguments dump by default", () => {

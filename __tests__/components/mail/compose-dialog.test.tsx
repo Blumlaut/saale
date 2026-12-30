@@ -113,7 +113,7 @@ describe("ComposeDialog", () => {
       fireEvent.click(screen.getByRole("button", { name: /send/i }));
     });
 
-    expect(toast.warning).toHaveBeenCalledWith("Email sent, but no copy could be filed in Sent");
+    expect(toast.warning).toHaveBeenCalledWith("Email sent. The copy could not be saved in Sent.");
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

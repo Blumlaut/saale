@@ -102,12 +102,11 @@ export function PluginInstallDialog({ open, onOpenChange, onInstalled }: PluginI
             autoFocus
           />
           <p className="text-muted-foreground text-xs">
-            A name, a scope, or a pinned version. Pi loads it from{" "}
-            <span className="font-mono">pi.extensions</span>.
+            Enter a package name, a scope, or a pinned version.
           </p>
           <p className="text-muted-foreground flex items-start gap-1.5 text-xs">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-            The package runs with the server&apos;s permissions.
+            This package can run code with Saale&apos;s access. Install only packages you trust.
           </p>
           {error && <p className="text-destructive text-xs break-words">{error}</p>}
         </form>

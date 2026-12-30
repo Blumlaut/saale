@@ -286,7 +286,7 @@ export function PersonalitySection() {
 
             <PromptSection
               title="Custom chat instructions"
-              description="These instructions are appended to Saale's default behavior. Use them to add specific rules, preferences, or formatting guidelines."
+              description="Add rules for how Saale replies."
               icon={MessageSquare}
               label="Custom Instructions"
               placeholder="e.g. Always respond in German. / Prefer bullet points. / Never use markdown headings..."
@@ -301,7 +301,7 @@ export function PersonalitySection() {
 
             <PromptSection
               title="Project instructions"
-              description="Used by project chats only, in place of the custom chat instructions above. Project chats also read their project's AGENTS.md and skills from the folder."
+              description="Used in project chats instead of the instructions above."
               icon={Terminal}
               label="Project Instructions"
               placeholder="e.g. Never add a dependency without asking. / One commit per behaviour change. / Match the surrounding code style..."

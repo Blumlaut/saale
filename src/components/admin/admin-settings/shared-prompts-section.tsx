@@ -139,7 +139,7 @@ export function SharedPromptsSection() {
       <ConfirmDialog
         open={pendingDelete !== null}
         title={`Delete /${pendingDelete?.name ?? "prompt"}?`}
-        description="It leaves every account's / menu on their next chat. Prompts they wrote themselves of the same name stay."
+        description="This prompt will be removed from every account's / menu. Personal prompts with the same name will stay."
         onOpenChange={(open) => !open && setPendingDelete(null)}
         onConfirm={async () => {
           if (pendingDelete) await remove(pendingDelete.id);

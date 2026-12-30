@@ -11,7 +11,7 @@ import { createChatSession, discardChatSessions, sessionContext, settle } from "
  * picker behind `/edit`.
  */
 
-const COMPOSER = 'textarea[placeholder="Message Saale..."]';
+const COMPOSER = 'textarea[placeholder="Message Saale"]';
 const LISTBOX = '[role="listbox"]';
 const HIGHLIGHT = '[data-slot="composer-highlight"]';
 

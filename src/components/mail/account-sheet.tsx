@@ -302,11 +302,11 @@ export function AccountSheet({ open, onOpenChange, onSuccess, account }: Account
         if (syncErrors.length > 0) {
           // The account exists, but it is not usable yet. say so instead of
           // closing the sheet as if the setup had worked.
-          toast.error("Account saved, but the first sync failed", {
-            description: `${syncErrors[0]}. edit the account to fix its server settings.`,
+          toast.error("Account saved. The first check for new mail failed.", {
+            description: `${syncErrors[0]}. Edit the account to fix the server settings.`,
           });
         } else if (created.sync?.pending) {
-          toast.info("Account saved. the first sync is still running");
+          toast.info("Account saved. The first check for new mail is still running.");
         }
       }
 

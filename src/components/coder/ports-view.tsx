@@ -43,12 +43,12 @@ function EmptyState({ enabled }: { enabled: boolean }) {
   );
 }
 
-function LoopbackHint({ port }: { port: number }) {
+function LoopbackHint() {
   return (
     <div className="flex shrink-0 flex-col gap-1 border-t px-3 py-3">
-      <p className="text-xs font-medium">Port {port} only listens on 127.0.0.1</p>
+      <p className="text-xs font-medium">This server only answers on this machine</p>
       <p className="text-muted-foreground text-xs">
-        Nothing outside the container can reach that address. Start the server on{" "}
+        Other devices cannot reach it. Start it on{" "}
         <code className="font-mono text-[11px]">0.0.0.0</code> instead, for example{" "}
         <code className="font-mono text-[11px]">npm run dev -- --host 0.0.0.0</code>.
       </p>
@@ -75,7 +75,7 @@ export function PortsView({ view }: { view: ReturnType<typeof usePorts> }) {
     setStopping(port);
     try {
       await stop(port);
-      toast.success(`Stopped port ${port}`);
+      toast.success(`Stopped the server on port ${port}`);
     } catch (err) {
       console.error(`Failed to stop port ${port}:`, err);
       toast.error(err instanceof Error ? err.message : "Could not stop that server");
@@ -154,7 +154,7 @@ export function PortsView({ view }: { view: ReturnType<typeof usePorts> }) {
         <EmptyState enabled={data?.enabled === true} />
       )}
 
-      {loopback ? <LoopbackHint port={loopback.port} /> : null}
+      {loopback ? <LoopbackHint /> : null}
     </div>
   );
 }

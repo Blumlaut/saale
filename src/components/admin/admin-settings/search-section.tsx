@@ -331,7 +331,7 @@ export function SearchSection() {
         <SettingsRow
           htmlFor="search-categories"
           label="Categories"
-          description="Used when a search names no engine."
+          description="Used when no search engine is chosen."
         >
           <MultiSelect
             id="search-categories"
@@ -380,7 +380,7 @@ export function SearchSection() {
         <NumberRow
           id="search-results"
           label="Results per search"
-          description="How many results a search returns when the model asks for no number."
+          description="How many results to return when no number is given."
           value={String(
             resultsPerCall ?? settings?.webSearchResultsPerCall ?? DEFAULT_RESULTS_PER_CALL,
           )}
