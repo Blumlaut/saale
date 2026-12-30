@@ -25,7 +25,9 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
 import { useFeatures } from "@/components/providers/features-provider";
-import { postJson } from "@/lib/http";
+import { fetchJson, postJson } from "@/lib/http";
+import { SearchSelect } from "@/components/ui/search-select";
+import type { GithubUserRepository } from "@/lib/github/user-repositories";
 import { resolveProjectToolConfig } from "@/lib/pi/tool-config";
 import { useCoderToolDefaults } from "@/hooks/use-coder-tool-defaults";
 import type { ToolCategoryKey } from "@/lib/pi/tool-categories";
@@ -100,6 +102,11 @@ export function ProjectCreateDialog({
   const [kind, setKind] = useState<ProjectKind>("code");
   const [name, setName] = useState("");
   const [cloneUrl, setCloneUrl] = useState("");
+  /** The picked repository, when the source is the picker instead of a pasted URL. */
+  const [pickedRepo, setPickedRepo] = useState<GithubUserRepository | null>(null);
+  const [repoSource, setRepoSource] = useState<"pick" | "url">("pick");
+  const [repositories, setRepositories] = useState<GithubUserRepository[]>([]);
+  const [repoError, setRepoError] = useState<string | null>(null);
   const [ownWorktree, setOwnWorktree] = useState(true);
   const [branch, setBranch] = useState("");
   /** The remote's own branch, asked for once the clone URL is known. */
@@ -124,6 +131,10 @@ export function ProjectCreateDialog({
     setKind("code");
     setName("");
     setCloneUrl("");
+    setPickedRepo(null);
+    setRepoSource("pick");
+    setRepositories([]);
+    setRepoError(null);
     setOwnWorktree(true);
     setBranch("");
     setDetectedBranch(null);
@@ -137,6 +148,25 @@ export function ProjectCreateDialog({
   const canLeaveDetails = Boolean(projectName || cloneUrl.trim());
   const cloneSource = cloneUrl.trim();
   const code = kind === "code";
+
+  // The picker is only a hint: no credential answers with an empty list and
+  // the pasted URL stays. Read once per opening, like the tool defaults.
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetchJson<{ repositories?: GithubUserRepository[] }>("/api/coder/projects/repositories")
+      .then((body) => {
+        if (!cancelled && Array.isArray(body.repositories)) setRepositories(body.repositories);
+      })
+      .catch((err: unknown) => {
+        console.error("Failed to list GitHub repositories:", err);
+        if (!cancelled)
+          setRepoError(err instanceof Error ? err.message : "Failed to list repositories");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     setDetectedBranch(null);
@@ -311,21 +341,78 @@ export function ProjectCreateDialog({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-2">
-                <Label htmlFor="project-clone">Clone URL</Label>
-                <Input
-                  id="project-clone"
-                  value={cloneUrl}
-                  onChange={(event) => setCloneUrl(event.target.value)}
-                  placeholder="https://github.com/owner/repo.git"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <p className="text-muted-foreground text-xs break-all">
-                  Optional. Leave it empty to start a folder with its own git history. For a private
-                  repo, set GH_TOKEN under Settings → Integrations.
-                </p>
-              </div>
+              {code && repoSource === "pick" && repositories.length > 0 ? (
+                <div className="grid grid-cols-1 gap-2">
+                  <Label htmlFor="project-repo">GitHub repository</Label>
+                  <SearchSelect
+                    id="project-repo"
+                    placeholder="Pick a repository"
+                    searchPlaceholder="Search repositories"
+                    emptyLabel="No repository matches that search."
+                    value={pickedRepo?.cloneUrl ?? ""}
+                    onChange={(next) => {
+                      const repo = repositories.find((item) => item.cloneUrl === next) ?? null;
+                      setPickedRepo(repo);
+                      setCloneUrl(repo?.cloneUrl ?? "");
+                    }}
+                    options={[
+                      {
+                        value: "",
+                        label: "No repository",
+                        hint: "Start a folder with its own git history",
+                      },
+                      ...repositories.map((repo) => ({
+                        value: repo.cloneUrl,
+                        label: repo.fullName,
+                        hint: `${repo.isPrivate ? "Private" : "Public"}${repo.defaultBranch ? ` · ${repo.defaultBranch}` : ""}`,
+                      })),
+                    ]}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    Optional. Leave it empty to start a folder with its own git history.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="justify-self-start"
+                    onClick={() => setRepoSource("url")}
+                  >
+                    Use a URL instead
+                  </Button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-2">
+                  <Label htmlFor="project-clone">Clone URL</Label>
+                  <Input
+                    id="project-clone"
+                    value={cloneUrl}
+                    onChange={(event) => {
+                      setCloneUrl(event.target.value);
+                      setPickedRepo(null);
+                    }}
+                    placeholder="https://github.com/owner/repo.git"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <p className="text-muted-foreground text-xs break-all">
+                    Optional. Leave it empty to start a folder with its own git history. For a
+                    private repo, set GH_TOKEN under Settings → Integrations.
+                    {repoError ? ` GitHub repositories could not be listed: ${repoError}` : ""}
+                  </p>
+                  {code && repositories.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="justify-self-start"
+                      onClick={() => setRepoSource("pick")}
+                    >
+                      Pick from GitHub
+                    </Button>
+                  )}
+                </div>
+              )}
             </>
           )}
 

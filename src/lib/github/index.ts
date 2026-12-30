@@ -18,3 +18,4 @@ export * from "./env";
 export * from "./reconcile";
 export * from "./cli";
 export * from "./issues";
+export * from "./user-repositories";
