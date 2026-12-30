@@ -682,6 +682,44 @@ test.describe("coder panel", () => {
     await context.close();
   });
 
+  test("asks about a selection in a commit diff", async ({ browser }) => {
+    const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
+    await page.route(/\/commit-diff\?/, (route) => {
+      const url = new URL(route.request().url());
+      return route.fulfill({
+        json: url.searchParams.get("path")
+          ? {
+              path: "src/a.ts",
+              binary: false,
+              original: "old\n",
+              modified: "new\n",
+              preview: null,
+            }
+          : {
+              files: [{ path: "src/a.ts", originalPath: null, status: "M", added: 1, deleted: 1 }],
+            },
+      });
+    });
+    await page.getByText("add the coder panel with a subject").first().click();
+    await page.getByText("a.ts", { exact: true }).first().click();
+
+    // The modified side is the second editor in the inline diff.
+    const modifiedEditor = page.locator(".monaco-editor").last();
+    await expect(modifiedEditor).toBeVisible({ timeout: 30_000 });
+    await modifiedEditor.locator(".view-lines").click();
+    await page.keyboard.press("ControlOrMeta+A");
+
+    const chip = page.locator('[data-slot="selection-ask-chip"]:visible');
+    await expect(chip).toBeVisible();
+    await expect(chip).toHaveCSS("opacity", "1");
+    await chip.getByRole("button", { name: "Ask about this selection" }).click();
+
+    const composer = page.locator('textarea[placeholder="Message Saale..."]:visible').first();
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(new RegExp(`In \`src/a\\.ts:1 \\(modified\\)\`:\\n> new`));
+    await context.close();
+  });
+
   test("asks about a selection in the markdown preview", async ({ browser }) => {
     const { context, page } = await openCoder(browser, `/dashboard/coder/${PROJECT_ID}/${CHAT_ID}`);
     await shown(page, '[role="tab"][aria-label="Files"]').click();

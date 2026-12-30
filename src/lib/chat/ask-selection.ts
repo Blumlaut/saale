@@ -16,6 +16,8 @@ export interface AskedSelection {
   /** 1-based first and last line, when the viewer knows them. */
   startLine?: number;
   endLine?: number;
+  /** Which side of a diff the selection came from. */
+  side?: "original" | "modified";
 }
 
 type AskListener = (selection: AskedSelection) => void;
@@ -58,11 +60,13 @@ export function useAskAvailable(): boolean {
 }
 
 /** The source line a selection is quoted under, in backticks for markdown. */
-function sourceLine({ path, startLine, endLine }: AskedSelection): string {
-  if (startLine === undefined) return `\`${path}\``;
+function sourceLine({ path, startLine, endLine, side }: AskedSelection): string {
+  if (startLine === undefined) {
+    return side ? `\`${path} (${side})\`` : `\`${path}\``;
+  }
   const range =
     endLine !== undefined && endLine !== startLine ? `${startLine}-${endLine}` : `${startLine}`;
-  return `\`${path}:${range}\``;
+  return side ? `\`${path}:${range} (${side})\`` : `\`${path}:${range}\``;
 }
 
 /** The composer block for a selection: where it came from, then the quote. */

@@ -9,6 +9,8 @@ import { fetchJson } from "@/lib/http";
 import { formatRelativeDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { basenameOf, languageFromPath, previewKindFromPath } from "@/lib/editor/editor-utils";
+import { askSelection, useAskAvailable } from "@/lib/chat/ask-selection";
+import type { MonacoDiffSelection } from "@/components/editor/monaco-diff-view";
 import { DiffImage } from "./diff-image";
 import {
   CommitFileList,
@@ -62,10 +64,20 @@ export function CommitDiffView({
 }) {
   const mode = useColorMode();
   const { files, error: filesError, loading: filesLoading } = useCommitFiles(sessionId, commit.sha);
+
   const [selectedPath, setSelectedPath] = useState<string | null>(initialPath);
   const [content, setContent] = useState<CommitDiffFileContent | null>(null);
   const [contentError, setContentError] = useState<string | null>(null);
   const [loadingContent, setLoadingContent] = useState(initialPath !== null);
+  // Ask hands a marked diff selection to the mounted chat composer.
+  const askAvailable = useAskAvailable();
+  const askFromDiff = useCallback(
+    (selection: MonacoDiffSelection) => {
+      if (selectedPath) askSelection({ path: selectedPath, ...selection });
+    },
+    [selectedPath],
+  );
+
   // Rapid clicks must not let a slow response for one file land on another.
   const requestRef = useRef(0);
   const shaRef = useRef(commit.sha);
@@ -205,6 +217,7 @@ export function CommitDiffView({
               modified={content.modified ?? ""}
               language={languageFromPath(content.path)}
               mode={mode}
+              {...(askAvailable ? { onAskSelection: askFromDiff } : {})}
             />
           ) : null
         ) : (

@@ -13,7 +13,18 @@ import { useEffect, useRef, useState } from "react";
 import type * as monaco from "monaco-editor";
 import { initMonaco } from "@/lib/editor/monaco";
 import type { ColorMode } from "@/lib/theme";
+import {
+  ASK_SELECTION_CHIP,
+  SelectionChip,
+  type SelectionAnchor,
+} from "@/components/shared/selection-chip";
 import { MONACO_FONT, MonacoSurface, useMonacoTheme } from "./monaco-surface";
+import { askStateFromEditor, type MonacoAskState, type MonacoSelection } from "./monaco-ask";
+
+/** A selection in one side of a diff, with the side it came from. */
+export interface MonacoDiffSelection extends MonacoSelection {
+  side: "original" | "modified";
+}
 
 export interface MonacoDiffViewProps {
   /** File path, used for language detection and the model ids. */
@@ -24,6 +35,8 @@ export interface MonacoDiffViewProps {
   language: string;
   mode: ColorMode;
   fontSize?: number;
+  /** When set, a selection on either side offers an Ask pill above it. */
+  onAskSelection?: (selection: MonacoDiffSelection) => void;
 }
 
 export function MonacoDiffView({
@@ -33,12 +46,17 @@ export function MonacoDiffView({
   language,
   mode,
   fontSize = 12,
+  onAskSelection,
 }: MonacoDiffViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const diffRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   const originalModelRef = useRef<monaco.editor.ITextModel | null>(null);
   const modifiedModelRef = useRef<monaco.editor.ITextModel | null>(null);
   const [ready, setReady] = useState(false);
+  const [ask, setAsk] = useState<MonacoAskState | null>(null);
+  const [lastAskAnchor, setLastAskAnchor] = useState<SelectionAnchor | null>(null);
+  const onAskSelectionRef = useRef(onAskSelection);
+  const askSideRef = useRef<MonacoDiffSelection["side"]>("modified");
 
   // Latest props — the mount effect closes over the first render's values, so
   // the models start from whatever the caller has by the time the host boots.
@@ -48,7 +66,8 @@ export function MonacoDiffView({
   useEffect(() => {
     originalRef.current = original;
     modifiedRef.current = modified;
-  }, [original, modified]);
+    onAskSelectionRef.current = onAskSelection;
+  }, [original, modified, onAskSelection]);
 
   useEffect(() => {
     let disposed = false;
@@ -94,6 +113,30 @@ export function MonacoDiffView({
         });
         diff.setModel({ original: originalModel, modified: modifiedModel });
         diffRef.current = diff;
+
+        // Each side is its own editor, so each tracks its own selection.
+        // The pill reports the side, since the two line ranges differ.
+        const sides = [
+          { side: "original" as const, editor: diff.getOriginalEditor(), model: originalModel },
+          { side: "modified" as const, editor: diff.getModifiedEditor(), model: modifiedModel },
+        ];
+        for (const { side, editor: sideEditor, model: sideModel } of sides) {
+          const syncAsk = () => {
+            if (disposed || sideModel.isDisposed()) return;
+            const state = askStateFromEditor(sideEditor, sideModel);
+            if (!state) {
+              setAsk(null);
+              return;
+            }
+            askSideRef.current = side;
+            setLastAskAnchor(state.anchor);
+            setAsk(state);
+          };
+          sideEditor.onDidChangeCursorSelection(syncAsk);
+          sideEditor.onDidScrollChange(() => setAsk(null));
+          sideEditor.onDidBlurEditorWidget(() => setAsk(null));
+          sideEditor.onDidFocusEditorWidget(syncAsk);
+        }
         setReady(true);
 
         // A file that changed at line 900 should not open at line 1. The call
@@ -144,5 +187,29 @@ export function MonacoDiffView({
 
   useMonacoTheme(mode);
 
-  return <MonacoSurface containerRef={containerRef} ready={ready} label="Opening diff…" />;
+  const askNow = () => {
+    if (!ask) return;
+    // The pill sits over the side that produced it, so record which one.
+    onAskSelectionRef.current?.({
+      text: ask.text,
+      startLine: ask.startLine,
+      endLine: ask.endLine,
+      side: askSideRef.current,
+    });
+    setAsk(null);
+  };
+
+  return (
+    <div className="relative h-full w-full">
+      <MonacoSurface containerRef={containerRef} ready={ready} label="Opening diff…" />
+      {onAskSelection ? (
+        <SelectionChip
+          anchor={ask?.anchor ?? lastAskAnchor}
+          visible={ask !== null}
+          chip={ASK_SELECTION_CHIP}
+          onClick={askNow}
+        />
+      ) : null}
+    </div>
+  );
 }

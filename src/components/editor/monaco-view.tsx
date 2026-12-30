@@ -18,19 +18,9 @@ import {
   type SelectionAnchor,
 } from "@/components/shared/selection-chip";
 import { MONACO_FONT, MonacoSurface, useMonacoTheme } from "./monaco-surface";
+import { askStateFromEditor, type MonacoAskState, type MonacoSelection } from "./monaco-ask";
 
-/** The trimmed text of a Monaco selection and the lines it spans. */
-export interface MonacoSelection {
-  text: string;
-  /** 1-based. */
-  startLine: number;
-  /** 1-based. */
-  endLine: number;
-}
-
-interface AskState extends MonacoSelection {
-  anchor: SelectionAnchor;
-}
+export type { MonacoSelection } from "./monaco-ask";
 
 export interface MonacoViewProps {
   content: string;
@@ -60,7 +50,7 @@ export function MonacoView({
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const modelRef = useRef<monaco.editor.ITextModel | null>(null);
   const [ready, setReady] = useState(false);
-  const [ask, setAsk] = useState<AskState | null>(null);
+  const [ask, setAsk] = useState<MonacoAskState | null>(null);
   const [lastAskAnchor, setLastAskAnchor] = useState<SelectionAnchor | null>(null);
 
   // Latest props — the mount effect closes over the first render's values, so
@@ -122,40 +112,13 @@ export function MonacoView({
         const liveModel = model;
         const syncAsk = () => {
           if (disposed || liveModel.isDisposed()) return;
-          const selection = liveEditor.getSelection();
-          const asked =
-            selection && !selection.isEmpty() ? liveModel.getValueInRange(selection).trim() : "";
-          if (!selection || !asked) {
+          const state = askStateFromEditor(liveEditor, liveModel);
+          if (!state) {
             setAsk(null);
             return;
           }
-          const start = liveEditor.getScrolledVisiblePosition(selection.getStartPosition());
-          const end = liveEditor.getScrolledVisiblePosition(selection.getEndPosition());
-          if (!start || !end) {
-            setAsk(null);
-            return;
-          }
-          const endPosition = selection.getEndPosition();
-          // A selection ending at column 1 stops after the previous line's
-          // newline, so the range ends on the line with selected text.
-          const endLine =
-            endPosition.column === 1 && endPosition.lineNumber > selection.startLineNumber
-              ? endPosition.lineNumber - 1
-              : endPosition.lineNumber;
-          const anchor: SelectionAnchor = {
-            top: start.top,
-            bottom: end.top + end.height,
-            centerX:
-              selection.startLineNumber === endLine ? (start.left + end.left) / 2 : start.left,
-            viewportHeight: liveEditor.getLayoutInfo().height,
-          };
-          setLastAskAnchor(anchor);
-          setAsk({
-            text: asked,
-            startLine: selection.startLineNumber,
-            endLine,
-            anchor,
-          });
+          setLastAskAnchor(state.anchor);
+          setAsk(state);
         };
         liveEditor.onDidChangeCursorSelection(syncAsk);
         liveEditor.onDidScrollChange(() => setAsk(null));
