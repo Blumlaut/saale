@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askStateFromEditor } from "@/components/editor/monaco-ask";
+import { askStateFromEditor, isAskableSelection } from "@/components/editor/monaco-ask";
 import type * as monaco from "monaco-editor";
 
 function fakeEditor(selection: unknown, visible: Record<string, unknown>) {
@@ -24,6 +24,21 @@ function selection(startLine: number, startColumn: number, endLine: number, endC
     getEndPosition: () => ({ lineNumber: endLine, column: endColumn }),
   };
 }
+
+describe("isAskableSelection", () => {
+  it("accepts a non-blank selection and rejects an empty or blank one", () => {
+    const editor = fakeEditor(selection(1, 1, 1, 4), { "1": { top: 0, left: 0, height: 16 } });
+    expect(isAskableSelection(editor, fakeModel("new"))).toBe(true);
+    expect(isAskableSelection(editor, fakeModel("   "))).toBe(false);
+    const empty = {
+      isEmpty: () => true,
+      startLineNumber: 1,
+      getStartPosition: () => ({ lineNumber: 1, column: 1 }),
+      getEndPosition: () => ({ lineNumber: 1, column: 1 }),
+    };
+    expect(isAskableSelection(fakeEditor(empty, {}), fakeModel("new"))).toBe(false);
+  });
+});
 
 describe("askStateFromEditor", () => {
   it("reports the trimmed text, lines and anchor for a selection", () => {

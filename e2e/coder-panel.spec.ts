@@ -703,10 +703,14 @@ test.describe("coder panel", () => {
     await page.getByText("add the coder panel with a subject").first().click();
     await page.getByText("a.ts", { exact: true }).first().click();
 
-    // The modified side is the second editor in the inline diff.
+    // The modified side is the last editor in the inline diff. Its real
+    // view-lines come after the inline zone that shows the original side.
     const modifiedEditor = page.locator(".monaco-editor").last();
     await expect(modifiedEditor).toBeVisible({ timeout: 30_000 });
-    await modifiedEditor.locator(".view-lines").click();
+    // The inline zone for the original side renders after the diff computes,
+    // and the editor moves until it does. Wait for both view-lines to settle.
+    await expect.poll(() => modifiedEditor.locator(".view-lines").count()).toBe(2);
+    await modifiedEditor.locator(".view-lines").last().click();
     await page.keyboard.press("ControlOrMeta+A");
 
     const chip = page.locator('[data-slot="selection-ask-chip"]:visible');
