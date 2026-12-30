@@ -136,6 +136,19 @@ describe("sweepUserWorktrees", () => {
     expect(result.forgotten).toBe(0);
     expect(mocks.updateWorktree).not.toHaveBeenCalled();
   });
+
+  it("books a removal that never finished once its directory is gone", async () => {
+    mocks.findWorktrees.mockResolvedValue([
+      { sessionId: "chat-half", path: "worktrees/gone/c-half", status: "removing" },
+    ]);
+
+    await sweepUserWorktrees(USER);
+
+    expect(mocks.updateWorktree).toHaveBeenCalledWith({
+      where: { sessionId: "chat-half" },
+      data: { status: "removed", removedAt: expect.any(Date) },
+    });
+  });
 });
 
 describe("sweepUserWorktreesOnUse", () => {

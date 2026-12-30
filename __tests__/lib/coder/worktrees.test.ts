@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => {
     findProject: vi.fn(),
     findWorktree: vi.fn(),
     createWorktree: vi.fn(),
+    updateWorktree: vi.fn(),
+    deleteWorktreeDirectory: vi.fn(),
     addWorktree: vi.fn(),
     addWorktreeOnBranch: vi.fn(),
     fetchOrigin: vi.fn(),
@@ -64,6 +66,7 @@ vi.mock("@/lib/db", () => ({
     coderWorktree: {
       findUnique: (...args: unknown[]) => mocks.findWorktree(...args),
       create: (...args: unknown[]) => mocks.createWorktree(...args),
+      update: (...args: unknown[]) => mocks.updateWorktree(...args),
     },
   },
 }));
@@ -79,6 +82,7 @@ vi.mock("@/lib/coder/git", () => ({
   listWorktrees: (...args: unknown[]) => mocks.listWorktrees(...args),
   pruneWorktrees: (...args: unknown[]) => mocks.pruneWorktrees(...args),
   removeWorktree: (...args: unknown[]) => mocks.removeWorktree(...args),
+  deleteWorktreeDirectory: (...args: unknown[]) => mocks.deleteWorktreeDirectory(...args),
   runGit: (...args: unknown[]) => mocks.runGit(...args),
   runInWorkspace: (...args: unknown[]) => mocks.runInWorkspace(...args),
   shellQuote: (value: string) => `'${value}'`,
@@ -159,6 +163,8 @@ beforeEach(async () => {
   mocks.listWorktrees.mockResolvedValue([]);
   mocks.pruneWorktrees.mockResolvedValue(undefined);
   mocks.removeWorktree.mockResolvedValue(undefined);
+  mocks.deleteWorktreeDirectory.mockResolvedValue(undefined);
+  mocks.updateWorktree.mockResolvedValue({});
   mocks.runGit.mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
   mocks.runInWorkspace.mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
   mocks.getPooled.mockReturnValue(undefined);
@@ -318,6 +324,40 @@ describe("ensureWorktree", () => {
       branch: "wt/c-chat1",
       base: "sha-start",
       envFiles: [],
+    });
+    expect(mocks.createWorktree).not.toHaveBeenCalled();
+  });
+
+  it("rebuilds a checkout whose removal was cut short", async () => {
+    mocks.findWorktree.mockResolvedValue({
+      id: "wt-1",
+      projectId: PROJECT.id,
+      sessionId: "chat-1",
+      path: "worktrees/saale/c-chat1",
+      branch: "wt/c-chat1",
+      baseSha: "sha-base",
+      status: "removing",
+    });
+    // The leftovers of the interrupted removal are still on disk.
+    await fs.mkdir(path.join(worktreeDir("chat-1"), "src"), { recursive: true });
+
+    const worktree = await ensureWorktree(USER, "chat-1");
+
+    expect(worktree).toEqual({
+      path: "worktrees/saale/c-chat1",
+      branch: "wt/c-chat1",
+      mode: "worktree",
+    });
+    // A half-deleted directory blocks `worktree add`, so it goes first.
+    expect(mocks.deleteWorktreeDirectory).toHaveBeenCalledWith(USER, "worktrees/saale/c-chat1");
+    expect(mocks.pruneWorktrees).toHaveBeenCalledWith(USER, "projects/saale");
+    expect(mocks.addWorktree).toHaveBeenCalledWith(
+      USER,
+      expect.objectContaining({ dir: "worktrees/saale/c-chat1", branch: "wt/c-chat1" }),
+    );
+    expect(mocks.updateWorktree).toHaveBeenCalledWith({
+      where: { sessionId: "chat-1" },
+      data: { status: "active", removedAt: null },
     });
     expect(mocks.createWorktree).not.toHaveBeenCalled();
   });
