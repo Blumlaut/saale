@@ -155,7 +155,7 @@ async function putAway(page: Page) {
 
 function panelButton(page: Page) {
   return page
-    .getByRole("button", { name: "Session panel", exact: true })
+    .getByRole("button", { name: "Files and automations", exact: true })
     .filter({ visible: true })
     .first();
 }

@@ -90,7 +90,7 @@ export function ContextCircle({ usage, turns = [], isCompacting, onCompact }: Co
     tooltipLines.push("No usage data yet");
   }
   if (!isCompacting) {
-    tooltipLines.push("Click to compact");
+    tooltipLines.push("Click to shorten this chat");
   }
   const tooltip = tooltipLines.join("\n");
 
@@ -167,10 +167,9 @@ export function ContextCircle({ usage, turns = [], isCompacting, onCompact }: Co
       <AlertDialog open={showConfirm} onOpenChange={setShowConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Compact conversation?</AlertDialogTitle>
+            <AlertDialogTitle>Shorten this chat?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will summarize the conversation history to reduce context usage. Some detail may
-              be lost.
+              Saale will shorten older messages. Some detail may be lost.
               {usage && percent !== null && (
                 <span className="block pt-1 text-xs">
                   {formatTokens(usage.contextTokens ?? 0)} / {formatTokens(contextWindow)} tokens (
@@ -187,7 +186,7 @@ export function ContextCircle({ usage, turns = [], isCompacting, onCompact }: Co
                 onCompact();
               }}
             >
-              Compact
+              Shorten
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

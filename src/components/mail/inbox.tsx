@@ -337,15 +337,17 @@ export function Inbox({ onAddAccount }: { onAddAccount: () => void }) {
       const added = addedMessages(result);
       if (foldersFailed(result)) {
         toast.warning(
-          added > 0 ? `Synced, ${added} new, some folders failed` : "Some folders failed",
+          added > 0
+            ? `${added} new messages. Some folders did not update.`
+            : "Some folders did not update. Try again.",
         );
       } else {
-        toast.success(added > 0 ? `Synced, ${added} new` : "Mail is up to date");
+        toast.success(added > 0 ? `${added} new messages` : "Mail is up to date");
       }
       await refresh();
     } catch (err) {
       console.error("Failed to sync the mail accounts:", err);
-      toast.error("Failed to sync");
+      toast.error("Could not update mail. Try again.");
     } finally {
       setSyncing(false);
     }

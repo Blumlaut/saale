@@ -33,7 +33,7 @@ export function CoderSection() {
       <PageSection title="Commits">
         <SettingsRow
           htmlFor="commit-attribution"
-          label="Attribution trailer"
+          label="Attribution line"
           description="Adds the line below to every commit a project chat writes."
         >
           <Switch
@@ -45,7 +45,7 @@ export function CoderSection() {
         <SettingsRow
           htmlFor="commit-attribution-line"
           label="Attribution line"
-          description={`One trailer, on one line. A variable in it is filled in before the chat starts. Empty writes "${DEFAULT_ATTRIBUTION_LINE}".`}
+          description="One line added to each commit. Leave it empty to use the default line."
         >
           <Input
             id="commit-attribution-line"

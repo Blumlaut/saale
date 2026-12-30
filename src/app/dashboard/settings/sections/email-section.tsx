@@ -285,15 +285,15 @@ export function EmailSection() {
         title={
           confirmTarget?.action === "delete"
             ? `Delete the ${confirmTarget.email} account?`
-            : `Re-download every message in ${confirmTarget?.email ?? "this account"}?`
+            : `Download every message in ${confirmTarget?.email ?? "this account"} again?`
         }
         description={
           confirmTarget?.action === "delete"
-            ? "Its synced messages go with it. This cannot be undone."
-            : "The messages already stored are deleted and fetched again from the server."
+            ? "Its messages will be removed. This cannot be undone."
+            : "Saved messages will be removed and downloaded again."
         }
         confirmLabel={confirmTarget?.action === "delete" ? "Delete" : "Continue"}
-        busyLabel={confirmTarget?.action === "delete" ? "Deleting…" : "Re-downloading…"}
+        busyLabel={confirmTarget?.action === "delete" ? "Deleting…" : "Downloading…"}
         onOpenChange={(open) => !open && setConfirmTarget(null)}
         onConfirm={runConfirmed}
       />

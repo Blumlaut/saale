@@ -19,7 +19,7 @@ export function ProviderErrorNotice({ error }: { error: string }) {
     <div className="border-destructive/30 bg-destructive/5 rounded-2xl border px-4 py-3">
       <div className="text-destructive flex items-center gap-2 text-xs font-medium">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-        <span>Provider error</span>
+        <span>Something went wrong with the AI service</span>
         {status !== undefined && (
           <span className="border-destructive/30 rounded px-1.5 py-0.5 text-[10px] tabular-nums">
             {status}

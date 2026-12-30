@@ -230,7 +230,7 @@ describe("WorktreePanel: a failed setup script", () => {
   it("says nothing when the checkout was built cleanly", () => {
     renderPanel(STATE);
 
-    expect(screen.queryByText("Setup script failed")).toBeNull();
+    expect(screen.queryByText("Setup did not finish")).toBeNull();
   });
 
   it("warns above the header, so no view can hide it", async () => {
@@ -243,11 +243,11 @@ describe("WorktreePanel: a failed setup script", () => {
       },
     });
 
-    expect(screen.getByText("Setup script failed")).toBeTruthy();
+    expect(screen.getByText("Setup did not finish")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show the setup script's error" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the setup error" }));
 
-    expect(await screen.findByText("Exit 127")).toBeTruthy();
+    expect(await screen.findByText("Error code 127")).toBeTruthy();
     expect(screen.getByText(/npm: not found/)).toBeTruthy();
   });
 });

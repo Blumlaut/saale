@@ -155,7 +155,7 @@ describe("ProjectSettingsSheet", () => {
     await screen.findByDisplayValue("Saale Web");
 
     fireEvent.click(screen.getByRole("tab", { name: "Chats" }));
-    fireEvent.click(await screen.findByRole("switch", { name: "Own worktree per chat" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Separate files for each chat" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
@@ -186,7 +186,7 @@ describe("ProjectSettingsSheet", () => {
     await screen.findByDisplayValue("Saale Web");
 
     fireEvent.click(screen.getByRole("tab", { name: "Setup" }));
-    fireEvent.change(await screen.findByLabelText("Run after a checkout is made"), {
+    fireEvent.change(await screen.findByLabelText("Run when a chat starts"), {
       target: { value: "   " },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

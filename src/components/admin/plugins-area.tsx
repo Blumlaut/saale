@@ -223,11 +223,11 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
   const reloadSessions = async () => {
     setBusy("reload");
     try {
-      const result = await postJson<{ evicted: number }>("/api/admin/plugins/reload", {});
+      await postJson("/api/admin/plugins/reload", {});
       await load();
       setNotice({
         tone: "success",
-        text: `Rebuilt ${result.evicted} session${result.evicted === 1 ? "" : "s"}`,
+        text: `Chats refreshed`,
       });
     } catch (err) {
       console.error("Failed to rebuild sessions:", err);
@@ -368,7 +368,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
                 />
                 <PageAction
                   icon={RotateCcw}
-                  label="Rebuild sessions"
+                  label="Refresh chats"
                   variant="secondary"
                   busy={busy === "reload"}
                   disabled={busy !== null}
@@ -399,7 +399,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
                       disabled={busy !== null}
                     >
                       <RotateCcw className="mr-2 h-4 w-4" />
-                      Rebuild sessions
+                      Refresh chats
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -698,7 +698,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
                   <Label htmlFor="plugins-ui" className="text-sm font-medium">
                     Dialogs in the chat
                   </Label>
-                  <Hint text="A plugin can ask a question through ctx.ui. The chat shows it, and the run waits for the answer." />
+                  <Hint text="A plugin can ask you a question in chat. Saale waits for your answer." />
                 </div>
                 <Switch
                   id="plugins-ui"
@@ -720,7 +720,7 @@ export function PluginsArea({ section }: { section: PluginsSection }) {
                   <Label htmlFor="plugins-dir" className="text-sm font-medium">
                     Directory
                   </Label>
-                  <Hint text="Empty falls back to PI_GLOBAL_PLUGINS_DIR, then the uploads volume." />
+                  <Hint text="Leave this empty to use the default folder." />
                 </div>
                 <Input
                   id="plugins-dir"

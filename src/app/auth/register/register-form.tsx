@@ -100,7 +100,7 @@ export function RegisterForm({ telegram }: RegisterFormProps) {
     setLoading(false);
 
     if (error) {
-      setError(error.message || "Registration failed");
+      setError(error.message || "Could not create the account. Try again.");
       return;
     }
 

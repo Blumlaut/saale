@@ -25,17 +25,32 @@ export type GitActionRequest =
 
 /** The toast copy per action, so a button only says what it is doing. */
 const DONE: Record<GitActionRequest["action"], string> = {
-  fetch: "Fetched from the remote",
-  pull: "Pulled",
-  push: "Pushed",
-  commit: "Committed",
-  stage: "Staged",
-  unstage: "Unstaged",
-  discard: "Discarded",
-  branch: "Switched branch",
-  stash: "Stashed",
-  "stash-pop": "Restored the stash",
-  "undo-commit": "Undid the last commit",
+  fetch: "Updates downloaded",
+  pull: "Updates downloaded",
+  push: "Changes sent",
+  commit: "Changes saved",
+  stage: "Changes ready to save",
+  unstage: "Changes taken off the save list",
+  discard: "Changes discarded",
+  branch: "Switched branches",
+  stash: "Changes put aside",
+  "stash-pop": "Put-aside changes restored",
+  "undo-commit": "Last save undone",
+};
+
+/** What a failed action says, in the same words as the button. */
+const FAILED: Record<GitActionRequest["action"], string> = {
+  fetch: "Could not download updates",
+  pull: "Could not download updates",
+  push: "Could not send changes",
+  commit: "Could not save changes",
+  stage: "Could not prepare changes",
+  unstage: "Could not remove changes from the save list",
+  discard: "Could not discard changes",
+  branch: "Could not switch branches",
+  stash: "Could not put changes aside",
+  "stash-pop": "Could not restore put-aside changes",
+  "undo-commit": "Could not undo the last save",
 };
 
 /**
@@ -61,7 +76,7 @@ export function useGitActions(sessionId: string, onDone: () => void) {
       } catch (err) {
         console.error(`git ${body.action} failed for ${sessionId}:`, err);
         const message = err instanceof Error ? err.message : "Could not run that git command";
-        toast.error(`${DONE[body.action]} failed`, { description: message.slice(0, 300) });
+        toast.error(FAILED[body.action], { description: message.slice(0, 300) });
         return false;
       } finally {
         setRunning(null);

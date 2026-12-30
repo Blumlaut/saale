@@ -176,9 +176,7 @@ export function CommitList({
   onOpenFile: (commit: CoderCommit, path: string) => void;
 }) {
   if (commits.length === 0) {
-    return (
-      <p className="text-muted-foreground px-3 py-2 text-xs">No commits on this branch yet.</p>
-    );
+    return <p className="text-muted-foreground px-3 py-2 text-xs">No saves on this branch yet.</p>;
   }
 
   return (

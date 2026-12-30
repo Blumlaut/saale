@@ -49,7 +49,7 @@ const ACCESS_OPTIONS: SegmentedOption<ShareAccess>[] = SHARE_ACCESSES.map((value
 
 const ACCESS_HINTS: Record<ShareAccess, string> = {
   public: "Anyone holding the link can read this chat.",
-  account: "A viewer has to sign in to this instance to read this chat.",
+  account: "Only people signed in to Saale can read this chat.",
 };
 
 export function ShareButton({ sessionId }: ShareButtonProps) {

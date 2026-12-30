@@ -108,8 +108,8 @@ const DELIVERY_OPTIONS = [
 ];
 
 const WORKTREE_MODE_OPTIONS = [
-  { value: "per-fire", label: "A fresh worktree every fire" },
-  { value: "sticky", label: "One chat and worktree for the whole thread" },
+  { value: "per-fire", label: "Start a new chat each time" },
+  { value: "sticky", label: "Keep using the same chat" },
 ];
 
 const THINKING_OPTIONS = THINKING_LEVEL_OPTIONS.map((option) => ({
@@ -499,9 +499,8 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                   className="max-h-72 min-h-36 font-mono text-xs whitespace-pre"
                 />
                 <p className="text-muted-foreground text-xs">
-                  Return <code>undefined</code> when there is nothing to report, which is the usual
-                  answer. Keep state between checks with <code>store()</code> and{" "}
-                  <code>load()</code>. Leave it empty and every tick wakes the agent instead.
+                  Return nothing when there is nothing new. Leave the script empty to run the agent
+                  every time.
                 </p>
               </div>
 
@@ -583,9 +582,8 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
 
               {deliver === "silent" && (
                 <p className="text-muted-foreground text-xs">
-                  Nothing is woken and no tokens are spent. The script sends the message itself with{" "}
-                  <code>await tools.telegram_send({"{ message }"})</code>. What it returns is kept
-                  as a note in the log.
+                  The agent stays out of this. Your script sends the message, and Saale keeps a note
+                  of the result.
                 </p>
               )}
 
@@ -642,9 +640,9 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                     </Field>
 
                     <Field
-                      label="Keep finished chats (minutes)"
+                      label="Keep finished chats for (minutes)"
                       htmlFor="watcher-retention"
-                      hint="A per-fire chat goes once this has passed and its branch is pushed and clean."
+                      hint="Finished chats are removed after this time, once their work is saved."
                     >
                       <Input
                         id="watcher-retention"
@@ -748,9 +746,9 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field
-                  label="Cooldown (minutes)"
+                  label="Minimum time between reports (minutes)"
                   htmlFor="watcher-cooldown"
-                  hint="Shortest gap between two reports. 0 lets every one through."
+                  hint="0 lets every report through."
                 >
                   <Input
                     id="watcher-cooldown"
@@ -762,7 +760,7 @@ export function WatcherDialog({ open, onOpenChange, onSuccess, watcher }: Watche
                 </Field>
 
                 <Field
-                  label="Stop after (fires)"
+                  label="Stop after this many reports"
                   htmlFor="watcher-max-fires"
                   hint="1 makes it a one-off. Empty keeps it running."
                 >

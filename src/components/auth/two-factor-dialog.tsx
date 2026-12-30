@@ -95,7 +95,7 @@ function EnableFlow({ onFinished, onCancel }: { onFinished: () => void; onCancel
     });
     setLoading(false);
     if (error || !data || data.method !== "totp") {
-      setError(error?.message || "Failed to start two-factor setup");
+      setError(error?.message || "Could not start two-factor setup. Try again.");
       return;
     }
     setEnableData({ totpURI: data.totpURI, backupCodes: data.backupCodes });
@@ -243,7 +243,7 @@ function PasswordActionFlow({
       const { error } = await authClient.twoFactor.disable({ password });
       setLoading(false);
       if (error) {
-        setError(error.message || "Failed to disable two-factor");
+        setError(error.message || "Could not turn off two-factor. Try again.");
         return;
       }
       onSuccess();
@@ -252,7 +252,7 @@ function PasswordActionFlow({
     const { data, error } = await authClient.twoFactor.generateBackupCodes({ password });
     setLoading(false);
     if (error || !data) {
-      setError(error?.message || "Failed to generate backup codes");
+      setError(error?.message || "Could not create backup codes. Try again.");
       return;
     }
     setGeneratedCodes(data.backupCodes);

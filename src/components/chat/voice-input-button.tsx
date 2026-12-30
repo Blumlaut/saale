@@ -176,7 +176,7 @@ export function VoiceInputButton({ onText }: VoiceInputButtonProps) {
         role="status"
       >
         {overCancel
-          ? "Release to throw it away"
+          ? "Release to discard"
           : locked
             ? "Tap the timer to stop"
             : "Slide up to keep recording, or tap to stop"}

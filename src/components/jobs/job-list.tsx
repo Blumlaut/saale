@@ -247,7 +247,9 @@ export function JobList({ onRefresh, onEdit, action }: JobListProps) {
               />
             ) : jobs.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-8 text-center">
-                <p className="text-muted-foreground text-sm">No jobs configured</p>
+                <p className="text-muted-foreground text-sm">
+                  No jobs yet. Create one to run work on a schedule.
+                </p>
               </div>
             ) : (
               jobs.map((job, i) => {

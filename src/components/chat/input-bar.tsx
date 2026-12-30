@@ -617,7 +617,7 @@ export function InputBar({
             onScroll={(e) => {
               if (highlightRef.current) highlightRef.current.scrollTop = e.currentTarget.scrollTop;
             }}
-            placeholder="Message Saale..."
+            placeholder="Message Saale"
             className={cn(
               "relative max-h-[200px] min-h-[40px] w-full resize-none border-0 bg-transparent p-2 leading-6 shadow-none focus-visible:ring-0",
               "placeholder:text-muted-foreground",
@@ -651,8 +651,8 @@ export function InputBar({
           size="icon"
           onClick={handleSubmit}
           disabled={!canSend}
-          aria-label={willQueue ? "Queue message" : "Send message"}
-          title={willQueue ? "Queue. sent when the current response finishes" : undefined}
+          aria-label={willQueue ? "Wait to send" : "Send message"}
+          title={willQueue ? "Send after Saale finishes answering" : undefined}
         >
           {willQueue ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
         </Button>

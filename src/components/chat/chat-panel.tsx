@@ -147,7 +147,7 @@ export function ChatPanel({
         const status = (err as FetchError).status;
         setError(
           status === 404
-            ? "That file is not in the workspace any more."
+            ? "That file is gone."
             : err instanceof Error
               ? err.message
               : "Could not open the file",
@@ -214,7 +214,7 @@ export function ChatPanel({
               key={fileTarget}
               target={fileTarget}
               dense
-              emptyHint="Files an agent writes and files you upload land here."
+              emptyHint="Files Saale creates and files you upload appear here."
               onOpenFile={(entry) => {
                 files.open(entry);
                 onTabChange("file");
@@ -249,7 +249,7 @@ export function ChatPanelSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <SessionPanelSheet open={open} onOpenChange={onOpenChange} title="Session panel">
+    <SessionPanelSheet open={open} onOpenChange={onOpenChange} title="Files and automations">
       <ChatPanel {...panel} />
     </SessionPanelSheet>
   );

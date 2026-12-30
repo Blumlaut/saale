@@ -38,7 +38,7 @@ describe("MessageList provider errors", () => {
       />,
     );
 
-    expect(screen.getByText("Provider error")).toBeInTheDocument();
+    expect(screen.getByText("Something went wrong with the AI service")).toBeInTheDocument();
     expect(screen.getByText("Invalid max_tokens value")).toBeInTheDocument();
   });
 
@@ -63,7 +63,7 @@ describe("MessageList provider errors", () => {
     render(<MessageList messages={[message({ id: "a1", content: "All good" })]} />);
 
     expect(screen.getByText("All good")).toBeInTheDocument();
-    expect(screen.queryByText("Provider error")).not.toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong with the AI service")).not.toBeInTheDocument();
   });
 
   it("replaces the thinking indicator with retry progress during a backoff", () => {
@@ -88,6 +88,6 @@ describe("MessageList provider errors", () => {
     );
 
     expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
-    expect(screen.queryByText("Provider error")).not.toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong with the AI service")).not.toBeInTheDocument();
   });
 });

@@ -42,7 +42,7 @@ export function SessionStatusTab({
           <ContextDonut turns={turns} />
         ) : (
           <p className="text-muted-foreground text-xs">
-            No turn has reported what it cost yet. Send a message to fill this in.
+            No cost yet. Send a message to see it here.
           </p>
         )}
         {messages && messages.length > 0 && last && (
@@ -50,7 +50,7 @@ export function SessionStatusTab({
             {messages.length} {messages.length === 1 ? "message" : "messages"} · Last active{" "}
             {formatRelativeDate(last.createdAt)}
             {compactions > 0 &&
-              ` · Compacted ${compactions} ${compactions === 1 ? "time" : "times"}`}
+              ` · Shortened ${compactions} ${compactions === 1 ? "time" : "times"}`}
           </p>
         )}
       </section>

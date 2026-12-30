@@ -120,7 +120,7 @@ describe("ContextCircle", () => {
 
     expect(screen.getByRole("button")).toHaveAttribute(
       "aria-label",
-      "Context 32K/128K (25%)\nIn 1K · Out 500\nClick to compact",
+      "Context 32K/128K (25%)\nIn 1K · Out 500\nClick to shorten this chat",
     );
     expect(screen.queryByText("Model")).not.toBeInTheDocument();
   });
@@ -152,7 +152,7 @@ describe("ContextCircle", () => {
 
     expect(screen.getByRole("button")).toHaveAttribute(
       "aria-label",
-      "Context usage unavailable\nIn 1K · Out 500\nClick to compact",
+      "Context usage unavailable\nIn 1K · Out 500\nClick to shorten this chat",
     );
   });
 
@@ -160,7 +160,7 @@ describe("ContextCircle", () => {
     render(<ContextCircle usage={null} turns={[]} isCompacting={false} onCompact={() => {}} />);
 
     const ring = screen.getByRole("button");
-    expect(ring).toHaveAttribute("aria-label", "No usage data yet\nClick to compact");
+    expect(ring).toHaveAttribute("aria-label", "No usage data yet\nClick to shorten this chat");
     const fill = ring.querySelectorAll("circle")[1];
     expect(fill?.getAttribute("strokeDashoffset")).toBe(fill?.getAttribute("strokeDasharray"));
   });
@@ -173,7 +173,7 @@ describe("ContextCircle", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(onCompact).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Compact" }));
+    fireEvent.click(screen.getByRole("button", { name: "Shorten" }));
     expect(onCompact).toHaveBeenCalledTimes(1);
   });
 
@@ -185,6 +185,6 @@ describe("ContextCircle", () => {
     expect(ring).toBeDisabled();
     fireEvent.click(ring);
     expect(onCompact).not.toHaveBeenCalled();
-    expect(screen.queryByText("Compact conversation?")).not.toBeInTheDocument();
+    expect(screen.queryByText("Shorten this chat?")).not.toBeInTheDocument();
   });
 });

@@ -33,14 +33,14 @@ export function SetupFailureNotice({ failure }: { failure: CoderSetupFailure | n
       className="border-destructive/30 bg-destructive/5 border-b px-2 py-2"
     >
       <CollapsibleTrigger
-        aria-label={open ? "Hide the setup script's error" : "Show the setup script's error"}
+        aria-label={open ? "Hide the setup error" : "Show the setup error"}
         className="group hover:bg-destructive/10 flex w-full items-start gap-2 rounded-lg px-1 py-1 text-left transition-colors duration-150"
       >
         <AlertTriangle className="text-destructive mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 flex-1">
-          <span className="text-destructive block text-xs font-medium">Setup script failed</span>
+          <span className="text-destructive block text-xs font-medium">Setup did not finish</span>
           <span className="text-muted-foreground block text-xs break-words">
-            Its dependencies may be missing in this worktree.
+            Some files may be missing, so commands might not run.
           </span>
         </span>
         <ChevronRight className="text-muted-foreground mt-0.5 h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90" />
@@ -49,7 +49,9 @@ export function SetupFailureNotice({ failure }: { failure: CoderSetupFailure | n
       <CollapsibleContent>
         <div className="mt-1.5 min-w-0 px-1">
           <p className="console-label flex items-center gap-1.5">
-            <span>{failure.exitCode === null ? "Did not run" : `Exit ${failure.exitCode}`}</span>
+            <span>
+              {failure.exitCode === null ? "Did not run" : `Error code ${failure.exitCode}`}
+            </span>
             {when && <span aria-hidden>·</span>}
             {when && <span>{when}</span>}
           </p>

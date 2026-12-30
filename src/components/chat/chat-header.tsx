@@ -144,7 +144,7 @@ export function ChatHeader({
         // the label overflows narrow rows.
         <span className="text-muted-foreground hidden items-center gap-1 text-xs @[30rem]:flex">
           <Ghost className="h-3 w-3" />
-          temporary
+          Temporary
         </span>
       )}
       {subagentOf && (
@@ -208,9 +208,9 @@ export function ChatHeader({
               "h-8 w-8 shrink-0 md:h-9",
               sessionPanelOpen && "bg-accent/70 text-foreground",
             )}
-            aria-label="Session panel"
+            aria-label="Files and automations"
             aria-pressed={sessionPanelOpen}
-            title="Workspace, files and automations"
+            title="Files and automations"
             onClick={onToggleSessionPanel}
           >
             <FolderTree className="h-4 w-4" />

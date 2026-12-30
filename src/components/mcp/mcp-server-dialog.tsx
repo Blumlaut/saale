@@ -85,7 +85,7 @@ const TRANSPORT_OPTIONS: { value: McpTransport; label: string; hint: string }[] 
   {
     value: "stdio",
     label: "Command in workspace",
-    hint: "A program run in your workspace that speaks MCP over stdin.",
+    hint: "Run a program on this server to connect it.",
   },
 ];
 
@@ -770,7 +770,7 @@ export function McpServerDialog({
           <DialogDescription>
             {isEditing
               ? "Where Saale reaches the server, how its tools are approved, and how it signs in."
-              : "Two steps to connect a server, then its tools. One more if it asks you to sign in."}
+              : "Connect the server, choose its tools, and sign in if asked."}
           </DialogDescription>
         </DialogHeader>
 
@@ -858,8 +858,8 @@ export function McpServerDialog({
                       <p className="text-destructive text-xs">{fieldError.message}</p>
                     ) : (
                       <p className="text-muted-foreground text-xs">
-                        Runs in your workspace container as you, so it reaches your files and the
-                        variables below. The first run may download packages.
+                        This runs on your server. It can use your files and the variables below. The
+                        first run may take longer.
                       </p>
                     )}
                   </div>
@@ -902,7 +902,7 @@ export function McpServerDialog({
                   {fieldError?.field === "url" ? (
                     <p className="text-destructive text-xs">{fieldError.message}</p>
                   ) : (
-                    <p className="text-muted-foreground text-xs">A streamable HTTP MCP endpoint.</p>
+                    <p className="text-muted-foreground text-xs">The web address of the service.</p>
                   )}
                 </div>
               )}

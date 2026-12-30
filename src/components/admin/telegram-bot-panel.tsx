@@ -94,7 +94,7 @@ function TelegramLoginBlock({ login }: { login: TelegramLoginStatus }) {
       {login.configured && !login.enabled && (
         <p className="text-destructive text-xs">
           {login.botId
-            ? `TELEGRAM_OIDC_CLIENT_ID is ${login.clientId}, but this bot's id is ${login.botId}. sign-in is off until they match.`
+            ? "The bot ID does not match the sign-in setting. Sign-in stays off until they match."
             : "Sign-in is off until this bot is switched on, since a login has nothing to link an account to otherwise."}
         </p>
       )}
@@ -186,7 +186,9 @@ export function TelegramBotPanel({ flat }: { flat?: boolean } = {}) {
         // The token is valid (getMe passed) but Telegram would not accept the
         // webhook. almost always an unreachable app URL. Delivery then comes
         // from the worker's poll, so this is a warning and not a failure.
-        toast.warning("Bot saved, but Telegram refused the webhook. the worker polls instead");
+        toast.warning(
+          "Saved. Telegram will not deliver updates directly, so Saale will check for them itself.",
+        );
       }
     } catch (err) {
       console.error("Failed to save the Telegram bot token:", err);

@@ -218,7 +218,7 @@ describe("dropping files on the chat", () => {
 
     // Crossing a child fires another enter/leave pair  the hint must not
     // flicker, and a leave that is still inside the zone must not clear it.
-    const composer = screen.getByPlaceholderText("Message Saale...");
+    const composer = screen.getByPlaceholderText("Message Saale");
     dispatchDrag(composer, "dragenter", { files: csv });
     dispatchDrag(composer, "dragleave", { files: csv, relatedTarget: zone });
     expect(screen.getByText("Drop files to attach")).toBeInTheDocument();
@@ -254,7 +254,7 @@ describe("dropping files on the chat", () => {
     // …and the file waits in the composer strip, not somewhere else.
     expect(screen.getByText("report.pdf")).toBeInTheDocument();
 
-    const composer = screen.getByPlaceholderText("Message Saale...");
+    const composer = screen.getByPlaceholderText("Message Saale");
     fireEvent.change(composer, { target: { value: "look at this" } });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Send message" }));

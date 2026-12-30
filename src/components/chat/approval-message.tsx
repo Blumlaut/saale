@@ -254,7 +254,7 @@ function BatchList({ batch }: { batch: ApprovalBatchData }) {
       </div>
       {batch.dynamic && (
         <p className="text-muted-foreground text-[11px]">
-          It can also reach tools it does not name. those ask on their own.
+          It may also use other tools. Those will ask separately.
         </p>
       )}
     </div>

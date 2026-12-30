@@ -169,7 +169,7 @@ test.describe("delete confirmation in the email section", () => {
     await page.getByRole("menuitem", { name: "Full Refresh" }).click();
 
     const box = page.getByRole("alertdialog");
-    await expect(box).toContainText(`Re-download every message in ${ACCOUNT.email}?`);
+    await expect(box).toContainText(`Download every message in ${ACCOUNT.email} again?`);
     expect(calls).toHaveLength(0);
 
     await box.getByRole("button", { name: "Continue" }).click();

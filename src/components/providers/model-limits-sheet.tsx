@@ -211,9 +211,7 @@ export function ModelLimitsSheet({
             </div>
 
             <p className="text-muted-foreground text-[11px]">
-              Pi compacts a conversation against these numbers and sends the output cap as the
-              request&apos;s token budget, so they have to describe this model on this endpoint. An
-              empty field inherits the endpoint&apos;s default.
+              These are the limits for this model. Leave a field empty to use the default.
             </p>
 
             {/* A diffusion model is offered a reference picture only when the

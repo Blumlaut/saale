@@ -822,8 +822,8 @@ export function ChatInterface({
               setQueuedMessages((prev) => settleQueuedMessage(prev, optimistic, saved));
               // Top-center: a bottom toast would cover the composer and the
               // queue strip it is talking about.
-              toast.info("Queued", {
-                description: "Sent as soon as the current response finishes.",
+              toast.info("Waiting to send", {
+                description: "It will send when Saale finishes answering.",
                 position: "top-center",
               });
               // No reconnect: the running generation already streams on this
@@ -834,9 +834,8 @@ export function ChatInterface({
             if (result.steered) {
               // The message denied the tool approval it arrived with. say so,
               // top-center: a bottom toast would cover the composer.
-              toast.info("Tool approval denied", {
-                description:
-                  "The pending request was denied and your message went straight to the agent.",
+              toast.info("Approval declined", {
+                description: "Saale will not run that step. Your message was sent instead.",
                 position: "top-center",
               });
             }
@@ -904,7 +903,7 @@ export function ChatInterface({
         setQueuedMessages((prev) => prev.map((m) => (m.id === messageId ? data.message : m)));
       } catch (err) {
         console.error("Failed to edit queued message:", err);
-        toast.error("Failed to update the queued message", {
+        toast.error("Could not save that change", {
           description: err instanceof Error ? err.message : "Something went wrong.",
         });
         await loadMessages();
@@ -920,7 +919,7 @@ export function ChatInterface({
         setQueuedMessages((prev) => prev.filter((m) => m.id !== messageId));
       } catch (err) {
         console.error("Failed to cancel queued message:", err);
-        toast.error("Failed to cancel the queued message", {
+        toast.error("Could not cancel that message", {
           description: err instanceof Error ? err.message : "Something went wrong.",
         });
         await loadMessages();
@@ -955,13 +954,13 @@ export function ChatInterface({
           "status" in err &&
           (err as { status?: number }).status === 409
         ) {
-          toast.info("Still busy", {
-            description: "The message stays queued and is sent as soon as the run finishes.",
+          toast.info("Saale is still answering", {
+            description: "Your message will send when the answer is done.",
           });
           await loadMessages();
         } else {
           console.error("Failed to send queued message now:", err);
-          toast.error("Failed to send the message now", {
+          toast.error("Could not send it now", {
             description: err instanceof Error ? err.message : "Something went wrong.",
           });
         }
@@ -996,7 +995,7 @@ export function ChatInterface({
           // The run in flight owns the chat: nothing was saved, and the loading
           // state belongs to that run, not to this edit.
           toast.info("Still answering", {
-            description: "Edit the message once the current response finishes.",
+            description: "Wait for the answer to finish, then edit it.",
           });
           void loadMessages();
           connect();
@@ -1005,7 +1004,7 @@ export function ChatInterface({
 
         setIsLoading(false);
         console.error("Failed to edit the message:", err);
-        toast.error("Failed to edit the message", {
+        toast.error("Could not save your edit", {
           description: err instanceof Error ? err.message : "Something went wrong.",
         });
         await loadMessages();
@@ -1035,11 +1034,11 @@ export function ChatInterface({
             { messageId },
           );
           broadcastChatsChanged();
-          toast.success("Branched into a new chat");
+          toast.success("Started a new chat from here");
           router.push(forked.href);
         } catch (err) {
           console.error("Failed to branch the chat:", err);
-          toast.error("Could not branch this chat", {
+          toast.error("Could not start a new chat from here", {
             description: err instanceof Error ? err.message : "Something went wrong.",
           });
         } finally {

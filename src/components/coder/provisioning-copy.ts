@@ -12,8 +12,8 @@ export const PROVISIONING_STEP_COPY: Record<
   { label: string; detail: string }
 > = {
   worktree: {
-    label: "Preparing the checkout",
-    detail: "This chat gets a branch of the project to work on.",
+    label: "Preparing this chat's files",
+    detail: "This takes a moment. Your chat will open when it is done.",
   },
   setup: {
     label: "Running setup script",

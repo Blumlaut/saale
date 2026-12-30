@@ -381,9 +381,8 @@ export function ProjectsIndex() {
               <FolderPlus className="text-muted-foreground h-8 w-8" />
               <p className="text-sm font-medium">No projects yet</p>
               <p className="text-muted-foreground max-w-md text-sm leading-relaxed">
-                A project is a folder in your workspace. A documents project keeps notes and tables
-                your chats work on together; a code project works in a checkout with branches and
-                pull requests.
+                A project groups chats around one set of files. A documents project keeps notes and
+                tables your chats work on together; a code project uses branches and pull requests.
               </p>
               <Button size="sm" onClick={() => setCreating(true)}>
                 <Plus className="h-4 w-4" />

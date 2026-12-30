@@ -51,7 +51,7 @@ function TickBadge({ status }: { status: string }) {
           className="bg-orange-500/10 text-orange-600 dark:text-orange-400"
         >
           <Zap className="mr-1 h-3 w-3" />
-          Fired
+          Ran
         </Badge>
       );
     case "reported":
@@ -79,7 +79,7 @@ function TickBadge({ status }: { status: string }) {
       return (
         <Badge variant="secondary" className="bg-blue-500/10 text-blue-600 dark:text-blue-400">
           <Timer className="mr-1 h-3 w-3" />
-          Cooling down
+          Waiting
         </Badge>
       );
     case "finished":
@@ -244,7 +244,9 @@ export function WatcherList({ onRefresh, onEdit, action }: WatcherListProps) {
             ) : watchers.length === 0 ? (
               <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
                 <Radar className="text-muted-foreground/30 mb-3 h-10 w-10" />
-                <p className="text-muted-foreground text-sm">No automations configured</p>
+                <p className="text-muted-foreground text-sm">
+                  No automations yet. Create one to check for news on a schedule.
+                </p>
                 <p className="text-muted-foreground mt-1 text-xs">
                   An automation runs on a schedule and wakes the agent when its script reports
                   something. Without a script it wakes the agent on every tick.

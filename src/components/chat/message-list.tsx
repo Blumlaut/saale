@@ -709,7 +709,7 @@ export const MessageList = memo(
               <div className="text-muted-foreground flex items-center gap-2">
                 <AlertTriangle className="text-destructive h-4 w-4 shrink-0" />
                 <span className="min-w-0 text-sm break-words">
-                  <span className="text-destructive font-medium">Provider error</span>{" "}
+                  <span className="text-destructive font-medium">Something went wrong</span>{" "}
                   <span>
                     {formatProviderError(retry.errorMessage).message}. retrying ({retry.attempt} of{" "}
                     {retry.maxAttempts})...

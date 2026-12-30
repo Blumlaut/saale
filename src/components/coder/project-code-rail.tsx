@@ -95,7 +95,7 @@ export function ProjectCodeRail({
       await setThreadPin(project.id, pin.kind, pin.number, false);
     } catch (err) {
       console.error(`Failed to unpin ${pin.kind} #${pin.number} of ${project.name}:`, err);
-      toast.error("Could not unpin it", {
+      toast.error("Could not unpin this item", {
         description: err instanceof Error ? err.message : undefined,
       });
     }

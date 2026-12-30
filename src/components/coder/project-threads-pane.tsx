@@ -62,9 +62,12 @@ export function ProjectThreadsPane({
       await setThreadPin(project.id, thread.kind, thread.number, !isPinned(thread));
     } catch (err) {
       console.error(`Failed to change the pin of ${thread.kind} #${thread.number}:`, err);
-      toast.error(`Could not pin the ${copy.one}`, {
-        description: err instanceof Error ? err.message : undefined,
-      });
+      toast.error(
+        isPinned(thread) ? `Could not unpin the ${copy.one}` : `Could not pin the ${copy.one}`,
+        {
+          description: err instanceof Error ? err.message : undefined,
+        },
+      );
     } finally {
       setChangingPin(null);
     }

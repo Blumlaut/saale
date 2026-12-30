@@ -134,7 +134,7 @@ export function useEmailCompose(options?: { preferredAccountId?: string | null |
       if (result.sentFolder) {
         toast.success("Email sent");
       } else {
-        toast.warning("Email sent, but no copy could be filed in Sent");
+        toast.warning("Email sent. The copy could not be saved in Sent.");
       }
 
       // The draft has been sent, so its copy in Drafts is stale. A leftover draft

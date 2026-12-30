@@ -231,7 +231,7 @@ describe("AccountSheet server detection", () => {
 
     await vi.waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(toast.error).toHaveBeenCalledWith(
-      "Account saved, but the first sync failed",
+      "Account saved. The first check for new mail failed.",
       expect.objectContaining({ description: expect.stringContaining("Invalid login") }),
     );
     expect(onOpenChange).toHaveBeenCalledWith(false);

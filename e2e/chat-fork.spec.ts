@@ -272,7 +272,7 @@ test.describe("chat fork", () => {
 
       const newId = await landedOnBranch(page, sourceId);
       seeded.push(newId);
-      await expect(page.getByText("Branched into a new chat")).toBeVisible();
+      await expect(page.getByText("Started a new chat from here")).toBeVisible();
 
       // The new chat holds the conversation up to the answer that was picked.
       await expect(page.getByText("the first question", { exact: true })).toBeVisible();

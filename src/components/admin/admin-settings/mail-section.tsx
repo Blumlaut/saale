@@ -306,7 +306,7 @@ export function MailSection() {
           <ConfirmDialog
             open={removeOpen}
             title="Remove the mail relay?"
-            description="Verification links and password resets stop going out until a relay is configured again."
+            description="Password reset emails will stop until you set up a mail server again."
             confirmLabel="Remove"
             busyLabel="Removing…"
             onOpenChange={setRemoveOpen}

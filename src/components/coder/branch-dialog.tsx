@@ -53,7 +53,7 @@ export function NewBranchDialog({
         <DialogHeader>
           <DialogTitle>New branch</DialogTitle>
           <DialogDescription>
-            git creates it from the current commit and checks it out in this worktree.
+            This creates a new branch from where you are now and switches to it.
           </DialogDescription>
         </DialogHeader>
 
