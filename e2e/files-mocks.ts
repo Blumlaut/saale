@@ -106,7 +106,29 @@ export async function mockFiles(page: Page): Promise<void> {
   await page.route(/\/api\/infra\/machines$/, (route) =>
     route.fulfill({ json: { machines: [FILES_MACHINE] } }),
   );
-  await page.route(/\/api\/files\/list/, (route) => route.fulfill({ json: FILES_LISTING }));
+  await page.route(/\/api\/files\/list/, (route) => {
+    const asked = new URL(route.request().url()).searchParams.get("path");
+    // A folder answers with its own children, so expanding it nests rows
+    // under it instead of repeating the root.
+    route.fulfill({
+      json: asked
+        ? {
+            ...FILES_LISTING,
+            path: asked,
+            entries: [
+              {
+                name: "index.ts",
+                path: `${asked}/index.ts`,
+                kind: "file",
+                size: 42,
+                modified: 1_791_904_714_445,
+                writable: true,
+              },
+            ],
+          }
+        : FILES_LISTING,
+    });
+  });
   await page.route(/\/api\/files\/raw/, (route) =>
     route.request().url().includes("misnamed.md")
       ? // A `.md` whose bytes are not text: the name alone does not decide.

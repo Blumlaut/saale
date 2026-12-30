@@ -57,6 +57,23 @@ test.describe("files page", () => {
     await context.close();
   });
 
+  test("expands a folder in place and collapses it again", async ({ browser }) => {
+    const { context, page } = await openFiles(browser);
+
+    await shownText(page, FILES_NOTES).waitFor();
+    expect(await page.locator('button:has-text("index.ts"):visible').count()).toBe(0);
+
+    await page.getByRole("button", { name: "Expand src" }).first().click();
+    // The child nests under src instead of replacing the rows beside it.
+    await expect.poll(() => page.locator('button:has-text("index.ts"):visible').count()).toBe(1);
+    await expect(page.locator(`button:has-text("${FILES_NOTES}"):visible`).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Collapse src" }).first().click();
+    await expect.poll(() => page.locator('button:has-text("index.ts"):visible').count()).toBe(0);
+
+    await context.close();
+  });
+
   test("opens the row menu on right click", async ({ browser }) => {
     const { context, page } = await openFiles(browser);
 

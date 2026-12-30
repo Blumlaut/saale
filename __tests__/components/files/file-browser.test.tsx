@@ -116,14 +116,24 @@ describe("FileBrowser", () => {
     expect(vi.mocked(fetchJson).mock.calls[0]?.[0]).toContain("target=user");
   });
 
-  it("opens a folder by listing it", async () => {
+  it("expands a folder in place and collapses it again", async () => {
+    listingPerRequest();
     renderBrowser();
-    fireEvent.click(await screen.findByText("artifacts"));
 
+    fireEvent.click(await screen.findByText("artifacts"));
     await waitFor(() => {
       const lastCall = vi.mocked(fetchJson).mock.calls.at(-1)?.[0] ?? "";
       expect(lastCall).toContain(`path=${encodeURIComponent(`${ROOT}/artifacts`)}`);
     });
+    // The children nest under the folder instead of replacing the list.
+    expect(screen.getAllByText("report.md").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("notes.txt").length).toBeGreaterThan(1);
+
+    const callsBefore = vi.mocked(fetchJson).mock.calls.length;
+    fireEvent.click(screen.getByLabelText("Collapse artifacts"));
+    await waitFor(() => expect(screen.getAllByText("notes.txt")).toHaveLength(1));
+    // Folding costs no request: the children are cached.
+    expect(vi.mocked(fetchJson).mock.calls.length).toBe(callsBefore);
   });
 
   it("downloads a single selected file directly and a mixed selection as a zip", async () => {
@@ -248,28 +258,16 @@ describe("FileBrowser", () => {
     expect(vi.mocked(fetchJson).mock.calls[0]?.[0]).toContain("hideDotfiles=0");
   });
 
-  it("goes home to the folder it was opened at", async () => {
+  it("roots the tree at the folder it was opened at", async () => {
     listingPerRequest();
     render(<FileBrowser target="user" rootPath="worktrees/c-1a2b3c4d" onOpenFile={openFile} />);
 
-    // At the worktree root there is nowhere to go back to.
     await screen.findByText("artifacts");
-    expect(screen.queryByRole("button", { name: "Home" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Up one folder" })).toBeNull();
-
     fireEvent.click(screen.getByText("artifacts"));
     const home = `${ROOT}/worktrees/c-1a2b3c4d`;
     await waitFor(() => {
       expect(vi.mocked(fetchJson).mock.calls.at(-1)?.[0]).toContain(
         `path=${encodeURIComponent(`${home}/artifacts`)}`,
-      );
-    });
-
-    fireEvent.click(await screen.findByRole("button", { name: "Home" }));
-
-    await waitFor(() => {
-      expect(vi.mocked(fetchJson).mock.calls.at(-1)?.[0]).toContain(
-        `path=${encodeURIComponent(home)}`,
       );
     });
   });
@@ -290,8 +288,8 @@ describe("FileBrowser", () => {
         `path=${encodeURIComponent("worktrees/c-2b3c4d5e")}`,
       );
     });
-    // The new worktree is home, so there is nowhere above it.
-    expect(screen.queryByRole("button", { name: "Up one folder" })).toBeNull();
+    // The new worktree roots the tree, so its rows are the ones on screen.
+    expect(await screen.findByText("artifacts")).toBeInTheDocument();
   });
 
   it("stays in the folder it is filtering when hidden files are toggled", async () => {
@@ -310,9 +308,13 @@ describe("FileBrowser", () => {
     fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Show hidden files" }));
 
     await waitFor(() => {
-      const lastCall = vi.mocked(fetchJson).mock.calls.at(-1)?.[0] ?? "";
-      expect(lastCall).toContain("hideDotfiles=0");
-      expect(lastCall).toContain(`path=${encodeURIComponent(folder)}`);
+      const calls = vi.mocked(fetchJson).mock.calls.map((call) => String(call[0]));
+      expect(
+        calls.some(
+          (call) =>
+            call.includes("hideDotfiles=0") && call.includes(`path=${encodeURIComponent(folder)}`),
+        ),
+      ).toBe(true);
     });
   });
 
