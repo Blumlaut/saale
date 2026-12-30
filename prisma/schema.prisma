@@ -357,7 +357,9 @@ model CoderWorktree {
   branch    String
   /// Commit the branch started from, for the ahead count.
   baseSha   String
-  status    String       @default("active") // "active" | "removed"
+  status    String       @default("active") // "active" | "removing" | "removed"
+  /// Lease of the pass that is deleting this checkout, renewed while it works.
+  removingAt DateTime?
   removedAt DateTime?
   createdAt DateTime     @default(now())
   project   CoderProject @relation(fields: [projectId], references: [id], onDelete: Cascade)

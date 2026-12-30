@@ -14,9 +14,10 @@
  *
  * A confirmed delete never gets stuck: git's own removal is tried with both
  * force flags, and the directory is deleted outright when git still refuses.
- * The row goes last, so a failure leaves something to retry, and it is marked
- * as removing before the first file goes, so a removal cut short by a restart
- * or a recreated container is finished by the next attempt.
+ * The row goes last, so a failure leaves something to retry, and it carries the
+ * removal's lease from before the first file is deleted to the end, so one
+ * removal runs at a time and a removal cut short by a restart is finished by
+ * the next attempt.
  */
 
 import { prisma } from "@/lib/db";
@@ -46,6 +47,23 @@ const REGENERATED_PATHS: readonly string[] = [".tmp", "next-env.d.ts"];
 
 /** How many changed paths a refusal names before it says "and N more". */
 const MAX_LISTED_PATHS = 5;
+
+/** How long a removal's claim on the row stands without a heartbeat from the pass holding it. */
+const REMOVAL_LEASE_MS = 30_000;
+
+/** How often the pass that is deleting renews its claim. */
+const REMOVAL_HEARTBEAT_MS = 10_000;
+
+/** How often a pass waiting on another one's removal looks again. */
+const REMOVAL_POLL_MS = 2_000;
+
+/** How long a pass waits for a removal another pass holds. */
+const REMOVAL_WAIT_MS = 15 * 60_000;
+
+/** Wait, without holding the event loop open. */
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
 
 /** What is left of an archive's budget, as an extra argument when there is one. */
 function timeoutArg(budget: CleanupBudget | undefined): [number?] {
@@ -80,6 +98,7 @@ export interface RemovedWorktree {
 
 /** A chat's checkout as a delete sees it, before anything is removed. */
 interface ChatCheckout {
+  sessionId: string;
   /** The project whose repo checkout belongs to. */
   projectId: string;
   /** The workspace-relative path of the checkout. */
@@ -143,6 +162,7 @@ async function readChatCheckout(
       : null;
 
   return {
+    sessionId,
     projectId: chat.projectId,
     path: worktree.path,
     branch: worktree.branch,
@@ -180,6 +200,87 @@ export async function releaseChatCheckout(
   }
 }
 
+/** What the row says about a removal another pass may be holding. */
+interface RemovalRow {
+  status: string;
+  removingAt: Date | null;
+}
+
+async function readRemovalRow(sessionId: string): Promise<RemovalRow | null> {
+  return prisma.coderWorktree.findUnique({
+    where: { sessionId },
+    select: { status: true, removingAt: true },
+  });
+}
+
+/** Whether someone is still deleting this checkout. */
+function claimIsHeld(row: RemovalRow): boolean {
+  if (row.status !== WORKTREE_REMOVING || row.removingAt === null) return false;
+  return Date.now() - row.removingAt.getTime() < REMOVAL_LEASE_MS;
+}
+
+/**
+ * Take the checkout for removal, or answer false when another pass holds it.
+ *
+ * `removingAt` is the lease: the pass that holds it renews it while it deletes,
+ * and a removal whose pass died is taken over once the lease runs out. A row
+ * marked as removing with no lease at all is one from before the lease existed.
+ */
+async function claimRemoval(sessionId: string): Promise<boolean> {
+  const now = new Date();
+  const stale = new Date(now.getTime() - REMOVAL_LEASE_MS);
+  const claimed = await prisma.coderWorktree.updateMany({
+    where: {
+      sessionId,
+      OR: [
+        { status: WORKTREE_ACTIVE },
+        { status: WORKTREE_REMOVING, removingAt: null },
+        { status: WORKTREE_REMOVING, removingAt: { lt: stale } },
+      ],
+    },
+    data: { status: WORKTREE_REMOVING, removingAt: now },
+  });
+  return claimed.count > 0;
+}
+
+/** Say the removal is still being worked on, so no other pass takes it over. */
+function holdRemoval(sessionId: string): () => void {
+  const timer = setInterval(() => {
+    void prisma.coderWorktree
+      .updateMany({
+        where: { sessionId, status: WORKTREE_REMOVING },
+        data: { removingAt: new Date() },
+      })
+      .catch((err: unknown) => {
+        console.error(`Failed to renew the removal claim of chat ${sessionId}:`, err);
+      });
+  }, REMOVAL_HEARTBEAT_MS);
+  // A removal is never a reason for the process to stay up.
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
+/** Wait for the pass holding this checkout's removal to finish or go stale. */
+async function waitForRemoval(
+  sessionId: string,
+  budget?: CleanupBudget,
+): Promise<"removed" | "claimable"> {
+  const deadline = Date.now() + REMOVAL_WAIT_MS;
+  for (;;) {
+    const row = await readRemovalRow(sessionId);
+    if (!row || row.status === WORKTREE_REMOVED) return "removed";
+    if (!claimIsHeld(row)) return "claimable";
+    if (Date.now() >= deadline) {
+      throw new CoderCleanupError(
+        "Another removal of this checkout is still running. Try again once it has finished.",
+        409,
+      );
+    }
+    budget?.secondsLeft();
+    await delay(REMOVAL_POLL_MS);
+  }
+}
+
 /**
  * Why a plain delete keeps this checkout, if it does.
  *
@@ -189,6 +290,20 @@ export async function releaseChatCheckout(
  * to lose, so it never blocks a delete.
  */
 async function keptWorkReason(
+  userId: string,
+  checkout: ChatCheckout,
+  budget?: CleanupBudget,
+): Promise<string | null> {
+  const reason = await refusalReason(userId, checkout, budget);
+  if (!reason) return null;
+  // A removal that took the checkout over while these checks ran is what
+  // emptied it, so what they read is that removal's doing, not work to keep.
+  const row = await readRemovalRow(checkout.sessionId);
+  return row?.status === WORKTREE_ACTIVE ? reason : null;
+}
+
+/** The refusal the checkout itself answers, before the row is asked again. */
+async function refusalReason(
   userId: string,
   checkout: ChatCheckout,
   budget?: CleanupBudget,
@@ -289,80 +404,85 @@ export async function removeChatWorktree(
 
     // Another pass may have started or finished this removal while this one
     // waited its turn, and the checkout this pass read is then already stale.
-    const row = await prisma.coderWorktree.findUnique({
-      where: { sessionId },
-      select: { status: true },
-    });
+    const row = await readRemovalRow(sessionId);
     if (!row || row.status === WORKTREE_REMOVED) return { path, removed: true };
-    const removalStarted = checkout.removalStarted || row.status === WORKTREE_REMOVING;
+    let resuming = checkout.removalStarted || row.status === WORKTREE_REMOVING;
 
-    if (!force && !removalStarted) {
+    if (!force && !resuming) {
       const reason = await keptWorkReason(userId, checkout, budget);
       if (reason) throw keptWork(reason);
     }
 
-    // The row says the removal started before the first file goes, so an
-    // attempt cut short is finished by the next one instead of looking like a
-    // checkout full of changes nobody committed.
-    await prisma.coderWorktree.updateMany({
-      where: { sessionId, status: WORKTREE_ACTIVE },
-      data: { status: WORKTREE_REMOVING },
-    });
+    // One removal at a time, whatever runs it: the claim on the row is held by
+    // whoever is deleting and renewed while it works, so a removal that takes
+    // minutes still has no second pass beside it.
+    while (!(await claimRemoval(sessionId))) {
+      if ((await waitForRemoval(sessionId, budget)) === "removed") {
+        return { path, removed: true };
+      }
+      resuming = true;
+    }
+
     // A resumed removal has to get past git's own dirty check: the files it
-    // reports missing are the ones the first attempt deleted.
-    const discard = force || removalStarted;
+    // reports missing are the ones the earlier attempt deleted.
+    const discard = force || resuming;
+    const release = holdRemoval(sessionId);
+    try {
+      // Everything the chat left running goes first, whether or not the
+      // directory is still there: a dev server started before it went keeps
+      // its deleted cwd.
+      await stopChatProcesses(userId, sessionId, {
+        ownCheckout: resolveCoderPath(userId, path),
+        ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
+      });
 
-    // Everything the chat left running goes first, whether or not the directory
-    // is still there: a dev server started before it went keeps its deleted cwd.
-    await stopChatProcesses(userId, sessionId, {
-      ownCheckout: resolveCoderPath(userId, path),
-      ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
-    });
-
-    if (checkoutExists) {
-      if (repoPath === null || !repoExists) {
-        // Nothing left to compare the checkout against, so what is in it is all
-        // that is left of the work done there.
-        await deleteWorktreeDirectory(userId, path, ...timeoutArg(budget));
-      } else {
-        try {
-          await removeWorktree(userId, {
-            repoDir: repoPath,
-            dir: path,
-            force: discard,
-            ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
-          });
-        } catch (err) {
-          if (err instanceof GitError && !discard) {
-            console.error(`git refused to remove ${path} for ${sessionId}:`, err);
-            // Out of time is the archive timing out, not a checkout to discard.
-            budget?.secondsLeft();
-            throw keptWork(err.message);
+      if (checkoutExists) {
+        if (repoPath === null || !repoExists) {
+          // Nothing left to compare the checkout against, so what is in it is
+          // all that is left of the work done there.
+          await deleteWorktreeDirectory(userId, path, ...timeoutArg(budget));
+        } else {
+          try {
+            await removeWorktree(userId, {
+              repoDir: repoPath,
+              dir: path,
+              force: discard,
+              ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
+            });
+          } catch (err) {
+            if (err instanceof GitError && !discard) {
+              console.error(`git refused to remove ${path} for ${sessionId}:`, err);
+              // Out of time is the archive timing out, not a checkout to discard.
+              budget?.secondsLeft();
+              throw keptWork(err.message);
+            }
+            throw err;
           }
-          throw err;
         }
       }
-    }
 
-    await prisma.coderWorktree.update({
-      where: { sessionId },
-      data: { status: WORKTREE_REMOVED, removedAt: new Date() },
-    });
-
-    if (repoExists && repoPath !== null) {
-      await deleteBranch(userId, {
-        repoDir: repoPath,
-        branch,
-        ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
-      }).catch((err: unknown) => {
-        // The chat is gone either way; a branch left behind is git's to explain.
-        console.error(`Failed to delete the branch ${branch} of ${sessionId}:`, err);
+      await prisma.coderWorktree.update({
+        where: { sessionId },
+        data: { status: WORKTREE_REMOVED, removedAt: new Date(), removingAt: null },
       });
+
+      if (repoExists && repoPath !== null) {
+        await deleteBranch(userId, {
+          repoDir: repoPath,
+          branch,
+          ...(budget ? { timeoutSeconds: budget.secondsLeft() } : {}),
+        }).catch((err: unknown) => {
+          // The chat is gone either way; a branch left behind is git's to explain.
+          console.error(`Failed to delete the branch ${branch} of ${sessionId}:`, err);
+        });
+      }
+
+      const poolKey = getPoolKey(userId, sessionId);
+      if (getPooledEntry(poolKey)) await removePooled(poolKey);
+
+      return { path, removed: true };
+    } finally {
+      release();
     }
-
-    const poolKey = getPoolKey(userId, sessionId);
-    if (getPooledEntry(poolKey)) await removePooled(poolKey);
-
-    return { path, removed: true };
   });
 }

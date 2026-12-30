@@ -122,6 +122,7 @@ beforeEach(async () => {
   mocks.removeWorktree.mockResolvedValue(undefined);
   mocks.deleteWorktreeDirectory.mockResolvedValue(undefined);
   mocks.updateWorktree.mockResolvedValue({});
+  mocks.markWorktree.mockResolvedValue({ count: 1 });
   mocks.runInWorkspace.mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
   mocks.pooledEntry.mockReturnValue(undefined);
   mocks.getActiveSessions.mockResolvedValue(new Set<string>());
@@ -152,7 +153,7 @@ describe("removeChatWorktree", () => {
     });
     expect(mocks.updateWorktree).toHaveBeenCalledWith({
       where: { sessionId: SESSION },
-      data: { status: "removed", removedAt: expect.any(Date) },
+      data: { status: "removed", removedAt: expect.any(Date), removingAt: null },
     });
   });
 

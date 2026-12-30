@@ -347,7 +347,7 @@ async function resolveWorktree(
     if (cutShort) {
       await prisma.coderWorktree.update({
         where: { sessionId },
-        data: { status: WORKTREE_ACTIVE, removedAt: null },
+        data: { status: WORKTREE_ACTIVE, removedAt: null, removingAt: null },
       });
     }
     return { path: row.path, branch: row.branch, changed: true, created: true };
