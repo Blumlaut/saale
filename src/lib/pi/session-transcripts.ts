@@ -102,7 +102,7 @@ export async function listTranscripts(dir: string): Promise<{
   const transcripts: SessionTranscript[] = [];
   const unreadable: string[] = [];
   for (const name of await transcriptFiles(dir)) {
-    const file = path.join(dir, name);
+    const file = path.join(/*turbopackIgnore: true*/ dir, name);
     const header = await readTranscriptHeader(file);
     if (!header) {
       console.error(`Pi transcript ${file} has no session header, leaving it alone`);
@@ -162,8 +162,11 @@ export async function repairSessionDirs(
   const root = options.root ?? sessionsRoot();
   const repairs: TranscriptDirRepair[] = [];
   for (const user of await childDirs(root)) {
-    for (const chat of await childDirs(path.join(root, user))) {
-      const repair = await repairSessionDir(path.join(root, user, chat), options);
+    for (const chat of await childDirs(path.join(/*turbopackIgnore: true*/ root, user))) {
+      const repair = await repairSessionDir(
+        path.join(/*turbopackIgnore: true*/ root, user, chat),
+        options,
+      );
       if (
         repair.cwdFixed.length > 0 ||
         repair.merged.length > 0 ||
@@ -178,11 +181,11 @@ export async function repairSessionDirs(
 }
 
 export function sessionsRoot(): string {
-  return path.join(getUploadsDir(), "pi_sessions");
+  return path.join(/*turbopackIgnore: true*/ getUploadsDir(), "pi_sessions");
 }
 
 export function archiveRoot(root = sessionsRoot()): string {
-  return path.join(path.dirname(root), "pi_sessions_replaced");
+  return path.join(/*turbopackIgnore: true*/ path.dirname(root), "pi_sessions_replaced");
 }
 
 export async function childDirs(dir: string): Promise<string[]> {
@@ -307,7 +310,7 @@ export async function mergeTranscripts(
   const conflict = await findIdConflict(transcripts);
   if (conflict) return conflict;
 
-  const tmp = path.join(dir, `.merge-${process.pid}-${Date.now()}.jsonl`);
+  const tmp = path.join(/*turbopackIgnore: true*/ dir, `.merge-${process.pid}-${Date.now()}.jsonl`);
   const out = createWriteStream(/*turbopackIgnore: true*/ tmp, { encoding: "utf8" });
   const written = new Set<string>();
   let leafId: string | null = null;
@@ -381,7 +384,7 @@ export async function archiveTranscripts(
   const userDir = path.dirname(dir);
   const root = path.dirname(userDir);
   const archiveDir = path.join(
-    archiveRoot(root),
+    /*turbopackIgnore: true*/ archiveRoot(root),
     path.basename(userDir),
     `${path.basename(dir)}-${stamp}`,
   );
@@ -390,8 +393,8 @@ export async function archiveTranscripts(
   for (const name of names) {
     try {
       await fs.rename(
-        /*turbopackIgnore: true*/ path.join(dir, name),
-        /*turbopackIgnore: true*/ path.join(archiveDir, name),
+        /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ dir, name),
+        /*turbopackIgnore: true*/ path.join(/*turbopackIgnore: true*/ archiveDir, name),
       );
       archived = true;
     } catch (err) {
