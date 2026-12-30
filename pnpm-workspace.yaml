@@ -8,6 +8,8 @@ overrides:
   'monaco-editor>dompurify': ^3.4.17
   # Prisma pins 3.20.0, which a ReDoS in Schema.TemplateLiteral affects.
   '@prisma/config>effect': ^3.22.5
+  # GHSA-42h4-gpjh-8xhf / GHSA-67qx-9g9r-35qr (domutils < 4.1.0)
+  domutils: ^4.1.2
   '@earendil-works/pi-ai>undici': ^8.12.4
   '@earendil-works/pi-coding-agent>undici': ^8.12.4
 allowBuilds:
