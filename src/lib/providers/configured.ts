@@ -18,7 +18,7 @@ import { CUSTOM_PROVIDER_ID, endpointProviderId, isEndpointProvider } from "@/li
 import { endpointName } from "@/lib/providers/endpoint";
 import { evictProviderRuntimes } from "@/lib/providers/evict";
 import { LLAMA_CPP_PROVIDER_ID } from "@/lib/providers/llama";
-import { createModelsStore } from "@/lib/providers/models-store";
+import { deleteOwnCatalog } from "@/lib/providers/models-store";
 import { environmentConfiguredProviders } from "@/lib/providers/environment";
 import { clearProviderModelReferences } from "@/lib/providers/references";
 import { parseProviderLimits } from "@/lib/providers/limits";
@@ -319,13 +319,10 @@ export async function deleteConfiguredProvider(
   // A llama.cpp catalog restored from the models store would keep listing
   // the disconnected server's models, so drop this scope's copy of it.
   if (provider === LLAMA_CPP_PROVIDER_ID) {
-    try {
-      await createModelsStore(
-        owner.userId ? { kind: "user", userId: owner.userId } : { kind: "global" },
-      ).delete(provider);
-    } catch (err) {
-      console.error(`Failed to drop the cached llama.cpp catalog for ${provider}:`, err);
-    }
+    await deleteOwnCatalog(
+      owner.userId ? { kind: "user", userId: owner.userId } : { kind: "global" },
+      provider,
+    );
   }
 
   if (owner.userId === null) {
