@@ -12,6 +12,7 @@ import {
   type ToolExposure,
 } from "@/lib/pi/tool-categories";
 import { createChatTools, createShowFileTool } from "@/lib/pi/tools/chat-tools";
+import { createParentChatTool } from "@/lib/pi/tools/parent-chat-tools";
 import { createMailTools } from "@/lib/pi/tools/mail-tools";
 import { createContactTools } from "@/lib/pi/tools/contact-tools";
 import { createJobTools } from "@/lib/pi/tools/job-tools";
@@ -69,6 +70,7 @@ async function implementedTools(): Promise<ToolDefinition[]> {
     createTelegramTools(userId, sessionId),
     createInfraTools(userId),
     createProjectTools(userId),
+    createParentChatTool(userId, "parent-session"),
     createSubagentTools(userId, sessionId),
     createSubagentSendTool(userId, sessionId),
     createSubagentReadTool(userId, sessionId),
@@ -183,7 +185,8 @@ describe("tool catalog ↔ implementation drift", () => {
     // what it needs to walk in; everything else is reachable once it searches.
     const listed = ALL_TOOL_INFOS.filter((info) => info.defaultExposure === "codemode");
     const notAList = listed.filter(
-      (info) => !info.name.includes("list") && info.name !== "chat_search",
+      (info) =>
+        !info.name.includes("list") && info.name !== "chat_search" && info.name !== "parent_chat",
     );
     expect(notAList.map((info) => info.name)).toEqual([]);
 

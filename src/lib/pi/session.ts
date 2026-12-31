@@ -130,6 +130,8 @@ export async function buildSessionDeps(options: {
   modelName: string | undefined;
   /** One build's shared row reads, when the caller is building a session. */
   sessionContext?: SessionBuildContext | undefined;
+  /** The parent of a side chat, so it can peek at the chat that started it. */
+  sideChatParentId?: string | null | undefined;
 }) {
   const { modelRuntime } = await buildModelRuntime(options.userId, options.sessionContext);
 
@@ -143,6 +145,7 @@ export async function buildSessionDeps(options: {
     toolPolicies: options.toolPolicies,
     modelRuntime,
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
+    ...(options.sideChatParentId ? { sideChatParentId: options.sideChatParentId } : {}),
   });
   allCustomTools.push(...resolvedTools);
 

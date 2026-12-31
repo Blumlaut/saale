@@ -14,6 +14,7 @@ import { featureForToolCategory } from "@/lib/permissions/features";
 import { withAbortSignal } from "./tool-abort";
 import { resolveImageCapabilities } from "./image-model";
 import { createChatTools, createShowFileTool } from "./tools/chat-tools";
+import { createParentChatTool } from "./tools/parent-chat-tools";
 import { createMailTools } from "./tools/mail-tools";
 import { createImageTools } from "./tools/image-tools";
 import { DEFAULT_IMAGE_SIZES } from "@/lib/providers/images/sizes";
@@ -209,6 +210,8 @@ export async function resolveTools(
     modelRuntime?: ModelRuntime;
     /** One build's shared row reads, when the caller is building a session. */
     sessionContext?: SessionBuildContext | undefined;
+    /** The parent of a side chat, so it can peek at the chat that started it. */
+    sideChatParentId?: string | null | undefined;
   },
 ): Promise<ToolDefinition[]> {
   const tools: ToolDefinition[] = [];
@@ -289,7 +292,12 @@ export async function resolveTools(
   // reachable from a codemode script; the gate and abort wrappers below both
   // spread the definition, so it survives them. Categories the user left alone
   // keep their registry default.
-  const exposed = applyToolExposure(permitted, options.exposure ?? {});
+  // A side chat reads its parent on demand, through the same exposure pass
+  // as every other tool.
+  const withPeek = options.sideChatParentId
+    ? [...permitted, createParentChatTool(userId, options.sideChatParentId)]
+    : permitted;
+  const exposed = applyToolExposure(withPeek, options.exposure ?? {});
 
   // ── Make every tool call cancellable ────────────────────────────────
   // Pi awaits tool execution and only checks the abort signal between tool

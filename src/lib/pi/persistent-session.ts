@@ -75,6 +75,8 @@ export async function createPersistentSession(options: {
   readOnlyShell?: boolean | undefined;
   /** The chat that started this one, when this session is a subagent. */
   parentSessionId?: string | null | undefined;
+  /** Set for a user-opened side chat, so it can peek at its parent. */
+  sideChatParentId?: string | null | undefined;
   /** Nobody can answer a card for this chat: a call that would ask is refused. */
   unattended?: boolean | undefined;
   /** Where the session runs, so only the servers switched on for it connect. */
@@ -99,6 +101,7 @@ export async function createPersistentSession(options: {
     modelProvider: options.modelProvider,
     modelName: options.modelName,
     ...(options.sessionContext ? { sessionContext: options.sessionContext } : {}),
+    ...(options.sideChatParentId ? { sideChatParentId: options.sideChatParentId } : {}),
   });
 
   // The workspace the session works in: a coder chat's worktree, or the

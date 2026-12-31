@@ -6,3 +6,6 @@
  * kept out of the chat lists, and is deleted once its reading lands.
  */
 export const TRIAGE_CHAT_ORIGIN = "triage";
+
+/** A scout the user opened from the Agents panel to ask about the main chat. */
+export const SIDE_CHAT_ORIGIN = "side-chat";
