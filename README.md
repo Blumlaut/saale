@@ -95,7 +95,7 @@ staged and what is not, the project's scripts and the recent commits.
 Docker with Compose v2, and a domain if you want HTTPS and coder previews.
 
 ```bash
-git clone https://github.com/Blumlaut/saale.git
+git clone https://github.com/saale-app/saale.git
 cd saale
 cp .env.example .env                            # fill in the four secrets
 docker compose -f docker-compose.prod.yml up -d

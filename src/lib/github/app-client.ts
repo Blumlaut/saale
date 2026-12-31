@@ -45,7 +45,7 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_ERROR_BODY = 300;
 
 /** What GitHub asks a caller to identify itself with. */
-const USER_AGENT = "saale (+https://github.com/Blumlaut/saale)";
+const USER_AGENT = "saale (+https://github.com/saale-app/saale)";
 const API_VERSION = "2022-11-28";
 
 /** The credential set an admin saved, already decrypted by the caller. */

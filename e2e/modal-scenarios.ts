@@ -46,7 +46,7 @@ export interface ModalScenario {
 const LATEST_RELEASE = {
   version: "2026.11.4",
   date: "2026-11-04",
-  url: "https://github.com/Blumlaut/saale/releases/tag/2026.11.4",
+  url: "https://github.com/saale-app/saale/releases/tag/2026.11.4",
   items: [
     {
       text: "add an arrow when a newer release is out, with the commands that update",

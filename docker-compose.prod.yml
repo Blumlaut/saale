@@ -17,7 +17,7 @@ services:
   # image, so the CLI comes from a real `npm ci` tree rather than a hand-built
   # closure of its dependencies.
   migrate:
-    image: ghcr.io/blumlaut/saale-worker:${SAALE_VERSION:-latest}
+    image: ghcr.io/saale-app/saale-worker:${SAALE_VERSION:-latest}
     container_name: saale-migrate
     restart: "no"
     depends_on:
@@ -30,7 +30,7 @@ services:
     command: ["migrate", "deploy"]
 
   web:
-    image: ghcr.io/blumlaut/saale:${SAALE_VERSION:-latest}
+    image: ghcr.io/saale-app/saale:${SAALE_VERSION:-latest}
     container_name: saale-web
     restart: unless-stopped
     ports:
@@ -88,7 +88,7 @@ services:
       start_period: 30s
 
   worker:
-    image: ghcr.io/blumlaut/saale-worker:${SAALE_VERSION:-latest}
+    image: ghcr.io/saale-app/saale-worker:${SAALE_VERSION:-latest}
     container_name: saale-worker
     restart: unless-stopped
     volumes:
@@ -200,7 +200,7 @@ services:
   # Owns every tenant container through the Docker socket. The socket is the
   # reason this is a separate service: web and worker never hold it.
   sandbox-exec:
-    image: ghcr.io/blumlaut/saale-worker:${SAALE_VERSION:-latest}
+    image: ghcr.io/saale-app/saale-worker:${SAALE_VERSION:-latest}
     container_name: saale-sandbox-exec
     restart: unless-stopped
     command: ["node", "sandbox.mjs"]
@@ -222,7 +222,7 @@ services:
       - SANDBOX_NETWORK=saale-sandbox
       # The containers this service starts run the pulled image, not a local
       # build's name.
-      - SANDBOX_CONTAINER_IMAGE=ghcr.io/blumlaut/saale-sandbox:${SAALE_VERSION:-latest}
+      - SANDBOX_CONTAINER_IMAGE=ghcr.io/saale-app/saale-sandbox:${SAALE_VERSION:-latest}
       - SANDBOX_USER=${SANDBOX_USER:-root}
       - SANDBOX_UID=${SANDBOX_UID:-1000}
       - SANDBOX_GID=${SANDBOX_GID:-1000}
@@ -242,7 +242,7 @@ services:
   # Pulls the image tenant containers run and exits. They are made from it by
   # the service above, outside this compose project.
   sandbox-image:
-    image: ghcr.io/blumlaut/saale-sandbox:${SAALE_VERSION:-latest}
+    image: ghcr.io/saale-app/saale-sandbox:${SAALE_VERSION:-latest}
     restart: "no"
     command: ["true"]
 

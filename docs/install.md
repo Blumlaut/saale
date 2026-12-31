@@ -11,7 +11,7 @@ Saale runs from published images, so a deployment is three files and a `pull`.
 
 ```bash
 mkdir saale && cd saale
-base="https://raw.githubusercontent.com/Blumlaut/saale/main"
+base="https://raw.githubusercontent.com/saale-app/saale/main"
 curl -fsSLO "$base/docker-compose.prod.yml"
 curl -fsSLO "$base/.env.example"
 mkdir -p searxng

@@ -18,7 +18,7 @@ interface ChangelogResponse {
 }
 
 /** Where the README explains how a deployment moves to a release. */
-const UPDATING_URL = "https://github.com/Blumlaut/saale#updating";
+const UPDATING_URL = "https://github.com/saale-app/saale#updating";
 
 /** A release's version and date, with whatever marks it out from the others. */
 function ReleaseHeader({

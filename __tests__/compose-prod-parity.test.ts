@@ -58,7 +58,7 @@ describe("the prod compose file", () => {
 
   it("pulls the app images under the release version", () => {
     for (const name of ["web", "worker", "migrate", "sandbox-exec"]) {
-      expect(prod.services[name]?.image, name).toContain("ghcr.io/blumlaut/");
+      expect(prod.services[name]?.image, name).toContain("ghcr.io/saale-app/");
       expect(prod.services[name]?.image, name).toContain("${SAALE_VERSION:-latest}");
     }
   });
@@ -66,7 +66,7 @@ describe("the prod compose file", () => {
   it("points per-user containers at the pulled sandbox image", () => {
     const environment = prod.services["sandbox-exec"]?.environment;
     expect(environment).toContain(
-      "SANDBOX_CONTAINER_IMAGE=ghcr.io/blumlaut/saale-sandbox:${SAALE_VERSION:-latest}",
+      "SANDBOX_CONTAINER_IMAGE=ghcr.io/saale-app/saale-sandbox:${SAALE_VERSION:-latest}",
     );
   });
 
@@ -98,7 +98,7 @@ describe("the prod compose file", () => {
  * and a release that publishes `saale-saale` leaves every install on a 404.
  */
 describe("the release workflow", () => {
-  const PREFIX = "ghcr.io/blumlaut/saale";
+  const PREFIX = "ghcr.io/saale-app/saale";
 
   interface ReleaseWorkflow {
     jobs: {
