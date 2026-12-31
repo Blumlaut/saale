@@ -160,6 +160,14 @@ export const ALL_TOOL_INFOS: ToolInfo[] = [
     defaultExposure: "codemode",
   },
   {
+    name: "parent_chat",
+    label: "Peek at Main Chat",
+    description:
+      "Read the first request and the latest turns of the main chat that started this side chat",
+    defaultPolicy: "allow",
+    defaultExposure: "codemode",
+  },
+  {
     name: "chat_respond",
     label: "Respond in Chat",
     description: "Send a message into a chat and get its reply",

@@ -29,7 +29,7 @@ import { readStoredGithubSource } from "@/lib/github";
 import { isBuiltinSkillName, VISUALS_SKILL } from "@/lib/skills/builtin";
 import { loadProjectChatDefaults } from "@/lib/coder/project-tools";
 import { loadChatToolConfigState } from "@/lib/chat/tool-config";
-import { TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
+import { SIDE_CHAT_ORIGIN, TRIAGE_CHAT_ORIGIN } from "@/lib/chat/origins";
 
 /**
  * The single place a chat session's Pi agent is created.
@@ -166,6 +166,8 @@ async function buildSessionPrompt(options: {
   projectId: string | null;
   /** The role a subagent runs as. Its line follows the coder prompt. */
   agentRole?: string | null | undefined;
+  /** A user-opened side chat: it reads its parent with `parent_chat`. */
+  sideChat?: boolean | undefined;
   customInstructions: string | null;
   coderCustomInstructions: string | null | undefined;
   toolConfig: ToolConfig;
@@ -220,7 +222,12 @@ async function buildSessionPrompt(options: {
     githubApp: githubSource === "app",
   };
   const role = resolveSubagentRole(options.agentRole);
-  const rolePrompt = (prompt: string): string => (role ? `${prompt}\n\n${role.identity}` : prompt);
+  const sideChatPrompt = options.sideChat
+    ? "You are a side chat, opened by the user to ask about the main chat. " +
+      "Read the main chat with `parent_chat` before answering questions about it, and change nothing."
+    : null;
+  const rolePrompt = (prompt: string): string =>
+    [prompt, role?.identity, sideChatPrompt].filter(Boolean).join("\n\n");
 
   return rolePrompt(
     options.projectId
@@ -305,11 +312,15 @@ export async function createChatAgentSession(
     ...(role?.readOnlyShell ? { readOnlyShell: true } : {}),
     ...(chatSession.origin === TRIAGE_CHAT_ORIGIN ? { unattended: true } : {}),
     parentSessionId: chatSession.parentSessionId,
+    ...(chatSession.origin === SIDE_CHAT_ORIGIN && chatSession.parentSessionId
+      ? { sideChatParentId: chatSession.parentSessionId }
+      : {}),
     sessionContext: ctx,
     systemPrompt: await buildSessionPrompt({
       userId,
       projectId: chatSession.projectId,
       agentRole: chatSession.agentRole,
+      sideChat: chatSession.origin === SIDE_CHAT_ORIGIN,
       customInstructions: options.customInstructions,
       coderCustomInstructions: options.coderCustomInstructions,
       toolConfig,

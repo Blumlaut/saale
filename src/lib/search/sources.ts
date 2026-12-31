@@ -167,6 +167,26 @@ export function searchChatMessages(
   });
 }
 
+/** Messages of one chat, for a side chat peeking at the chat that started it. */
+export function searchParentChatMessages(
+  userId: string,
+  parentSessionId: string,
+  query: string,
+  limit: number,
+): Promise<Array<ChatMessageHit & { score: number }>> {
+  return searchRows<ChatMessageHit>(query, {
+    from: Prisma.sql`"ChatMessage" c JOIN "ChatSession" s ON c."sessionId" = s.id`,
+    where: Prisma.sql`s."userId" = ${userId} AND s.id = ${parentSessionId}`,
+    fields: [{ expr: Prisma.sql`c.content`, weight: 1 }],
+    tsvector: CHAT_MESSAGE_TSVECTOR,
+    select: Prisma.sql`c.id, c."sessionId", s.title AS "sessionTitle", c.role,
+      left(c.content, 600) AS content, (s."archivedAt" IS NOT NULL) AS archived,
+      c."createdAt"`,
+    orderBy: Prisma.sql`c."createdAt" DESC`,
+    limit,
+  });
+}
+
 /** A chat matched by its title, for the palette. */
 export interface ChatSessionHit {
   id: string;
