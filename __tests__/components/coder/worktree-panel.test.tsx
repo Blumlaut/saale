@@ -161,6 +161,13 @@ describe("WorktreePanel: a commit in the list", () => {
   });
 
   it("shows a committed image instead of its binary note", async () => {
+    // Its own sha: the file list is cached per session and sha, and the
+    // previous test already filled that entry with different files.
+    const imageCommit = {
+      ...commit,
+      sha: "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1",
+      shortSha: "b2c3d4e",
+    };
     http.fetchJson.mockImplementation((url: string) =>
       url.includes("path=")
         ? Promise.resolve({
@@ -168,7 +175,7 @@ describe("WorktreePanel: a commit in the list", () => {
             binary: true,
             original: null,
             modified: null,
-            preview: { sha: commit.sha, path: "shots/a.png" },
+            preview: { sha: imageCommit.sha, path: "shots/a.png" },
           })
         : Promise.resolve({
             files: [
@@ -176,26 +183,32 @@ describe("WorktreePanel: a commit in the list", () => {
             ],
           }),
     );
-    renderPanel({ ...STATE, commits: [commit] });
+    renderPanel({ ...STATE, commits: [imageCommit] });
     openHistory();
 
-    fireEvent.click(screen.getByTitle(commit.sha));
+    fireEvent.click(screen.getByTitle(imageCommit.sha));
     fireEvent.click(await screen.findByText("a.png"));
 
     const image = await screen.findByRole("img", { name: "a.png" });
     expect(image).toHaveAttribute(
       "src",
-      `/api/coder/sessions/s-1/blob?path=shots%2Fa.png&sha=${commit.sha}`,
+      `/api/coder/sessions/s-1/blob?path=shots%2Fa.png&sha=${imageCommit.sha}`,
     );
     expect(screen.queryByText("Binary file")).toBeNull();
   });
 
   it("keeps the unfolded commit when another view is opened", async () => {
+    // Its own sha, for the same cached file list as the image test above.
+    const keptCommit = {
+      ...commit,
+      sha: "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2",
+      shortSha: "c3d4e5f",
+    };
     mockCommitDiff();
-    renderPanel({ ...STATE, commits: [commit] });
+    renderPanel({ ...STATE, commits: [keptCommit] });
     openHistory();
 
-    fireEvent.click(screen.getByTitle(commit.sha));
+    fireEvent.click(screen.getByTitle(keptCommit.sha));
     expect(await screen.findByText("app.ts")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("tab", { name: "Files" }));
