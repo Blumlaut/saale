@@ -101,7 +101,10 @@ it behind the version number. `node scripts/changelog.mjs --version 2026.10.0` p
 entry a release would get.
 
 GHCR creates the three packages private the first time a release pushes them. They have to
-be set to public once, in each package's settings, or nobody can pull an image.
+be set to public once, or nobody can pull an image. Only an org owner can do this, and the
+org has to allow public packages first: org Settings, Packages, Package Creation, Public.
+Then, for each of `saale`, `saale-worker` and `saale-sandbox`: org Packages tab, Package
+settings, Danger Zone, Change visibility, Public. Public is permanent, so do it once.
 
 `scripts/release-version.sh` works out the next number from the tags, so it can be run
 before a manual release:
