@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bot, ChevronRight } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ChatRowMenu } from "@/components/chat/chat-list";
 import { SubagentDeleteDialog } from "@/components/chat/subagent-delete-dialog";
 import { cn } from "@/lib/utils";
@@ -172,43 +173,44 @@ export function SubagentRows({
 
   return (
     <div className="flex flex-col">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={`${open ? "Hide" : "Show"} ${total} ${total === 1 ? "subagent" : "subagents"}`}
-        onClick={() => setOpen((value) => !value)}
-        className="group text-muted-foreground hover:bg-accent/60 hover:text-foreground flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 pl-7 text-left text-xs transition-colors duration-150"
-      >
-        <ChevronRight
-          className={cn("h-3 w-3 shrink-0 transition-transform duration-150", open && "rotate-90")}
-        />
-        <Bot className="h-3 w-3 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">
-          {total} {total === 1 ? "subagent" : "subagents"}
-        </span>
-      </button>
-
-      {open && (
-        <div className="flex flex-col">
-          {subagents === null ? (
-            <div className="flex items-center gap-2 py-1.5 pl-7">
-              <Spinner className="text-muted-foreground h-3 w-3" />
-              <span className="text-muted-foreground text-xs">Reading…</span>
-            </div>
-          ) : (
-            subagents.map((subagent) => (
-              <SubagentRow
-                key={subagent.id}
-                subagent={subagent}
-                active={subagent.id === activeSessionId}
-                deleting={deleting.has(subagent.id)}
-                onDelete={() => setPendingDelete([subagent.id])}
-                canManage={canManage}
-              />
-            ))
-          )}
-        </div>
-      )}
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger
+          aria-label={`${open ? "Hide" : "Show"} ${total} ${total === 1 ? "subagent" : "subagents"}`}
+          className="group text-muted-foreground hover:bg-accent/60 hover:text-foreground flex w-full items-center gap-1.5 rounded-lg py-1 pr-2 pl-7 text-left text-xs transition-colors duration-150"
+        >
+          <ChevronRight
+            className={cn(
+              "h-3 w-3 shrink-0 transition-transform duration-150",
+              open && "rotate-90",
+            )}
+          />
+          <Bot className="h-3 w-3 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">
+            {total} {total === 1 ? "subagent" : "subagents"}
+          </span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="flex flex-col">
+            {subagents === null ? (
+              <div className="flex items-center gap-2 py-1.5 pl-7">
+                <Spinner className="text-muted-foreground h-3 w-3" />
+                <span className="text-muted-foreground text-xs">Reading…</span>
+              </div>
+            ) : (
+              subagents.map((subagent) => (
+                <SubagentRow
+                  key={subagent.id}
+                  subagent={subagent}
+                  active={subagent.id === activeSessionId}
+                  deleting={deleting.has(subagent.id)}
+                  onDelete={() => setPendingDelete([subagent.id])}
+                  canManage={canManage}
+                />
+              ))
+            )}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
 
       {dialog}
     </div>

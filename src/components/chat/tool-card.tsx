@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { cn, ROW_ACTION } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles, Star } from "lucide-react";
 import { plural } from "@/lib/format";
 import { FaviconMark } from "./favicon-mark";
@@ -66,21 +67,19 @@ function ExpandableCard({ model, body }: { model: ToolCardModel; body: ReactNode
   const [open, setOpen] = useState(model.defaultOpen ?? false);
 
   return (
-    <ToolCardFrame
-      model={model}
-      head={
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-expanded={open}
-          onClick={() => setOpen((prev) => !prev)}
-          className="h-auto min-w-0 flex-1 justify-start gap-2 rounded-lg px-3 py-2 text-xs font-normal"
-        >
-          {headerContent(model, true, open)}
-        </Button>
-      }
-      body={open ? <div className="border-border/30 space-y-1.5 border-t p-2">{body}</div> : null}
-    />
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="bg-muted border-border rounded-xl border">
+        <div className="flex items-center">
+          <CollapsibleTrigger className="hover:bg-accent/60 h-auto min-w-0 flex-1 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal transition-colors">
+            {headerContent(model, true, open)}
+          </CollapsibleTrigger>
+          <ToolCardActions model={model} />
+        </div>
+        <CollapsibleContent>
+          <div className="border-border/30 space-y-1.5 border-t p-2">{body}</div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
   );
 }
 
