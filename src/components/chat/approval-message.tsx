@@ -5,6 +5,7 @@ import { Shield, Check, X, ChevronDown, ChevronRight } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   formatDateTimeValue,
   describeToolAction,
@@ -118,112 +119,112 @@ export function ApprovalMessage({
   }
 
   return (
-    <div className="bg-muted border-border rounded-xl border">
-      {/* Header. toggle expand/collapse */}
-      <button
-        className="flex w-full items-center gap-2 px-3 py-2 text-left"
-        onClick={() => setExpanded(!expanded)}
-      >
-        {expanded ? (
-          <ChevronDown className="text-muted-foreground h-3 w-3 shrink-0" />
-        ) : (
-          <ChevronRight className="text-muted-foreground h-3 w-3 shrink-0" />
-        )}
-        {/* eslint-disable-next-line react-hooks/static-components -- a catalog lookup, not a component made here */}
-        <Icon className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
-        <span className="min-w-0 text-xs font-medium break-words">{action.label}</span>
-        <Badge
-          variant="secondary"
-          className="ml-auto shrink-0 rounded-full bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-600"
-        >
-          <Spinner className="mr-1 h-2.5 w-2.5" />
-          Awaiting approval
-        </Badge>
-      </button>
-
-      {/* Expanded: what it does, how, and the decision */}
-      {expanded && (
-        <div className="border-border/30 border-t">
-          {subagentName && (
-            <div className="text-muted-foreground px-3 pt-2 text-[11px]">
-              {subagentName} asked for this in its own chat.
-            </div>
+    <Collapsible open={expanded} onOpenChange={setExpanded}>
+      <div className="bg-muted border-border rounded-xl border">
+        {/* Header. toggle expand/collapse */}
+        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left">
+          {expanded ? (
+            <ChevronDown className="text-muted-foreground h-3 w-3 shrink-0" />
+          ) : (
+            <ChevronRight className="text-muted-foreground h-3 w-3 shrink-0" />
           )}
-          {headline && <div className="px-3 pt-2 text-sm leading-snug">{headline}</div>}
+          {/* eslint-disable-next-line react-hooks/static-components -- a catalog lookup, not a component made here */}
+          <Icon className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 text-xs font-medium break-words">{action.label}</span>
+          <Badge
+            variant="secondary"
+            className="ml-auto shrink-0 rounded-full bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-600"
+          >
+            <Spinner className="mr-1 h-2.5 w-2.5" />
+            Awaiting approval
+          </Badge>
+        </CollapsibleTrigger>
 
-          {/* What the one click covers, before how it does it */}
-          {approval.batch && <BatchList batch={approval.batch} />}
-
-          {action.fields.length > 0 && (
-            <div className="space-y-1.5 px-3 py-2">
-              {action.fields.map((field) => (
-                <ActionField key={field.key} label={field.label} value={field.value} />
-              ))}
-            </div>
-          )}
-
-          {/* Raw arguments. full transparency, collapsed by default */}
+        {/* Expanded: what it does, how, and the decision */}
+        <CollapsibleContent>
           <div className="border-border/30 border-t">
-            <button
-              className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left"
-              onClick={() => setShowRawArgs(!showRawArgs)}
-            >
-              {showRawArgs ? (
-                <ChevronDown className="text-muted-foreground h-3 w-3 shrink-0" />
-              ) : (
-                <ChevronRight className="text-muted-foreground h-3 w-3 shrink-0" />
-              )}
-              <span className="text-muted-foreground text-[11px] font-medium">Raw arguments</span>
-            </button>
-            {showRawArgs && (
-              <div className="px-3 pb-2">
-                <pre className="bg-muted max-h-64 overflow-y-auto rounded-lg p-2 text-xs leading-relaxed break-words whitespace-pre-wrap">
-                  {formatToolArgs(approval.args) || "{}"}
-                </pre>
+            {subagentName && (
+              <div className="text-muted-foreground px-3 pt-2 text-[11px]">
+                {subagentName} asked for this in its own chat.
               </div>
             )}
-          </div>
+            {headline && <div className="px-3 pt-2 text-sm leading-snug">{headline}</div>}
 
-          <div className="border-border/30 border-t px-3 py-2">
-            {canManage ? (
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  className="flex-1 gap-1.5"
-                  onClick={() => handleAction(true)}
-                  disabled={status !== "pending"}
-                >
-                  {status === "approving" ? (
-                    <Spinner className="h-3.5 w-3.5" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" />
-                  )}
-                  Approve
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive flex-1 gap-1.5"
-                  onClick={() => handleAction(false)}
-                  disabled={status !== "pending"}
-                >
-                  {status === "denying" ? (
-                    <Spinner className="h-3.5 w-3.5" />
-                  ) : (
-                    <X className="h-3.5 w-3.5" />
-                  )}
-                  Deny
-                </Button>
+            {/* What the one click covers, before how it does it */}
+            {approval.batch && <BatchList batch={approval.batch} />}
+
+            {action.fields.length > 0 && (
+              <div className="space-y-1.5 px-3 py-2">
+                {action.fields.map((field) => (
+                  <ActionField key={field.key} label={field.label} value={field.value} />
+                ))}
               </div>
-            ) : (
-              <p className="text-muted-foreground text-[11px]">
-                Only the chat&apos;s owner or creator can answer this approval.
-              </p>
             )}
+
+            {/* Raw arguments. full transparency, collapsed by default */}
+            <Collapsible
+              open={showRawArgs}
+              onOpenChange={setShowRawArgs}
+              className="border-border/30 border-t"
+            >
+              <CollapsibleTrigger className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left">
+                {showRawArgs ? (
+                  <ChevronDown className="text-muted-foreground h-3 w-3 shrink-0" />
+                ) : (
+                  <ChevronRight className="text-muted-foreground h-3 w-3 shrink-0" />
+                )}
+                <span className="text-muted-foreground text-[11px] font-medium">Raw arguments</span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="px-3 pb-2">
+                  <pre className="bg-muted max-h-64 overflow-y-auto rounded-lg p-2 text-xs leading-relaxed break-words whitespace-pre-wrap">
+                    {formatToolArgs(approval.args) || "{}"}
+                  </pre>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+
+            <div className="border-border/30 border-t px-3 py-2">
+              {canManage ? (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    className="flex-1 gap-1.5"
+                    onClick={() => handleAction(true)}
+                    disabled={status !== "pending"}
+                  >
+                    {status === "approving" ? (
+                      <Spinner className="h-3.5 w-3.5" />
+                    ) : (
+                      <Check className="h-3.5 w-3.5" />
+                    )}
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive flex-1 gap-1.5"
+                    onClick={() => handleAction(false)}
+                    disabled={status !== "pending"}
+                  >
+                    {status === "denying" ? (
+                      <Spinner className="h-3.5 w-3.5" />
+                    ) : (
+                      <X className="h-3.5 w-3.5" />
+                    )}
+                    Deny
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-[11px]">
+                  Only the chat&apos;s owner or creator can answer this approval.
+                </p>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-    </div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
   );
 }
 

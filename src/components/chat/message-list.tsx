@@ -11,6 +11,7 @@ import {
   useImperativeHandle,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { ChatWelcome } from "./chat-empty-state";
 import { Textarea } from "@/components/ui/textarea";
@@ -1271,39 +1272,41 @@ function AssistantGroupImpl({
               <div key={messageKey(message)}>
                 {/* Thinking block */}
                 {message.thinking && (
-                  <div className="bg-muted border-border rounded-xl border">
-                    <button
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left"
-                      onClick={() => toggleThinking(messageKey(message))}
-                    >
-                      {expandedThinking.has(messageKey(message)) ? (
-                        <ChevronDown className="text-muted-foreground h-3 w-3" />
-                      ) : (
-                        <ChevronRight className="text-muted-foreground h-3 w-3" />
-                      )}
-                      <Lightbulb className="text-muted-foreground h-3.5 w-3.5" />
-                      <span className="text-muted-foreground text-xs font-medium">
-                        {isActiveTurn(message) ? "Thinking..." : "Thought process"}
-                      </span>
-                      {isActiveTurn(message) && isThinkingNow(message) && (
-                        <Spinner className="text-muted-foreground h-3 w-3" />
-                      )}
-                      {!expandedThinking.has(messageKey(message)) &&
-                        message.thinking.length > 60 && (
-                          <span className="text-muted-foreground/60 text-xs">
-                            {message.thinking.slice(0, 60).trim()}...
-                          </span>
+                  <Collapsible
+                    open={expandedThinking.has(messageKey(message))}
+                    onOpenChange={() => toggleThinking(messageKey(message))}
+                  >
+                    <div className="bg-muted border-border rounded-xl border">
+                      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left">
+                        {expandedThinking.has(messageKey(message)) ? (
+                          <ChevronDown className="text-muted-foreground h-3 w-3" />
+                        ) : (
+                          <ChevronRight className="text-muted-foreground h-3 w-3" />
                         )}
-                    </button>
+                        <Lightbulb className="text-muted-foreground h-3.5 w-3.5" />
+                        <span className="text-muted-foreground text-xs font-medium">
+                          {isActiveTurn(message) ? "Thinking..." : "Thought process"}
+                        </span>
+                        {isActiveTurn(message) && isThinkingNow(message) && (
+                          <Spinner className="text-muted-foreground h-3 w-3" />
+                        )}
+                        {!expandedThinking.has(messageKey(message)) &&
+                          message.thinking.length > 60 && (
+                            <span className="text-muted-foreground/60 text-xs">
+                              {message.thinking.slice(0, 60).trim()}...
+                            </span>
+                          )}
+                      </CollapsibleTrigger>
 
-                    {expandedThinking.has(messageKey(message)) && (
-                      <div className="border-border/30 border-t px-3 py-2">
-                        <pre className="text-muted-foreground bg-muted rounded-lg p-3 text-xs leading-relaxed whitespace-pre-wrap">
-                          {message.thinking}
-                        </pre>
-                      </div>
-                    )}
-                  </div>
+                      <CollapsibleContent>
+                        <div className="border-border/30 border-t px-3 py-2">
+                          <pre className="text-muted-foreground bg-muted rounded-lg p-3 text-xs leading-relaxed whitespace-pre-wrap">
+                            {message.thinking}
+                          </pre>
+                        </div>
+                      </CollapsibleContent>
+                    </div>
+                  </Collapsible>
                 )}
 
                 <AssistantMessageBody message={message} isStreaming={isActiveTurn(message)} />
