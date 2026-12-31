@@ -26,14 +26,20 @@ test.describe("side chats", () => {
       created.push(sessionId);
 
       await gotoAndSettle(page, `/dashboard/chat/${sessionId}`);
-      await page.getByRole("button", { name: /show the session panel/i }).first().click();
+      await page
+        .getByRole("button", { name: /show the session panel/i })
+        .first()
+        .click();
       await page.getByRole("tab", { name: "Agents" }).first().click();
       await expect(page.getByRole("button", { name: /new side chat/i })).toBeVisible();
 
       const posted = page.waitForResponse(
         (r) => r.url().includes("/subagents") && r.request().method() === "POST",
       );
-      await page.getByRole("button", { name: /new side chat/i }).first().click();
+      await page
+        .getByRole("button", { name: /new side chat/i })
+        .first()
+        .click();
       expect((await posted).status()).toBe(201);
 
       await expect(page.getByRole("button", { name: /back to all agents/i })).toBeVisible();

@@ -330,9 +330,7 @@ export function SubagentRow({
         <StatusMark status={subagent.status} />
         <span className="min-w-0 flex-1 truncate text-xs font-medium">{subagent.title}</span>
         {panel && (
-          <span className="text-muted-foreground shrink-0 text-[10px]">
-            {statusText(subagent)}
-          </span>
+          <span className="text-muted-foreground shrink-0 text-[10px]">{statusText(subagent)}</span>
         )}
       </span>
       <span className="text-muted-foreground truncate text-[10px]">
