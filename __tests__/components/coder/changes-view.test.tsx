@@ -79,7 +79,7 @@ beforeEach(() => {
 describe("ChangesView: a refresh", () => {
   it("grows the commit row and the change in instead of snapping them in", () => {
     const { rerender } = renderChanges([]);
-    expect(screen.getByText("No changes to save. Everything is saved.")).toBeTruthy();
+    expect(screen.getByText("Worktree clean. All changes are committed.")).toBeTruthy();
     expect(screen.queryByText("Commit…")).toBeNull();
 
     rerender(

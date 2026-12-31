@@ -408,59 +408,63 @@ export function ChangeList({
   return (
     <>
       {staged.length > 0 && (
-        <CollapsibleSection
-          label={`Staged · ${staged.length}`}
-          right={counts(staged)}
-          action={
-            <SectionAction
-              label="Unstage all"
-              disabled={actions.busy}
-              onClick={() => void actions.run({ action: "unstage" })}
+        <HeightReveal>
+          <CollapsibleSection
+            label={`Staged · ${staged.length}`}
+            right={counts(staged)}
+            action={
+              <SectionAction
+                label="Unstage all"
+                disabled={actions.busy}
+                onClick={() => void actions.run({ action: "unstage" })}
+              />
+            }
+          >
+            <ChangeRows
+              sessionId={sessionId}
+              changes={staged}
+              group="staged"
+              actions={actions}
+              onDiscard={(target) => setDiscarding([target])}
             />
-          }
-        >
-          <ChangeRows
-            sessionId={sessionId}
-            changes={staged}
-            group="staged"
-            actions={actions}
-            onDiscard={(target) => setDiscarding([target])}
-          />
-        </CollapsibleSection>
+          </CollapsibleSection>
+        </HeightReveal>
       )}
 
-      <CollapsibleSection
-        label={`Changes · ${unstaged.length}`}
-        right={counts(unstaged)}
-        action={
-          unstaged.length > 0 ? (
-            <SectionAction
-              label="Stage all"
-              disabled={actions.busy}
-              onClick={() => void actions.run({ action: "stage" })}
+      <HeightReveal>
+        <CollapsibleSection
+          label={`Changes · ${unstaged.length}`}
+          right={counts(unstaged)}
+          action={
+            unstaged.length > 0 ? (
+              <SectionAction
+                label="Stage all"
+                disabled={actions.busy}
+                onClick={() => void actions.run({ action: "stage" })}
+              />
+            ) : undefined
+          }
+        >
+          {unstaged.length === 0 ? (
+            <div className="flex items-center gap-2 px-3 py-3">
+              <Check className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+              <span className="text-muted-foreground text-xs">
+                {staged.length > 0
+                  ? "Everything is staged."
+                  : "Worktree clean. All changes are committed."}
+              </span>
+            </div>
+          ) : (
+            <ChangeRows
+              sessionId={sessionId}
+              changes={unstaged}
+              group="unstaged"
+              actions={actions}
+              onDiscard={(target) => setDiscarding([target])}
             />
-          ) : undefined
-        }
-      >
-        {unstaged.length === 0 ? (
-          <div className="flex items-center gap-2 px-3 py-3">
-            <Check className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
-            <span className="text-muted-foreground text-xs">
-              {staged.length > 0
-                ? "Everything is staged."
-                : "Worktree clean. All changes are committed."}
-            </span>
-          </div>
-        ) : (
-          <ChangeRows
-            sessionId={sessionId}
-            changes={unstaged}
-            group="unstaged"
-            actions={actions}
-            onDiscard={(target) => setDiscarding([target])}
-          />
-        )}
-      </CollapsibleSection>
+          )}
+        </CollapsibleSection>
+      </HeightReveal>
 
       <DiscardChangesDialog
         changes={discarding}

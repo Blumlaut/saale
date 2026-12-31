@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { commitWebUrl, remoteHostName } from "@/lib/coder/remote-url";
 import { formatRelativeDate } from "@/lib/format";
+import { HeightReveal } from "@/components/shared/height-reveal";
 import { CommitFileList, CommitFilesStatus, useCommitFiles } from "./commit-files";
 import type { CoderCommit } from "./use-coder-data";
 
@@ -187,22 +188,24 @@ export function CommitList({
         const crossesToRemote =
           upstream !== "" && previous?.pushed === false && commit.pushed === true;
         return (
-          <div key={commit.sha}>
-            {crossesToRemote && (
-              <div className="flex items-center gap-2 px-3 py-1">
-                <span className="bg-border h-px flex-1" />
-                <span className="console-label shrink-0">{upstream}</span>
-                <span className="bg-border h-px flex-1" />
-              </div>
-            )}
-            <CommitRow
-              sessionId={sessionId}
-              commit={commit}
-              active={activeSha === commit.sha}
-              remoteUrl={remoteUrl}
-              onOpenFile={onOpenFile}
-            />
-          </div>
+          <HeightReveal key={commit.sha}>
+            <div>
+              {crossesToRemote && (
+                <div className="flex items-center gap-2 px-3 py-1">
+                  <span className="bg-border h-px flex-1" />
+                  <span className="console-label shrink-0">{upstream}</span>
+                  <span className="bg-border h-px flex-1" />
+                </div>
+              )}
+              <CommitRow
+                sessionId={sessionId}
+                commit={commit}
+                active={activeSha === commit.sha}
+                remoteUrl={remoteUrl}
+                onOpenFile={onOpenFile}
+              />
+            </div>
+          </HeightReveal>
         );
       })}
 
