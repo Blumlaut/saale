@@ -26,7 +26,15 @@ export function HeightReveal({
   const [mountedOpen, setMountedOpen] = useState(false);
 
   useEffect(() => {
-    if (controlledOpen === undefined) setMountedOpen(true);
+    if (controlledOpen !== undefined) return;
+    // Two frames, so the folded state paints before the open one lands.
+    // A passive effect alone flushes before the next paint, and the
+    // transition never gets a starting point to run from.
+    let frame = 0;
+    const raf = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => setMountedOpen(true));
+    });
+    return () => window.cancelAnimationFrame(frame === 0 ? raf : frame);
   }, [controlledOpen]);
 
   const open = controlledOpen ?? mountedOpen;
