@@ -69,7 +69,14 @@ test.describe("files page", () => {
     await expect(page.locator(`button:has-text("${FILES_NOTES}"):visible`).first()).toBeVisible();
 
     await page.getByRole("button", { name: "Collapse src" }).first().click();
-    await expect.poll(() => page.locator('button:has-text("index.ts"):visible').count()).toBe(0);
+    // The child stays mounted, clipped inside a wrapper that shrinks away.
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-slot="height-reveal"]')
+          .evaluateAll((elements) => elements.some((el) => el.classList.contains("grid-rows-[0fr]"))),
+      )
+      .toBe(true);
 
     await context.close();
   });
