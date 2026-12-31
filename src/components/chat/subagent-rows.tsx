@@ -45,6 +45,56 @@ function statusText(subagent: SubagentSummary): string {
 }
 
 /**
+ * Deleting children: the row goes at once, the server queues the removal,
+ * and a failure to start it comes back as a thrown reason. Shared by the
+ * sidebar fold and the Agents panel.
+ */
+export function useSubagentDelete(options: {
+  setSubagents: React.Dispatch<React.SetStateAction<SubagentSummary[] | null>>;
+  /** After a removal lands, for a fold count or a view that was open. */
+  onDeleted?: (removed: ReadonlySet<string>) => void;
+}) {
+  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  // Callbacks are new arrows each render; held in a ref so the remover keeps
+  // its identity, the same way the fold's count callback is.
+  const latest = useRef(options);
+  useEffect(() => {
+    latest.current = options;
+  }, [options]);
+
+  const removeChildren = useCallback(async (ids: string[]) => {
+    setDeleting((prev) => new Set([...prev, ...ids]));
+    try {
+      const result = await requestChatDelete(ids, false);
+      const going = new Set(result.queued);
+      latest.current.setSubagents((prev) =>
+        prev ? prev.filter((child) => !going.has(child.id)) : prev,
+      );
+      latest.current.onDeleted?.(going);
+      if (result.failed.length > 0) throw deleteFailure(result.failed);
+    } finally {
+      setDeleting((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  }, []);
+
+  const dialog = (
+    <SubagentDeleteDialog
+      count={pendingDelete?.length ?? 0}
+      open={pendingDelete !== null}
+      onOpenChange={(next) => !next && setPendingDelete(null)}
+      onDelete={() => (pendingDelete ? removeChildren(pendingDelete) : Promise.resolve())}
+    />
+  );
+
+  return { pendingDelete, setPendingDelete, deleting, removeChildren, dialog };
+}
+
+/**
  * One row per child chat.
  *
  * The list is read when it is opened and again while it is open, so a sidebar
@@ -85,8 +135,13 @@ export function SubagentRows({
   const [open, setOpen] = useState(defaultOpen);
   const [subagents, setSubagents] = useState<SubagentSummary[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
-  const [deleting, setDeleting] = useState<ReadonlySet<string>>(new Set());
+  const { deleting, setPendingDelete, dialog } = useSubagentDelete({
+    setSubagents,
+    onDeleted: (going) => {
+      reportCount.current?.((subagentsRef.current?.length ?? 0) - going.size);
+      if (parentHref && activeSessionId && going.has(activeSessionId)) router.push(parentHref);
+    },
+  });
   // The panel's copy has no fold: its tab is the fold, so it reads right away.
   const visible = hasSubagents && enabled && (open || variant === "panel");
 
@@ -96,6 +151,10 @@ export function SubagentRows({
   useEffect(() => {
     reportCount.current = onCountChange;
   }, [onCountChange]);
+  const subagentsRef = useRef(subagents);
+  useEffect(() => {
+    subagentsRef.current = subagents;
+  }, [subagents]);
 
   const reload = useCallback(async () => {
     try {
@@ -124,37 +183,8 @@ export function SubagentRows({
   // What the list actually holds once it has been read, the server's count before.
   const total = subagents?.length ?? count;
 
-  // A child that leaves is gone from the list at once: the server has queued
-  // the removal, and a failure to start it comes back as a thrown reason.
-  const removeChildren = async (ids: string[]) => {
-    setDeleting((prev) => new Set([...prev, ...ids]));
-    try {
-      const result = await requestChatDelete(ids, false);
-      const going = new Set(result.queued);
-      setSubagents((prev) => (prev ? prev.filter((child) => !going.has(child.id)) : prev));
-      reportCount.current?.((subagents?.length ?? 0) - going.size);
-      if (parentHref && activeSessionId && going.has(activeSessionId)) router.push(parentHref);
-      if (result.failed.length > 0) throw deleteFailure(result.failed);
-    } finally {
-      setDeleting((prev) => {
-        const next = new Set(prev);
-        for (const id of ids) next.delete(id);
-        return next;
-      });
-    }
-  };
-
   // An account without the feature is offered neither the list nor its count.
   if (!hasSubagents) return null;
-
-  const dialog = (
-    <SubagentDeleteDialog
-      count={pendingDelete?.length ?? 0}
-      open={pendingDelete !== null}
-      onOpenChange={(next) => !next && setPendingDelete(null)}
-      onDelete={() => (pendingDelete ? removeChildren(pendingDelete) : Promise.resolve())}
-    />
-  );
 
   if (variant === "panel") {
     return (
@@ -194,7 +224,7 @@ export function SubagentRows({
             {subagents === null ? (
               <div className="flex items-center gap-2 py-1.5 pl-7">
                 <Spinner className="text-muted-foreground h-3 w-3" />
-                <span className="text-muted-foreground text-xs">Reading…</span>
+                <span className="text-muted-foreground text-xs">Loading…</span>
               </div>
             ) : (
               subagents.map((subagent) => (
@@ -235,7 +265,7 @@ function SubagentPanelList({
     return (
       <div className="flex items-center gap-2 px-3 py-3">
         {loading && <Spinner className="text-muted-foreground h-3.5 w-3.5" />}
-        <span className="text-muted-foreground text-xs">Reading the subagents…</span>
+        <span className="text-muted-foreground text-xs">Loading subagents</span>
       </div>
     );
   }
@@ -275,22 +305,49 @@ function SubagentPanelList({
  * only in the panel: the sidebar gives the title the width and puts the state
  * under it. Its delete sits in the row's own menu, where the lists put it.
  */
-function SubagentRow({
+export function SubagentRow({
   subagent,
   active = false,
   variant = "sidebar",
   deleting = false,
   onDelete,
   canManage = true,
+  onSelect,
 }: {
   subagent: SubagentSummary;
   active?: boolean;
   variant?: "sidebar" | "panel";
   deleting?: boolean;
-  onDelete: () => void;
+  onDelete?: () => void;
   canManage?: boolean;
+  /** Open the child inline instead of navigating to its page. */
+  onSelect?: () => void;
 }) {
   const panel = variant === "panel";
+  const body = (
+    <>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <StatusMark status={subagent.status} />
+        <span className="min-w-0 flex-1 truncate text-xs font-medium">{subagent.title}</span>
+        {panel && (
+          <span className="text-muted-foreground shrink-0 text-[10px]">
+            {statusText(subagent)}
+          </span>
+        )}
+      </span>
+      <span className="text-muted-foreground truncate text-[10px]">
+        {panel
+          ? `${subagent.name} · ${subagent.roleLabel} · ${subagent.messageCount} ${
+              subagent.messageCount === 1 ? "message" : "messages"
+            }`
+          : `${subagent.name} · ${statusText(subagent)}`}
+      </span>
+    </>
+  );
+  const bodyClass = cn(
+    "flex min-w-0 flex-1 flex-col gap-0.5",
+    panel ? "px-2 py-1.5" : "py-1 pr-1 pl-9",
+  );
 
   return (
     <div
@@ -304,32 +361,16 @@ function SubagentRow({
             : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
-      <Link
-        href={subagent.href}
-        aria-current={active ? "page" : undefined}
-        className={cn(
-          "flex min-w-0 flex-1 flex-col gap-0.5",
-          panel ? "px-2 py-1.5" : "py-1 pr-1 pl-9",
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <StatusMark status={subagent.status} />
-          <span className="min-w-0 flex-1 truncate text-xs font-medium">{subagent.title}</span>
-          {panel && (
-            <span className="text-muted-foreground shrink-0 text-[10px]">
-              {statusText(subagent)}
-            </span>
-          )}
-        </span>
-        <span className="text-muted-foreground truncate text-[10px]">
-          {panel
-            ? `${subagent.name} · ${subagent.roleLabel} · ${subagent.messageCount} ${
-                subagent.messageCount === 1 ? "message" : "messages"
-              }`
-            : `${subagent.name} · ${statusText(subagent)}`}
-        </span>
-      </Link>
-      {canManage ? (
+      {onSelect ? (
+        <button type="button" onClick={onSelect} className={cn(bodyClass, "text-left")}>
+          {body}
+        </button>
+      ) : (
+        <Link href={subagent.href} aria-current={active ? "page" : undefined} className={bodyClass}>
+          {body}
+        </Link>
+      )}
+      {canManage && onDelete ? (
         <ChatRowMenu
           title={subagent.title}
           busy={deleting ? "delete" : null}
