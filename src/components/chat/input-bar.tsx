@@ -8,6 +8,7 @@ import { VoiceInputButton } from "./voice-input-button";
 import { isSendKey } from "@/lib/chat/enter-to-send";
 import { Button } from "@/components/ui/button";
 import { UploadProgressBar } from "@/components/ui/upload-progress";
+import { HeightReveal } from "@/components/shared/height-reveal";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Paperclip,
@@ -522,65 +523,69 @@ export function InputBar({
 
       {/* A send in flight. the files leave the strip here and report bytes instead */}
       {uploadProgress && (
-        <div className="px-3 pt-2">
-          <UploadProgressBar progress={uploadProgress} />
-        </div>
+        <HeightReveal>
+          <div className="px-3 pt-2">
+            <UploadProgressBar progress={uploadProgress} />
+          </div>
+        </HeightReveal>
       )}
 
       {/* Attachment preview strip */}
       {pendingFiles.length > 0 && (
-        <div className="flex flex-wrap gap-2 px-3 pt-2">
-          {pendingFiles.map((pending, index) => (
-            <div key={index} className="group relative">
-              {pending.previewUrl ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- local object URLs for preview */}
-                  <img
-                    src={pending.previewUrl}
-                    alt={pending.file.name}
-                    className="ring-border/50 h-14 w-14 rounded-lg object-cover ring-1"
-                  />
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="icon"
-                    onClick={() => removeFile(index)}
-                    className="absolute -top-1.5 -right-1.5 h-5 w-5 opacity-70 transition-opacity group-hover:opacity-100"
-                    aria-label={`Remove ${pending.file.name}`}
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
-                </>
-              ) : (
-                <div className="border-border/30 bg-muted/50 hover:bg-accent/60 flex max-w-[220px] items-center gap-2 rounded-lg border px-2.5 py-1.5">
-                  {pending.file.type.startsWith("text/") ? (
-                    <FileText className="text-muted-foreground h-4 w-4 shrink-0" />
-                  ) : (
-                    <FileIcon className="text-muted-foreground h-4 w-4 shrink-0" />
-                  )}
-                  <div className="min-w-0">
-                    <p className="max-w-[140px] truncate text-xs font-medium">
-                      {pending.file.name}
-                    </p>
-                    <p className="text-muted-foreground text-[11px]">
-                      {formatFileSize(pending.file.size)}
-                    </p>
+        <HeightReveal>
+          <div className="flex flex-wrap gap-2 px-3 pt-2">
+            {pendingFiles.map((pending, index) => (
+              <div key={index} className="group relative">
+                {pending.previewUrl ? (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- local object URLs for preview */}
+                    <img
+                      src={pending.previewUrl}
+                      alt={pending.file.name}
+                      className="ring-border/50 h-14 w-14 rounded-lg object-cover ring-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="icon"
+                      onClick={() => removeFile(index)}
+                      className="absolute -top-1.5 -right-1.5 h-5 w-5 opacity-70 transition-opacity group-hover:opacity-100"
+                      aria-label={`Remove ${pending.file.name}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </Button>
+                  </>
+                ) : (
+                  <div className="border-border/30 bg-muted/50 hover:bg-accent/60 flex max-w-[220px] items-center gap-2 rounded-lg border px-2.5 py-1.5">
+                    {pending.file.type.startsWith("text/") ? (
+                      <FileText className="text-muted-foreground h-4 w-4 shrink-0" />
+                    ) : (
+                      <FileIcon className="text-muted-foreground h-4 w-4 shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <p className="max-w-[140px] truncate text-xs font-medium">
+                        {pending.file.name}
+                      </p>
+                      <p className="text-muted-foreground text-[11px]">
+                        {formatFileSize(pending.file.size)}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => removeFile(index)}
+                      className="text-muted-foreground hover:text-foreground h-6 w-6 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
+                      aria-label={`Remove ${pending.file.name}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removeFile(index)}
-                    className="text-muted-foreground hover:text-foreground h-6 w-6 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
-                    aria-label={`Remove ${pending.file.name}`}
-                  >
-                    <X className="h-3 w-3" />
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </HeightReveal>
       )}
 
       <div className={cn(COMPOSER_BOX, "flex items-center gap-2 px-3 py-2")}>

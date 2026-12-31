@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,86 +63,85 @@ function CommitRow({
   const hostName = remoteUrl ? remoteHostName(remoteUrl) : null;
 
   return (
-    <div className="group">
-      <div
-        className={cn(
-          "hover:bg-accent/60 flex items-center gap-1 pr-1 transition-colors",
-          active && "bg-accent",
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-          className="flex min-w-0 flex-1 items-start gap-2 py-1.5 pl-3 text-left"
-          title={commit.refs.length > 0 ? commit.refs.join(", ") : commit.sha}
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="group">
+        <div
+          className={cn(
+            "hover:bg-accent/60 flex items-center gap-1 pr-1 transition-colors",
+            active && "bg-accent",
+          )}
         >
-          <ChevronDown
-            className={cn(
-              "text-muted-foreground mt-0.5 h-3 w-3 shrink-0 transition-transform",
-              !open && "-rotate-90",
-            )}
-          />
-          {/* The subject gets the whole width and the second line carries the
+          <CollapsibleTrigger
+            className="flex min-w-0 flex-1 items-start gap-2 py-1.5 pl-3 text-left"
+            title={commit.refs.length > 0 ? commit.refs.join(", ") : commit.sha}
+          >
+            <ChevronDown
+              className={cn(
+                "text-muted-foreground mt-0.5 h-3 w-3 shrink-0 transition-transform",
+                !open && "-rotate-90",
+              )}
+            />
+            {/* The subject gets the whole width and the second line carries the
               numbers: a three-line wrap per commit makes a history unreadable. */}
-          <span className="min-w-0 flex-1">
-            <span className="flex items-baseline gap-2">
-              <span className="line-clamp-2 min-w-0 flex-1 text-xs">{commit.subject}</span>
-              <span className="text-muted-foreground shrink-0 text-[10px] tabular-nums">
-                {formatRelativeDate(commit.date)}
+            <span className="min-w-0 flex-1">
+              <span className="flex items-baseline gap-2">
+                <span className="line-clamp-2 min-w-0 flex-1 text-xs">{commit.subject}</span>
+                <span className="text-muted-foreground shrink-0 text-[10px] tabular-nums">
+                  {formatRelativeDate(commit.date)}
+                </span>
+              </span>
+              <span className="mt-0.5 flex items-center gap-1.5">
+                <span className="text-muted-foreground text-[10px]">{commit.shortSha}</span>
+                {commit.pushed === false && (
+                  <span className="flex items-center gap-0.5 text-[10px] text-amber-600 dark:text-amber-400">
+                    <ArrowUp aria-label="Not pushed" className="h-2.5 w-2.5" />
+                    local
+                  </span>
+                )}
               </span>
             </span>
-            <span className="mt-0.5 flex items-center gap-1.5">
-              <span className="text-muted-foreground text-[10px]">{commit.shortSha}</span>
-              {commit.pushed === false && (
-                <span className="flex items-center gap-0.5 text-[10px] text-amber-600 dark:text-amber-400">
-                  <ArrowUp aria-label="Not pushed" className="h-2.5 w-2.5" />
-                  local
-                </span>
-              )}
-            </span>
-          </span>
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Commit ${commit.shortSha} actions`}
-                className="shrink-0"
-              />
-            }
-          >
-            <MoreVertical className="h-3 w-3" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-44">
-            <DropdownMenuItem onClick={() => void copySha(commit.sha)}>
-              <Copy className="h-3.5 w-3.5" />
-              Copy SHA
-            </DropdownMenuItem>
-            {commitUrl ? (
-              <DropdownMenuItem render={<a href={commitUrl} target="_blank" rel="noreferrer" />}>
-                <ExternalLink className="h-3.5 w-3.5" />
-                Open in {hostName ?? "the remote"}
+          </CollapsibleTrigger>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={`Commit ${commit.shortSha} actions`}
+                  className="shrink-0"
+                />
+              }
+            >
+              <MoreVertical className="h-3 w-3" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuItem onClick={() => void copySha(commit.sha)}>
+                <Copy className="h-3.5 w-3.5" />
+                Copy SHA
               </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      {open && (
-        <div className="border-t">
-          <CommitFilesStatus loading={loading} error={error} label="Reading the files" />
-          {files && (
-            <CommitFileList
-              files={files}
-              indented
-              onSelect={(file) => onOpenFile(commit, file.path)}
-            />
-          )}
+              {commitUrl ? (
+                <DropdownMenuItem render={<a href={commitUrl} target="_blank" rel="noreferrer" />}>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open in {hostName ?? "the remote"}
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      )}
-    </div>
+        <CollapsibleContent>
+          <div className="border-t">
+            <CommitFilesStatus loading={loading} error={error} label="Reading the files" />
+            {files && (
+              <CommitFileList
+                files={files}
+                indented
+                onSelect={(file) => onOpenFile(commit, file.path)}
+              />
+            )}
+          </div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
   );
 }
 

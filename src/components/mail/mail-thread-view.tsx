@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton, SkeletonRegion, SkeletonText } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/http";
@@ -183,16 +184,13 @@ export function MailThreadView({
           const pending = unreadBody && !failed[message.id];
 
           return (
-            <div
+            <Collapsible
               key={message.id}
+              open={open}
+              onOpenChange={() => toggle(message.id)}
               className={cn("border-border/30 border-b last:border-b-0", isNewest && "bg-muted/20")}
             >
-              <button
-                type="button"
-                onClick={() => toggle(message.id)}
-                aria-expanded={open}
-                className="hover:bg-accent/40 flex w-full items-start gap-2 px-4 py-2.5 text-left transition-colors md:px-6"
-              >
+              <CollapsibleTrigger className="hover:bg-accent/40 flex w-full items-start gap-2 px-4 py-2.5 text-left transition-colors md:px-6">
                 {open ? (
                   <ChevronDown className="text-muted-foreground mt-0.5 h-3.5 w-3.5 shrink-0" />
                 ) : (
@@ -221,9 +219,9 @@ export function MailThreadView({
                     Draft
                   </Badge>
                 )}
-              </button>
+              </CollapsibleTrigger>
 
-              {open && (
+              <CollapsibleContent>
                 <div className="px-4 pb-4 md:px-6">
                   <div className="flex flex-col gap-1">
                     {recipients(message).map((line) => (
@@ -363,8 +361,8 @@ export function MailThreadView({
                     <MessageToolbar message={content} onRefresh={onRefresh} />
                   </div>
                 </div>
-              )}
-            </div>
+              </CollapsibleContent>
+            </Collapsible>
           );
         })}
       </div>

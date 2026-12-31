@@ -131,7 +131,11 @@ describe("FileBrowser", () => {
 
     const callsBefore = vi.mocked(fetchJson).mock.calls.length;
     fireEvent.click(screen.getByLabelText("Collapse artifacts"));
-    await waitFor(() => expect(screen.getAllByText("notes.txt")).toHaveLength(1));
+    // Folding shrinks the children away instead of snapping them out.
+    await waitFor(() => {
+      const wrapper = screen.getAllByText("notes.txt")[0]!.closest('[data-slot="height-reveal"]');
+      expect(wrapper).toHaveClass("grid-rows-[0fr]");
+    });
     // Folding costs no request: the children are cached.
     expect(vi.mocked(fetchJson).mock.calls.length).toBe(callsBefore);
   });
