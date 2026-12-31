@@ -74,7 +74,9 @@ test.describe("files page", () => {
       .poll(() =>
         page
           .locator('[data-slot="height-reveal"]')
-          .evaluateAll((elements) => elements.some((el) => el.classList.contains("grid-rows-[0fr]"))),
+          .evaluateAll((elements) =>
+            elements.some((el) => el.classList.contains("grid-rows-[0fr]")),
+          ),
       )
       .toBe(true);
 
