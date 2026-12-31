@@ -624,6 +624,22 @@ describe("compact activity", () => {
     expect(screen.getByText("Thought process")).toBeInTheDocument();
   });
 
+  it("keeps a long thinking preview on one line", () => {
+    renderTranscript(
+      [
+        step({
+          id: "a1",
+          thinking: "User says test. Likely simple response. Need follow style: brief.",
+        }),
+      ],
+      false,
+    );
+
+    const preview = screen.getByText(/^User says test/);
+    expect(preview).toHaveClass("truncate", "min-w-0", "flex-1");
+    expect(screen.getByText("Thought process")).toHaveClass("whitespace-nowrap", "shrink-0");
+  });
+
   it("reports progress across a tool run when the setting is off too", () => {
     renderTranscript(
       [step({ id: "a1", thinking: "Checking.", toolCalls: [exec("tc-1", "uptime", "running")] })],

@@ -1277,22 +1277,22 @@ function AssistantGroupImpl({
                     onOpenChange={() => toggleThinking(messageKey(message))}
                   >
                     <div className="bg-muted border-border rounded-xl border">
-                      <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left">
+                      <CollapsibleTrigger className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left">
                         {expandedThinking.has(messageKey(message)) ? (
-                          <ChevronDown className="text-muted-foreground h-3 w-3" />
+                          <ChevronDown className="text-muted-foreground h-3 w-3 shrink-0" />
                         ) : (
-                          <ChevronRight className="text-muted-foreground h-3 w-3" />
+                          <ChevronRight className="text-muted-foreground h-3 w-3 shrink-0" />
                         )}
-                        <Lightbulb className="text-muted-foreground h-3.5 w-3.5" />
-                        <span className="text-muted-foreground text-xs font-medium">
+                        <Lightbulb className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+                        <span className="text-muted-foreground shrink-0 text-xs font-medium whitespace-nowrap">
                           {isActiveTurn(message) ? "Thinking..." : "Thought process"}
                         </span>
                         {isActiveTurn(message) && isThinkingNow(message) && (
-                          <Spinner className="text-muted-foreground h-3 w-3" />
+                          <Spinner className="text-muted-foreground h-3 w-3 shrink-0" />
                         )}
                         {!expandedThinking.has(messageKey(message)) &&
                           message.thinking.length > 60 && (
-                            <span className="text-muted-foreground/60 text-xs">
+                            <span className="text-muted-foreground/60 min-w-0 flex-1 truncate text-xs">
                               {message.thinking.slice(0, 60).trim()}...
                             </span>
                           )}
