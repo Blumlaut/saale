@@ -3,7 +3,7 @@
 ## A checkout
 
 ```bash
-git clone https://github.com/Blumlaut/saale.git
+git clone https://github.com/saale-app/saale.git
 cd saale
 cp .env.example .env
 ```

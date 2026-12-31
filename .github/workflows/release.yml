@@ -41,7 +41,7 @@ jobs:
           # new" is asked of the last one.
           fetch-depth: 0
 
-      # `ghcr.io/Blumlaut/saale` is not a valid image reference; the path has to
+      # The repository path may carry capitals, but an image reference has to
       # be lowercase.
       - name: Work out the image prefix
         id: image

@@ -3,7 +3,7 @@
 ## Reporting a Vulnerability
 
 Report it privately through GitHub's [private vulnerability
-reporting](https://github.com/Blumlaut/saale/security/advisories/new). Do not open
+reporting](https://github.com/saale-app/saale/security/advisories/new). Do not open
 a public issue for a security concern.
 
 You get an acknowledgement within 48 hours, and a critical issue is fixed within

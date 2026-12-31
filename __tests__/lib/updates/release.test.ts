@@ -10,7 +10,7 @@ import {
 /** What the release workflow publishes: a `CHANGELOG.md` section as the body. */
 const RELEASE = {
   tag_name: "2026.11.4",
-  html_url: "https://github.com/Blumlaut/saale/releases/tag/2026.11.4",
+  html_url: "https://github.com/saale-app/saale/releases/tag/2026.11.4",
   published_at: "2026-11-04T03:17:00Z",
   body: "## 2026.11.4 - 2026-11-04\n\n- add an arrow when a newer release is out (a1b2c3d)\n",
 };
@@ -43,7 +43,7 @@ describe("getLatestRelease", () => {
       version: "2026.11.4",
       date: "2026-11-04",
       items: [{ text: "add an arrow when a newer release is out", commit: "a1b2c3d" }],
-      url: "https://github.com/Blumlaut/saale/releases/tag/2026.11.4",
+      url: "https://github.com/saale-app/saale/releases/tag/2026.11.4",
     });
   });
 

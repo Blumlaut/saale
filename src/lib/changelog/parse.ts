@@ -41,7 +41,7 @@ export function parseChangelog(markdown: string): ChangelogRelease[] {
 }
 
 /** Where this build came from, so an entry can link to its commit. */
-export const SOURCE_REPO = "Blumlaut/saale";
+export const SOURCE_REPO = "saale-app/saale";
 
 export function commitUrl(commit: string): string {
   return `https://github.com/${SOURCE_REPO}/commit/${commit}`;
