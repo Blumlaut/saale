@@ -161,9 +161,11 @@ export function SyncRow({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label="Check for updates"
+            aria-label="Fetch from the remote"
             title={
-              hasRemote ? "Check for updates. Nothing changes here." : "This project has no remote"
+              hasRemote
+                ? "Fetch — ask the remote, change nothing here"
+                : "This project has no remote"
             }
             disabled={actions.busy || !hasRemote}
             onClick={() => void actions.run({ action: "fetch" })}
@@ -180,8 +182,8 @@ export function SyncRow({
             aria-label="Pull"
             title={
               hasUpstream
-                ? "Download updates"
-                : "Send your changes first, then you can download updates"
+                ? "Pull — fast-forward only"
+                : "Push this branch first, then it can be pulled"
             }
             disabled={actions.busy || !hasUpstream}
             onClick={() => void actions.run({ action: "pull" })}

@@ -52,7 +52,7 @@ describe("ProvisioningNotice", () => {
 
     render(<ProvisioningNotice sessionId="s-1" waiting />);
 
-    expect(await screen.findByText("Preparing this chat's files")).toBeTruthy();
+    expect(await screen.findByText("Preparing the checkout")).toBeTruthy();
   });
 
   it("disappears once the build is over", async () => {

@@ -651,8 +651,8 @@ export function InputBar({
           size="icon"
           onClick={handleSubmit}
           disabled={!canSend}
-          aria-label={willQueue ? "Wait to send" : "Send message"}
-          title={willQueue ? "Send after Saale finishes answering" : undefined}
+          aria-label={willQueue ? "Queue message" : "Send message"}
+          title={willQueue ? "Queue. sent when the current response finishes" : undefined}
         >
           {willQueue ? <ListPlus className="h-4 w-4" /> : <Send className="h-4 w-4" />}
         </Button>

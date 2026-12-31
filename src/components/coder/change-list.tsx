@@ -439,8 +439,8 @@ export function ChangeList({
             <Check className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
             <span className="text-muted-foreground text-xs">
               {staged.length > 0
-                ? "All changes are ready to save."
-                : "No changes to save. Everything is saved."}
+                ? "Everything is staged."
+                : "Worktree clean. All changes are committed."}
             </span>
           </div>
         ) : (

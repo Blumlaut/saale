@@ -77,7 +77,7 @@ const KINDS: { value: ProjectKind; label: string; description: string }[] = [
   {
     value: "code",
     label: "Code",
-    description: "Code, with branches, pull requests, and a terminal.",
+    description: "A checkout with branches, pull requests and a terminal.",
   },
 ];
 
@@ -297,7 +297,7 @@ export function ProjectCreateDialog({
                 : stage === "tools"
                   ? "Pick what a chat here starts with. Nothing has to change."
                   : code
-                    ? "Set up the files, then tell the first chat what to do."
+                    ? "Prepare the checkout, and give the first chat something to do."
                     : "Give the first chat something to do."}
           </DialogDescription>
         </DialogHeader>
@@ -445,10 +445,10 @@ export function ProjectCreateDialog({
             <>
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <Label htmlFor="project-worktree">Separate files for each chat</Label>
+                  <Label htmlFor="project-worktree">Own worktree per chat</Label>
                   <p className="text-muted-foreground mt-1 text-xs">
-                    Each chat gets its own copy of the files, so chats do not edit the same files.
-                    Turn this off and all chats use the same files.
+                    Every chat gets a branch and a directory of its own, so two chats never edit the
+                    same files. Turn it off and the chats share the project&apos;s checkout.
                   </p>
                 </div>
                 <Switch
@@ -475,10 +475,10 @@ export function ProjectCreateDialog({
                   {probing
                     ? "Reading the remote's default branch…"
                     : detectedBranch
-                      ? `Where new chats start. This project uses ${detectedBranch}.`
+                      ? `What a new chat's branch starts from. The remote is on ${detectedBranch}.`
                       : cloneSource
-                        ? "Where new chats start. We could not tell which branch to use, so we picked main."
-                        : "Where new chats start. A new project starts on main."}
+                        ? "What a new chat's branch starts from. The remote did not say which branch it checks out, so main is the guess."
+                        : "What a new chat's branch starts from. A new repo starts on main."}
                 </p>
               </div>
             </>
@@ -499,8 +499,8 @@ export function ProjectCreateDialog({
                     spellCheck={false}
                   />
                   <p className="text-muted-foreground text-xs">
-                    Runs once before the first chat starts. Add any needed files under project
-                    settings.
+                    Runs once in the checkout before a chat&apos;s first command. You can add the
+                    env files a checkout needs under the project settings.
                   </p>
                 </div>
               )}

@@ -50,7 +50,7 @@ export function SessionStatusTab({
             {messages.length} {messages.length === 1 ? "message" : "messages"} · Last active{" "}
             {formatRelativeDate(last.createdAt)}
             {compactions > 0 &&
-              ` · Shortened ${compactions} ${compactions === 1 ? "time" : "times"}`}
+              ` · Compacted ${compactions} ${compactions === 1 ? "time" : "times"}`}
           </p>
         )}
       </section>

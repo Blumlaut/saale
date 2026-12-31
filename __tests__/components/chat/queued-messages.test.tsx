@@ -53,7 +53,7 @@ describe("QueuedMessages", () => {
       />,
     );
 
-    expect(screen.getByText("Waiting · 3")).toBeInTheDocument();
+    expect(screen.getByText("Queued · 3")).toBeInTheDocument();
     const texts = screen.getAllByTitle(/first|second|third/).map((el) => el.textContent);
     expect(texts).toEqual(["first", "second", "third"]);
   });

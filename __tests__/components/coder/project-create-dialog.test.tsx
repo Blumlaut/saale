@@ -40,7 +40,7 @@ describe("ProjectCreateDialog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    fireEvent.click(await screen.findByRole("switch", { name: "Separate files for each chat" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Own worktree per chat" }));
     fireEvent.change(screen.getByLabelText("Default branch"), { target: { value: "develop" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
@@ -80,9 +80,7 @@ describe("ProjectCreateDialog", () => {
     expect(await screen.findByRole("switch", { name: "Email" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByLabelText("First prompt")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("switch", { name: "Separate files for each chat" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Own worktree per chat" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Default branch")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Setup script")).not.toBeInTheDocument();
 

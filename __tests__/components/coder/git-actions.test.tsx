@@ -141,7 +141,7 @@ describe("ChangesView: committing", () => {
     renderView({ changes: [change("src/loose.ts")] });
 
     fireEvent.click(screen.getByRole("button", { name: /Commit…/ }));
-    expect(screen.getByText(/All changed files will be saved/)).toBeTruthy();
+    expect(screen.getByText(/Everything in the worktree is staged first/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Commit message"), {
       target: { value: "fix the panel" },
@@ -214,7 +214,7 @@ describe("ChangesView: the remote", () => {
   it("fetches from the branch row", () => {
     renderView();
 
-    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fetch from the remote" }));
 
     expect(http.postJson).toHaveBeenCalledWith("/api/coder/sessions/s-1/git", {
       action: "fetch",
@@ -230,7 +230,7 @@ describe("ChangesView: the remote", () => {
   it("cannot talk to a remote a project does not have", () => {
     renderView({ remotes: [] });
 
-    expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fetch from the remote" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Push" })).toBeDisabled();
   });
 });
