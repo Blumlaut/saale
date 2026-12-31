@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026.12.23 - 2026-12-31
+
+- grow commit and section rows in on refresh (8bdaf7f0)
+- paint the folded state before a reveal opens (c44a1255)
+- cache commit file lists per sha (45ad4fc4)
+- lay collapsible triggers out in a row (1b57ca74)
+- format the files-page fold assertion (fcd08e81)
+- animate the compact rows and folder folds too (b87f64f8)
+- check the folder fold by its wrapper (42ff7f8e)
+- animate diff, commit and mail folds too (32005225)
+- animate chat folds with the collapsible (9f066ab1)
+- grow coder project rows in on refresh (7a10dc5a)
+- restore compact, queued and git terms (a5a6a8ba)
+- stop Turbopack tracing the whole project (5c8f7096)
+- nest the file browser into a tree (56e1be4e)
+- refresh llama.cpp when the admin lists models (ef86be6d)
+- share the model catalog with its credential owner (fd1902fb)
+- show a skeleton while repositories load (e9738918)
+- rewrite jargon-heavy UI strings plainly (2a6d6ca8)
+- rewrite archive and delete confirmations plainly (9d3a2904)
+- keep the diff Ask pill from clearing mid-selection (3d649670)
+- unify the Monaco views behind one host (d5c1d1ae)
+- ask about a selection in a commit diff (76859b5d)
+
 ## 2026.12.22 - 2026-12-30
 
 - give a worktree removal a lease others wait on (e46209dc)
