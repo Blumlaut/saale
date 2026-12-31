@@ -133,7 +133,17 @@ describe("MailFolderPane", () => {
     const { onSelect } = renderPane();
 
     // Two accounts start folded; only the one holding the current folder opens.
-    expect(screen.queryByRole("button", { name: /^Steuer/ })).toBeNull();
+    // Folded children stay mounted inside a zero-height wrapper.
+    // The account wrapper is the outermost HeightReveal, and it starts folded.
+    let outermost: Element | null = null;
+    for (
+      let node = screen.getByRole("button", { name: /^Steuer/ }).parentElement;
+      node;
+      node = node.parentElement
+    ) {
+      if (node.getAttribute("data-slot") === "height-reveal") outermost = node;
+    }
+    expect(outermost).toHaveClass("grid-rows-[0fr]");
 
     fireEvent.click(screen.getByRole("button", { name: "work@example.com" }));
 
@@ -157,7 +167,11 @@ describe("MailFolderPane", () => {
     const tree = region("work@example.com");
     fireEvent.click(within(tree).getByRole("button", { name: "Collapse Inbox" }));
 
-    expect(within(tree).queryByRole("button", { name: /^Steuer/ })).toBeNull();
+    expect(
+      within(tree)
+        .getByRole("button", { name: /^Steuer/ })
+        .closest('[data-slot="height-reveal"]'),
+    ).toHaveClass("grid-rows-[0fr]");
     expect(within(tree).getByRole("button", { name: "Expand Inbox" })).toBeInTheDocument();
     expect(onSelect).not.toHaveBeenCalled();
   });

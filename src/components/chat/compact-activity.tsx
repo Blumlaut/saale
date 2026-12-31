@@ -1,9 +1,9 @@
 "use client";
 
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
 import { Spinner } from "@/components/ui/spinner";
-import { Button } from "@/components/ui/button";
 import { plural, truncate } from "@/lib/format";
 import { FaviconMark } from "./favicon-mark";
 import type { ToolCallRenderer } from "./collapsed-tool-calls";
@@ -105,7 +105,7 @@ function ReasoningRow({
   return (
     <ActivityRow
       open={open}
-      onToggle={() => setOpen((prev) => !prev)}
+      onToggle={setOpen}
       detail={
         <div className="border-border/30 border-t px-3 py-2">
           <pre className="text-muted-foreground bg-muted rounded-lg p-3 text-xs leading-relaxed whitespace-pre-wrap">
@@ -148,7 +148,7 @@ function ToolsRow({
   return (
     <ActivityRow
       open={open}
-      onToggle={() => setOpen((prev) => !prev)}
+      onToggle={setOpen}
       detail={
         <div className="border-border/30 space-y-1.5 border-t p-2">
           {toolCalls.map((toolCall) => (
@@ -196,28 +196,24 @@ function ActivityRow({
   detail,
 }: {
   open: boolean;
-  onToggle: () => void;
+  onToggle: (next: boolean) => void;
   children: ReactNode;
   detail: ReactNode;
 }) {
   return (
-    <div className="bg-muted border-border rounded-xl border">
-      <Button
-        variant="ghost"
-        size="xs"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="h-auto w-full min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal"
-      >
-        {open ? (
-          <ChevronDown className="text-muted-foreground size-3 shrink-0" />
-        ) : (
-          <ChevronRight className="text-muted-foreground size-3 shrink-0" />
-        )}
-        {children}
-      </Button>
-      {open && detail}
-    </div>
+    <Collapsible open={open} onOpenChange={(next) => onToggle(next)}>
+      <div className="bg-muted border-border rounded-xl border">
+        <CollapsibleTrigger className="hover:bg-accent/60 h-auto w-full min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal transition-colors">
+          {open ? (
+            <ChevronDown className="text-muted-foreground size-3 shrink-0" />
+          ) : (
+            <ChevronRight className="text-muted-foreground size-3 shrink-0" />
+          )}
+          {children}
+        </CollapsibleTrigger>
+        <CollapsibleContent>{detail}</CollapsibleContent>
+      </div>
+    </Collapsible>
   );
 }
 
