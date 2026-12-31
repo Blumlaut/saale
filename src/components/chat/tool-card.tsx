@@ -70,7 +70,7 @@ function ExpandableCard({ model, body }: { model: ToolCardModel; body: ReactNode
     <Collapsible open={open} onOpenChange={setOpen}>
       <div className="bg-muted border-border rounded-xl border">
         <div className="flex items-center">
-          <CollapsibleTrigger className="hover:bg-accent/60 h-auto min-w-0 flex-1 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal transition-colors">
+          <CollapsibleTrigger className="hover:bg-accent/60 flex h-auto min-w-0 flex-1 items-center justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal transition-colors">
             {headerContent(model, true, open)}
           </CollapsibleTrigger>
           <ToolCardActions model={model} />
