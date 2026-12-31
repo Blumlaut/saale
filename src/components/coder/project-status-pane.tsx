@@ -128,7 +128,7 @@ export function ProjectStatusPane({
 
         {!error && state && !checkout && (
           <p className="text-muted-foreground px-4 py-3 text-xs">
-            Nothing here yet. Start a chat to begin.
+            No checkout on disk yet. The first chat writes one.
           </p>
         )}
 
@@ -243,11 +243,7 @@ export function ProjectStatusPane({
         <span className="text-muted-foreground truncate text-[10px] tabular-nums">
           {[
             `${project.chats.length} ${project.chats.length === 1 ? "chat" : "chats"}`,
-            checkout
-              ? checkout.changes
-                ? `${checkout.changes} changed`
-                : "No unsaved changes"
-              : null,
+            checkout ? (checkout.changes ? `${checkout.changes} changed` : "tree clean") : null,
             state?.setup.script
               ? state.setup.ranAt
                 ? `Setup finished ${formatRelativeDate(new Date(state.setup.ranAt))}`

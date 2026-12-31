@@ -265,7 +265,8 @@ export function ProjectSettingsSheet({
                         maxLength={100}
                       />
                       <p className="text-muted-foreground text-xs">
-                        Renaming does not move any files or branches.
+                        The directory and the branches keep their slug, so renaming moves nothing on
+                        disk.
                       </p>
                     </div>
                   </TabsContent>
@@ -273,10 +274,11 @@ export function ProjectSettingsSheet({
                   <TabsContent value="chats" className="flex flex-col gap-4">
                     <div className="flex items-start justify-between gap-4">
                       <div className="min-w-0">
-                        <Label htmlFor="project-worktree">Separate files for each chat</Label>
+                        <Label htmlFor="project-worktree">Own worktree per chat</Label>
                         <p className="text-muted-foreground mt-1 text-xs">
-                          Each chat gets its own copy of the files. Turn this off and all chats use
-                          the same files. A chat that already has its own copy keeps it.
+                          Every chat gets a branch and a directory of its own. With it off, chats
+                          run in the project&apos;s checkout on its branch. A chat that already has
+                          a worktree keeps it.
                         </p>
                       </div>
                       <Switch
@@ -297,7 +299,8 @@ export function ProjectSettingsSheet({
                         maxLength={200}
                       />
                       <p className="text-muted-foreground text-xs">
-                        Where new chats start. Chats that already started keep their place.
+                        What a new chat&apos;s branch starts from. Chats that already have a
+                        checkout keep theirs.
                       </p>
                     </div>
                   </TabsContent>
@@ -325,8 +328,8 @@ export function ProjectSettingsSheet({
 
                   <TabsContent value="environment" className="flex flex-col gap-3">
                     <p className="text-muted-foreground text-xs">
-                      Added to each chat before it starts, so every chat has the same settings. A
-                      chat with its own copy keeps that copy.
+                      Written into a chat&apos;s checkout before it starts, so every chat has the
+                      same keys. A checkout that already holds a file keeps its version.
                     </p>
 
                     {files.length === 0 && (
@@ -472,7 +475,7 @@ export function ProjectSettingsSheet({
                   </TabsContent>
 
                   <TabsContent value="setup" className="flex flex-col gap-2">
-                    <Label htmlFor="project-setup">Run when a chat starts</Label>
+                    <Label htmlFor="project-setup">Run after a checkout is made</Label>
                     <Textarea
                       id="project-setup"
                       value={script}
@@ -483,8 +486,8 @@ export function ProjectSettingsSheet({
                       placeholder={"npm install\nnpm run db:generate"}
                     />
                     <p className="text-muted-foreground text-xs">
-                      Runs in each new chat, after the setup files are added. If it fails, the chat
-                      still starts.
+                      Runs in each new chat&apos;s checkout, with the env files already in place. A
+                      failure is logged and the chat starts anyway.
                     </p>
                   </TabsContent>
 

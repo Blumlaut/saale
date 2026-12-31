@@ -822,8 +822,8 @@ export function ChatInterface({
               setQueuedMessages((prev) => settleQueuedMessage(prev, optimistic, saved));
               // Top-center: a bottom toast would cover the composer and the
               // queue strip it is talking about.
-              toast.info("Waiting to send", {
-                description: "It will send when Saale finishes answering.",
+              toast.info("Queued", {
+                description: "Sent as soon as the current response finishes.",
                 position: "top-center",
               });
               // No reconnect: the running generation already streams on this

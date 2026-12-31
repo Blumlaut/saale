@@ -165,7 +165,7 @@ export function NotificationsSection() {
                     {device === "unsupported" &&
                       "This browser cannot show notifications. On iPhone and iPad, add Saale to your home screen first."}
                     {device === "unconfigured" &&
-                      "Notifications are not set up yet. They will stay in the bell for now."}
+                      "Notifications are not set up yet. They will stay in the bell. An administrator needs to add the VAPID keys to reach devices when Saale is closed."}
                     {device === "denied" &&
                       "Notifications are blocked for Saale in this browser. Allow them in the browser's site settings, then reload."}
                     {device === "off" && "Notifications are off on this device."}

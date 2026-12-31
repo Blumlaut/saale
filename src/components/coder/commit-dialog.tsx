@@ -73,8 +73,8 @@ export function CommitDialog({
           <DialogTitle>{amend ? "Amend the last commit" : "Commit changes"}</DialogTitle>
           <DialogDescription>
             {staged > 0
-              ? `${staged} file${staged === 1 ? "" : "s"} are ready to save on ${state.branch}.`
-              : `All changed files will be saved on ${state.branch}.`}
+              ? `${staged} file${staged === 1 ? "" : "s"} staged on ${state.branch}.`
+              : `Everything in the worktree is staged first, then committed to ${state.branch}.`}
           </DialogDescription>
         </DialogHeader>
 
