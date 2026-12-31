@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { GlassPanel } from "@/components/ui/glass-panel";
+import { HeightReveal } from "@/components/shared/height-reveal";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { UploadProgressBar } from "@/components/ui/upload-progress";
 import { FileDeleteDialog } from "./file-delete-dialog";
@@ -286,39 +287,41 @@ export function FileBrowser({
       </ContextMenu>
     );
 
-    if (!isDir || !expanded) return <div key={entry.path}>{row}</div>;
+    if (!isDir) return <div key={entry.path}>{row}</div>;
 
     return (
       <div key={entry.path}>
         {row}
-        {folder?.loading ? (
-          <div
-            className="text-muted-foreground flex items-center gap-2 py-1 text-xs"
-            style={{ paddingLeft: 32 + depth * 16 }}
-          >
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-            Loading…
-          </div>
-        ) : folder?.error ? (
-          <div
-            className="flex items-center gap-2 py-1 text-xs"
-            style={{ paddingLeft: 32 + depth * 16 }}
-          >
-            <span className="text-destructive">{folder.error}</span>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => browser.retry(entry.path)}
+        <HeightReveal open={expanded}>
+          {folder?.loading ? (
+            <div
+              className="text-muted-foreground flex items-center gap-2 py-1 text-xs"
+              style={{ paddingLeft: 32 + depth * 16 }}
             >
-              Try again
-            </Button>
-          </div>
-        ) : (
-          (folder?.listing?.entries ?? []).map((child) =>
-            renderRow(child, depth + 1, [...ancestors, entry.path]),
-          )
-        )}
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              Loading…
+            </div>
+          ) : folder?.error ? (
+            <div
+              className="flex items-center gap-2 py-1 text-xs"
+              style={{ paddingLeft: 32 + depth * 16 }}
+            >
+              <span className="text-destructive">{folder.error}</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => browser.retry(entry.path)}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : (
+            (folder?.listing?.entries ?? []).map((child) =>
+              renderRow(child, depth + 1, [...ancestors, entry.path]),
+            )
+          )}
+        </HeightReveal>
       </div>
     );
   };

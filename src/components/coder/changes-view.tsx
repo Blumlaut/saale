@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ChangeList, StashHint } from "./change-list";
 import { CollapsibleSection } from "./collapsible-section";
-import { HeightReveal } from "./height-reveal";
+import { HeightReveal } from "@/components/shared/height-reveal";
 import { CommitDialog } from "./commit-dialog";
 import { CommitList, localCommitCount } from "./commit-list";
 import { SyncRow } from "./sync-row";

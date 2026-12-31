@@ -10,16 +10,30 @@ import { cn } from "@/lib/utils";
  *
  * A refresh that brings a new row above Scripts and History uses this, so
  * the sections below glide with the insertion instead of jumping.
+ *
+ * Pass `open` to drive it from outside, for a fold that closes as well as
+ * opens. Without it, the children grow in once when the component mounts.
  */
-export function HeightReveal({ children, className }: { children: ReactNode; className?: string }) {
-  const [open, setOpen] = useState(false);
+export function HeightReveal({
+  children,
+  className,
+  open: controlledOpen,
+}: {
+  children: ReactNode;
+  className?: string;
+  open?: boolean;
+}) {
+  const [mountedOpen, setMountedOpen] = useState(false);
 
   useEffect(() => {
-    setOpen(true);
-  }, []);
+    if (controlledOpen === undefined) setMountedOpen(true);
+  }, [controlledOpen]);
+
+  const open = controlledOpen ?? mountedOpen;
 
   return (
     <div
+      data-slot="height-reveal"
       className={cn(
         "grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
         open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
