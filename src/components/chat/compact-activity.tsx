@@ -203,7 +203,7 @@ function ActivityRow({
   return (
     <Collapsible open={open} onOpenChange={(next) => onToggle(next)}>
       <div className="bg-muted border-border rounded-xl border">
-        <CollapsibleTrigger className="hover:bg-accent/60 h-auto w-full min-w-0 justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal transition-colors">
+        <CollapsibleTrigger className="hover:bg-accent/60 flex h-auto w-full min-w-0 items-center justify-start gap-2 rounded-lg px-3 py-2 text-left text-xs font-normal transition-colors">
           {open ? (
             <ChevronDown className="text-muted-foreground size-3 shrink-0" />
           ) : (
