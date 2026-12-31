@@ -132,7 +132,8 @@ function hollowBubbles(): NodeListOf<Element> {
 
 /** The card a summary row sits in: rows of one run share it. */
 function cardOf(row: HTMLElement): Element | null {
-  return row.parentElement?.parentElement ?? null;
+  // The row sits in a Collapsible root inside the shared card.
+  return row.closest('[data-slot="collapsible"]')?.parentElement ?? null;
 }
 
 /** Document order: what a reader meets first. */

@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HeightReveal } from "@/components/shared/height-reveal";
 import { GlassPanel } from "@/components/ui/glass-panel";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { roleLabel, sameSelection } from "@/lib/email/mailbox-tree";
@@ -178,7 +179,7 @@ export function MailFolderPane({
               )}
             </button>
           </div>
-          {expanded && folderRows(accountId, node.children)}
+          <HeightReveal open={expanded}>{folderRows(accountId, node.children)}</HeightReveal>
         </div>
       );
     });
@@ -306,7 +307,9 @@ export function MailFolderPane({
                       </span>
                     )}
                   </div>
-                  {expanded && folderRows(account.id, account.folders)}
+                  <HeightReveal open={expanded}>
+                    {folderRows(account.id, account.folders)}
+                  </HeightReveal>
                 </section>
               );
             })}
