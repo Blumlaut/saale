@@ -29,25 +29,57 @@ export function splitPath(path: string): { dir: string; name: string } {
   return { dir: path.slice(0, slash), name: path.slice(slash + 1) };
 }
 
+// A commit's file list never changes, so fetch each sha once per session.
+const commitFilesCache = new Map<string, CommitDiffFile[]>();
+const commitFilesPending = new Map<string, Promise<CommitDiffFile[]>>();
+
+function loadCommitFiles(sessionId: string, sha: string): Promise<CommitDiffFile[]> {
+  const key = `${sessionId}:${sha}`;
+  const cached = commitFilesCache.get(key);
+  if (cached) return Promise.resolve(cached);
+  const pending = commitFilesPending.get(key);
+  if (pending) return pending;
+  const request = fetchJson<{ files: CommitDiffFile[] }>(commitDiffUrl(sessionId, sha))
+    .then((body) => {
+      commitFilesCache.set(key, body.files);
+      return body.files;
+    })
+    .finally(() => {
+      commitFilesPending.delete(key);
+    });
+  commitFilesPending.set(key, request);
+  return request;
+}
+
 /**
  * The paths a commit touched.
  *
  * `enabled` lets a folded commit row fetch nothing until it is opened.
+ * Reopening a row serves the cached list, so no skeleton and no refetch.
  */
 export function useCommitFiles(sessionId: string, sha: string, enabled = true) {
-  const [files, setFiles] = useState<CommitDiffFile[] | null>(null);
+  const key = `${sessionId}:${sha}`;
+  const [files, setFiles] = useState<CommitDiffFile[] | null>(
+    () => commitFilesCache.get(key) ?? null,
+  );
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(enabled && !commitFilesCache.has(key));
 
   useEffect(() => {
     if (!enabled) return;
+    const cached = commitFilesCache.get(key);
+    if (cached) {
+      setFiles(cached);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);
 
-    fetchJson<{ files: CommitDiffFile[] }>(commitDiffUrl(sessionId, sha))
-      .then((body) => {
-        if (!cancelled) setFiles(body.files);
+    loadCommitFiles(sessionId, sha)
+      .then((loaded) => {
+        if (!cancelled) setFiles(loaded);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -61,7 +93,7 @@ export function useCommitFiles(sessionId: string, sha: string, enabled = true) {
     return () => {
       cancelled = true;
     };
-  }, [sessionId, sha, enabled]);
+  }, [sessionId, sha, key, enabled]);
 
   return { files, error, loading };
 }
