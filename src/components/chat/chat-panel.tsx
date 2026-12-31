@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, FolderTree, Search, Wrench } from "lucide-react";
+import { Activity, Bot, FolderTree, Search, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ToolCategory } from "@/lib/pi/tool-categories";
@@ -19,9 +19,11 @@ import type { ShownFile } from "@/lib/chat/shown-file";
 import type { Message } from "./types";
 import type { ToolCategoryKey, ToolConfig } from "@/lib/pi/tool-categories";
 import { AutomationsJobsLink, SessionLinksContent, type SessionLink } from "./session-links-panel";
-import { useFeatures } from "@/components/providers/features-provider";
+import { useFeature, useFeatures } from "@/components/providers/features-provider";
 import { ToolCategoryList } from "@/components/shared/tool-category-list";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
+import { isCategoryEnabled } from "@/lib/pi/tool-categories";
+import { AgentsPanel } from "./agents-panel";
 
 /** The Tools tab: a filter over the categories this account may use. */
 export function ToolsTabContent({
@@ -114,6 +116,9 @@ export function ChatPanel({
   onCollapse?: () => void;
 }) {
   const categories = availableToolCategories(useFeatures());
+  // The Agents tab needs both the feature and this chat's subagent switch.
+  const hasSubagents =
+    useFeature("subagents") && Boolean(toolConfig && isCategoryEnabled(toolConfig, "subagent"));
   const files = useFileTab({
     target: fileTarget ?? "user",
     onClose: () => {
@@ -225,6 +230,22 @@ export function ChatPanel({
       ),
     },
     ...(files.tab ? [files.tab] : []),
+    ...(hasSubagents
+      ? [
+          {
+            id: "agents",
+            label: "Agents",
+            icon: <Bot className="size-3.5" />,
+            content: (
+              <AgentsPanel
+                sessionId={sessionId}
+                enabled={tab === "agents"}
+                canManage={Boolean(toolConfig && onToggleTool)}
+              />
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (

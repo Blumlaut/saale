@@ -53,6 +53,8 @@ export interface SubagentSummary {
   lastActivityAt: string;
   /** The child's own page. */
   href: string;
+  /** Who opened it: "side-chat" for a scout the user started from the panel. */
+  origin: string | null;
 }
 
 /**
@@ -87,6 +89,7 @@ export async function listSubagents(
       messageCount: true,
       lastActivityAt: true,
       activeToolName: true,
+      origin: true,
     },
   });
   if (children.length === 0) return [];
@@ -110,6 +113,7 @@ export async function listSubagents(
         status: subagentStatus({ running: isRunning, waiting }),
         activeToolName: isRunning ? child.activeToolName : null,
         messageCount: child.messageCount,
+        origin: child.origin,
         lastActivityAt: child.lastActivityAt.toISOString(),
         href: chatHref(parent.projectId, child.id),
       };

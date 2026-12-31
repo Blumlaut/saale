@@ -18,11 +18,12 @@ import { Skeleton, SkeletonRegion, SkeletonRow } from "@/components/ui/skeleton"
 import { FileBrowser } from "@/components/files/file-browser";
 import { CloseTab, useFileTab } from "@/components/session/file-tab";
 import { SessionPanel, type SessionPanelTab } from "@/components/session/session-panel";
-import { SubagentRows } from "@/components/chat/subagent-rows";
+import { AgentsPanel } from "@/components/chat/agents-panel";
 import { ToolsTabContent } from "@/components/chat/chat-panel";
 import { useFeature, useFeatures } from "@/components/providers/features-provider";
 import { projectFileTarget } from "@/lib/cowork/types";
 import { availableToolCategories } from "@/lib/permissions/tool-gating";
+import { isCategoryEnabled } from "@/lib/pi/tool-categories";
 import type { ToolCategoryKey, ToolConfig } from "@/lib/pi/tool-categories";
 import { oneOf, usePersistedState } from "@/hooks/use-persisted-state";
 import { ChangesView } from "./changes-view";
@@ -181,9 +182,12 @@ export function WorktreePanel({
   const [tab, setTab] = usePersistedState<string>("coder:panelTab", "changes", {
     validate: oneOf("changes", "tools", "files", "terminal", "ports", "agents"),
   });
-  // An account without subagents has no tab for them, and a remembered one
-  // falls back instead of opening on nothing.
-  const hasSubagents = useFeature("subagents");
+  // The tab needs the feature and, for the owner who holds the switches,
+  // this chat's subagent switch. A member has no tool config here, so the
+  // list still shows; a remembered tab falls back instead of opening on
+  // nothing.
+  const hasSubagents =
+    useFeature("subagents") && (!toolConfig || isCategoryEnabled(toolConfig, "subagent"));
   const toolCategories = availableToolCategories(useFeatures());
   const activeTab = hasSubagents || tab !== "agents" ? tab : "changes";
   // The commit the Diff tab shows, or null for no tab at all.
@@ -351,9 +355,8 @@ export function WorktreePanel({
             label: "Agents",
             icon: <Bot className="size-3.5" />,
             content: (
-              <SubagentRows
+              <AgentsPanel
                 sessionId={sessionId}
-                variant="panel"
                 enabled={activeTab === "agents"}
                 canManage={state?.canManage !== false}
               />

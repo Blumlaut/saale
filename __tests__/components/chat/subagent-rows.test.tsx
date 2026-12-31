@@ -35,6 +35,7 @@ function subagent(overrides: Partial<SubagentSummary> = {}): SubagentSummary {
     messageCount: 3,
     lastActivityAt: new Date().toISOString(),
     href: "/dashboard/coder/project-1/child-1",
+    origin: null,
     ...overrides,
   };
 }
