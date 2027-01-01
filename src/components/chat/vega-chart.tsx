@@ -63,6 +63,13 @@ export const VegaChart = memo(function VegaChart({ spec }: VegaChartProps) {
         result.finalize();
         return;
       }
+      // Vega logs a bad axis format and resolves with an empty svg, so a
+      // resolved embed can still have drawn nothing. Fall back to the source.
+      if (!hasDrawn(element)) {
+        console.error("A Vega-Lite chart drew an empty svg:", parsed);
+        result.finalize();
+        throw new Error("Vega-Lite chart drew nothing");
+      }
       return result.finalize;
     },
     [parsed],
@@ -73,11 +80,22 @@ export const VegaChart = memo(function VegaChart({ spec }: VegaChartProps) {
   if (!parsed || failed) return <CodeBlock>{spec}</CodeBlock>;
 
   return (
-    <div data-rich-block="vega-lite" className="my-3 overflow-hidden last:mb-0">
+    <div
+      data-rich-block="vega-lite"
+      className="my-3 w-full min-w-[min(20rem,100%)] overflow-hidden last:mb-0"
+    >
       <div ref={containerRef} className="w-full" />
     </div>
   );
 });
+
+/** Whether the embed left anything drawn. A failed draw still leaves the frame and axes. */
+function hasDrawn(element: HTMLDivElement): boolean {
+  return (
+    [...element.querySelectorAll("svg g.marks")].some((group) => group.childElementCount > 0) ||
+    element.querySelector("svg text") !== null
+  );
+}
 
 /** The parsed spec, or null with the reason logged. */
 function parseSpec(source: string): ChartSpec | null {
