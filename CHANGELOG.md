@@ -1,16 +1,21 @@
 # Changelog
 
-## 2027.01.0 - 2027-01-01
+## Side chats and an Agents tab
 
-- name releases by month and release count (43786f9d)
-- update minor and patch dependencies (020a6d97)
-- switch releases to weekly ISO weeks (2a40e6d7)
-- keep thinking preview on one line (2ca67071)
-- give commit-list tests their own shas (469eadfb)
-- add Agents tab and side chats to panels (6e849e1e)
-- add side chat creation and parent peek tool (3db168f5)
-- document making GHCR packages public (3931610d)
-- point repo and image urls at saale-app (40726b41)
+Release numbers now follow the month. This release is 2027.01.0, the first release in January. The next one in January will be 2027.01.1, and February will start again at 2027.02.0. Behind the scenes, several underlying parts have been refreshed, including fixes for security and correctness problems.
+
+![Agents tab with no helper chats yet](docs/releases/2027.01.0/agents-tab-empty.png)
+
+![Side chat opened from the Agents tab](docs/releases/2027.01.0/side-chat.png)
+
+![Agents tab listing a side chat](docs/releases/2027.01.0/agents-tab-with-side-chat.png)
+
+- The Agents tab lists helper chats that a conversation has started. It appears in chat panels and in coding panels.
+- A side chat opens beside the main chat. It can read the main chat and answer questions about it, and it changes nothing in the main chat. You can switch on sending its finished answers back into the main chat.
+- Long thinking previews now shorten with an ellipsis and stay on one line.
+- Installation and update links now use the saale-app address.
+
+[Updating](https://github.com/saale-app/saale#updating)
 
 ## 2026.53.0 - 2027-01-01
 
