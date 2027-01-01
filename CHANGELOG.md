@@ -2,14 +2,25 @@
 
 ## 2026.53.0 - 2027-01-01
 
-- update minor and patch dependencies (020a6d97)
-- switch releases to weekly ISO weeks (2a40e6d7)
-- keep thinking preview on one line (2ca67071)
-- give commit-list tests their own shas (469eadfb)
-- add Agents tab and side chats to panels (6e849e1e)
-- add side chat creation and parent peek tool (3db168f5)
-- document making GHCR packages public (3931610d)
-- point repo and image urls at saale-app (40726b41)
+## Ask about a chat from a side chat
+
+Releases will now be named by week. The next release will be 2027.1.0. Links and container images now use the saale-app address. The images are public, so a fresh install pulls them without a sign in. The underlying packages were also updated, with fixes for security and correctness issues in a few of them.
+
+![The Agents tab in a chat, showing that there are no subagents yet](docs/releases/2026.53.0/agents-tab.png)
+
+![A side chat open beside the main chat, ready to ask about it](docs/releases/2026.53.0/side-chat.png)
+
+![A side chat answer, shown beside the main chat it was asked about](docs/releases/2026.53.0/side-chat-answer.png)
+
+- Open a side chat from the Agents tab in a chat or a project. The side chat opens beside the main chat, so the work in the main chat stays on screen.
+- Ask a side chat about the main chat. It reads the first request and the latest turns and changes nothing.
+- Turn on Send answer to main chat in a side chat to post its answer back into the main chat. The switch starts off.
+- See helper chats in the Agents tab while they work, with their status and message count.
+- The preview of a thinking step stays on one line in narrow rows.
+
+Thanks to @Blumlaut for the Agents tab and side chats, for weekly release naming and the move to saale-app, and for keeping the thinking preview on one line.
+
+To update Saale, see [Updating](https://github.com/saale-app/saale#updating).
 
 ## 2026.12.23 - 2026-12-31
 
