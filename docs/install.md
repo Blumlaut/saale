@@ -39,7 +39,7 @@ docker compose -f docker-compose.prod.yml up -d
 
 Open <http://localhost:3630> and create the first account. The first account is the admin.
 
-The stack follows `latest`, which moves with every release. Releases are cut once a day,
+The stack follows `latest`, which moves with every release. Releases are cut once a week,
 and only when something changed. To stay on one of them, pin it in `.env`:
 
 ```dotenv

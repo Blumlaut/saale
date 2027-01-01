@@ -1,16 +1,19 @@
 name: release
 
-# One release a day, if main moved since the last one. The version names the
-# month and counts up inside it: 2026.10.0, 2026.10.1, then 2026.11.0. Images go
-# to GHCR under the same version, and `latest` follows the newest one. The release
-# body and `CHANGELOG.md` are the commits since the last tag.
+# One release a week, if main moved since the last one. The version names the
+# ISO week and counts up inside it: 2027.1.0, 2027.1.1, then 2027.2.0. Images go
+# to GHCR under the same version, and `latest` follows the newest one.
 #
-# A run with nothing new stops before it builds anything, so the daily schedule
-# costs a checkout on a quiet day.
+# The release body and `CHANGELOG.md` entry this run writes are a draft from the
+# commits since the last tag. A project chat rewrites the release notes by hand
+# once the release is published; see the "Weekly release changelog" automation.
+#
+# A run with nothing new stops before it builds anything, so the weekly schedule
+# costs a checkout on a quiet week.
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -134,7 +137,8 @@ jobs:
 
       # Written before the build and left uncommitted: the build context is the
       # working tree, so the image ships with its own entry. The release job
-      # commits the same file.
+      # commits the same file. The changelog chat rewrites the release notes
+      # from this draft after the release is published.
       - name: Write the changelog entry for this release
         env:
           VERSION: ${{ needs.plan.outputs.version }}
