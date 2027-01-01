@@ -12,7 +12,13 @@
 set -eu
 
 month="$(printf '%s' "${1:-$(date -u +%Y-%m)}" | tr '-' '.')"
-prefix="${month%%.*}.$(printf '%02d' "${month#*.}")"
+# Unpadded: a leading zero is not valid semver, so `pnpm version` refuses it.
+year="${month%%.*}"
+mon="${month#*.}"
+case "$mon" in
+  0[1-9]) mon="${mon#0}" ;;
+esac
+prefix="$year.$mon"
 
 # Every `.N` tag this month holds; the next release is one past the highest.
 highest=-1
