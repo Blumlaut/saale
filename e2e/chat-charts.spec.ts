@@ -69,6 +69,19 @@ const FLOWCHART = `flowchart LR
   B -->|later| D[Queue]
   D --> E[Digest]`;
 
+/** The axis format `.0f%` is not a d3-format specifier, so Vega draws an empty svg. */
+const BAD_PERCENT_FORMAT = `{
+  "data": { "values": [
+    { "host": "pihole", "pct": 9.6 },
+    { "host": "proxmox", "pct": 7.6 }
+  ] },
+  "mark": "bar",
+  "encoding": {
+    "y": { "field": "host", "type": "nominal" },
+    "x": { "field": "pct", "type": "quantitative", "axis": { "format": ".0f%" } }
+  }
+}`;
+
 /** The encoding asks for a field the rows spell differently. */
 const MISNAMED_FIELD = `{
   "data": { "values": [
@@ -275,6 +288,23 @@ test.describe("charts and diagrams in a message", () => {
       await expect(bubble.locator("pre")).toContainText('"weight"');
       await expect(bubble.locator('[data-rich-block="vega-lite"]')).toHaveCount(0);
       await page.screenshot({ path: path.join(SHOTS, "chart-bad-field.png") });
+    } finally {
+      await close();
+    }
+  });
+
+  test("shows the source when an axis format is not a d3-format specifier", async ({ browser }) => {
+    const { page, close } = await openChat(browser, {
+      width: 1440,
+      height: 900,
+      content: ["CPU by host.", "", "```vega-lite", BAD_PERCENT_FORMAT, "```"].join("\n"),
+      opening: "CPU by host.",
+    });
+    try {
+      const bubble = page.locator("[data-quoteable]").last();
+      await expect(bubble.locator("pre")).toHaveCount(1);
+      await expect(bubble.locator("pre")).toContainText(".0f%");
+      await expect(bubble.locator('[data-rich-block="vega-lite"]')).toHaveCount(0);
     } finally {
       await close();
     }

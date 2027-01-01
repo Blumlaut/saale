@@ -24,7 +24,12 @@ const DIAGRAM_SVG = '<svg data-testid="mermaid-svg" viewBox="0 0 640 480"></svg>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vega.embed.mockResolvedValue({ finalize: vi.fn() });
+  // A drawn chart leaves an svg with marks in the container; an embed that
+  // resolves empty is a failed draw, so the mock draws one by default.
+  vega.embed.mockImplementation(async (element: HTMLElement) => {
+    element.innerHTML = '<svg><text>42</text><rect width="10" height="10" /></svg>';
+    return { finalize: vi.fn() };
+  });
   mermaid.parse.mockResolvedValue({ diagramType: "flowchart" });
   mermaid.render.mockResolvedValue({ svg: DIAGRAM_SVG });
 });
@@ -160,6 +165,26 @@ describe("vega-lite fences", () => {
 
     await waitFor(() => expect(vega.embed).toHaveBeenCalledTimes(1));
     expect(document.querySelector('[data-rich-block="vega-lite"]')).not.toBeNull();
+  });
+
+  it("falls back when vega resolves with an empty svg", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Vega logs a bad axis format and resolves empty instead of rejecting.
+    vega.embed.mockResolvedValue({ finalize: vi.fn() });
+    render(<MarkdownRenderer content={fence("vega-lite", BAR_SPEC)} />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Copy code" })).toBeInTheDocument(),
+    );
+    expect(document.querySelector('[data-rich-block="vega-lite"]')).toBeNull();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("drew an empty svg"),
+      expect.anything(),
+    );
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("Failed to render a Vega-Lite chart"),
+      expect.any(Error),
+    );
   });
 
   it("falls back when vega refuses the spec", async () => {

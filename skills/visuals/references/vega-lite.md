@@ -10,6 +10,7 @@ Copy the closest template below and change the field names, the values and the t
 2. `mark`: the shape.
 3. `encoding`: which field drives which channel, and its `type`: `"nominal"` for categories and names, `"quantitative"` for numbers, `"temporal"` for real dates and times, `"ordinal"` for ordered categories such as small, medium, large.
 4. `title`: what the chart shows. Leave it out if the sentence above already says it.
+5. An axis `format` is a d3-format specifier. A value that is already a percent (9.6 for 9.6%) takes `".0f"` or no format at all. The `%` type expects a fraction, so `".0%"` turns 9.6 into 960%, and `".0f%"` is not a valid specifier at all.
 
 ## Templates
 
@@ -191,6 +192,7 @@ Binning happens in the encoding, and the count comes from the rows:
 ## When the chart is wrong
 
 - **Nothing drawn, or the source shown instead.** The JSON did not parse, usually a trailing comma or an unquoted key. Rewrite the object, not just the offending line.
+- **An empty chart box.** An axis `format` that is not a valid d3-format specifier, such as `".0f%"`. Drop the format or use `".0f"` for percent-scale values.
 - **Everything in one colour, no legend.** The field on `color` is missing from the data rows, or its name is spelled differently there.
 - **A field reads as text.** Give the channel its `type`: `"quantitative"` for a number, `"temporal"` for a date.
 - **Empty axis with a count.** `"aggregate": "count"` counts rows, so the same value must appear once per row. A single row with a `count` field is a plain `"quantitative"` y.
