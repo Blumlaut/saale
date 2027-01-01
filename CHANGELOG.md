@@ -1,5 +1,17 @@
 # Changelog
 
+## 2027.01.0 - 2027-01-01
+
+- name releases by month and release count (43786f9d)
+- update minor and patch dependencies (020a6d97)
+- switch releases to weekly ISO weeks (2a40e6d7)
+- keep thinking preview on one line (2ca67071)
+- give commit-list tests their own shas (469eadfb)
+- add Agents tab and side chats to panels (6e849e1e)
+- add side chat creation and parent peek tool (3db168f5)
+- document making GHCR packages public (3931610d)
+- point repo and image urls at saale-app (40726b41)
+
 ## 2026.53.0 - 2027-01-01
 
 - update minor and patch dependencies (020a6d97)

@@ -1,6 +1,6 @@
 {
   "name": "saale",
-  "version": "2026.53.0",
+  "version": "2027.01.0",
   "private": true,
   "packageManager": "pnpm@12.31.0",
   "devEngines": {
