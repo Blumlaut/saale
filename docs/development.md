@@ -79,26 +79,32 @@ without the scratch chats a dev account collects.
 
 ## Releases
 
-A release is named after its month and counts up inside it: `2026.10.0`, `2026.10.1`,
-then `2026.11.0` when November comes. `.0` is the month's first release, and the counter
-resets every month, so a version never grows past the month plus one digit.
+A release is named after its ISO week and counts up inside it: `2027.1.0`, `2027.1.1`,
+then `2027.2.0` the next week. `.0` is the week's first release, and the counter resets
+every week, so a version never grows past the week plus one digit.
 
-`.github/workflows/release.yml` runs once a day. When main has moved since the last tag
+`.github/workflows/release.yml` runs every Monday. When main has moved since the last tag
 it:
 
-1. writes the entry for the new version into `CHANGELOG.md`, from the commits since the
+1. writes a draft entry for the new version into `CHANGELOG.md`, from the commits since the
    last tag;
 2. builds the `saale`, `saale-worker` and `saale-sandbox` images and pushes them to GHCR
    as `<version>` and `latest`;
 3. bumps `package.json`, commits `release <version>` and tags it;
-4. publishes the GitHub release with the same entry as its notes.
+4. publishes the GitHub release with the draft entry as its notes.
 
-A day with nothing new stops after the checkout, so a quiet repository costs nothing.
+A week with nothing new stops after the checkout, so a quiet repository costs nothing.
 `workflow_dispatch` cuts a release on demand.
 
+The draft is replaced by hand. The "Weekly release changelog" automation watches for a
+new release and opens a project chat that compares the new tag with the previous one,
+writes the release notes in user-facing language, takes screenshots of the visible
+changes in a throwaway dev environment, and updates the release. The chat also opens a
+pull request replacing the draft `CHANGELOG.md` entry.
+
 Each image carries the `CHANGELOG.md` of the commit it was built from, and the console shows
-it behind the version number. `node scripts/changelog.mjs --version 2026.10.0` prints the
-entry a release would get.
+it behind the version number. `node scripts/changelog.mjs --version 2027.1.0` prints the
+draft entry a release would get.
 
 GHCR creates the three packages private the first time a release pushes them. They have to
 be set to public once, or nobody can pull an image. Only an org owner can do this, and the
@@ -110,8 +116,8 @@ settings, Danger Zone, Change visibility, Public. Public is permanent, so do it 
 before a manual release:
 
 ```bash
-sh scripts/release-version.sh           # this month
-sh scripts/release-version.sh 2026-11   # a month of your choosing
+sh scripts/release-version.sh           # this week
+sh scripts/release-version.sh 2027-W01  # a week of your choosing
 ```
 
 The console footer shows the version a build came from. An image gets it through the

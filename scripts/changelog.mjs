@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Writes the changelog section for a release out of the commits since the last
- * tag. The release workflow runs it before the image build and again before the
- * release commit.
+ * Writes the draft changelog section for a release out of the commits since
+ * the last tag. The release workflow runs it before the image build and again
+ * before the release commit. The changelog chat replaces the draft with a
+ * hand-written entry once the release is published.
  *
- *   node scripts/changelog.mjs --version 2026.10.0            # print it
- *   node scripts/changelog.mjs --version 2026.10.0 --write    # into CHANGELOG.md
- *   node scripts/changelog.mjs --version 2026.10.0 --notes out.md
+ *   node scripts/changelog.mjs --version 2027.1.0            # print it
+ *   node scripts/changelog.mjs --version 2027.1.0 --write    # into CHANGELOG.md
+ *   node scripts/changelog.mjs --version 2027.1.0 --notes out.md
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
