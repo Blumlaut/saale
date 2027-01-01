@@ -1,7 +1,7 @@
 name: release
 
 # One release a week, if main moved since the last one. The version names the
-# ISO week and counts up inside it: 2027.1.0, 2027.1.1, then 2027.2.0. Images go
+# month and counts up inside it: 2027.01.0, 2027.01.1, then 2027.02.0. Images go
 # to GHCR under the same version, and `latest` follows the newest one.
 #
 # The release body and `CHANGELOG.md` entry this run writes are a draft from the
@@ -186,11 +186,10 @@ jobs:
           node scripts/changelog.mjs --version "$VERSION" --write
           node scripts/changelog.mjs --version "$VERSION" --notes "$RUNNER_TEMP/notes.md"
           # A run that died before its tag can leave the bump on main, so the
-          # version may already be set and `pnpm version` would refuse it.
+          # version may already be set. The bump edits package.json directly:
+          # the padded month is not strict semver, so `pnpm version` refuses it.
           if [ "$(node -p "require('./package.json').version")" != "$VERSION" ]; then
-            # The changelog write leaves the tree dirty, which pnpm version refuses
-            # unless the git checks are off.
-            pnpm version "$VERSION" --no-git-tag-version --no-git-checks > /dev/null
+            node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');" "$VERSION"
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

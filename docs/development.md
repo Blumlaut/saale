@@ -79,9 +79,9 @@ without the scratch chats a dev account collects.
 
 ## Releases
 
-A release is named after its ISO week and counts up inside it: `2027.1.0`, `2027.1.1`,
-then `2027.2.0` the next week. `.0` is the week's first release, and the counter resets
-every week, so a version never grows past the week plus one digit.
+A release is named after its month and counts up inside it: `2027.01.0`, `2027.01.1`,
+then `2027.02.0` when February comes. `.0` is the month's first release, and the counter
+resets every month, so a version never grows past the month plus one digit.
 
 `.github/workflows/release.yml` runs every Monday. When main has moved since the last tag
 it:
@@ -103,7 +103,7 @@ changes in a throwaway dev environment, and updates the release. The chat also o
 pull request replacing the draft `CHANGELOG.md` entry.
 
 Each image carries the `CHANGELOG.md` of the commit it was built from, and the console shows
-it behind the version number. `node scripts/changelog.mjs --version 2027.1.0` prints the
+it behind the version number. `node scripts/changelog.mjs --version 2027.01.0` prints the
 draft entry a release would get.
 
 GHCR creates the three packages private the first time a release pushes them. They have to
@@ -116,8 +116,8 @@ settings, Danger Zone, Change visibility, Public. Public is permanent, so do it 
 before a manual release:
 
 ```bash
-sh scripts/release-version.sh           # this week
-sh scripts/release-version.sh 2027-W01  # a week of your choosing
+sh scripts/release-version.sh           # this month
+sh scripts/release-version.sh 2027-01   # a month of your choosing
 ```
 
 The console footer shows the version a build came from. An image gets it through the

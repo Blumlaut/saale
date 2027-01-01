@@ -1,26 +1,24 @@
 #!/bin/sh
-# The version the next release gets.
+# The version the next release gets: yyyy.mm.rr, the month padded and the
+# release counting up inside it: 2027.01.0, 2027.01.1, then 2027.02.0 in
+# February. The counter resets every month, so a version never grows past
+# the month plus one digit.
 #
-# A release is named after its ISO week and counts up inside it:
-# 2027.1.0, 2027.1.1, then 2027.2.0 the next week. The patch counter resets
-# every week, so a version never grows past the week plus one digit.
-#
-#   sh scripts/release-version.sh              # this week, in UTC
-#   sh scripts/release-version.sh 2027-W01     # a week of your choosing
+#   sh scripts/release-version.sh              # this month, in UTC
+#   sh scripts/release-version.sh 2027-01      # a month of your choosing
 #
 # Reads this checkout's tags, so `git fetch --tags` first.
 set -eu
 
-week="$(printf '%s' "${1:-$(date -u +%G-%V)}" | tr '-' '.' | sed 's/^\([0-9]*\)\.\([Ww]\)/\1./')"
-# Unpadded: a leading zero is not valid semver, so `pnpm version` refuses it.
-year="${week%%.*}"
-num="${week#*.}"
-case "$num" in
-  0[1-9]) num="${num#0}" ;;
+month="$(printf '%s' "${1:-$(date -u +%Y-%m)}" | tr '-' '.')"
+# Drop a leading zero first: dash reads `09` as octal and refuses it.
+mon="${month#*.}"
+case "$mon" in
+  0[1-9]) mon="${mon#0}" ;;
 esac
-prefix="$year.$num"
+prefix="${month%%.*}.$(printf '%02d' "$mon")"
 
-# Every `.N` tag this week holds; the next release is one past the highest.
+# Every `.rr` tag this month holds; the next release is one past the highest.
 highest=-1
 while IFS= read -r tag; do
   [ -n "$tag" ] || continue
