@@ -5,9 +5,9 @@
  * before the release commit. The changelog chat replaces the draft with a
  * hand-written entry once the release is published.
  *
- *   node scripts/changelog.mjs --version 2027.1.0            # print it
- *   node scripts/changelog.mjs --version 2027.1.0 --write    # into CHANGELOG.md
- *   node scripts/changelog.mjs --version 2027.1.0 --notes out.md
+ *   node scripts/changelog.mjs --version 2027.01.0            # print it
+ *   node scripts/changelog.mjs --version 2027.01.0 --write    # into CHANGELOG.md
+ *   node scripts/changelog.mjs --version 2027.01.0 --notes out.md
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

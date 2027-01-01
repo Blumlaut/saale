@@ -25,34 +25,28 @@ describe("scripts/release-version.sh", () => {
     execFileSync("git", args, { cwd: dir, encoding: "utf8" });
   }
 
-  function version(week: string) {
-    return execFileSync("sh", [script, week], { cwd: dir, encoding: "utf8" }).trim();
+  function version(month: string) {
+    return execFileSync("sh", [script, month], { cwd: dir, encoding: "utf8" }).trim();
   }
 
-  it("starts a single-digit week at .0 without a leading zero", () => {
-    expect(version("2027-W01")).toBe("2027.1.0");
-    expect(version("2027-W09")).toBe("2027.9.0");
+  it("starts a padded month at .0", () => {
+    expect(version("2027-01")).toBe("2027.01.0");
+    expect(version("2027-09")).toBe("2027.09.0");
+    expect(version("2027-10")).toBe("2027.10.0");
   });
 
-  it("counts past the highest tag in the week", () => {
-    git("tag", "2027.1.0");
-    git("tag", "2027.1.2");
+  it("counts past the highest tag in the month", () => {
+    git("tag", "2027.01.0");
+    git("tag", "2027.01.2");
 
-    expect(version("2027-W01")).toBe("2027.1.3");
+    expect(version("2027-01")).toBe("2027.01.3");
   });
 
-  it("keeps two-digit weeks and resets the patch counter each week", () => {
-    git("tag", "2027.9.4");
+  it("resets the counter each month and ignores other months", () => {
+    git("tag", "2027.01.5");
+    git("tag", "v2027.02.9");
+    git("tag", "2027.02.1-rc.1");
 
-    expect(version("2027-W09")).toBe("2027.9.5");
-    expect(version("2027-W10")).toBe("2027.10.0");
-  });
-
-  it("ignores tags from other weeks and non-release tags", () => {
-    git("tag", "2027.10.7");
-    git("tag", "v2027.1.9");
-    git("tag", "2027.1.1-rc.1");
-
-    expect(version("2027-W01")).toBe("2027.1.0");
+    expect(version("2027-02")).toBe("2027.02.0");
   });
 });
