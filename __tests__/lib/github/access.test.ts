@@ -30,6 +30,7 @@ const redis = vi.hoisted(() => {
   const store = new Map<string, string>();
   return {
     store,
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
     set: vi.fn(async (key: string, value: string, ...args: unknown[]) => {
       if (args.includes("NX") && store.has(key)) return null;
       store.set(key, value);
@@ -38,6 +39,12 @@ const redis = vi.hoisted(() => {
   };
 });
 vi.mock("@/lib/redis", () => ({ getRedis: () => redis }));
+
+const client = vi.hoisted(() => ({ readRepositoryIdentity: vi.fn() }));
+vi.mock("@/lib/github/app-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/app-client")>()),
+  readRepositoryIdentity: client.readRepositoryIdentity,
+}));
 
 const files = vi.hoisted(() => ({ writeGithubCredentialFile: vi.fn() }));
 vi.mock("@/lib/github/credentials", async (importOriginal) => ({
@@ -86,12 +93,14 @@ beforeEach(() => {
     app.readGithubAppSummary,
     app.readGithubAppSummaryFresh,
     app.readGithubUserAccess,
+    client.readRepositoryIdentity,
     files.writeGithubCredentialFile,
     sandboxEnv.resolveSandboxEnvVar,
   ]) {
     fn.mockReset();
   }
   redis.store.clear();
+  redis.get.mockClear();
   redis.set.mockClear();
   warn.mockClear();
   settings.ensureUserSettings.mockResolvedValue({ githubSource: "app" });
@@ -107,11 +116,15 @@ beforeEach(() => {
       contents: "write",
       pull_requests: "write",
       workflows: "write",
+      actions: "read",
       checks: "read",
       metadata: "read",
     },
   });
   app.readGithubUserAccess.mockResolvedValue({ accessToken: "ghu_person", login: "Blumlaut" });
+  client.readRepositoryIdentity.mockImplementation(
+    async (_token: string, repository: { owner: string; repository: string }) => repository,
+  );
   files.writeGithubCredentialFile.mockResolvedValue(undefined);
   sandboxEnv.resolveSandboxEnvVar.mockResolvedValue(null);
 });
@@ -130,6 +143,53 @@ describe("resolveGithubAccess with the app as the source", () => {
     });
   });
 
+  it("uses the installation of the owner the repository moved to", async () => {
+    client.readRepositoryIdentity.mockResolvedValue({ owner: "blancpaw", repository: "attrition" });
+
+    const access = await resolveGithubAccess(USER, {
+      repository: { owner: "blumlaut", repository: "attrition" },
+    });
+
+    expect(access).toEqual({ token: "ghs_install", kind: "app-installation" });
+    expect(client.readRepositoryIdentity).toHaveBeenCalledWith("ghu_person", {
+      owner: "blumlaut",
+      repository: "attrition",
+    });
+    expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "blancpaw");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("is now blancpaw/attrition"));
+  });
+
+  it("checks coverage against the repository's current name", async () => {
+    client.readRepositoryIdentity.mockResolvedValue({ owner: "acme", repository: "moved" });
+    app.githubInstallationForOwner.mockResolvedValue(
+      installation({ repositorySelection: "selected", repositories: ["saale"] }),
+    );
+
+    await resolveGithubAccess(USER, { repository: { owner: "old", repository: "saale" } });
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("does not cover moved"));
+  });
+
+  it("keeps the anchor when GitHub will not name the repository", async () => {
+    client.readRepositoryIdentity.mockRejectedValue(new Error("Not Found"));
+
+    const access = await resolveGithubAccess(USER, {
+      repository: { owner: "Blumlaut", repository: "attrition" },
+    });
+
+    expect(access).toEqual({ token: "ghs_install", kind: "app-installation" });
+    expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "Blumlaut");
+  });
+
+  it("caches the repository's current name", async () => {
+    client.readRepositoryIdentity.mockResolvedValue({ owner: "blancpaw", repository: "attrition" });
+
+    await resolveGithubAccess(USER, { repository: { owner: "blumlaut", repository: "attrition" } });
+    await resolveGithubAccess(USER, { repository: { owner: "blumlaut", repository: "attrition" } });
+
+    expect(client.readRepositoryIdentity).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for every chat permission the app holds", async () => {
     const access = await resolveGithubAccess(USER, { repository: { owner: "Juli04" } });
 
@@ -142,6 +202,7 @@ describe("resolveGithubAccess with the app as the source", () => {
           contents: "write",
           pull_requests: "write",
           workflows: "write",
+          actions: "read",
           checks: "read",
         },
       },
@@ -153,6 +214,7 @@ describe("resolveGithubAccess with the app as the source", () => {
       permissions: {
         contents: "write",
         pull_requests: "write",
+        actions: "read",
         checks: "read",
         metadata: "read",
       },
@@ -168,6 +230,7 @@ describe("resolveGithubAccess with the app as the source", () => {
         permissions: {
           contents: "write",
           pull_requests: "write",
+          actions: "read",
           checks: "read",
         },
       },
@@ -180,6 +243,7 @@ describe("resolveGithubAccess with the app as the source", () => {
       permissions: {
         contents: "write",
         pull_requests: "write",
+        actions: "read",
         checks: "read",
         metadata: "read",
       },
@@ -189,6 +253,7 @@ describe("resolveGithubAccess with the app as the source", () => {
         contents: "write",
         pull_requests: "write",
         workflows: "write",
+        actions: "read",
         checks: "read",
         metadata: "read",
       },
@@ -206,6 +271,7 @@ describe("resolveGithubAccess with the app as the source", () => {
           contents: "write",
           pull_requests: "write",
           workflows: "write",
+          actions: "read",
           checks: "read",
         },
       },
@@ -223,6 +289,7 @@ describe("resolveGithubAccess with the app as the source", () => {
     const withoutWorkflows = {
       contents: "write",
       pull_requests: "write",
+      actions: "read",
       checks: "read",
       metadata: "read",
     };
@@ -240,6 +307,7 @@ describe("resolveGithubAccess with the app as the source", () => {
         permissions: {
           contents: "write",
           pull_requests: "write",
+          actions: "read",
           checks: "read",
         },
       },
@@ -251,6 +319,7 @@ describe("resolveGithubAccess with the app as the source", () => {
     const withoutWorkflows = {
       contents: "write",
       pull_requests: "write",
+      actions: "read",
       checks: "read",
       metadata: "read",
     };
@@ -275,6 +344,7 @@ describe("resolveGithubAccess with the app as the source", () => {
       permissions: {
         contents: "write",
         pull_requests: "write",
+        actions: "read",
         checks: "read",
         metadata: "read",
       },
@@ -291,6 +361,7 @@ describe("resolveGithubAccess with the app as the source", () => {
         permissions: {
           contents: "write",
           pull_requests: "write",
+          actions: "read",
           checks: "read",
         },
       },
@@ -335,6 +406,7 @@ describe("resolveGithubAccess with the app as the source", () => {
           contents: "write",
           pull_requests: "write",
           workflows: "write",
+          actions: "read",
           checks: "read",
         },
       },

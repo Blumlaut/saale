@@ -34,6 +34,25 @@ vi.mock("@/lib/github/credentials", () => credentials);
 const sandboxEnv = vi.hoisted(() => ({ resolveSandboxEnvVar: vi.fn() }));
 vi.mock("@/lib/sandbox/env", () => sandboxEnv);
 
+const redis = vi.hoisted(() => {
+  const store = new Map<string, string>();
+  return {
+    store,
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    set: vi.fn(async (key: string, value: string) => {
+      store.set(key, value);
+      return "OK";
+    }),
+  };
+});
+vi.mock("@/lib/redis", () => ({ getRedis: () => redis }));
+
+const client = vi.hoisted(() => ({ readRepositoryIdentity: vi.fn() }));
+vi.mock("@/lib/github/app-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/github/app-client")>()),
+  readRepositoryIdentity: client.readRepositoryIdentity,
+}));
+
 import {
   repositoryFromRemote,
   resolveGithubChatEnv,
@@ -102,12 +121,16 @@ beforeEach(() => {
     app.readGithubAppSummary,
     app.readGithubAppSummaryFresh,
     app.readGithubUserAccess,
+    client.readRepositoryIdentity,
     credentials.writeGithubCredentialFile,
     sandboxEnv.resolveSandboxEnvVar,
     reconcile.ensureGithubSource,
   ]) {
     fn.mockReset();
   }
+  redis.store.clear();
+  redis.get.mockClear();
+  redis.set.mockClear();
   settings.ensureUserSettings.mockResolvedValue({ githubSource: "app" });
   settings.ensureAdminSettings.mockResolvedValue({ githubTokenPrecedence: "app" });
   reconcile.ensureGithubSource.mockResolvedValue(undefined);
@@ -122,6 +145,7 @@ beforeEach(() => {
       contents: "write",
       pull_requests: "write",
       workflows: "write",
+      actions: "read",
       checks: "read",
       metadata: "read",
     },
@@ -131,6 +155,9 @@ beforeEach(() => {
     expiresAt: new Date(Date.now() + 60 * 60_000),
   });
   app.readGithubUserAccess.mockResolvedValue({ accessToken: "ghu_person", login: "Blumlaut" });
+  client.readRepositoryIdentity.mockImplementation(
+    async (_token: string, repository: { owner: string; repository: string }) => repository,
+  );
   credentials.writeGithubCredentialFile.mockResolvedValue(undefined);
   sandboxEnv.resolveSandboxEnvVar.mockResolvedValue(null);
 });
@@ -172,6 +199,7 @@ describe("resolveGithubChatEnv", () => {
           contents: "write",
           pull_requests: "write",
           workflows: "write",
+          actions: "read",
           checks: "read",
         },
       },
@@ -201,6 +229,22 @@ describe("resolveGithubChatEnv", () => {
       expect.objectContaining({ cwd: "worktrees/saale/chat", allowFailure: true }),
     );
     expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "saale-app");
+  });
+
+  it("asks for the owner GitHub reports when the checkout names an old one", async () => {
+    // A transfer keeps the old remote URL and git redirects over it, so the
+    // installation has to come from the owner the repository has now.
+    coder.loadCoderSession.mockResolvedValue(
+      coderSession("https://github.com/blumlaut/attrition.git"),
+    );
+    client.readRepositoryIdentity.mockResolvedValue({
+      owner: "blancpaw",
+      repository: "attrition",
+    });
+
+    await resolveGithubChatEnv(USER, SESSION);
+
+    expect(app.githubInstallationForOwner).toHaveBeenCalledWith(USER, "blancpaw");
   });
 
   it("falls back to the project row when the checkout has no GitHub remote", async () => {

@@ -38,6 +38,7 @@ Repository permissions — the rest stays "No access":
 | Pull requests | Read and write | open and read pull requests                    |
 | Issues        | Read           | read a project's GitHub issues                 |
 | Workflows     | Read and write | push a branch that touches `.github/workflows` |
+| Actions       | Read           | watch a CI run and read its logs               |
 | Checks        | Read           | the check badge on a branch                    |
 | Metadata      | Read           | mandatory                                      |
 
@@ -125,13 +126,16 @@ A public repository also answers without one; a private repository needs one of
 those credentials to reach it.
 
 In a **coder chat** Saale mints an installation token with the chat's
-permissions (`contents`, `pull_requests`, `workflows` write, `checks` read) and
-puts it in the command's `GH_TOKEN`, which both the git helper and the shim
-prefer. The ask is trimmed to what the app holds: a missing permission is
-logged and left out instead of costing the chat its credential. A stored set
-that does not cover the ask is checked against `GET /app` once (at most one read
-per few minutes), and a mint GitHub refuses with 422 is retried once with the
-app's current permissions. The installation token is a token of the app, so
+permissions (`contents`, `pull_requests`, `workflows` write, `actions` and
+`checks` read) and puts it in the command's `GH_TOKEN`, which both the git
+helper and the shim prefer. The ask is trimmed to what the app holds: a missing
+permission is logged and left out instead of costing the chat its credential. A
+stored set that does not cover the ask is checked against `GET /app` once (at
+most one read per few minutes), and a mint GitHub refuses with 422 is retried
+once with the app's current permissions. The installation is the one for the
+repository's owner today: a checkout keeps the remote URL it was cloned with,
+and GitHub redirects git over a move, so the owner is read from GitHub before
+an installation is picked. The installation token is a token of the app, so
 the shim hands the token file to the `gh` commands GitHub attributes to their author. The token is the installation's, not one repository's: a change leaves
 the repository it started in — a branch on a fork, a pull request against the
 upstream it was forked from, a second repository read on the way — so the ceiling

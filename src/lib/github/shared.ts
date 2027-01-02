@@ -200,6 +200,12 @@ export const GITHUB_APP_PERMISSIONS: readonly GithubAppPermission[] = [
     level: "write",
     why: "push a branch that touches .github/workflows",
   },
+  {
+    name: "actions",
+    label: "Actions",
+    level: "read",
+    why: "watch a CI run and read its logs",
+  },
   { name: "checks", label: "Checks", level: "read", why: "the check badge on a branch" },
   { name: "metadata", label: "Metadata", level: "read", why: "every app has to ask for it" },
 ];

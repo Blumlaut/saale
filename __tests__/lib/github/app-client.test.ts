@@ -9,6 +9,7 @@ import {
   listInstallations,
   pollDeviceCode,
   readAppIdentity,
+  readRepositoryIdentity,
   readUserLogin,
   refreshUserTokens,
   requestDeviceCode,
@@ -357,6 +358,26 @@ describe("listInstallationRepositories", () => {
     expect(calls[0]?.url).toBe(
       "https://api.github.com/user/installations/1234/repositories?per_page=100",
     );
+  });
+});
+
+describe("readRepositoryIdentity", () => {
+  it("reports the owner and name the repository path leads to", async () => {
+    answer = { body: { full_name: "blancpaw/attrition" } };
+
+    expect(
+      await readRepositoryIdentity("ghu_1", { owner: "blumlaut", repository: "attrition" }),
+    ).toEqual({ owner: "blancpaw", repository: "attrition" });
+    expect(calls[0]?.url).toBe("https://api.github.com/repos/blumlaut/attrition");
+    expect(header("Authorization")).toBe("Bearer ghu_1");
+  });
+
+  it("refuses an answer that carries no repository name", async () => {
+    answer = { body: {} };
+
+    await expect(
+      readRepositoryIdentity("ghu_1", { owner: "blumlaut", repository: "attrition" }),
+    ).rejects.toBeInstanceOf(GithubApiError);
   });
 });
 

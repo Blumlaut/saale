@@ -28,7 +28,7 @@ import {
   readGithubAppSummaryFresh,
   readGithubUserAccess,
 } from "./app";
-import { GithubApiError } from "./app-client";
+import { GithubApiError, readRepositoryIdentity } from "./app-client";
 import { GITHUB_CLI_HOSTS_FILE, writeGithubCredentialFile } from "./credentials";
 import { readGithubTokenPrecedence, readStoredGithubSource } from "./policy";
 import { GITHUB_HOST, sameGithubAppPermissions, trimGithubAppPermissions } from "./shared";
@@ -36,6 +36,10 @@ import { GITHUB_HOST, sameGithubAppPermissions, trimGithubAppPermissions } from 
 /** How long one fresh `GET /app` is trusted, instance-wide. */
 const PERMISSIONS_RECHECK_SECONDS = 300;
 const PERMISSIONS_RECHECK_KEY = "github-app-permissions-recheck";
+
+/** How long one repository's current owner and name are trusted, instance-wide. */
+const REPOSITORY_IDENTITY_SECONDS = 3600;
+const REPOSITORY_IDENTITY_PREFIX = "github-repo-identity";
 
 /** What a credential is for, so a caller can tell them apart in logs and tests. */
 export type GithubAccessKind = "app-installation" | "app-user" | "cli" | "variable";
@@ -63,6 +67,7 @@ export const GITHUB_CHAT_PERMISSIONS = {
   contents: "write",
   pull_requests: "write",
   workflows: "write",
+  actions: "read",
   checks: "read",
 } as const;
 
@@ -135,10 +140,11 @@ async function resolveInstallationToken(
   userId: string,
   repository: { owner: string; repository?: string | undefined },
 ): Promise<GithubAccess | null> {
-  const installation = await githubInstallationForOwner(userId, repository.owner);
+  const current = await resolveRepositoryIdentity(userId, repository);
+  const installation = await githubInstallationForOwner(userId, current.owner);
   if (!installation) {
     console.warn(
-      `No GitHub installation of ${userId} covers ${repository.owner}, so commands carry no GitHub credential.`,
+      `No GitHub installation of ${userId} covers ${current.owner}, so commands carry no GitHub credential.`,
     );
     return null;
   }
@@ -148,13 +154,13 @@ async function resolveInstallationToken(
   // the warning is what explains the refusal GitHub answers on this one.
   const covered = installation.repositories;
   if (
-    repository.repository &&
+    current.repository &&
     installation.repositorySelection === "selected" &&
     covered &&
-    !covered.includes(repository.repository)
+    !covered.includes(current.repository)
   ) {
     console.warn(
-      `The GitHub installation for ${repository.owner} does not cover ${repository.repository}. Commands carry the installation's token, which reaches the rest of it.`,
+      `The GitHub installation for ${current.owner} does not cover ${current.repository}. Commands carry the installation's token, which reaches the rest of it.`,
     );
   }
 
@@ -228,6 +234,65 @@ async function resolveInstallationToken(
       return null;
     }
   }
+}
+
+/**
+ * The owner and name the repository has today, following a move or a rename.
+ *
+ * A checkout keeps the remote URL it was cloned with and GitHub redirects git
+ * over an old owner, so the remote alone names an account the repository has
+ * left and its installation no longer covers it. The person's own authorization
+ * sees the name GitHub reports now; without one the anchor is used as it is.
+ */
+async function resolveRepositoryIdentity(
+  userId: string,
+  repository: { owner: string; repository?: string | undefined },
+): Promise<{ owner: string; repository?: string | undefined }> {
+  if (!repository.repository) return repository;
+
+  const key = `${REPOSITORY_IDENTITY_PREFIX}:${repository.owner.toLowerCase()}/${repository.repository.toLowerCase()}`;
+  const redis = getRedis();
+  const cached = await redis.get(key).catch((err: unknown) => {
+    console.error(`Failed to read the cached GitHub identity of ${key}:`, err);
+    return null;
+  });
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached) as { owner?: unknown; repository?: unknown };
+      if (typeof parsed.owner === "string" && typeof parsed.repository === "string") {
+        return { owner: parsed.owner, repository: parsed.repository };
+      }
+    } catch (err) {
+      console.error(`Failed to read the cached GitHub identity of ${key}:`, err);
+    }
+  }
+
+  const access = await readGithubUserAccess(userId).catch((err: unknown) => {
+    console.error(`Failed to read the GitHub authorization of ${userId} for ${key}:`, err);
+    return null;
+  });
+  if (!access) return repository;
+
+  const identity = await readRepositoryIdentity(access.accessToken, {
+    owner: repository.owner,
+    repository: repository.repository,
+  }).catch((err: unknown) => {
+    console.error(`Failed to read the current name of ${key}:`, err);
+    return null;
+  });
+  if (!identity) return repository;
+
+  await redis
+    .set(key, JSON.stringify(identity), "EX", REPOSITORY_IDENTITY_SECONDS)
+    .catch((err: unknown) => {
+      console.error(`Failed to cache the GitHub identity of ${key}:`, err);
+    });
+  if (identity.owner !== repository.owner || identity.repository !== repository.repository) {
+    console.warn(
+      `The GitHub repository ${repository.owner}/${repository.repository} is now ${identity.owner}/${identity.repository}.`,
+    );
+  }
+  return identity;
 }
 
 /** The app's permissions from the stored row, or null when never read. */

@@ -212,6 +212,7 @@ describe("saveGithubApp", () => {
       "pull_requests",
       "issues",
       "workflows",
+      "actions",
       "checks",
       "metadata",
     ]);
@@ -238,6 +239,7 @@ describe("saveGithubApp", () => {
       "pull_requests",
       "issues",
       "workflows",
+      "actions",
       "checks",
       "metadata",
     ]);
@@ -260,6 +262,7 @@ describe("saveGithubApp", () => {
       "pull_requests",
       "issues",
       "workflows",
+      "actions",
       "checks",
       "metadata",
     ]);
@@ -774,6 +777,7 @@ describe("the app's permissions against Saale's needs", () => {
     expect(summary?.missingPermissions.map((entry) => entry.name)).toEqual([
       "issues",
       "workflows",
+      "actions",
       "checks",
       "metadata",
     ]);
@@ -792,6 +796,7 @@ describe("the app's permissions against Saale's needs", () => {
         pull_requests: "write",
         issues: "read",
         workflows: "write",
+        actions: "read",
         checks: "read",
         metadata: "read",
       },
@@ -871,6 +876,7 @@ describe("the app's permissions against Saale's needs", () => {
       "pull_requests",
       "issues",
       "workflows",
+      "actions",
       "checks",
       "metadata",
     ]);

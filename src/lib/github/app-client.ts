@@ -353,6 +353,12 @@ export async function listInstallationRepositories(
   return repositories.map((entry) => entry.name);
 }
 
+/** A repository under the owner and name it has now. */
+export interface GithubRepositoryIdentity {
+  owner: string;
+  repository: string;
+}
+
 /** A repository, as the installation's repository list shows it. */
 export interface GithubRepositoryRef {
   /** GitHub's numeric id, unique per repository. */
@@ -378,6 +384,28 @@ export async function listInstallationRepositoryRefs(
     userToken,
   );
   return repositoryRefs(Array.isArray(answer.repositories) ? answer.repositories : []);
+}
+
+/**
+ * The owner and name a repository path leads to today.
+ *
+ * GitHub redirects the old path of a moved or renamed repository, and `fetch`
+ * follows that redirect, so the answer names the owner it has now.
+ */
+export async function readRepositoryIdentity(
+  token: string,
+  repository: { owner: string; repository: string },
+): Promise<GithubRepositoryIdentity> {
+  const answer = await apiRequest(
+    `/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}`,
+    token,
+  );
+  const fullName = text(answer.full_name);
+  const [owner, name] = (fullName ?? "").split("/");
+  if (!owner || !name) {
+    throw new GithubApiError("GitHub did not name the repository", 0, json(answer));
+  }
+  return { owner, repository: name };
 }
 
 // ─── Minting ────────────────────────────────────────────────────────────────

@@ -185,8 +185,8 @@ describe("missingGithubAppPermissions", () => {
       checks: "write",
     });
 
-    expect(missing.map((entry) => entry.name)).toEqual(["metadata"]);
-    expect(missing[0]?.why).toMatch(/has to ask for it/);
+    expect(missing.map((entry) => entry.name)).toEqual(["actions", "metadata"]);
+    expect(missing[0]?.why).toMatch(/CI run/);
 
     expect(
       missingGithubAppPermissions({
@@ -194,6 +194,7 @@ describe("missingGithubAppPermissions", () => {
         pull_requests: "write",
         issues: "read",
         workflows: "write",
+        actions: "read",
         checks: "read",
         metadata: "read",
       }),
