@@ -26,8 +26,8 @@ import { headSha, readStatus, runGit, runInWorkspace, shellQuote, type GitResult
 import { withLockRetry, withRepoLock } from "./lock";
 import { gitCredentialArgs, NO_CREDENTIAL_ENV, resolveActorGithubCredential } from "@/lib/github";
 
-/** A remote command may legitimately take minutes, and none should be cut short. */
-const REMOTE_TIMEOUT_SECONDS = 120;
+/** A remote command moves as much history as the repo has gained, so it gets the removal budget. */
+const REMOTE_TIMEOUT_SECONDS = 600;
 
 /** The most paths one stage or discard may name. */
 export const MAX_ACTION_PATHS = 500;

@@ -11,7 +11,13 @@ import { prisma } from "@/lib/db";
 import { deleteChatSession } from "@/lib/chat/delete-session";
 import { getActiveSessions } from "@/lib/redis";
 import { WORKTREE_KEPT_CODE } from "./force-delete";
-import { GitError, isRepoFullyPushed, runInWorkspace, shellQuote } from "./git";
+import {
+  GitError,
+  isRepoFullyPushed,
+  REMOVE_TIMEOUT_SECONDS,
+  runInWorkspace,
+  shellQuote,
+} from "./git";
 import { workspaceDirectoryExists } from "./paths";
 import { CoderCleanupError, removeChatWorktree } from "./worktree-removal";
 
@@ -65,9 +71,13 @@ export async function removeProject(
     await deleteChatSession(userId, chat.id);
   }
 
+  // The repo holds every worktree's base and its objects, so deleting it is
+  // as size-dependent as deleting a checkout. Use the removal budget, not the
+  // local-command default.
   const result = await runInWorkspace(userId, {
     cwd: ".",
     command: `rm -rf -- ${shellQuote(project.repoPath)}`,
+    timeoutSeconds: REMOVE_TIMEOUT_SECONDS,
   });
   if (result.exitCode !== 0) {
     console.error(`Failed to remove the repo directory ${project.repoPath}:`, result.stderr);

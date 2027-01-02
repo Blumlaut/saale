@@ -813,7 +813,11 @@ export async function globalPluginPaths(ctx?: SessionBuildContext): Promise<stri
 
 // ─── Git: installed version and updates ──────────────────────────────────────
 
-async function git(root: string, args: readonly string[], timeout = 5_000): Promise<string | null> {
+async function git(
+  root: string,
+  args: readonly string[],
+  timeout = 30_000,
+): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("git", ["-C", root, ...args], {
       timeout,
@@ -895,7 +899,7 @@ export async function checkPluginUpdates(): Promise<PluginUpdate[]> {
       continue;
     }
 
-    const fetched = await git(plugin.path, ["fetch", "--quiet", "--prune"], 20_000);
+    const fetched = await git(plugin.path, ["fetch", "--quiet", "--prune"], 120_000);
     if (fetched === null) {
       updates.push({
         id: plugin.id,
