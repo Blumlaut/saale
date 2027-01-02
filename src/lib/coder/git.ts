@@ -48,18 +48,23 @@ export const GIT_ENV: Record<string, string> = {
 /** A clone is the only git command that may legitimately take minutes. */
 export const CLONE_TIMEOUT_SECONDS = 600;
 
-/** Everything else is local and must not hold a request open. */
-const GIT_TIMEOUT_SECONDS = 60;
+/**
+ * Local commands walk the tree or the history: a status lists every untracked
+ * file, `add` and `stash` hash them, and a log walks every branch. How long
+ * that takes scales with the checkout, so a short cap fails large repos
+ * outright instead of waiting for them.
+ */
+const GIT_TIMEOUT_SECONDS = 300;
 
 /** A worktree checkouts a lot of files, so it gets longer than a status. */
-const WORKTREE_TIMEOUT_SECONDS = 120;
+const WORKTREE_TIMEOUT_SECONDS = 300;
 
 /**
  * Taking a checkout away deletes whatever was installed in it: a fresh
  * node_modules of a few hundred thousand files is minutes on a busy container.
  * The delete runs in the background, so nobody is waiting on this budget.
  */
-const REMOVE_TIMEOUT_SECONDS = 600;
+export const REMOVE_TIMEOUT_SECONDS = 600;
 
 /** Longest error message kept from git's stderr. */
 const MAX_ERROR_LENGTH = 2000;
@@ -209,8 +214,8 @@ export async function cloneRepo(
   if (result.exitCode !== 0) throw new GitError(failureMessage(result), args, result);
 }
 
-/** A fetch talks to a remote, so it gets its own budget, above a local command. */
-const FETCH_TIMEOUT_SECONDS = 120;
+/** A fetch talks to a remote and pulls whatever the history gained, so it gets the removal budget. */
+const FETCH_TIMEOUT_SECONDS = 600;
 
 /** A one-line question to a remote, asked while someone waits on a form. */
 const PROBE_TIMEOUT_SECONDS = 10;

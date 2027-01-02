@@ -74,6 +74,7 @@ vi.mock("@/lib/sandbox/client", () => ({
 
 vi.mock("@/lib/coder/git", () => ({
   GitError: class FakeGitError extends Error {},
+  REMOVE_TIMEOUT_SECONDS: 600,
   removeWorktree: mocks.removeWorktree,
   deleteWorktreeDirectory: mocks.deleteWorktreeDirectory,
   isRepoFullyPushed: mocks.isRepoFullyPushed,
@@ -418,6 +419,7 @@ describe("removeProject", () => {
     expect(mocks.runInWorkspace).toHaveBeenCalledWith(USER, {
       cwd: ".",
       command: "rm -rf -- 'projects/saale'",
+      timeoutSeconds: 600,
     });
     expect(mocks.deleteManyProject).toHaveBeenCalled();
   });
@@ -432,6 +434,7 @@ describe("removeProject", () => {
     expect(mocks.runInWorkspace).toHaveBeenCalledWith(USER, {
       cwd: ".",
       command: "rm -rf -- 'projects/saale'",
+      timeoutSeconds: 600,
     });
     expect(mocks.deleteManyProject).toHaveBeenCalledWith({
       where: { id: "project-1", userId: USER },

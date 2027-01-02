@@ -27,8 +27,8 @@ import {
 /** A question about a branch: short, and the panel can ask again later. */
 const VIEW_TIMEOUT_SECONDS = 30;
 
-/** Opening a pull request talks to the forge for longer. */
-const CREATE_TIMEOUT_SECONDS = 60;
+/** Opening a pull request talks to the forge, and a slow one must not be cut short. */
+const CREATE_TIMEOUT_SECONDS = 300;
 
 /** A cached state older than this is worth another question to the forge. */
 const PR_REFRESH_MS = 5 * 60_000;
